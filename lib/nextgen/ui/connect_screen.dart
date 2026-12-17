@@ -63,6 +63,16 @@ bool _csBool(bool Function() call) {
 /// Connect screen decisions live in Rust (`rust/src/api/connect_screen.rs`);
 /// Rust-only plans: native failure or decline throws loud.
 
+/// Header semantics with the original-case label (WCAG 1.3.1).
+Widget _csHeaderText(String text, TextStyle style, {TextAlign? textAlign}) =>
+    Semantics(
+      header: true,
+      label: text,
+      child: ExcludeSemantics(
+        child: Text(text, textAlign: textAlign, style: style),
+      ),
+    );
+
 class NgConnectScreen extends StatefulWidget {
   const NgConnectScreen({
     super.key,
@@ -548,9 +558,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     children: [
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 6),
-        child: Text(
+        child: _csHeaderText(
           ngL.ng_profile,
-          style: NgType.label.copyWith(color: c.text2),
+          NgType.label.copyWith(color: c.text2),
         ),
       ),
       Wrap(
@@ -737,18 +747,21 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  _csHeaderText(
                     ngL.ng_appearance,
-                    style: NgType.title.copyWith(color: c.text),
+                    NgType.title.copyWith(color: c.text),
                   ),
                   const SizedBox(height: 16),
-                  Text(
+                  _csHeaderText(
                     ngL.ng_theme,
-                    style: NgType.label.copyWith(color: c.text2),
+                    NgType.label.copyWith(color: c.text2),
                   ),
                   const SizedBox(height: 8),
                   SegmentedButton<ThemeMode>(
                     showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                    ),
                     segments: [
                       ButtonSegment(
                         value: ThemeMode.system,
@@ -768,9 +781,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                         NextGenPreferences.setThemeMode(prefs, m.single),
                   ),
                   const SizedBox(height: 16),
-                  Text(
+                  _csHeaderText(
                     ngL.ng_accent,
-                    style: NgType.label.copyWith(color: c.text2),
+                    NgType.label.copyWith(color: c.text2),
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -778,22 +791,37 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                     runSpacing: 12,
                     children: [
                       for (final a in NgAccent.values)
-                        Semantics(
-                          selected: a == look.accent,
-                          child: IconButton(
-                            tooltip: a.name,
-                            onPressed: () =>
-                                NextGenPreferences.setAccent(prefs, a),
-                            icon: CircleAvatar(
-                              radius: 18,
-                              backgroundColor: ngAccentSwatch(a, brightness),
-                              child: a == look.accent
-                                  ? Icon(
-                                      Icons.check,
-                                      size: 18,
-                                      color: c.onAccent,
-                                    )
-                                  : null,
+                        MergeSemantics(
+                          child: Semantics(
+                            selected: a == look.accent,
+                            child: IconButton(
+                              // Localised names, as in Settings; the enum
+                              // name was English-only (WCAG 4.1.2).
+                              tooltip: switch (a) {
+                                NgAccent.blue => ngL.theme_palette_blue,
+                                NgAccent.violet => ngL.theme_palette_purple,
+                                NgAccent.green => ngL.theme_palette_green,
+                                NgAccent.orange => ngL.theme_palette_orange,
+                                NgAccent.pink => ngL.theme_palette_pink,
+                                NgAccent.teal => ngL.theme_palette_teal,
+                              },
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: () =>
+                                  NextGenPreferences.setAccent(prefs, a),
+                              icon: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: ngAccentSwatch(a, brightness),
+                                child: a == look.accent
+                                    ? Icon(
+                                        Icons.check,
+                                        size: 18,
+                                        color: c.onAccent,
+                                      )
+                                    : null,
+                              ),
                             ),
                           ),
                         ),
@@ -849,6 +877,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           surfaceTintColor: Colors.transparent,
           leading: _signInStep
               ? IconButton(
+                  tooltip: ngL.appearance_tour_back,
                   icon: const Icon(Icons.arrow_back),
                   onPressed: () => setState(() {
                     _signInStep = false;
@@ -858,6 +887,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               : widget.onCancel == null
               ? null
               : IconButton(
+                  tooltip: ngL.close,
                   icon: const Icon(Icons.close),
                   onPressed: widget.onCancel,
                 ),
@@ -904,10 +934,10 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           const NgSetupBrandHeader(key: ValueKey('setup-brand-header')),
           const SizedBox(height: 24),
         ],
-        Text(
+        _csHeaderText(
           widget.firstRun ? ngL.ng_welcome_to_hermes : ngL.ng_add_a_gateway,
+          NgType.display.copyWith(color: c.text),
           textAlign: widget.firstRun ? TextAlign.center : null,
-          style: NgType.display.copyWith(color: c.text),
         ),
         const SizedBox(height: 10),
         Text(
@@ -963,6 +993,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             NgPill(
               ngL.ng_behind_cloudflare_access,
               icon: Icons.shield_outlined,
+              expanded: _showAccess,
               onTap: () => setState(() => _showAccess = !_showAccess),
             ),
             NgPill(
@@ -971,12 +1002,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               tone: _certificate.config != null
                   ? NgTone.success
                   : NgTone.neutral,
+              expanded: _showCertificate,
               onTap: () => setState(() => _showCertificate = !_showCertificate),
             ),
             NgPill(
               ngL.ng_custom_headers,
               icon: Icons.http_outlined,
               tone: _customHeadersPresent ? NgTone.success : NgTone.neutral,
+              expanded: _showCustomHeaders,
               onTap: () =>
                   setState(() => _showCustomHeaders = !_showCustomHeaders),
             ),
@@ -1002,7 +1035,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.warning_amber_rounded, color: c.warning),
+                ExcludeSemantics(
+                  child: Icon(Icons.warning_amber_rounded, color: c.warning),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
@@ -1109,7 +1144,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             const SizedBox(height: 12),
             Row(
               children: [
-                Icon(Icons.check_circle, size: 18, color: c.success),
+                ExcludeSemantics(
+                  child: Icon(Icons.check_circle, size: 18, color: c.success),
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -1180,9 +1217,12 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           ),
           if (parsed.problems.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              describeHeaderIssue(ngL, parsed.issues.first),
-              style: NgType.caption.copyWith(color: c.danger),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                describeHeaderIssue(ngL, parsed.issues.first),
+                style: NgType.caption.copyWith(color: c.danger),
+              ),
             ),
           ],
         ],
@@ -1193,66 +1233,72 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
   Widget _probeCard(NgColors c) {
     final probe = _probe!;
     if (probe case ProbeReachable(:final status)) {
-      return NgCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.check_circle, color: c.success, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    status.version == null
-                        ? ngL.ng_hermes_is_reachable
-                        : ngL.ng_hermes_is_reachable_2(status.version ?? ''),
-                    style: NgType.heading.copyWith(color: c.text),
+      // Probe result announced when it lands (WCAG 4.1.3).
+      return Semantics(
+        liveRegion: true,
+        child: NgCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(Icons.check_circle, color: c.success, size: 20),
                   ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      status.version == null
+                          ? ngL.ng_hermes_is_reachable
+                          : ngL.ng_hermes_is_reachable_2(status.version ?? ''),
+                      style: NgType.heading.copyWith(color: c.text),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(left: 30),
+                child: Text(
+                  ngL.ng_sign_in_is_tested_next_then,
+                  style: NgType.caption.copyWith(color: c.text3),
+                ),
+              ),
+              const Divider(height: 24),
+              _kv(
+                c,
+                ngL.ng_agent_gateway,
+                status.gatewayRunning ? ngL.ng_running : ngL.ng_stopped,
+                status.gatewayRunning ? c.success : c.warning,
+              ),
+              _kv(c, ngL.ng_sign_in, switch (status.signInSummary) {
+                'Password' => ngL.ng_username_password,
+                'Browser' => ngL.ng_in_the_browser_sso,
+                'Not required' => ngL.ng_not_required,
+                'Password or browser' => ngL.ng_password_or_browser,
+                'Unsupported' => ngL.ng_unsupported,
+                final other => other,
+              }, status.canSignIn ? c.text2 : c.danger),
+              if (status.profiles.isNotEmpty)
+                _kv(c, ngL.ng_profiles, status.profiles.join(', '), c.text2),
+              if (!status.canSignIn) ...[
+                const SizedBox(height: 10),
+                Text(
+                  ngL.ng_release_deployment_sign_in_hint(
+                    ngL.ng_this_dashboard_offers_neither_a_username,
+                  ),
+                  style: NgType.bodySmall.copyWith(color: c.warning),
+                ),
+              ] else if (!status.authRequired &&
+                  !isPrivateHost(probe.url.host)) ...[
+                const SizedBox(height: 10),
+                Text(
+                  ngL.ng_the_auth_gate_is_off_on,
+                  style: NgType.bodySmall.copyWith(color: c.warning),
                 ),
               ],
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.only(left: 30),
-              child: Text(
-                ngL.ng_sign_in_is_tested_next_then,
-                style: NgType.caption.copyWith(color: c.text3),
-              ),
-            ),
-            const Divider(height: 24),
-            _kv(
-              c,
-              ngL.ng_agent_gateway,
-              status.gatewayRunning ? ngL.ng_running : ngL.ng_stopped,
-              status.gatewayRunning ? c.success : c.warning,
-            ),
-            _kv(c, ngL.ng_sign_in, switch (status.signInSummary) {
-              'Password' => ngL.ng_username_password,
-              'Browser' => ngL.ng_in_the_browser_sso,
-              'Not required' => ngL.ng_not_required,
-              'Password or browser' => ngL.ng_password_or_browser,
-              'Unsupported' => ngL.ng_unsupported,
-              final other => other,
-            }, status.canSignIn ? c.text2 : c.danger),
-            if (status.profiles.isNotEmpty)
-              _kv(c, ngL.ng_profiles, status.profiles.join(', '), c.text2),
-            if (!status.canSignIn) ...[
-              const SizedBox(height: 10),
-              Text(
-                ngL.ng_release_deployment_sign_in_hint(
-                  ngL.ng_this_dashboard_offers_neither_a_username,
-                ),
-                style: NgType.bodySmall.copyWith(color: c.warning),
-              ),
-            ] else if (!status.authRequired &&
-                !isPrivateHost(probe.url.host)) ...[
-              const SizedBox(height: 10),
-              Text(
-                ngL.ng_the_auth_gate_is_off_on,
-                style: NgType.bodySmall.copyWith(color: c.warning),
-              ),
             ],
-          ],
+          ),
         ),
       );
     }
@@ -1279,48 +1325,56 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       ),
       ProbeReachable() => ('', ''),
     };
-    return NgCard(
-      color: c.dangerSoft,
-      borderColor: c.danger.withValues(alpha: 0.35),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.error_outline, color: c.danger, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: NgType.heading.copyWith(color: c.text),
+    return Semantics(
+      liveRegion: true,
+      child: NgCard(
+        color: c.dangerSoft,
+        borderColor: c.danger.withValues(alpha: 0.35),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ExcludeSemantics(
+                  child: Icon(Icons.error_outline, color: c.danger, size: 20),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          SelectableText(
-            body,
-            style: NgType.bodySmall.copyWith(color: c.text2),
-          ),
-        ],
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: NgType.heading.copyWith(color: c.text),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SelectableText(
+              body,
+              style: NgType.bodySmall.copyWith(color: c.text2),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _kv(NgColors c, String k, String v, Color color) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
-    child: Row(
-      children: [
-        Text(k, style: NgType.label.copyWith(color: c.text2)),
-        const SizedBox(width: 16),
-        Expanded(
-          child: Text(
-            v,
-            textAlign: TextAlign.end,
-            style: NgType.label.copyWith(color: color),
+    // Key + value read as one node (WCAG 1.3.1).
+    child: MergeSemantics(
+      child: Row(
+        children: [
+          Text(k, style: NgType.label.copyWith(color: c.text2)),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              v,
+              textAlign: TextAlign.end,
+              style: NgType.label.copyWith(color: color),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 
@@ -1329,12 +1383,18 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
       key: const ValueKey('profile'),
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
       children: [
-        Text(ngL.ng_profile, style: NgType.display.copyWith(color: c.text)),
+        _csHeaderText(ngL.ng_profile, NgType.display.copyWith(color: c.text)),
         const SizedBox(height: 22),
         _profileChooser(c),
         if (_signInError != null) ...[
           const SizedBox(height: 12),
-          Text(_signInError!, style: NgType.body.copyWith(color: c.text2)),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _signInError!,
+              style: NgType.body.copyWith(color: c.text2),
+            ),
+          ),
         ],
         const SizedBox(height: 22),
         NgPrimaryButton(
@@ -1368,11 +1428,12 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
           child: NgPill(
             ngL.ng_gateway(url.display),
             icon: Icons.dns_outlined,
+            hint: ngL.ng_use_a_different_gateway,
             onTap: () => setState(() => _signInStep = false),
           ),
         ),
         const SizedBox(height: 18),
-        Text(ngL.ng_sign_in_2, style: NgType.display.copyWith(color: c.text)),
+        _csHeaderText(ngL.ng_sign_in_2, NgType.display.copyWith(color: c.text)),
         const SizedBox(height: 10),
         Text(detail, style: NgType.body.copyWith(color: c.text2)),
         if (_csBool(
@@ -1415,6 +1476,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                     textInputAction: TextInputAction.go,
                     onSubmitted: (_) => _passwordSignIn(),
                     suffix: IconButton(
+                      tooltip: _obscure
+                          ? ngL.show_passphrase
+                          : ngL.hide_passphrase,
                       icon: Icon(
                         _obscure ? Icons.visibility : Icons.visibility_off,
                         size: 20,
@@ -1470,10 +1534,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
             ),
           if (_waitingForBrowser) ...[
             const SizedBox(height: 12),
-            Text(
-              ngL.ng_finish_signing_in_on_the_page,
-              textAlign: TextAlign.center,
-              style: NgType.caption.copyWith(color: c.text3),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                ngL.ng_finish_signing_in_on_the_page,
+                textAlign: TextAlign.center,
+                style: NgType.caption.copyWith(color: c.text3),
+              ),
             ),
           ],
           const SizedBox(height: 18),
@@ -1483,6 +1550,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               ngL.ng_use_a_deployment_token,
               icon: Icons.vpn_key_outlined,
               tone: _showTokenField ? NgTone.accent : NgTone.neutral,
+              expanded: _showTokenField,
               onTap: () => setState(() => _showTokenField = !_showTokenField),
             ),
           ),
@@ -1497,6 +1565,9 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               textInputAction: TextInputAction.go,
               onSubmitted: (_) => _tokenSignIn(),
               suffix: IconButton(
+                tooltip: _obscureToken
+                    ? ngL.show_passphrase
+                    : ngL.hide_passphrase,
                 icon: Icon(
                   _obscureToken ? Icons.visibility : Icons.visibility_off,
                   size: 20,
@@ -1515,10 +1586,13 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
         ],
         if (_signInError != null) ...[
           const SizedBox(height: 16),
-          Text(
-            _signInError!,
-            textAlign: TextAlign.center,
-            style: NgType.bodySmall.copyWith(color: c.danger),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _signInError!,
+              textAlign: TextAlign.center,
+              style: NgType.bodySmall.copyWith(color: c.danger),
+            ),
           ),
         ],
         const SizedBox(height: 18),
@@ -1542,13 +1616,13 @@ class _AddressGuide extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: c.accentText),
+          ExcludeSemantics(child: Icon(icon, color: c.accentText)),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: NgType.heading.copyWith(color: c.text)),
+                _csHeaderText(title, NgType.heading.copyWith(color: c.text)),
                 const SizedBox(height: 4),
                 Text(body, style: NgType.bodySmall.copyWith(color: c.text2)),
               ],
@@ -1563,9 +1637,9 @@ class _AddressGuide extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            _csHeaderText(
               ngL.ng_which_address_do_i_use,
-              style: NgType.title.copyWith(color: c.text),
+              NgType.title.copyWith(color: c.text),
             ),
             const SizedBox(height: 18),
             item(
@@ -1589,23 +1663,32 @@ class _AddressGuide extends StatelessWidget {
               style: NgType.label.copyWith(color: c.text2),
             ),
             const SizedBox(height: 8),
-            InkWell(
-              onTap: () {
-                Clipboard.setData(
-                  const ClipboardData(text: 'hermes dashboard --host 0.0.0.0'),
-                );
-                ngToast(context, ngL.ng_copied);
-              },
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: c.well,
-                  borderRadius: BorderRadius.circular(NgRadii.md),
-                ),
-                child: Text(
-                  'hermes dashboard --host 0.0.0.0',
-                  style: NgType.code.copyWith(color: c.text),
+            Semantics(
+              button: true,
+              label: '${ngL.ng_copy} · hermes dashboard --host 0.0.0.0',
+              child: InkWell(
+                onTap: () {
+                  Clipboard.setData(
+                    const ClipboardData(
+                      text: 'hermes dashboard --host 0.0.0.0',
+                    ),
+                  );
+                  ngToast(context, ngL.ng_copied);
+                },
+                child: ExcludeSemantics(
+                  child: Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(minHeight: 48),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: c.well,
+                      borderRadius: BorderRadius.circular(NgRadii.md),
+                    ),
+                    child: Text(
+                      'hermes dashboard --host 0.0.0.0',
+                      style: NgType.code.copyWith(color: c.text),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -1724,9 +1807,9 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              _csHeaderText(
                 ngL.ng_find_on_my_network,
-                style: NgType.title.copyWith(color: c.text),
+                NgType.title.copyWith(color: c.text),
               ),
               const SizedBox(height: 6),
               Text(
@@ -1748,16 +1831,29 @@ class _DiscoverySheetState extends State<_DiscoverySheet> {
               ),
               const SizedBox(height: 18),
               if (_error != null)
-                Text(_error!, style: NgType.bodySmall.copyWith(color: c.danger))
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: NgType.bodySmall.copyWith(color: c.danger),
+                  ),
+                )
               else if (found == null)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(child: CircularProgressIndicator()),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 24),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: ngL.loading,
+                    ),
+                  ),
                 )
               else if (found.isEmpty)
-                Text(
-                  ngL.ng_no_dashboards_answered_start_one_with,
-                  style: NgType.bodySmall.copyWith(color: c.text2),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    ngL.ng_no_dashboards_answered_start_one_with,
+                    style: NgType.bodySmall.copyWith(color: c.text2),
+                  ),
                 )
               else
                 for (final s in found)

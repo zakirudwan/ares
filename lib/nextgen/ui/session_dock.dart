@@ -244,52 +244,69 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // One button node naming the section and its detail, not just
+        // show/hide (WCAG 1.3.1/4.1.2); the visual row (icons, dots,
+        // ellipsised text) is decorative for screen readers.
         Semantics(
           button: true,
           expanded: open,
-          label: rowMask & 1 != 0 ? hideLabel : showLabel,
+          label: [
+            rowMask & 1 != 0 ? hideLabel : showLabel,
+            label,
+            if (rowMask & 4 != 0) detail!,
+          ].join(' · '),
           child: InkWell(
             key: ValueKey('ng-dock-${id.name}'),
             onTap: () => _toggle(id),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
-              child: Row(
-                children: [
-                  AnimatedRotation(
-                    turns: rowMask & 1 != 0 ? 0.25 : 0,
-                    duration: const Duration(milliseconds: 150),
-                    child: Icon(Icons.chevron_right, size: 18, color: c.text3),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(icon, size: 17, color: tint),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    flex: 3,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NgType.label.copyWith(color: c.text2),
-                    ),
-                  ),
-                  if (rowMask & 2 != 0) ...[
-                    const SizedBox(width: 8),
-                    trailing!,
-                  ],
-                  if (rowMask & 4 != 0) ...[
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        detail!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NgType.bodySmall.copyWith(color: c.text3),
+            child: ConstrainedBox(
+              // >=48dp touch target (WCAG 2.5.5).
+              constraints: const BoxConstraints(minHeight: 48),
+              child: ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 14, 7),
+                  child: Row(
+                    children: [
+                      AnimatedRotation(
+                        turns: rowMask & 1 != 0 ? 0.25 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        child: Icon(
+                          Icons.chevron_right,
+                          size: 18,
+                          color: c.text3,
+                        ),
                       ),
-                    ),
-                  ] else
-                    const Spacer(),
-                ],
+                      const SizedBox(width: 6),
+                      Icon(icon, size: 17, color: tint),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        flex: 3,
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NgType.label.copyWith(color: c.text2),
+                        ),
+                      ),
+                      if (rowMask & 2 != 0) ...[
+                        const SizedBox(width: 8),
+                        trailing!,
+                      ],
+                      if (rowMask & 4 != 0) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            detail!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.bodySmall.copyWith(color: c.text3),
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -433,7 +450,8 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
             key: const ValueKey('ng-dock-manage'),
             style: TextButton.styleFrom(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              visualDensity: VisualDensity.compact,
+              // >=48dp touch target (WCAG 2.5.5).
+              minimumSize: const Size(48, 48),
             ),
             onPressed: widget.onOpenControl,
             icon: const Icon(Icons.tune, size: 16),
@@ -571,6 +589,9 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
                   minHeight: 3,
                   backgroundColor: c.surface3,
                   color: taskMask & 1 != 0 ? c.accent : c.textMuted,
+                  semanticsLabel: taskMask & 1 != 0
+                      ? ngL.ng_dock_tasks(todos.done, todos.total)
+                      : ngL.ng_dock_previous_tasks(todos.done, todos.total),
                 ),
               ),
             ),
@@ -804,25 +825,38 @@ class _TodoRow extends StatelessWidget {
       1 => c.text2,
       _ => c.text3,
     };
-    return Padding(
-      padding: EdgeInsets.only(left: depth * 20.0, top: 3, bottom: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 16, height: 18, child: Center(child: icon)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              item.content,
-              style: NgType.bodySmall.copyWith(
-                color: color,
-                decoration: rowCode & 32 != 0
-                    ? TextDecoration.lineThrough
-                    : null,
+    // Status was icon/spinner/strikethrough only; name it in one
+    // node with the step (WCAG 1.4.1/4.1.2).
+    final statusLabel = switch (item.status) {
+      NgTodoStatus.pending => ngL.task_status_pending,
+      NgTodoStatus.inProgress => ngL.ng_running,
+      NgTodoStatus.completed => ngL.status_done,
+      NgTodoStatus.cancelled => ngL.task_status_cancelled,
+    };
+    return Semantics(
+      label: '$statusLabel · ${item.content}',
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: EdgeInsets.only(left: depth * 20.0, top: 3, bottom: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 16, height: 18, child: Center(child: icon)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  item.content,
+                  style: NgType.bodySmall.copyWith(
+                    color: color,
+                    decoration: rowCode & 32 != 0
+                        ? TextDecoration.lineThrough
+                        : null,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -964,58 +998,80 @@ class _SubagentRowState extends State<_SubagentRow> {
       if (metaMask & 2 != 0) ngL.ng_subagent_tools(a.toolCount!),
       _elapsed(a),
     ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 16, height: 20, child: Center(child: icon)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  metaMask & 4 == 0 ? ngL.ng_subagent : a.goal,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.bodySmall.copyWith(
-                    color: metaMask & 32 != 0 ? c.text : c.text2,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  line,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.caption.copyWith(color: c.text2),
-                ),
-                Text(
-                  meta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.caption.copyWith(color: c.text3),
-                ),
-              ],
+    final goalText = metaMask & 4 == 0 ? ngL.ng_subagent : a.goal;
+    // One node naming goal + status + activity + meta; status was
+    // icon-only and the texts were loose nodes (WCAG 1.3.1/1.4.1).
+    // The stop button keeps its own node. Elapsed ticks are not a
+    // live region, so the changing label does not spam.
+    return Semantics(
+      label: [
+        goalText,
+        ngSubagentStatusLabel(a.status),
+        line,
+        meta,
+      ].join(' · '),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(
+              child: SizedBox(
+                width: 16,
+                height: 20,
+                child: Center(child: icon),
+              ),
             ),
-          ),
-          if (metaMask & 8 != 0)
-            IconButton(
-              key: ValueKey('ng-subagent-stop-${a.id}'),
-              tooltip: ngL.ng_subagent_stop,
-              visualDensity: VisualDensity.compact,
-              iconSize: 18,
-              color: c.text2,
-              onPressed: metaMask & 16 == 0
-                  ? null
-                  : () async {
-                      setState(() => _stopping = true);
-                      await widget.onStop();
-                      if (mounted) setState(() => _stopping = false);
-                    },
-              icon: const Icon(Icons.stop_circle_outlined),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ExcludeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      goalText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: NgType.bodySmall.copyWith(
+                        color: metaMask & 32 != 0 ? c.text : c.text2,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      line,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NgType.caption.copyWith(color: c.text2),
+                    ),
+                    Text(
+                      meta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: NgType.caption.copyWith(color: c.text3),
+                    ),
+                  ],
+                ),
+              ),
             ),
-        ],
+            if (metaMask & 8 != 0)
+              IconButton(
+                key: ValueKey('ng-subagent-stop-${a.id}'),
+                tooltip: '${ngL.ng_subagent_stop} · $goalText',
+                // >=48dp touch target (WCAG 2.5.5).
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                iconSize: 18,
+                color: c.text2,
+                onPressed: metaMask & 16 == 0
+                    ? null
+                    : () async {
+                        setState(() => _stopping = true);
+                        await widget.onStop();
+                        if (mounted) setState(() => _stopping = false);
+                      },
+                icon: const Icon(Icons.stop_circle_outlined),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1122,9 +1178,9 @@ class _NgControlSheetState extends State<NgControlSheet> {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
             children: [
-              Text(
+              _headerText(
                 ngL.ng_control_title,
-                style: NgType.title.copyWith(color: c.text),
+                NgType.title.copyWith(color: c.text),
               ),
               const SizedBox(height: 4),
               Text(
@@ -1138,9 +1194,13 @@ class _NgControlSheetState extends State<NgControlSheet> {
               if (chat.controlError case final error?)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    error,
-                    style: NgType.bodySmall.copyWith(color: c.danger),
+                  // Status message announced when it appears (4.1.3).
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      error,
+                      style: NgType.bodySmall.copyWith(color: c.danger),
+                    ),
                   ),
                 ),
             ],
@@ -1162,13 +1222,25 @@ class _NgControlSheetState extends State<NgControlSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              header.toUpperCase(),
-              style: NgType.eyebrow.copyWith(color: c.text3),
+            _headerText(
+              header,
+              NgType.eyebrow.copyWith(color: c.text3),
+              upper: true,
             ),
             const SizedBox(height: 8),
             for (final child in children) ...[child, const SizedBox(height: 8)],
           ],
+        ),
+      );
+
+  /// Header semantics with the original-case label; the visual
+  /// uppercase text is decorative for screen readers (WCAG 1.3.1).
+  Widget _headerText(String text, TextStyle style, {bool upper = false}) =>
+      Semantics(
+        header: true,
+        label: text,
+        child: ExcludeSemantics(
+          child: Text(upper ? text.toUpperCase() : text, style: style),
         ),
       );
 
@@ -1198,10 +1270,13 @@ class _NgControlSheetState extends State<NgControlSheet> {
         ? onPressed
         : () => unawaited(_run(action));
     final iconWidget = buttonMask & 2 != 0
-        ? const SizedBox(
+        ? SizedBox(
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: ngL.loading,
+            ),
           )
         : Icon(icon, size: 16);
     return buttonMask & 8 != 0
@@ -1256,6 +1331,8 @@ class _NgControlSheetState extends State<NgControlSheet> {
             minHeight: 4,
             backgroundColor: c.surface3,
             color: c.accent,
+            semanticsLabel:
+                ngTurnsLabel(goal.turnsUsed, goal.maxTurns) ?? ngL.ng_goal,
           ),
         ),
       if (relevant != null) _detail(c, relevant),
@@ -1276,9 +1353,9 @@ class _NgControlSheetState extends State<NgControlSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      _headerText(
                         name,
-                        style: NgType.eyebrow.copyWith(color: c.text3),
+                        NgType.eyebrow.copyWith(color: c.text3),
                       ),
                       const SizedBox(height: 2),
                       SelectableText(
@@ -1294,9 +1371,10 @@ class _NgControlSheetState extends State<NgControlSheet> {
         ),
       ..._subgoals(c, goal),
       if (goal.gates.isNotEmpty) ...[
-        Text(
-          ngL.ng_goal_checks.toUpperCase(),
-          style: NgType.eyebrow.copyWith(color: c.text3),
+        _headerText(
+          ngL.ng_goal_checks,
+          NgType.eyebrow.copyWith(color: c.text3),
+          upper: true,
         ),
         for (final gate in goal.gates)
           Column(
@@ -1388,9 +1466,10 @@ class _NgControlSheetState extends State<NgControlSheet> {
         Row(
           children: [
             Expanded(
-              child: Text(
-                ngL.ng_subgoals.toUpperCase(),
-                style: NgType.eyebrow.copyWith(color: c.text3),
+              child: _headerText(
+                ngL.ng_subgoals,
+                NgType.eyebrow.copyWith(color: c.text3),
+                upper: true,
               ),
             ),
             if (mask & 2 != 0)
@@ -1418,6 +1497,8 @@ class _NgControlSheetState extends State<NgControlSheet> {
             ),
             IconButton(
               tooltip: ngL.ng_subgoal_remove,
+              // >=48dp touch target (WCAG 2.5.5).
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               icon: Icon(Icons.close, size: 16, color: c.text3),
               onPressed: mask & 4 == 0
                   ? null
@@ -1460,10 +1541,13 @@ class _NgControlSheetState extends State<NgControlSheet> {
             FilledButton.tonal(
               onPressed: mask & 16 != 0 ? _addSubgoal : null,
               child: mask & 32 != 0
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: ngL.loading,
+                      ),
                     )
                   : Text(ngL.ng_add),
             ),

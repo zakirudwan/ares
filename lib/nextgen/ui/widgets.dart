@@ -222,6 +222,8 @@ class NgRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.danger = false,
+    this.selected,
+    this.semanticLabelSuffix,
   });
 
   final String title;
@@ -231,6 +233,14 @@ class NgRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool danger;
 
+  /// Announced selected state (e.g. the gateway in use), when the row
+  /// is one of a set. Null = no selected state announced.
+  final bool? selected;
+
+  /// Appended to the default `title · subtitle` semantics label
+  /// (e.g. "In use" for the active gateway).
+  final String? semanticLabelSuffix;
+
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
@@ -239,64 +249,90 @@ class NgRow extends StatelessWidget {
       1,
     );
     final color = titleCode == 1 ? c.danger : c.text;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(NgRadii.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Row(
-          children: [
-            if (_nguiBool(
-              () => rust_ngui.nguiRowIconShown(iconPresent: icon != null),
-            )) ...[
-              Icon(
-                icon,
-                size: 20,
-                color:
-                    _nguiCode(
-                          () => rust_ngui.nguiRowIconCode(danger: danger),
-                          1,
-                        ) ==
-                        1
-                    ? c.danger
-                    : c.text2,
-              ),
-              const SizedBox(width: 14),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: NgType.label.copyWith(color: color)),
-                  if (_nguiBool(
-                    () => rust_ngui.nguiRowSubtitleShown(
-                      present: subtitle != null,
-                      nonEmpty: subtitle?.isNotEmpty ?? false,
+    final subtitleShown = _nguiBool(
+      () => rust_ngui.nguiRowSubtitleShown(
+        present: subtitle != null,
+        nonEmpty: subtitle?.isNotEmpty ?? false,
+      ),
+    );
+    // One named node for the row itself (WCAG 1.3.1/4.1.2): button
+    // when tappable, selected when in a set, label title + subtitle.
+    // The trailing widget keeps its own node and action — some rows
+    // carry an interactive trailing button (Restore, fix) that must
+    // not be swallowed by the row.
+    return Semantics(
+      button: onTap != null,
+      selected: selected,
+      label: [
+        title,
+        if (subtitleShown) subtitle!,
+        if (semanticLabelSuffix != null) semanticLabelSuffix!,
+      ].join(' · '),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(NgRadii.md),
+        child: ConstrainedBox(
+          // >=48dp touch target even for a single-line row (2.5.5).
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            child: Row(
+              children: [
+                if (_nguiBool(
+                  () => rust_ngui.nguiRowIconShown(iconPresent: icon != null),
+                )) ...[
+                  ExcludeSemantics(
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color:
+                          _nguiCode(
+                                () => rust_ngui.nguiRowIconCode(danger: danger),
+                                1,
+                              ) ==
+                              1
+                          ? c.danger
+                          : c.text2,
                     ),
-                  )) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: NgType.caption.copyWith(color: c.text3),
-                    ),
-                  ],
+                  ),
+                  const SizedBox(width: 14),
                 ],
-              ),
+                Expanded(
+                  child: ExcludeSemantics(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, style: NgType.label.copyWith(color: color)),
+                        if (subtitleShown) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle!,
+                            style: NgType.caption.copyWith(color: c.text3),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (_nguiBool(
+                  () =>
+                      rust_ngui.nguiRowTrailingShown(present: trailing != null),
+                )) ...[
+                  const SizedBox(width: 12),
+                  trailing!,
+                ],
+                if (_nguiBool(
+                  () => rust_ngui.nguiRowChevronShown(
+                    trailingPresent: trailing != null,
+                    onTapPresent: onTap != null,
+                  ),
+                ))
+                  ExcludeSemantics(
+                    child: Icon(Icons.chevron_right, size: 18, color: c.text3),
+                  ),
+              ],
             ),
-            if (_nguiBool(
-              () => rust_ngui.nguiRowTrailingShown(present: trailing != null),
-            )) ...[
-              const SizedBox(width: 12),
-              trailing!,
-            ],
-            if (_nguiBool(
-              () => rust_ngui.nguiRowChevronShown(
-                trailingPresent: trailing != null,
-                onTapPresent: onTap != null,
-              ),
-            ))
-              Icon(Icons.chevron_right, size: 18, color: c.text3),
-          ],
+          ),
         ),
       ),
     );
@@ -312,6 +348,8 @@ class NgPill extends StatelessWidget {
     this.icon,
     this.leading,
     this.onTap,
+    this.expanded,
+    this.hint,
   });
 
   final String text;
@@ -319,6 +357,13 @@ class NgPill extends StatelessWidget {
   final IconData? icon;
   final Widget? leading;
   final VoidCallback? onTap;
+
+  /// Toggle pills announce whether their panel is open (WCAG 4.1.2).
+  /// Null = plain action pill, no expanded state.
+  final bool? expanded;
+
+  /// What tapping does, when the label alone does not say it.
+  final String? hint;
 
   @override
   Widget build(BuildContext context) {
@@ -390,7 +435,13 @@ class NgPill extends StatelessWidget {
       ),
     );
     if (onTap == null) return pill;
-    return Semantics(button: true, label: text, child: pill);
+    return Semantics(
+      button: true,
+      expanded: expanded,
+      label: text,
+      hint: hint,
+      child: pill,
+    );
   }
 }
 

@@ -83,6 +83,13 @@ int _spCodeSet(Object Function() call, Set<int> allowed) {
   return code;
 }
 
+/// Header semantics with the original-case label (WCAG 1.3.1).
+Widget _ngHeaderText(String text, TextStyle style) => Semantics(
+  header: true,
+  label: text,
+  child: ExcludeSemantics(child: Text(text, style: style)),
+);
+
 class NgSettingsPage extends StatefulWidget {
   const NgSettingsPage({
     super.key,
@@ -282,9 +289,9 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        _ngHeaderText(
                           ngL.ng_theme,
-                          style: NgType.label.copyWith(color: c.text2),
+                          NgType.label.copyWith(color: c.text2),
                         ),
                         const SizedBox(height: 8),
                         SegmentedButton<ThemeMode>(
@@ -315,9 +322,9 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                               ),
                         ),
                         const SizedBox(height: 18),
-                        Text(
+                        _ngHeaderText(
                           ngL.ng_accent,
-                          style: NgType.label.copyWith(color: c.text2),
+                          NgType.label.copyWith(color: c.text2),
                         ),
                         const SizedBox(height: 10),
                         Wrap(
@@ -325,38 +332,43 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                           runSpacing: 12,
                           children: [
                             for (final a in NgAccent.values)
-                              Semantics(
-                                selected: a == look.accent,
-                                child: IconButton(
-                                  tooltip: switch (a) {
-                                    NgAccent.blue => ngL.theme_palette_blue,
-                                    NgAccent.violet => ngL.theme_palette_purple,
-                                    NgAccent.green => ngL.theme_palette_green,
-                                    NgAccent.orange => ngL.theme_palette_orange,
-                                    NgAccent.pink => ngL.theme_palette_pink,
-                                    NgAccent.teal => ngL.theme_palette_teal,
-                                  },
-                                  constraints: const BoxConstraints(
-                                    minWidth: 48,
-                                    minHeight: 48,
-                                  ),
-                                  onPressed: () => NextGenPreferences.setAccent(
-                                    scope.prefs,
-                                    a,
-                                  ),
-                                  icon: CircleAvatar(
-                                    radius: 18,
-                                    backgroundColor: ngAccentSwatch(
-                                      a,
-                                      brightness,
+                              MergeSemantics(
+                                child: Semantics(
+                                  selected: a == look.accent,
+                                  child: IconButton(
+                                    tooltip: switch (a) {
+                                      NgAccent.blue => ngL.theme_palette_blue,
+                                      NgAccent.violet =>
+                                        ngL.theme_palette_purple,
+                                      NgAccent.green => ngL.theme_palette_green,
+                                      NgAccent.orange =>
+                                        ngL.theme_palette_orange,
+                                      NgAccent.pink => ngL.theme_palette_pink,
+                                      NgAccent.teal => ngL.theme_palette_teal,
+                                    },
+                                    constraints: const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
                                     ),
-                                    child: a == look.accent
-                                        ? Icon(
-                                            Icons.check,
-                                            size: 18,
-                                            color: c.onAccent,
-                                          )
-                                        : null,
+                                    onPressed: () =>
+                                        NextGenPreferences.setAccent(
+                                          scope.prefs,
+                                          a,
+                                        ),
+                                    icon: CircleAvatar(
+                                      radius: 18,
+                                      backgroundColor: ngAccentSwatch(
+                                        a,
+                                        brightness,
+                                      ),
+                                      child: a == look.accent
+                                          ? Icon(
+                                              Icons.check,
+                                              size: 18,
+                                              color: c.onAccent,
+                                            )
+                                          : null,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -538,39 +550,48 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            Icon(Icons.dns_outlined, color: c.accentText),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    conn.label,
-                                    style: NgType.heading.copyWith(
-                                      color: c.text,
-                                    ),
-                                  ),
-                                  Text(
-                                    scope.gateway.url.display,
-                                    style: NgType.caption.copyWith(
-                                      color: c.text3,
-                                    ),
-                                  ),
-                                ],
+                        // Label + URL + status pill read as one node;
+                        // the dns icon is decorative (WCAG 1.3.1).
+                        MergeSemantics(
+                          child: Row(
+                            children: [
+                              ExcludeSemantics(
+                                child: Icon(
+                                  Icons.dns_outlined,
+                                  color: c.accentText,
+                                ),
                               ),
-                            ),
-                            ListenableBuilder(
-                              listenable: scope.gateway,
-                              builder: (context, _) => NgPill(
-                                scope.gateway.state.label,
-                                tone: scope.gateway.state.isConnected
-                                    ? NgTone.success
-                                    : NgTone.warning,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      conn.label,
+                                      style: NgType.heading.copyWith(
+                                        color: c.text,
+                                      ),
+                                    ),
+                                    Text(
+                                      scope.gateway.url.display,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              ListenableBuilder(
+                                listenable: scope.gateway,
+                                builder: (context, _) => NgPill(
+                                  scope.gateway.state.label,
+                                  tone: scope.gateway.state.isConnected
+                                      ? NgTone.success
+                                      : NgTone.warning,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 12),
                         _kv(c, ngL.ng_signed_in, switch (_spCode(
@@ -712,6 +733,12 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                               icon: other.id == conn.id
                                   ? Icons.radio_button_checked
                                   : Icons.radio_button_off,
+                              // Selected state announced, not just the
+                              // radio icon + pill colour (WCAG 4.1.2).
+                              selected: other.id == conn.id,
+                              semanticLabelSuffix: other.id == conn.id
+                                  ? ngL.ng_in_use
+                                  : null,
                               title: other.label,
                               subtitle: switch (_spCode(
                                 () => rust_sp.spGatewaySubtitleCode(
@@ -729,9 +756,12 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                       constraints: const BoxConstraints(
                                         maxWidth: 96,
                                       ),
-                                      child: NgPill(
-                                        ngL.ng_in_use,
-                                        tone: NgTone.accent,
+                                      // In the row label already.
+                                      child: ExcludeSemantics(
+                                        child: NgPill(
+                                          ngL.ng_in_use,
+                                          tone: NgTone.accent,
+                                        ),
                                       ),
                                     )
                                   : null,
@@ -822,9 +852,9 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    _ngHeaderText(
                       ngL.settings_danger,
-                      style: NgType.heading.copyWith(color: c.danger),
+                      NgType.heading.copyWith(color: c.danger),
                     ),
                     const SizedBox(height: 8),
                     TextButton.icon(
@@ -1027,73 +1057,94 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                   Padding(
                     key: const ValueKey('ng-settings-local-background'),
                     padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2, right: 12),
-                          child: Icon(
-                            Icons.notifications_active_outlined,
-                            size: 20,
-                            color: c.text2,
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
+                        // Merge so the switch node carries its title +
+                        // subtitle; bare, it had no label (WCAG 4.1.2).
+                        MergeSemantics(
+                          child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                ngL.ng_local_background_title,
-                                style: NgType.label.copyWith(color: c.text),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                ngL.ng_local_background_subtitle,
-                                style: NgType.caption.copyWith(color: c.text3),
-                              ),
-                              if (_spCode(
-                                        () => rust_sp.spBackgroundMask(
-                                          issuePresent: issue != null,
-                                          busy: background.busy,
-                                        ),
-                                        3,
-                                      ) &
-                                      1 !=
-                                  0) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  issue!,
-                                  key: const ValueKey(
-                                    'ng-settings-local-background-issue',
-                                  ),
-                                  style: NgType.caption.copyWith(
-                                    color: c.warning,
-                                  ),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 2,
+                                  right: 12,
                                 ),
-                              ],
+                                child: Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 20,
+                                  color: c.text2,
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      ngL.ng_local_background_title,
+                                      style: NgType.label.copyWith(
+                                        color: c.text,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      ngL.ng_local_background_subtitle,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Switch(
+                                key: const ValueKey(
+                                  'ng-settings-local-background-switch',
+                                ),
+                                value: background.enabled,
+                                onChanged:
+                                    _spCode(
+                                              () => rust_sp.spBackgroundMask(
+                                                issuePresent: issue != null,
+                                                busy: background.busy,
+                                              ),
+                                              3,
+                                            ) &
+                                            2 ==
+                                        0
+                                    ? null
+                                    : (value) => unawaited(
+                                        background.setEnabled(value),
+                                      ),
+                              ),
                             ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Switch(
-                          key: const ValueKey(
-                            'ng-settings-local-background-switch',
+                        if (_spCode(
+                                  () => rust_sp.spBackgroundMask(
+                                    issuePresent: issue != null,
+                                    busy: background.busy,
+                                  ),
+                                  3,
+                                ) &
+                                1 !=
+                            0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Semantics(
+                              liveRegion: true,
+                              child: Text(
+                                issue!,
+                                key: const ValueKey(
+                                  'ng-settings-local-background-issue',
+                                ),
+                                style: NgType.caption.copyWith(
+                                  color: c.warning,
+                                ),
+                              ),
+                            ),
                           ),
-                          value: background.enabled,
-                          onChanged:
-                              _spCode(
-                                        () => rust_sp.spBackgroundMask(
-                                          issuePresent: issue != null,
-                                          busy: background.busy,
-                                        ),
-                                        3,
-                                      ) &
-                                      2 ==
-                                  0
-                              ? null
-                              : (value) =>
-                                    unawaited(background.setEnabled(value)),
-                        ),
                       ],
                     ),
                   ),
@@ -1108,13 +1159,16 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
 
   Widget _kv(NgColors c, String k, String v) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(k, style: NgType.label.copyWith(color: c.text3)),
-        const SizedBox(height: 4),
-        Text(v, style: NgType.label.copyWith(color: c.text)),
-      ],
+    // Key + value read as one node (WCAG 1.3.1).
+    child: MergeSemantics(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(k, style: NgType.label.copyWith(color: c.text3)),
+          const SizedBox(height: 4),
+          Text(v, style: NgType.label.copyWith(color: c.text)),
+        ],
+      ),
     ),
   );
 
@@ -1128,31 +1182,56 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
       2 => (Icons.more_horiz, c.accent),
       _ => (Icons.remove_circle_outline, c.text3),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(stage.label, style: NgType.label.copyWith(color: c.text)),
-                Text(r.detail, style: NgType.caption.copyWith(color: c.text2)),
-                if (r.fix != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      r.fix!,
-                      style: NgType.caption.copyWith(color: c.accentText),
+    final outcomeLabel = switch (r.outcome) {
+      CheckOutcome.checking => ngL.task_status_pending,
+      CheckOutcome.passed => ngL.catalog_scan_passed,
+      CheckOutcome.failed => ngL.catalog_scan_failed,
+      CheckOutcome.skipped => ngL.catalog_skipped,
+    };
+    // Outcome was icon-only; stages update during the check, so the
+    // row is a live region naming stage + outcome + detail (4.1.3).
+    return Semantics(
+      liveRegion: true,
+      label: [
+        stage.label,
+        outcomeLabel,
+        r.detail,
+        if (r.fix != null) r.fix!,
+      ].join(' · '),
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 18, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      stage.label,
+                      style: NgType.label.copyWith(color: c.text),
                     ),
-                  ),
-              ],
-            ),
+                    Text(
+                      r.detail,
+                      style: NgType.caption.copyWith(color: c.text2),
+                    ),
+                    if (r.fix != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          r.fix!,
+                          style: NgType.caption.copyWith(color: c.accentText),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1329,9 +1408,12 @@ class NgNotificationSettings extends StatelessWidget {
                   if (!on)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        ngL.ng_notifications_off_hint,
-                        style: NgType.caption.copyWith(color: c.text3),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          ngL.ng_notifications_off_hint,
+                          style: NgType.caption.copyWith(color: c.text3),
+                        ),
                       ),
                     ),
                 ],
@@ -1417,9 +1499,9 @@ class NgRecentNotificationsSheet extends StatelessWidget {
             shrinkWrap: true,
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             children: [
-              Text(
+              _ngHeaderText(
                 ngL.ng_recent_notifications,
-                style: NgType.heading.copyWith(color: c.text),
+                NgType.heading.copyWith(color: c.text),
               ),
               const SizedBox(height: 6),
               Text(
@@ -1472,44 +1554,47 @@ class NgRecentNotificationsSheet extends StatelessWidget {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        switch (_spCode(
-                          () => rust_sp.spAttemptCode(
-                            succeeded: a.succeeded,
-                            outcomeCode: a.outcome == 'skipped'
-                                ? 0
-                                : a.outcome == 'unknown'
-                                ? 1
-                                : a.outcome == 'failed'
-                                ? 2
-                                : 3,
-                          ),
-                          3,
-                        )) {
-                          0 => Icons.check_circle_outline,
-                          1 => Icons.remove_circle_outline,
-                          2 => Icons.help_outline,
-                          _ => Icons.error_outline,
-                        },
-                        size: 18,
-                        color: switch (_spCode(
-                          () => rust_sp.spAttemptCode(
-                            succeeded: a.succeeded,
-                            outcomeCode: a.outcome == 'skipped'
-                                ? 0
-                                : a.outcome == 'unknown'
-                                ? 1
-                                : a.outcome == 'failed'
-                                ? 2
-                                : 3,
-                          ),
-                          3,
-                        )) {
-                          0 => c.success,
-                          1 => c.text3,
-                          2 => c.text2,
-                          _ => c.danger,
-                        },
+                      // Outcome is in the caption text already.
+                      ExcludeSemantics(
+                        child: Icon(
+                          switch (_spCode(
+                            () => rust_sp.spAttemptCode(
+                              succeeded: a.succeeded,
+                              outcomeCode: a.outcome == 'skipped'
+                                  ? 0
+                                  : a.outcome == 'unknown'
+                                  ? 1
+                                  : a.outcome == 'failed'
+                                  ? 2
+                                  : 3,
+                            ),
+                            3,
+                          )) {
+                            0 => Icons.check_circle_outline,
+                            1 => Icons.remove_circle_outline,
+                            2 => Icons.help_outline,
+                            _ => Icons.error_outline,
+                          },
+                          size: 18,
+                          color: switch (_spCode(
+                            () => rust_sp.spAttemptCode(
+                              succeeded: a.succeeded,
+                              outcomeCode: a.outcome == 'skipped'
+                                  ? 0
+                                  : a.outcome == 'unknown'
+                                  ? 1
+                                  : a.outcome == 'failed'
+                                  ? 2
+                                  : 3,
+                            ),
+                            3,
+                          )) {
+                            0 => c.success,
+                            1 => c.text3,
+                            2 => c.text2,
+                            _ => c.danger,
+                          },
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
