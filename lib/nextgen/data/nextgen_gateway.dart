@@ -252,7 +252,7 @@ class NextGenGateway extends ChangeNotifier {
     for (final r in openRequests.values)
       if (r.sessionId != null) _storedByRuntime[r.sessionId!] ?? r.sessionId!,
     for (final chat in _trackedChats)
-      if (chat.asksUser && chat.storedId != null) chat.storedId!,
+      if (chat.asksUser && (chat.storedId?.isNotEmpty ?? false)) chat.storedId!,
   };
 
   /// A tracked chat's [NgTrackedChat.asksUser] may have flipped (turn end):
@@ -373,6 +373,7 @@ class NextGenGateway extends ChangeNotifier {
     if (_disposed) return;
     _trackedChats.add(chat);
     noteChatActivityChanged();
+    noteNeedsYouChanged();
   }
 
   void unregisterChat(NgTrackedChat chat) {
@@ -380,6 +381,7 @@ class NextGenGateway extends ChangeNotifier {
     if (identical(_parkedActiveChat, chat)) _parkedActiveChat = null;
     _parkedChats.removeWhere((_, value) => identical(value, chat));
     noteChatActivityChanged();
+    noteNeedsYouChanged();
   }
 
   void noteChatActivityChanged() {

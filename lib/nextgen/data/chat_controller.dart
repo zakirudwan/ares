@@ -1076,7 +1076,19 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   @override
   bool get asksUser {
     if (running) return false;
-    final last = items.lastOrNull;
+    // Trailing command/notice/system cards are not conversation turns and
+    // must not hide a hanging question; a user turn after it clears it.
+    NgItem? last;
+    for (var i = items.length - 1; i >= 0; i--) {
+      final item = items[i];
+      if (item is NgCommandItem ||
+          item is NgNoticeItem ||
+          item is NgSystemItem) {
+        continue;
+      }
+      last = item;
+      break;
+    }
     if (last is! NgAssistantItem || last.open) return false;
     // Sidebar attention reads this per tile per build; cache the regex
     // classification per (row identity, text hash) instead of rescanning.

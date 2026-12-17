@@ -76,6 +76,20 @@ void main() {
     running.dispose();
   });
 
+  test('trailing command/notice cards do not hide the ask', () {
+    final chat = chatWith('Should I ship this?');
+    chat.items.add(NgCommandItem('c1', '/title Trip', time: DateTime(2026)));
+    chat.items.add(NgNoticeItem('n1', 'done'));
+    expect(chat.asksUser, isTrue);
+    expect(gateway.needsYou, contains('stored'));
+    var notified = 0;
+    gateway.addListener(() => notified++);
+    gateway.unregisterChat(chat);
+    expect(notified, greaterThan(0));
+    expect(gateway.needsYou, isNot(contains('stored')));
+    chat.dispose();
+  });
+
   test('a later user turn clears the ask', () {
     final chat = chatWith('Should I ship this?');
     expect(chat.asksUser, isTrue);
