@@ -1,0 +1,63 @@
+// Agents/Fleet-Discover/Local routing from the command palette and
+// hermes://open deep links: navigation-only, same screen construction
+// as More (BotsScreen/FleetScreen) and Settings (NgLocalRuntimeScreen),
+// local gated on isSupported, existing l10n labels only.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final mainPage = File('lib/nextgen/ui/main_page.dart').readAsStringSync();
+
+  test('helpers construct the same screens as More/Settings', () {
+    expect(mainPage, contains('void _openAgents()'));
+    expect(mainPage, contains('BotsScreen('));
+    expect(mainPage, contains('owner: scope.gateway.workspace'));
+    expect(mainPage, contains('route: scope.gateway.workspace.route()'));
+    expect(mainPage, contains('connection: scope.connection'));
+    expect(mainPage, contains('void _openFleet()'));
+    expect(mainPage, contains('FleetScreen('));
+    expect(mainPage, contains('serving: scope.gateway.workspace'));
+    expect(mainPage, contains('label: scope.connection.label'));
+    expect(mainPage, contains('void _openLocal()'));
+    expect(mainPage, contains('NgLocalRuntimeScreen('));
+    expect(mainPage, contains('connManager: scope.connManager'));
+    expect(mainPage, contains('controller: localCtrl'));
+    expect(mainPage, contains('scope.useLocalConnection?.call(saved)'));
+    // Unsupported on-device runtime: helper is a no-op.
+    expect(mainPage, contains('if (!localCtrl.isSupported) return;'));
+  });
+
+  test('palette entries nav-agents/nav-fleet/nav-local, local conditional',
+      () {
+    expect(mainPage, contains("id: 'nav-agents'"));
+    expect(mainPage, contains('label: ngL.ng_more_bots'));
+    expect(mainPage, contains("id: 'nav-fleet'"));
+    expect(mainPage, contains('label: ngL.ng_release_more_gateway_fleet'));
+    expect(mainPage, contains("'discover'"));
+    expect(mainPage, contains("id: 'nav-local'"));
+    expect(mainPage, contains('label: ngL.ng_local_title'));
+    // nav-local only offered where the local runtime is supported.
+    final localEntry = mainPage.indexOf("id: 'nav-local'");
+    final gate = mainPage.lastIndexOf('.isSupported', localEntry);
+    expect(gate, greaterThan(mainPage.indexOf("id: 'nav-fleet'")));
+    expect(mainPage, contains("case 'nav-agents':"));
+    expect(mainPage, contains("case 'nav-fleet':"));
+    expect(mainPage, contains("case 'nav-local':"));
+  });
+
+  test('deep links /agents|/bots /fleet|/discover /local route only', () {
+    expect(mainPage, contains("path == '/agents' || path == '/bots'"));
+    expect(mainPage, contains("path == '/fleet' || path == '/discover'"));
+    expect(mainPage, contains("path == '/local'"));
+    // Navigation-only: the three helpers push a route and nothing else.
+    for (final helper in ['_openAgents', '_openFleet', '_openLocal']) {
+      final start = mainPage.indexOf('void $helper()');
+      final end = mainPage.indexOf('\n  }', start);
+      final body = mainPage.substring(start, end);
+      expect(body, contains('Navigator.of(context).push'), reason: helper);
+      expect(body, isNot(contains('send')), reason: helper);
+      expect(body, isNot(contains('execute')), reason: helper);
+    }
+  });
+}

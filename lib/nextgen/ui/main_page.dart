@@ -25,7 +25,11 @@ import '../data/nextgen_gateway.dart';
 import '../data/chat_controller.dart';
 import '../nextgen_preferences.dart';
 import '../theme/nextgen_theme.dart';
+import '../../core/screens/bots_screen.dart';
+import '../../core/screens/fleet_screen.dart';
+import '../../core/services/local_runtime_platform.dart';
 import 'capabilities_page.dart';
+import 'local_runtime_screen.dart';
 import 'brand.dart';
 import 'chat_view.dart';
 import 'insights_page.dart';
@@ -1129,6 +1133,57 @@ class _NgMainPageState extends State<_NgMainContent>
     }
   }
 
+  /// Agents/Bots, same construction as More (more_page BotsScreen row).
+  /// Navigation-only: opening the screen sends and executes nothing.
+  void _openAgents() {
+    final scope = NgScope.of(context);
+    _scaffold.currentState?.closeDrawer();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BotsScreen(
+          owner: scope.gateway.workspace,
+          route: scope.gateway.workspace.route(),
+          connection: scope.connection,
+        ),
+      ),
+    );
+  }
+
+  /// Gateway fleet / Discover, same construction as More (FleetScreen row).
+  void _openFleet() {
+    final scope = NgScope.of(context);
+    _scaffold.currentState?.closeDrawer();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FleetScreen(
+          serving: scope.gateway.workspace,
+          label: scope.connection.label,
+        ),
+      ),
+    );
+  }
+
+  /// Local Hermes, same construction as Settings (NgLocalRuntimeScreen
+  /// row). No-op where the on-device runtime is unsupported.
+  void _openLocal() {
+    final scope = NgScope.of(context);
+    final localCtrl = scope.localRuntime ?? LocalRuntimeController.instance;
+    if (!localCtrl.isSupported) return;
+    _scaffold.currentState?.closeDrawer();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NgLocalRuntimeScreen(
+          connManager: scope.connManager,
+          controller: localCtrl,
+          onConnected: (saved) async {
+            Navigator.of(context).popUntil((r) => r.isFirst);
+            await scope.useLocalConnection?.call(saved);
+          },
+        ),
+      ),
+    );
+  }
+
   /// Opens the shared app-wide command palette (same widget as Classic).
   void _openCommandPalette() {
     final scope = NgScope.of(context);
@@ -1194,6 +1249,26 @@ class _NgMainPageState extends State<_NgMainContent>
           keywords: const ['projects', 'files', 'memory', 'models'],
         ),
         PaletteAction(
+          id: 'nav-agents',
+          label: ngL.ng_more_bots,
+          icon: Icons.pets_outlined,
+          keywords: const ['agents', 'bots', 'agent'],
+        ),
+        PaletteAction(
+          id: 'nav-fleet',
+          label: ngL.ng_release_more_gateway_fleet,
+          icon: Icons.people_outline,
+          keywords: const ['fleet', 'discover', 'gateway', 'gateways'],
+        ),
+        if ((scope.localRuntime ?? LocalRuntimeController.instance)
+            .isSupported)
+          PaletteAction(
+            id: 'nav-local',
+            label: ngL.ng_local_title,
+            icon: Icons.phone_android_rounded,
+            keywords: const ['local', 'on-device', 'device', 'offline'],
+          ),
+        PaletteAction(
           id: 'settings',
           label: ngL.ng_settings,
           icon: Icons.settings,
@@ -1254,6 +1329,12 @@ class _NgMainPageState extends State<_NgMainContent>
             _go(NgDestination.archived);
           case 'nav-more':
             _go(NgDestination.more);
+          case 'nav-agents':
+            _openAgents();
+          case 'nav-fleet':
+            _openFleet();
+          case 'nav-local':
+            _openLocal();
           case 'settings':
             _go(NgDestination.settings);
         }
@@ -1327,6 +1408,13 @@ class _NgMainPageState extends State<_NgMainContent>
           _go(NgDestination.archived);
         } else if (path == '/more' || path == '/projects') {
           _go(NgDestination.more);
+        } else if (path == '/agents' || path == '/bots') {
+          _openAgents();
+        } else if (path == '/fleet' || path == '/discover') {
+          _openFleet();
+        } else if (path == '/local') {
+          // No-op on unsupported platforms (gate inside _openLocal).
+          _openLocal();
         } else if (path == '/chat' || path == '/chats') {
           if (link.prefill != null) {
             _scaffold.currentState?.closeDrawer();
