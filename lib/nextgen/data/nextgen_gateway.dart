@@ -79,6 +79,10 @@ abstract interface class NgTrackedChat {
   String get draftKey;
   bool get running;
   bool get hasOpenRequest;
+
+  /// Finished assistant prose asks the reader to respond (display-only
+  /// attention; never posts a notification by itself).
+  bool get asksUser;
   void dispose();
 }
 
@@ -242,11 +246,20 @@ class NextGenGateway extends ChangeNotifier {
   /// The stored session behind live session [runtimeId], when known.
   String? storedIdFor(String runtimeId) => _storedByRuntime[runtimeId];
 
-  /// Stored ids of chats blocked on an approval, question or secret.
+  /// Stored ids of chats blocked on an approval, question or secret, or
+  /// whose finished assistant prose asks the reader to respond.
   Set<String> get needsYou => {
     for (final r in openRequests.values)
       if (r.sessionId != null) _storedByRuntime[r.sessionId!] ?? r.sessionId!,
+    for (final chat in _trackedChats)
+      if (chat.asksUser && chat.storedId != null) chat.storedId!,
   };
+
+  /// A tracked chat's [NgTrackedChat.asksUser] may have flipped (turn end):
+  /// rebuild attention consumers. Display-only; posts no notification.
+  void noteNeedsYouChanged() {
+    if (!_disposed) notifyListeners();
+  }
 
   /// Requests a dropped socket took with it, by id → live session id. A
   /// dropped connection is no answer: the server may still wait on each, so

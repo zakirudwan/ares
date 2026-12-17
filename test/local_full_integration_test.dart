@@ -39,6 +39,8 @@ class _Chat implements NgTrackedChat {
   @override
   bool get hasOpenRequest => false;
   @override
+  bool get asksUser => false;
+  @override
   void dispose() {}
 }
 

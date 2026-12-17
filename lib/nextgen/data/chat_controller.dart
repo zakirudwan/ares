@@ -31,6 +31,8 @@ import '../../core/services/prepared_image_store.dart';
 import '../../core/services/slash_command_errors.dart';
 import '../../core/services/ws_client.dart';
 import '../../core/composer/composer_commands.dart';
+import '../../core/composer/user_question.dart';
+import 'silent_reply.dart';
 import '../../core/composer/failure_recovery.dart';
 import '../../core/history/canonical_rewind.dart'
     show
@@ -1056,10 +1058,38 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     if (_running == value) return;
     _running = value;
     gateway.noteChatActivityChanged();
+    gateway.noteNeedsYouChanged();
   }
 
   @override
   bool get hasOpenRequest => request != null;
+
+  /// Display-only attention (Ares v5.5 user_question wiring): the latest
+  /// assistant row finished, nothing is running, it is not a [SILENT]
+  /// reply, and its prose asks the reader to respond. Derived, never
+  /// stored; the English-only classifier does not detect Indonesian
+  /// questions, which is a stated limit, not patched over.
+  NgAssistantItem? _asksCacheItem;
+  int _asksCacheTextHash = 0;
+  bool _asksCacheValue = false;
+
+  @override
+  bool get asksUser {
+    if (running) return false;
+    final last = items.lastOrNull;
+    if (last is! NgAssistantItem || last.open) return false;
+    // Sidebar attention reads this per tile per build; cache the regex
+    // classification per (row identity, text hash) instead of rescanning.
+    final hash = last.text.hashCode;
+    if (identical(_asksCacheItem, last) && _asksCacheTextHash == hash) {
+      return _asksCacheValue;
+    }
+    _asksCacheItem = last;
+    _asksCacheTextHash = hash;
+    return _asksCacheValue =
+        !ngIsSilentText(last.text) && messageAsksTheUser(last.text);
+  }
+
   bool loadingHistory = false;
 
   /// Earlier rows remain on the gateway; [loadOlder] fetches the next page.
@@ -1662,6 +1692,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     items
       ..clear()
       ..addAll(freshItems);
+    // Catch-up sets running=false before rows land; attention must be
+    // re-read after the new tail is in place.
+    gateway.noteNeedsYouChanged();
   }
 
   /// Loads the page of rows before the oldest one shown, as Kyllene does
