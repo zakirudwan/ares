@@ -13,6 +13,34 @@ permissions:
   checks: write
 
 jobs:
+  # Anti-drift gate: generated localizations must match the committed ARB
+  # sources exactly. Runs in parallel with the test shards (not shard 0)
+  # so drift fails fast without serializing behind the shard matrix.
+  static-gates:
+    name: Static gates (l10n anti-drift)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: 'stable'
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Regenerate localizations
+        run: flutter gen-l10n
+
+      - name: Fail on generated l10n drift
+        run: |
+          git diff --exit-code -- lib/l10n
+          test -z "$(git status --porcelain -- lib/l10n)"
+
   quality:
     name: Analyze & Test (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
