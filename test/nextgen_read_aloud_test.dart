@@ -31,6 +31,7 @@ class _FakeSpeaker implements VoiceReplySpeaker {
   bool prepareResult = true;
   bool gated = false;
   Completer<HandsFreeSpeechOutcome>? gate;
+  Completer<void>? stopGate;
   HandsFreeSpeechOutcome outcome = HandsFreeSpeechOutcome.completed;
 
   @override
@@ -56,6 +57,8 @@ class _FakeSpeaker implements VoiceReplySpeaker {
   @override
   Future<void> stop() async {
     stops++;
+    final pending = stopGate;
+    if (pending != null) await pending.future;
     final c = gate;
     gate = null;
     if (c != null && !c.isCompleted) {
@@ -147,6 +150,30 @@ void main() {
       fake.gate!.complete(HandsFreeSpeechOutcome.completed);
       await second;
       expect(controller.readingKey, isNull);
+    });
+
+    test('public stop during a queued claim cancels that read', () async {
+      final fake = _FakeSpeaker()..gated = true;
+      final controller = NgReadAloud(speaker: fake);
+      addTearDown(controller.dispose);
+      var unavailable = 0;
+      controller.onUnavailable = () => unavailable++;
+
+      final first = controller.read('a', 'one');
+      await pumpEventQueue();
+      expect(controller.readingKey, 'a');
+      fake.stopGate = Completer<void>();
+      final second = controller.read('b', 'two');
+      await pumpEventQueue();
+      final stopping = controller.stop();
+      fake.stopGate!.complete();
+      fake.stopGate = null;
+      await stopping;
+      await second;
+      await first;
+      expect(controller.readingKey, isNull);
+      expect(fake.spoken, ['one']);
+      expect(unavailable, 0);
     });
 
     test('failed playback surfaces unavailable and clears state', () async {

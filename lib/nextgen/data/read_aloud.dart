@@ -103,6 +103,7 @@ class NgReadAloud extends ChangeNotifier {
   int _speakingGeneration = -1;
   String? _readingKey;
   Future<void>? _claiming;
+  int _stopEpoch = 0;
 
   /// The side channels cannot name utterances: a stop's cancel can arrive
   /// after the replacement already speaks. Swallow exactly one such late
@@ -192,12 +193,13 @@ class NgReadAloud extends ChangeNotifier {
                   }
                 },
                 onError: (Object e) {
-                  if ((e is _RaPlanError || e is BargeInPlanError) &&
-                      intent == _generation) {
-                    _readingKey = null;
-                    if (!_disposed) notifyListeners();
+                  // A monitor failure only kills the monitor. Playback is
+                  // still running, so the reading state must stay; clearing
+                  // it here showed Read aloud while audio kept playing and
+                  // un-paused wake voice over our own TTS.
+                  if (identical(_liveMonitor, listening)) {
+                    _setBargeInMonitor(null);
                   }
-                  if (e is BargeInPlanError) throw e;
                 },
               ),
         );
@@ -242,35 +244,39 @@ class NgReadAloud extends ChangeNotifier {
     }
   }
 
-  /// Stops playback and clears the reading state.
-  Future<void> stop() async {
+  /// Stops playback and clears the reading state. A public stop also
+  /// cancels a claim still in flight, so a queued read cannot start
+  /// after the user pressed Stop; the claim's own internal stop passes
+  /// [internal] and must not cancel itself.
+  Future<void> stop({bool internal = false}) async {
     final had = _readingKey;
     if (isParkedAutomotive) return;
+    if (!internal && _claiming != null) _stopEpoch++;
     // Plain fence first: clear state before any plan can throw.
     _generation++;
     _readingKey = null;
     if (had != null && !_disposed) notifyListeners();
-    final plan = _rustPr(
-      () => rust_pr.readAloudStopPlan(
-        parked: false,
-        hadKey: had != null,
-        disposed: _disposed,
-        hasSpeaker: _speaker != null,
-      ),
-    );
-    if (plan.length != 4 ||
-        plan[0] < 0 ||
-        plan[0] > 1 ||
-        plan[1] < 0 ||
-        plan[1] > 1 ||
-        plan[2] < 0 ||
-        plan[2] > 2 ||
-        plan[3] < 0 ||
-        plan[3] > 1) {
-      throw _RaPlanError('stop plan invalid');
-    }
-    if (plan[0] == 0) return;
     try {
+      final plan = _rustPr(
+        () => rust_pr.readAloudStopPlan(
+          parked: false,
+          hadKey: had != null,
+          disposed: _disposed,
+          hasSpeaker: _speaker != null,
+        ),
+      );
+      if (plan.length != 4 ||
+          plan[0] < 0 ||
+          plan[0] > 1 ||
+          plan[1] < 0 ||
+          plan[1] > 1 ||
+          plan[2] < 0 ||
+          plan[2] > 2 ||
+          plan[3] < 0 ||
+          plan[3] > 1) {
+        throw _RaPlanError('stop plan invalid');
+      }
+      if (plan[0] == 0) return;
       if (plan[2] == 1) {
         await _speaker!.stop();
       } else {
@@ -278,7 +284,11 @@ class NgReadAloud extends ChangeNotifier {
         await _tts.stop();
       }
     } catch (_) {
-      // A failed stop must not block the next read.
+      // A failed plan/stop must not leave audio running behind a cleared
+      // label: fall back to stopping the engine directly, best effort.
+      try {
+        await (_speaker?.stop() ?? _tts.stop());
+      } catch (_) {}
     }
   }
 
@@ -287,11 +297,13 @@ class NgReadAloud extends ChangeNotifier {
   /// started before claiming its own reply.
   Future<int?> _claim(String key) async {
     final previous = _claiming;
+    final epoch = _stopEpoch;
     final done = Completer<void>();
     _claiming = done.future;
     try {
       if (previous != null) await previous;
-      await stop();
+      await stop(internal: true);
+      if (epoch != _stopEpoch) return null;
       if ((_rustPr(() => rust_pr.readAloudClaimCode(disposed: _disposed))) ==
           0) {
         return null;
