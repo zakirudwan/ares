@@ -649,6 +649,33 @@ void main() {
     });
 
     test(
+      'committed restore seek pending at background applies before pause',
+      () async {
+        await open();
+        await session.setPlaybackAllowed(true);
+        final gate = platform.seekGate = Completer<void>();
+        // Scrub seek gated in flight; restore position committed behind it.
+        final leading = session.seekTo(const Duration(seconds: 2));
+        await _drainMicrotasks();
+        final restore = session.seekTo(const Duration(seconds: 7), flush: true);
+        await _drainMicrotasks();
+        // Backgrounding must not drop the committed restore position.
+        final backgrounded = session.setPlaybackAllowed(false);
+        await _drainMicrotasks();
+        expect(log, isNot(contains('seek:1:7000')));
+        gate.complete();
+        await Future.wait([leading, restore, backgrounded]);
+        expect((await restore).outcome, ThrottleOutcome.applied);
+        expect(
+          log.indexOf('seek:1:7000'),
+          lessThan(log.lastIndexOf('pause:1')),
+          reason: 'final position applies before the background pause',
+        );
+        expect(log.where((entry) => entry.startsWith('play:')), isEmpty);
+      },
+    );
+
+    test(
       'failed native disposal retains its source rather than deleting under a reader',
       () async {
         await open();
@@ -665,6 +692,92 @@ void main() {
           reason: 'The failed native release leaves its reader owned.',
         );
         expect(session.controller, isNull);
+      },
+    );
+  });
+
+  group('stageStream', () {
+    late Directory root;
+    late AttachmentVideoFileStore store;
+
+    setUp(() {
+      root = Directory(
+        Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
+      ).createTempSync('ares-stage-stream-');
+      File('${root.path}/unrelated').writeAsStringSync('keep');
+      store = AttachmentVideoFileStore(
+        temporaryDirectoryProvider: () async => root,
+      );
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test(
+      'chunks land exact, flush+close before handover, close deletes',
+      () async {
+        final staged = await store.stageStream(
+          Stream.fromIterable([
+            [1, 2],
+            [3],
+            [4, 5, 6],
+          ]),
+          'MP4',
+        );
+        expect(staged.file.path, endsWith('/attachment.mp4'));
+        expect(await staged.file.readAsBytes(), [1, 2, 3, 4, 5, 6]);
+        await staged.close();
+        expect(await staged.file.exists(), isFalse);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
+
+    test('extension validated before the source is listened to', () async {
+      var listened = false;
+      final source = Stream<List<int>>.fromFuture(
+        Future(() {
+          listened = true;
+          return [1];
+        }),
+      );
+      await expectLater(
+        store.stageStream(source, '../mp4'),
+        throwsFormatException,
+      );
+      await expectLater(
+        store.stageStream(source, 'm3u8'),
+        throwsFormatException,
+      );
+      expect(listened, isFalse);
+      expect(root.listSync().length, 1);
+    });
+
+    test('over-cap stream aborts and cleans only its own directory', () async {
+      final chunk = Uint8List(13 * 1024 * 1024);
+      await expectLater(
+        store.stageStream(Stream.fromIterable([chunk, chunk]), 'mp4'),
+        throwsFormatException,
+      );
+      expect(root.listSync().length, 1);
+      expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+    });
+
+    test(
+      'empty stream and source error clean up, original error kept',
+      () async {
+        await expectLater(
+          store.stageStream(const Stream.empty(), 'mp4'),
+          throwsFormatException,
+        );
+        final boom = StateError('source died');
+        await expectLater(
+          store.stageStream(
+            Stream<List<int>>.fromIterable([
+              [1],
+            ]).asyncExpand((_) => Stream<List<int>>.error(boom)),
+            'mp4',
+          ),
+          throwsA(same(boom)),
+        );
+        expect(root.listSync().length, 1);
       },
     );
   });

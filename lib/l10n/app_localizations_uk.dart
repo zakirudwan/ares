@@ -16,6 +16,10 @@ class AppLocalizationsUk extends AppLocalizations {
   String get attachment_audio_seek => 'Позиція аудіо';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Не вдалося перемотати це аудіо. Відтворення триває з попередньої позиції.';
+
+  @override
   String get workspace_workers => 'Активні субагенти';
 
   @override
@@ -448,6 +452,10 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Позиція відео';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Не вдалося перемотати це відео. Відтворення триває з попередньої позиції.';
 
   @override
   String get attachment_close => 'Закрити перегляд';

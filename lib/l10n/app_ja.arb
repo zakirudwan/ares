@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "この音声を再生できませんでした。形式やコーデックが非対応か、プレビューのサイズ制限を超えています。再試行するか、元のファイルを保存または共有してください。",
   "attachment_audio_seek": "音声の再生位置",
+  "attachment_audio_seek_failed": "この音声のシークに失敗しました。前の位置から再生を続けます。",
   "@@locale": "ja",
   "workspace_workers": "実行中のサブエージェント",
   "workers_unattached": "件数のみ表示しています。指示を送るには、接続中の親チャットで「実行中のサブエージェント」を選んでください。",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "ミュート",
   "attachment_video_unmute": "ミュート解除",
   "attachment_video_seek": "動画の再生位置",
+  "attachment_video_seek_failed": "この動画のシークに失敗しました。前の位置から再生を続けます。",
   "attachment_close": "プレビューを閉じる",
   "attachment_retry": "再試行",
   "saved_history_heading": "保存済みの履歴",

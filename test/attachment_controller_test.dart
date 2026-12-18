@@ -500,4 +500,113 @@ void main() {
     await share;
     expect(controller.feedback, isNull);
   });
+
+  test(
+    'retained bytes are byte-budgeted across controllers, pins hold',
+    () async {
+      // Same authority factory for all three: one retention scope.
+      RemoteFilesDataSource factory() => _SizedFiles();
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final a = make('/a.bin');
+      final b = make('/b.bin');
+      final c = make('/c.bin');
+      addTearDown(() {
+        a.dispose();
+        b.dispose();
+        c.dispose();
+      });
+      // 25 MiB each: a+b fit in 64 MiB, c evicts a (LRU).
+      await a.ensureBytes();
+      await b.ensureBytes();
+      expect(a.bytes, isNotNull);
+      expect(b.bytes, isNotNull);
+      await c.ensureBytes();
+      await pumpEventQueue();
+      expect(a.bytes, isNull, reason: 'evicted by byte budget');
+      expect(b.bytes, isNotNull);
+      expect(c.bytes, isNotNull);
+      // Re-download a while pinned: b is evicted instead, a survives the
+      // next arrival too.
+      a.pinBytes();
+      await a.ensureBytes();
+      await pumpEventQueue();
+      expect(a.bytes, isNotNull);
+      expect(b.bytes, isNull);
+      final d = make('/d.bin');
+      addTearDown(d.dispose);
+      await d.ensureBytes();
+      await pumpEventQueue();
+      expect(a.bytes, isNotNull, reason: 'pinned');
+      expect(c.bytes, isNull, reason: 'oldest unpinned evicted');
+      a.unpinBytes();
+    },
+  );
+
+  test(
+    'same factory+path: pinned dialog survives fetch and dispose of peer',
+    () async {
+      RemoteFilesDataSource factory() => _SizedFiles();
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final dialog = make('/same.bin');
+      addTearDown(dialog.dispose);
+      await dialog.ensureBytes();
+      final dialogBytes = dialog.bytes;
+      expect(dialogBytes, isNotNull);
+      dialog.pinBytes(); // live preview dialog
+
+      // A second controller for the same factory+path fetches: it must
+      // not evict or replace the pinned predecessor.
+      final peer = make('/same.bin');
+      await peer.ensureBytes();
+      await pumpEventQueue();
+      expect(identical(dialog.bytes, dialogBytes), isTrue);
+      expect(peer.bytes, isNotNull, reason: 'peer keeps its own bytes');
+
+      // Disposing the peer must not drop the dialog pin: pressure from
+      // two more 25 MiB arrivals evicts unpinned entries, not dialog.
+      peer.dispose();
+      final c = make('/c.bin');
+      final d = make('/d.bin');
+      addTearDown(c.dispose);
+      addTearDown(d.dispose);
+      await c.ensureBytes();
+      await d.ensureBytes();
+      await pumpEventQueue();
+      expect(
+        identical(dialog.bytes, dialogBytes),
+        isTrue,
+        reason: 'pin survived peer fetch+dispose (no ping-pong)',
+      );
+
+      // Once the dialog unpins, normal LRU pressure can evict it.
+      dialog.unpinBytes();
+      final e = make('/e.bin');
+      addTearDown(e.dispose);
+      await e.ensureBytes();
+      await pumpEventQueue();
+      expect(dialog.bytes, isNull, reason: 'unpinned LRU eviction resumes');
+    },
+  );
+}
+
+class _SizedFiles implements RemoteFilesDataSource {
+  @override
+  Future<RemoteFileDownload> download(String path) async => RemoteFileDownload(
+    filename: path.split('/').last,
+    bytes: Uint8List(maxAttachmentDownloadBytes),
+  );
+
+  @override
+  Future<RemoteDirectory> defaultDirectory() => throw UnimplementedError();
+  @override
+  Future<List<RemoteFileEntry>> listDirectory(String path) =>
+      throw UnimplementedError();
+  @override
+  Future<RemoteTextPreview> readText(String path) => throw UnimplementedError();
 }

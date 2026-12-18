@@ -741,24 +741,51 @@ class _PlayButton extends StatelessWidget {
   const _PlayButton({required this.radio});
   final AresRadio radio;
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: radio.active
+  Widget build(BuildContext context) {
+    final label = radio.active
         ? context.sharedL10n.appearance_pause_radio
-        : context.sharedL10n.appearance_play_radio,
-    onPressed: radio.active ? radio.pause : radio.play,
-    icon: Icon(radio.active ? Icons.pause : Icons.play_arrow),
-  );
+        : context.sharedL10n.appearance_play_radio;
+    final action = radio.active ? radio.pause : radio.play;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: true,
+      label: label,
+      onTap: action,
+      child: ExcludeSemantics(
+        child: IconButton(
+          tooltip: label,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: action,
+          icon: Icon(radio.active ? Icons.pause : Icons.play_arrow),
+        ),
+      ),
+    );
+  }
 }
 
 class _NextButton extends StatelessWidget {
   const _NextButton({required this.radio});
   final AresRadio radio;
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: context.sharedL10n.appearance_next_station,
-    onPressed: radio.next,
-    icon: const Icon(Icons.skip_next),
-  );
+  Widget build(BuildContext context) {
+    final label = context.sharedL10n.appearance_next_station;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: true,
+      label: label,
+      onTap: radio.next,
+      child: ExcludeSemantics(
+        child: IconButton(
+          tooltip: label,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: radio.next,
+          icon: const Icon(Icons.skip_next),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showAresRadioSheet(BuildContext context, AresRadio radio) async {
@@ -899,10 +926,35 @@ class _RadioSheetState extends State<_RadioSheet> {
                       ),
                       Expanded(
                         child: Semantics(
+                          container: true,
+                          slider: true,
+                          enabled: true,
                           label: context.sharedL10n.appearance_volume,
-                          child: Slider(
-                            value: radio.volume,
-                            onChanged: radio.setVolume,
+                          value: '${(radio.volume * 100).round()}%',
+                          increasedValue: radio.volume < 1
+                              ? '${(((radio.volume + 0.1).clamp(0.0, 1.0)) * 100).round()}%'
+                              : null,
+                          decreasedValue: radio.volume > 0
+                              ? '${(((radio.volume - 0.1).clamp(0.0, 1.0)) * 100).round()}%'
+                              : null,
+                          onIncrease: radio.volume < 1
+                              ? () => radio.setVolume(
+                                  (radio.volume + 0.1).clamp(0.0, 1.0),
+                                )
+                              : null,
+                          onDecrease: radio.volume > 0
+                              ? () => radio.setVolume(
+                                  (radio.volume - 0.1).clamp(0.0, 1.0),
+                                )
+                              : null,
+                          child: ExcludeSemantics(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Slider(
+                                value: radio.volume,
+                                onChanged: radio.setVolume,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -924,23 +976,43 @@ class _RadioSheetState extends State<_RadioSheet> {
                   for (final station in results)
                     ListTile(
                       selected: radio.station == station,
+                      minTileHeight: 48,
                       title: Text(station.label),
                       subtitle: Text(station.provider),
                       onTap: () => radio.select(station),
-                      trailing: IconButton(
-                        icon: Icon(
-                          radio.isPinned(station)
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
-                        ),
-                        tooltip: radio.isPinned(station)
+                      trailing: Semantics(
+                        container: true,
+                        button: true,
+                        enabled: true,
+                        label: radio.isPinned(station)
                             ? context.sharedL10n.appearance_unpin_station(
                                 station.label,
                               )
                             : context.sharedL10n.appearance_pin_station(
                                 station.label,
                               ),
-                        onPressed: () => radio.togglePin(station),
+                        onTap: () => radio.togglePin(station),
+                        child: ExcludeSemantics(
+                          child: IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            icon: Icon(
+                              radio.isPinned(station)
+                                  ? Icons.push_pin
+                                  : Icons.push_pin_outlined,
+                            ),
+                            tooltip: radio.isPinned(station)
+                                ? context.sharedL10n.appearance_unpin_station(
+                                    station.label,
+                                  )
+                                : context.sharedL10n.appearance_pin_station(
+                                    station.label,
+                                  ),
+                            onPressed: () => radio.togglePin(station),
+                          ),
+                        ),
                       ),
                     ),
                   Text(

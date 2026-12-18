@@ -237,7 +237,12 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(fixture.players, isEmpty);
+      // Stream staging owns a file even when the local read was held;
+      // close joins opening and deletes it in both branches.
       expect(file.closes, staging ? 1 : 0);
+      if (!staging) {
+        expect(fixture.store.files.single.closes, 1);
+      }
     }
   });
 
@@ -567,4 +572,103 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'scrub end retains fraction until committed seek applies before pause',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      final fixture = AudioFixture();
+      await tester.pumpWidget(
+        _app(
+          fixture,
+          const AttachmentAudioPreview(
+            sourceIdentity: 'scrub',
+            extension: 'wav',
+            localPath: '/private/cache/clip.wav',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_play));
+      await tester.pumpAndSettle();
+      final player = fixture.players.single;
+      player.calls.clear();
+      final gate = player.seekGate = Completer<void>();
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+      slider().onChangeStart!(0.2);
+      slider().onChanged!(0.2);
+      await tester.pump();
+      slider().onChanged!(0.8);
+      slider().onChangeEnd!(0.8);
+      await tester.pump();
+      // Thumb, label and semantics stay at the scrub target while the
+      // committed flush is gated behind the in-flight seek: no flicker
+      // back to the old position.
+      expect(slider().value, 0.8);
+      expect(find.text('0:08 / 0:10'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Audio position · 0:08 / 0:10'),
+        findsOneWidget,
+      );
+      // Pause joins the committed flush: native pause must wait.
+      await tester.tap(find.byKey(_play));
+      await tester.pump();
+      expect(player.calls, ['seek:2000']);
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(player.calls, ['seek:2000', 'seek:8000', 'pause']);
+      expect(find.text('0:08 / 0:10'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('seek banner: failed sets, superseded keeps, applied clears', (
+    tester,
+  ) async {
+    final fixture = AudioFixture();
+    await tester.pumpWidget(
+      _app(
+        fixture,
+        const AttachmentAudioPreview(
+          sourceIdentity: 'banner',
+          extension: 'wav',
+          localPath: '/private/cache/clip.wav',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_play));
+    await tester.pumpAndSettle();
+    final player = fixture.players.single;
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+    const banner = Key('attachment-audio-seek-error');
+    player.seekError = StateError('native seek failed');
+    slider().onChangeStart!(0.5);
+    slider().onChangeEnd!(0.5);
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsOneWidget);
+    expect(find.textContaining('Could not seek in this audio'), findsOneWidget);
+    // Session survives at the old position.
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    // A superseded seek must not clear the banner.
+    player.seekError = null;
+    await tester.pump(const Duration(milliseconds: 150));
+    final gate = player.seekGate = Completer<void>();
+    slider().onChanged!(0.3);
+    await tester.pump();
+    slider().onChanged!(0.4);
+    await tester.tap(find.byKey(_play)); // pause drops uncommitted 0.4
+    await tester.pump();
+    expect(find.byKey(banner), findsOneWidget);
+    // The gated leading seek applying clears it.
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
 }

@@ -198,6 +198,19 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   Duration _position = Duration.zero;
   Duration? _duration;
 
+  /// Local scrub fraction: thumb, label and semantics value follow the
+  /// finger immediately; the native seek itself is throttled
+  /// latest-wins in the session. Retained after scrub end / semantics
+  /// step until the committed seek applies (or fails, or the native
+  /// position catches up) so the thumb never flickers back to the old
+  /// position while the flush is in flight. Null when idle.
+  double? _scrubFraction;
+  bool _scrubbing = false;
+  int _scrubEpoch = 0;
+
+  /// A native seek failed; the session stays alive at its old position.
+  bool _seekFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -326,7 +339,6 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     final session = _session = create?.call() ?? AttachmentAudioSession();
     final generation = _generation;
     final path = widget.localPath;
-    final loader = widget.loadBytes ?? () => session.fileStore.readLocal(path!);
     final extension = widget.extension;
     setState(() {
       _loading = true;
@@ -343,9 +355,16 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
       )) {
         return;
       }
-      final ready = await session
-          .open(loader, extension)
-          .timeout(const Duration(seconds: 20));
+      // Local drafts stream file -> staging disk; remote callers keep
+      // the bounded-bytes path. Neither materializes a second copy.
+      final ready =
+          await (path != null
+                  ? session.openStream(
+                      () => session.fileStore.openLocal(path),
+                      extension,
+                    )
+                  : session.open(widget.loadBytes!, extension))
+              .timeout(const Duration(seconds: 20));
       if (!_aapBool(
         () => rust_aap.aapOpenProceed(
           current: _current(session, generation),
@@ -391,10 +410,24 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
           (value) => changed(() => _duration = value),
           onError: streamError,
         ),
-        player.onPositionChanged.listen(
-          (value) => changed(() => _position = value),
-          onError: streamError,
-        ),
+        player.onPositionChanged.listen((value) {
+          changed(() {
+            _position = value;
+            // Native position caught up with the retained scrub target:
+            // the thumb can follow the player again.
+            final fraction = _scrubFraction;
+            final duration = _duration;
+            if (!_scrubbing &&
+                fraction != null &&
+                duration != null &&
+                duration.inMilliseconds > 0) {
+              final target = fraction * duration.inMilliseconds;
+              if ((value.inMilliseconds - target).abs() <= 250) {
+                _scrubFraction = null;
+              }
+            }
+          });
+        }, onError: streamError),
         player.eventStream.listen((_) {}, onError: streamError),
       ]);
       final duration = await player.getDuration().timeout(
@@ -464,6 +497,15 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   }
 
   void _retire() {
+    // Scrub/session change cancels any uncommitted scrub: the pending
+    // seek is dropped, never committed against a stale session. A
+    // committed seek belongs to the retiring session and reports
+    // disposed on close; it is never carried into the replacement.
+    _scrubFraction = null;
+    _scrubbing = false;
+    _scrubEpoch++;
+    _seekFailed = false;
+    _session?.cancelPendingSeek();
     _generation++;
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
@@ -528,19 +570,95 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
 
   /// Jalur seek tunggal slider visual + semantics increase/decrease.
   /// Hanya dipanggil saat seekEnabled (session + durasi positif ada);
-  /// fence polos menjaga panggilan basi tidak melempar.
-  void _seekFraction(double value) {
+  /// fence polos menjaga panggilan basi tidak melempar. Seek native
+  /// gagal TIDAK membunuh session: posisi lama bertahan dan kegagalan
+  /// ditampilkan sebagai live region; plan error ditangani di sini
+  /// (fail session) supaya tidak jadi unhandled async error.
+  void _seekFraction(double value, {bool flush = false}) {
     final session = _session;
     final duration = _duration;
     if (session == null || duration == null) return;
-    unawaited(
-      _command(
-        session,
-        () => session.seek(
-          Duration(milliseconds: (value * duration.inMilliseconds).round()),
-        ),
-      ),
-    );
+    if (!value.isFinite || duration.inMilliseconds <= 0) return;
+    final fraction = value.clamp(0.0, 1.0);
+    final generation = _generation;
+    // A committed (flush) seek owns the retained scrub fraction until
+    // it settles; a newer scrub/semantics step bumps the epoch and
+    // takes ownership, so a superseded result never clears its thumb.
+    final epoch = flush ? ++_scrubEpoch : _scrubEpoch;
+    unawaited(() async {
+      try {
+        final result = await session.seek(
+          Duration(milliseconds: (fraction * duration.inMilliseconds).round()),
+          flush: flush,
+        );
+        if (!_currentPlain(session, generation)) return;
+        // Banner: only an applied seek clears it, only a failed seek
+        // sets it. Superseded/disposed results say nothing about the
+        // position the user finally settled on.
+        final seekFailed = switch (result.outcome) {
+          ThrottleOutcome.applied => false,
+          ThrottleOutcome.failed => true,
+          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
+        };
+        final releaseScrub =
+            flush &&
+            epoch == _scrubEpoch &&
+            !_scrubbing &&
+            result.outcome != ThrottleOutcome.superseded;
+        if (seekFailed != _seekFailed || releaseScrub) {
+          setState(() {
+            _seekFailed = seekFailed;
+            if (releaseScrub) _scrubFraction = null;
+          });
+        }
+      } on _AapPlanError {
+        if (_currentPlain(session, generation)) _fail(session);
+      } on AttachmentAudioPlanError {
+        if (_currentPlain(session, generation)) _fail(session);
+      } catch (_) {
+        if (_currentPlain(session, generation)) _fail(session);
+      }
+    }());
+  }
+
+  void _scrubStart(double value) {
+    if (!value.isFinite) return;
+    _scrubbing = true;
+    _scrubEpoch++;
+    setState(() => _scrubFraction = value.clamp(0.0, 1.0));
+  }
+
+  void _scrubChanged(double value) {
+    if (!value.isFinite) return;
+    final fraction = value.clamp(0.0, 1.0);
+    setState(() => _scrubFraction = fraction);
+    _seekFraction(fraction);
+  }
+
+  void _scrubEnd(double value) {
+    _scrubbing = false;
+    if (!value.isFinite) {
+      setState(() => _scrubFraction = null);
+      return;
+    }
+    final fraction = value.clamp(0.0, 1.0);
+    // Retain the fraction until the committed flush settles: clearing
+    // it here would flicker the thumb back to the old position while
+    // an in-flight seek is still gated.
+    setState(() => _scrubFraction = fraction);
+    // Final value is a committed barrier: applied before any later
+    // pause/play/background command.
+    _seekFraction(fraction, flush: true);
+  }
+
+  /// Semantics increase/decrease: same retained-fraction + committed
+  /// flush path as scrub end, so the thumb moves immediately and
+  /// stays until the seek applies.
+  void _stepFraction(double value) {
+    if (!value.isFinite) return;
+    final fraction = value.clamp(0.0, 1.0);
+    setState(() => _scrubFraction = fraction);
+    _seekFraction(fraction, flush: true);
   }
 
   @override
@@ -566,7 +684,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         hasSession: _session != null,
       ),
     );
-    final seekFraction =
+    final positionFraction =
         _aapBool(
           () => rust_aap.aapSeekValueActive(
             hasDuration: duration != null,
@@ -575,6 +693,17 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         )
         ? (_position.inMilliseconds / duration!.inMilliseconds).clamp(0.0, 1.0)
         : 0.0;
+    // Thumb + label + semantics value follow the local scrub while
+    // dragging; otherwise they follow the native position.
+    final seekFraction = seekEnabled && _scrubFraction != null
+        ? _scrubFraction!
+        : positionFraction;
+    final displayPosition = seekEnabled && _scrubFraction != null
+        ? Duration(
+            milliseconds: (_scrubFraction! * (duration?.inMilliseconds ?? 0))
+                .round(),
+          )
+        : _position;
     // Value semantics posisi/durasi + persen; langkah increase/decrease
     // 10% durasi lewat jalur seek yang sama persis dengan slider visual.
     String seekValueAt(double fraction) {
@@ -607,6 +736,21 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
               ),
             ),
           ),
+        if (_seekFailed && !_failed)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              label: l10n.attachment_audio_seek_failed,
+              child: ExcludeSemantics(
+                child: Text(
+                  l10n.attachment_audio_seek_failed,
+                  key: const Key('attachment-audio-seek-error'),
+                ),
+              ),
+            ),
+          ),
         Row(
           children: [
             if (_aapBool(() => rust_aap.aapLoadingBranch(loading: _loading)))
@@ -630,6 +774,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 child: ExcludeSemantics(
                   child: IconButton(
                     key: const Key('attachment-audio-play-pause'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
                     tooltip: playLabel,
                     onPressed: playEnabled ? () => unawaited(_toggle()) : null,
                     icon: Icon(switch (_aapInt(
@@ -664,16 +812,21 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                     ? seekValueAt((seekFraction - 0.1).clamp(0.0, 1.0))
                     : null,
                 onIncrease: seekEnabled && seekFraction < 1
-                    ? () => _seekFraction((seekFraction + 0.1).clamp(0.0, 1.0))
+                    ? () => _stepFraction(seekFraction + 0.1)
                     : null,
                 onDecrease: seekEnabled && seekFraction > 0
-                    ? () => _seekFraction((seekFraction - 0.1).clamp(0.0, 1.0))
+                    ? () => _stepFraction(seekFraction - 0.1)
                     : null,
                 child: ExcludeSemantics(
-                  child: Slider(
-                    key: const Key('attachment-audio-seek'),
-                    value: seekFraction,
-                    onChanged: seekEnabled ? _seekFraction : null,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Slider(
+                      key: const Key('attachment-audio-seek'),
+                      value: seekFraction,
+                      onChangeStart: seekEnabled ? _scrubStart : null,
+                      onChanged: seekEnabled ? _scrubChanged : null,
+                      onChangeEnd: seekEnabled ? _scrubEnd : null,
+                    ),
                   ),
                 ),
               ),
@@ -689,10 +842,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             container: true,
             label:
                 '${l10n.attachment_audio_seek} · '
-                '${_time(_position)} / ${_time(duration!)}',
+                '${_time(displayPosition)} / ${_time(duration!)}',
             child: ExcludeSemantics(
               child: Text(
-                '${_time(_position)} / ${_time(duration)}',
+                '${_time(displayPosition)} / ${_time(duration)}',
                 key: const Key('attachment-audio-position'),
               ),
             ),

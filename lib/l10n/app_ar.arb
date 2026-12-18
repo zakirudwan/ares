@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "تعذر تشغيل هذا الصوت. قد يكون التنسيق أو الترميز غير مدعوم، أو تم تجاوز حد حجم المعاينة. أعد المحاولة أو احفظ الملف الأصلي أو شاركه.",
   "attachment_audio_seek": "موضع الصوت",
+  "attachment_audio_seek_failed": "تعذّر التقديم في هذا الصوت. يستمر التشغيل من الموضع السابق.",
   "@@locale": "ar",
   "workspace_workers": "العمّال النشطون",
   "workers_unattached": "أعداد فقط. لتوجيه عامل، اختر «العمّال النشطون» في المحادثة الأم المرتبط بها.",
@@ -197,6 +198,7 @@
   "attachment_video_mute": "كتم الصوت",
   "attachment_video_unmute": "إلغاء كتم الصوت",
   "attachment_video_seek": "موضع التشغيل في الفيديو",
+  "attachment_video_seek_failed": "تعذّر التقديم في هذا الفيديو. يستمر التشغيل من الموضع السابق.",
   "attachment_close": "إغلاق المعاينة",
   "attachment_retry": "إعادة المحاولة",
   "saved_history_heading": "السجل المحفوظ",

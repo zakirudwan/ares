@@ -434,88 +434,137 @@ class VoiceLiveInlineControls extends StatelessWidget {
           children: [
             Flexible(
               child: Semantics(
+                container: true,
                 liveRegion: true,
                 label: label,
-                child: Container(
-                  key: const ValueKey('voice-live-state'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.secondaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        switch (_vlcCode(
-                          () => rust_vlc.vlcStateIconCode(
-                            muted: muted,
-                            isListening:
-                                engine.state == VoiceLiveState.listening,
-                            isThinking: engine.state == VoiceLiveState.thinking,
-                            isSpeaking: engine.state == VoiceLiveState.speaking,
-                          ),
-                          3,
-                        )) {
-                          0 => Icons.volume_up,
-                          1 => Icons.hourglass_top,
-                          2 => Icons.mic_off,
-                          _ => Icons.graphic_eq,
-                        },
-                        size: 15,
-                        color: scheme.onSecondaryContainer,
-                      ),
-                      if (_vlcCode(
-                            () =>
-                                rust_vlc.vlcCompactLabelCode(compact: compact),
-                            1,
-                          ) ==
-                          1) ...[
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(color: scheme.onSecondaryContainer),
-                          ),
+                child: ExcludeSemantics(
+                  child: Container(
+                    key: const ValueKey('voice-live-state'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: scheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          switch (_vlcCode(
+                            () => rust_vlc.vlcStateIconCode(
+                              muted: muted,
+                              isListening:
+                                  engine.state == VoiceLiveState.listening,
+                              isThinking:
+                                  engine.state == VoiceLiveState.thinking,
+                              isSpeaking:
+                                  engine.state == VoiceLiveState.speaking,
+                            ),
+                            3,
+                          )) {
+                            0 => Icons.volume_up,
+                            1 => Icons.hourglass_top,
+                            2 => Icons.mic_off,
+                            _ => Icons.graphic_eq,
+                          },
+                          size: 15,
+                          color: scheme.onSecondaryContainer,
                         ),
+                        if (_vlcCode(
+                              () => rust_vlc.vlcCompactLabelCode(
+                                compact: compact,
+                              ),
+                              1,
+                            ) ==
+                            1) ...[
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: scheme.onSecondaryContainer,
+                                  ),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-            IconButton(
-              key: const ValueKey('voice-live-mute'),
-              tooltip: muteCode == 1
+            Semantics(
+              container: true,
+              button: true,
+              enabled: true,
+              label: muteCode == 1
                   ? l10n.voice_live_unmute
                   : l10n.voice_live_mute,
-              icon: Icon(
-                muteCode == 1 ? Icons.mic_off : Icons.mic,
-                color: muteCode == 1 ? scheme.error : scheme.primary,
+              onTap: onToggleMute,
+              child: ExcludeSemantics(
+                child: IconButton(
+                  key: const ValueKey('voice-live-mute'),
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  tooltip: muteCode == 1
+                      ? l10n.voice_live_unmute
+                      : l10n.voice_live_mute,
+                  icon: Icon(
+                    muteCode == 1 ? Icons.mic_off : Icons.mic,
+                    color: muteCode == 1 ? scheme.error : scheme.primary,
+                  ),
+                  onPressed: onToggleMute,
+                ),
               ),
-              onPressed: onToggleMute,
             ),
-            IconButton(
-              key: const ValueKey('voice-live-interrupt'),
-              tooltip: l10n.voice_live_interrupt,
-              icon: const Icon(Icons.stop_circle_outlined),
-              onPressed: onInterrupt,
-            ),
-            IconButton.filled(
-              key: const ValueKey('voice-live-stop'),
-              tooltip: l10n.voice_live_stop,
-              style: IconButton.styleFrom(
-                backgroundColor: scheme.primary,
-                foregroundColor: scheme.onPrimary,
+            Semantics(
+              container: true,
+              button: true,
+              enabled: true,
+              label: l10n.voice_live_interrupt,
+              onTap: onInterrupt,
+              child: ExcludeSemantics(
+                child: IconButton(
+                  key: const ValueKey('voice-live-interrupt'),
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  tooltip: l10n.voice_live_interrupt,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  onPressed: onInterrupt,
+                ),
               ),
-              icon: const Icon(Icons.call_end, size: 18),
-              onPressed: onStop,
+            ),
+            Semantics(
+              container: true,
+              button: true,
+              enabled: true,
+              label: l10n.voice_live_stop,
+              onTap: onStop,
+              child: ExcludeSemantics(
+                child: IconButton.filled(
+                  key: const ValueKey('voice-live-stop'),
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  tooltip: l10n.voice_live_stop,
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.primary,
+                    foregroundColor: scheme.onPrimary,
+                  ),
+                  icon: const Icon(Icons.call_end, size: 18),
+                  onPressed: onStop,
+                ),
+              ),
             ),
           ],
         );

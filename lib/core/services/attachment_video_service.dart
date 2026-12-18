@@ -9,6 +9,10 @@ import 'package:video_player/video_player.dart';
 
 import '../parked_automotive.dart';
 import '../utils/attachment_types.dart';
+import '../utils/latest_wins_throttle.dart';
+
+export '../utils/latest_wins_throttle.dart'
+    show ThrottleDisposedException, ThrottleOutcome, ThrottleResult;
 import 'attachment_video_file_ownership.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
@@ -74,6 +78,62 @@ class AttachmentVideoFileStore {
       rethrow;
     }
   }
+
+  /// Stream variant of [stage]: same owner directory, naming and
+  /// [maxAttachmentDownloadBytes] cap, but the bytes never sit in memory
+  /// whole. The extension is validated before the source is listened to.
+  /// Chunks are counted as they pass; exceeding the cap (or an empty
+  /// stream) aborts, deletes only this staging directory, and rethrows
+  /// the original error. The sink is flushed and closed before the file
+  /// is handed to a native player.
+  Future<AttachmentVideoFile> stageStream(
+    Stream<List<int>> source,
+    String extension,
+  ) async {
+    if (!acceptsExtension(extension)) {
+      throw const FormatException('Unsupported video container');
+    }
+    final root = await temporaryDirectoryProvider();
+    await AttachmentVideoDirectoryOwner.sweep(root);
+    final owner = await AttachmentVideoDirectoryOwner.create(root);
+    final owned = _OwnedAttachmentVideoFile(
+      owner,
+      File('${owner.directory.path}/attachment.${extension.toLowerCase()}'),
+    );
+    final sink = owned.file.openWrite();
+    var total = 0;
+    try {
+      // addStream applies sink backpressure to the source; the counting
+      // map aborts the subscription the moment the cap is exceeded.
+      await sink.addStream(
+        source.map((chunk) {
+          total += chunk.length;
+          if (total > maxAttachmentDownloadBytes) {
+            throw const FormatException('Video exceeds preview bounds');
+          }
+          return chunk;
+        }),
+      );
+      if (total == 0) {
+        throw const FormatException('Video exceeds preview bounds');
+      }
+      await sink.flush();
+      await sink.close();
+      return owned;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {
+        // Preserve the staging error.
+      }
+      try {
+        await owned.close();
+      } catch (_) {
+        // Preserve the staging error; never widen cleanup to the cache root.
+      }
+      rethrow;
+    }
+  }
 }
 
 class _OwnedAttachmentVideoFile implements AttachmentVideoFile {
@@ -110,6 +170,27 @@ class AttachmentVideoSession {
   var _playbackAllowed = false;
   var _playbackEpoch = 0;
 
+  /// Seek coalescing, same contract as the audio session: native seek
+  /// runs directly from the throttle executor (never through
+  /// [_commands]); pause/play/background drop only an *uncommitted*
+  /// pending seek as stale and join a committed flush (scrub end /
+  /// semantics step / restore) before their native command, so the
+  /// final position always applies first; close disposes the throttle
+  /// before the controller. A failed native seek reports
+  /// [ThrottleOutcome.failed] and does not kill the session; an
+  /// executor that finds the session closed reports disposed, never a
+  /// fake applied.
+  late final LatestWinsThrottle<Duration> _seekThrottle =
+      LatestWinsThrottle<Duration>(
+        execute: (position) async {
+          final controller = _controller;
+          if (_closed || controller == null) {
+            throw const ThrottleDisposedException();
+          }
+          await controller.seekTo(position);
+        },
+      );
+
   VideoPlayerController? get controller => _closed ? null : _controller;
 
   Future<bool> open(Uint8List bytes, String extension) {
@@ -122,13 +203,34 @@ class AttachmentVideoSession {
     if (_closed) {
       return Future<bool>.error(StateError('Video preview is closed'));
     }
-    return _opening ??= _prepare(bytes, extension);
+    return _opening ??= _prepare(() => fileStore.stage(bytes, extension));
   }
 
-  Future<bool> _prepare(Uint8List bytes, String extension) async {
+  /// Stream variant of [open]: staging writes straight to disk under the
+  /// same cap, so a gateway/local source never materializes whole in
+  /// memory. [source] is only invoked once opening actually starts.
+  Future<bool> openStream(
+    Stream<List<int>> Function() source,
+    String extension,
+  ) {
+    if (isParkedAutomotive) {
+      return Future.error(UnsupportedError('Video playback disabled'));
+    }
+    if (!attachmentVideoPreviewSupported()) {
+      return Future<bool>.error(UnsupportedError('Video playback unsupported'));
+    }
+    if (_closed) {
+      return Future<bool>.error(StateError('Video preview is closed'));
+    }
+    return _opening ??= _prepare(
+      () => fileStore.stageStream(source(), extension),
+    );
+  }
+
+  Future<bool> _prepare(Future<AttachmentVideoFile> Function() stageIt) async {
     var failed = false;
     try {
-      _file = await fileStore.stage(bytes, extension);
+      _file = await stageIt();
       if (_closed) return false;
       final controller = _controller = VideoPlayerController.file(
         _file!.file,
@@ -181,8 +283,10 @@ class AttachmentVideoSession {
     // A tap accepted while hidden must not become playable merely because a
     // queued command starts after a later foreground transition.
     if (_closed || !_ready || !_playbackAllowed) return Future<void>.value();
+    _seekThrottle.cancelPending();
     final epoch = _playbackEpoch;
     return _enqueue(() async {
+      await _seekThrottle.joinCommitted();
       final controller = _controller!;
       if (!_canPlay(epoch) || controller.value.duration <= Duration.zero) {
         return;
@@ -208,10 +312,38 @@ class AttachmentVideoSession {
   bool _canPlay(int epoch) =>
       !_closed && _playbackAllowed && epoch == _playbackEpoch;
 
-  Future<void> pause() => _enqueue(() => _controller!.pause());
+  Future<void> pause() {
+    _seekThrottle.cancelPending();
+    return _enqueue(() async {
+      await _seekThrottle.joinCommitted();
+      await _controller!.pause();
+    });
+  }
 
-  Future<void> seekTo(Duration position) =>
-      _enqueue(() => _controller!.seekTo(position));
+  /// Throttled latest-wins seek, clamped to [0, duration] when the
+  /// duration is known. Never throws for a native seek failure: the
+  /// outcome reports it and the session survives. [flush] makes this a
+  /// barrier (restore position, scrub end, semantics step).
+  Future<ThrottleResult> seekTo(Duration position, {bool flush = false}) async {
+    if (_closed || !_ready || _controller == null) {
+      return const ThrottleResult(ThrottleOutcome.disposed);
+    }
+    final duration = _controller!.value.duration;
+    var clamped = position < Duration.zero ? Duration.zero : position;
+    if (duration > Duration.zero && clamped > duration) clamped = duration;
+    // A flush seek is committed at submit time: no later pause/play/
+    // background intent may drop it before it applies.
+    final result = _seekThrottle.submit(clamped, committed: flush);
+    if (flush) await _seekThrottle.flush();
+    return result;
+  }
+
+  /// Barrier for an already-submitted seek (scrub end).
+  Future<void> flushSeek() => _seekThrottle.flush();
+
+  /// Drop an uncommitted pending seek (scrub cancelled). A committed
+  /// final position is never dropped here.
+  void cancelPendingSeek() => _seekThrottle.cancelPending();
 
   Future<void> setMuted(bool muted) =>
       _enqueue(() => _controller!.setVolume(muted ? 0 : 1));
@@ -259,6 +391,8 @@ class AttachmentVideoSession {
 
   Future<void> _release() async {
     await _commands;
+    // Join/cancel seeks before disposing the controller they target.
+    await _seekThrottle.dispose();
     final controller = _controller;
     _controller = null;
     if (controller != null) {

@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "无法播放此音频。格式或编解码器可能不受支持，或超出了预览大小限制。请重试，或保存、分享原始文件。",
   "attachment_audio_seek": "音频位置",
+  "attachment_audio_seek_failed": "无法在此音频中定位。播放将从之前的位置继续。",
   "@@locale": "zh_Hans",
   "workspace_workers": "运行中的子代理",
   "workers_unattached": "仅显示数量。要向子代理发送指令，请在已连接的上级对话中选择“运行中的子代理”。",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "静音",
   "attachment_video_unmute": "取消静音",
   "attachment_video_seek": "视频进度",
+  "attachment_video_seek_failed": "无法在此视频中定位。播放将从之前的位置继续。",
   "attachment_close": "关闭预览",
   "attachment_retry": "重试",
   "saved_history_heading": "已保存的历史记录",

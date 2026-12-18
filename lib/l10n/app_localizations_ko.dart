@@ -16,6 +16,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get attachment_audio_seek => '오디오 재생 위치';
 
   @override
+  String get attachment_audio_seek_failed =>
+      '이 오디오에서 탐색하지 못했습니다. 이전 위치부터 계속 재생합니다.';
+
+  @override
   String get workspace_workers => '실행 중인 하위 에이전트';
 
   @override
@@ -436,6 +440,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get attachment_video_seek => '동영상 재생 위치';
+
+  @override
+  String get attachment_video_seek_failed =>
+      '이 동영상에서 탐색하지 못했습니다. 이전 위치부터 계속 재생합니다.';
 
   @override
   String get attachment_close => '미리 보기 닫기';

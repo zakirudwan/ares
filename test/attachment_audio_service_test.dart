@@ -192,4 +192,119 @@ void main() {
       await session.close();
     },
   );
+
+  test('seek storm coalesces latest-wins; pause drops pending seek', () async {
+    final fixture = AudioFixture();
+    final session = fixture.create();
+    await session.open(() async => Uint8List.fromList([1]), 'wav');
+    final player = fixture.players.single;
+    final results = <Future<ThrottleResult>>[
+      for (var i = 0; i < 20; i++) session.seek(Duration(seconds: i)),
+    ];
+    // Leading seek only; the rest collapse into one pending slot.
+    await pumpEventQueue();
+    expect(player.seeks, [Duration.zero]);
+    await session.flushSeek();
+    final outcomes = await Future.wait(results);
+    expect(player.seeks, [Duration.zero, const Duration(seconds: 19)]);
+    expect(
+      outcomes.where((r) => r.outcome == ThrottleOutcome.applied).length,
+      2,
+    );
+    expect(
+      outcomes.where((r) => r.outcome == ThrottleOutcome.superseded).length,
+      18,
+    );
+    // A pending seek is stale once pause is pressed: never applied.
+    unawaited(session.seek(const Duration(seconds: 3)));
+    final stale = session.seek(const Duration(seconds: 4));
+    await session.pause();
+    expect((await stale).outcome, ThrottleOutcome.superseded);
+    await session.flushSeek();
+    expect(player.seeks, [
+      Duration.zero,
+      const Duration(seconds: 19),
+      const Duration(seconds: 3),
+    ]);
+    await session.close();
+  });
+
+  test('native seek failure reports failed and session survives', () async {
+    final fixture = AudioFixture();
+    final player = _SeekFailingPlayer();
+    fixture.makePlayer = () => player;
+    final session = fixture.create();
+    await session.open(() async => Uint8List.fromList([1]), 'wav');
+    final failed = await session.seek(const Duration(seconds: 2));
+    expect(failed.outcome, ThrottleOutcome.failed);
+    expect(failed.error, isA<StateError>());
+    // Session is alive: a flushed retry applies and play still works.
+    final retried = await session.seek(const Duration(seconds: 5), flush: true);
+    expect(retried.outcome, ThrottleOutcome.applied);
+    await session.play();
+    expect(player.plays, 1);
+    await session.close();
+  });
+
+  test(
+    'committed flush seek applies before pause despite gated in-flight',
+    () async {
+      final fixture = AudioFixture();
+      final session = fixture.create();
+      await session.open(() async => Uint8List.fromList([1]), 'wav');
+      final player = fixture.players.single;
+      await session.play();
+      player.calls.clear();
+      final gate = player.seekGate = Completer<void>();
+      // Scrub: leading seek gated in flight, final position committed.
+      final leading = session.seek(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final committed = session.seek(const Duration(seconds: 8), flush: true);
+      await pumpEventQueue();
+      // Pause must not drop the committed final position.
+      final paused = session.pause();
+      await pumpEventQueue();
+      expect(player.calls, ['seek:2000']);
+      gate.complete();
+      await Future.wait([leading, committed, paused]);
+      expect((await committed).outcome, ThrottleOutcome.applied);
+      // Final position applied before the native pause.
+      expect(player.calls, ['seek:2000', 'seek:8000', 'pause']);
+      await session.close();
+    },
+  );
+
+  test(
+    'committed seek pending at close reports disposed, not applied',
+    () async {
+      final fixture = AudioFixture();
+      final session = fixture.create();
+      await session.open(() async => Uint8List.fromList([1]), 'wav');
+      final player = fixture.players.single;
+      final gate = player.seekGate = Completer<void>();
+      final leading = session.seek(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final committed = session.seek(const Duration(seconds: 8), flush: true);
+      await pumpEventQueue();
+      final closing = session.close();
+      gate.complete();
+      await closing;
+      expect((await leading).outcome, ThrottleOutcome.applied);
+      expect((await committed).outcome, ThrottleOutcome.disposed);
+      expect(player.seeks, [const Duration(seconds: 2)]);
+    },
+  );
+}
+
+class _SeekFailingPlayer extends AudioFixturePlayer {
+  var _failuresLeft = 1;
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (_failuresLeft > 0) {
+      _failuresLeft--;
+      throw StateError('native seek failed');
+    }
+    return super.seek(position);
+  }
 }

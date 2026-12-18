@@ -16,6 +16,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get attachment_audio_seek => 'Audioposition';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Spulen in diesem Audio fehlgeschlagen. Die Wiedergabe läuft ab der vorherigen Position weiter.';
+
+  @override
   String get workspace_workers => 'Aktive Unteragenten';
 
   @override
@@ -449,6 +453,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Videoposition';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Spulen in diesem Video fehlgeschlagen. Die Wiedergabe läuft ab der vorherigen Position weiter.';
 
   @override
   String get attachment_close => 'Vorschau schließen';

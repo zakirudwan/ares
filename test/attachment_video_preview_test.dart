@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/render/video_playback_memory.dart';
 import 'package:hermes_android/core/services/attachment_video_service.dart';
 import 'package:hermes_android/core/widgets/attachment_video_preview.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -70,6 +71,7 @@ class _Platform extends platform.VideoPlayerPlatform {
   Completer<void>? disposeGate;
   Completer<void>? playGate;
   Object? createError;
+  Object? seekError;
   var initializeAutomatically = true;
   var size = const Size(640, 360);
 
@@ -129,6 +131,7 @@ class _Platform extends platform.VideoPlayerPlatform {
   @override
   Future<void> seekTo(int playerId, Duration position) async {
     seeks.add(position);
+    if (seekError case final error?) throw error;
     positions[playerId] = position;
   }
 
@@ -164,6 +167,8 @@ Widget _host(
   double height = 400,
   double textScale = 1,
   Brightness brightness = Brightness.light,
+  String? playbackScope,
+  String? playbackSource,
 }) => MaterialApp(
   navigatorKey: navigatorKey,
   locale: const Locale('en'),
@@ -191,6 +196,8 @@ Widget _host(
           bytes: bytes,
           extension: extension,
           fileStore: store,
+          playbackScope: playbackScope,
+          playbackSource: playbackSource,
         ),
       ),
     ),
@@ -747,6 +754,76 @@ void main() {
       expect(store.files, isEmpty);
       await _unmount(tester);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'video seek failure shows live-region banner; applied seek clears it',
+    (tester) async {
+      await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+      await _flush(tester);
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+      const banner = Key('attachment-video-seek-error');
+      native.seekError = StateError('native seek failed');
+      slider().onChangeStart!(0.5);
+      slider().onChangeEnd!(0.5);
+      await _flush(tester);
+      expect(find.byKey(banner), findsOneWidget);
+      expect(
+        find.textContaining('Could not seek in this video'),
+        findsOneWidget,
+      );
+      // Session survives: controls still present, no full failure.
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byKey(const Key('attachment-video-error')), findsNothing);
+      native.seekError = null;
+      await tester.pump(const Duration(milliseconds: 150));
+      slider().onChangeStart!(0.6);
+      slider().onChangeEnd!(0.6);
+      await _flush(tester);
+      expect(native.seeks.last, const Duration(seconds: 6));
+      expect(find.byKey(banner), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _unmount(tester);
+    },
+  );
+
+  testWidgets(
+    'failed restore seek shows seek-error banner, player still opens',
+    (tester) async {
+      VideoPlaybackMemory.reset();
+      addTearDown(VideoPlaybackMemory.reset);
+      VideoPlaybackMemory.remember(
+        'chat-restore',
+        'clip.mp4',
+        position: const Duration(seconds: 7),
+        speed: 1,
+      );
+      native.seekError = StateError('native restore seek failed');
+      await tester.pumpWidget(
+        _host(
+          Uint8List.fromList([1]),
+          store,
+          playbackScope: 'chat-restore',
+          playbackSource: 'clip.mp4',
+        ),
+      );
+      await _flush(tester);
+      expect(native.seeks, [const Duration(seconds: 7)]);
+      expect(
+        find.byKey(const Key('attachment-video-seek-error')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Could not seek in this video'),
+        findsOneWidget,
+      );
+      // Not a full playback failure: Play is still offered.
+      expect(find.byTooltip('Play'), findsOneWidget);
+      expect(find.byKey(const Key('attachment-video-error')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _unmount(tester);
     },
   );
 }

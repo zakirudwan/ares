@@ -16,6 +16,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get attachment_audio_seek => 'Position audio';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Impossible de chercher dans cet audio. La lecture continue depuis la position précédente.';
+
+  @override
   String get workspace_workers => 'Sous-agents actifs';
 
   @override
@@ -450,6 +454,10 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Position de la vidéo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Impossible de chercher dans cette vidéo. La lecture continue depuis la position précédente.';
 
   @override
   String get attachment_close => 'Fermer l’aperçu';

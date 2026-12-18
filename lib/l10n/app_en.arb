@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.",
   "attachment_audio_seek": "Audio position",
+  "attachment_audio_seek_failed": "Could not seek in this audio. Playback continues from the previous position.",
   "workspace_workers": "Live workers",
   "workers_unattached": "Counts only. To steer a worker, choose Live workers in its attached parent chat.",
   "slash_local_arguments": "This shortcut does not accept arguments here. Use the app controls; your draft was kept.",
@@ -187,6 +188,7 @@
   "attachment_video_mute": "Mute",
   "attachment_video_unmute": "Unmute",
   "attachment_video_seek": "Video position",
+  "attachment_video_seek_failed": "Could not seek in this video. Playback continues from the previous position.",
   "attachment_close": "Close preview",
   "attachment_retry": "Retry",
   "@attachment_pdf_page": {

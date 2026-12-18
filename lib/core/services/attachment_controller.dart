@@ -4,10 +4,12 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/media_byte_lru.dart';
 import '../utils/media_tags.dart';
 import 'connection_manager.dart' show DownloadSizeLimitException;
 import 'remote_files_client.dart';
@@ -62,6 +64,45 @@ typedef AttachmentFileSaveHandler =
 /// A different source/ref gets a new controller; no pending action can borrow
 /// the replacement's filename, cached bytes or credentials.
 class AttachmentController extends ChangeNotifier {
+  /// Total retained preview bytes across all controllers. Individual
+  /// downloads are already capped at [maxAttachmentDownloadBytes]; this
+  /// bounds how many of them stay resident at once. It is a soft cap
+  /// for pinned work: bytes pinned by a live dialog/save/share may
+  /// hold retention over budget until unpinned, and a same-path fetch
+  /// that cannot replace a pinned predecessor keeps its bytes
+  /// unretained (outside the budget) until that controller is done.
+  /// Unpinned retention never exceeds the cap.
+  static const retainedBytesCapacity = 64 * 1024 * 1024;
+
+  /// Retention registry keyed by (authority, path): the files-client
+  /// factory identity is the authority scope, so the same path under a
+  /// different connection never shares or evicts another scope's bytes.
+  /// Pins are owned per controller: two controllers for the same
+  /// factory+path can never evict, replace, or unpin each other's
+  /// pinned bytes.
+  static final MediaByteLru<(Object, String), AttachmentController> _retention =
+      MediaByteLru(
+        capacityBytes: retainedBytesCapacity,
+        onEvict: (_, controller) => controller._evictRetainedBytes(),
+      );
+
+  (Object, String) get _retentionKey => (filesClient, ref.path);
+
+  /// Pin retained bytes while a dialog/save/share/staging action uses
+  /// them. Refcounted; may be taken before the download lands.
+  var _ownPins = 0;
+
+  void pinBytes() {
+    _ownPins++;
+    _retention.pin(_retentionKey, owner: this);
+  }
+
+  void unpinBytes() {
+    if (_ownPins == 0) return;
+    _ownPins--;
+    _retention.unpin(_retentionKey, owner: this);
+  }
+
   AttachmentController({
     required this.ref,
     required this.filesClient,
@@ -94,6 +135,20 @@ class AttachmentController extends ChangeNotifier {
   var _acting = false;
   AttachmentFeedback? _feedback;
   Object? lastError;
+  var _evictNotifyScheduled = false;
+
+  void _evictRetainedBytes() {
+    if (_bytes == null) return;
+    _bytes = null;
+    // Coalesce: one microtask notify per controller, never synchronous
+    // inside another controller's download completion.
+    if (_evictNotifyScheduled) return;
+    _evictNotifyScheduled = true;
+    scheduleMicrotask(() {
+      _evictNotifyScheduled = false;
+      if (_active) notifyListeners();
+    });
+  }
 
   Uint8List? get bytes => _bytes;
   bool get active => _active && (isOwnerCurrent?.call() ?? true);
@@ -137,7 +192,12 @@ class AttachmentController extends ChangeNotifier {
     );
     if (code == 0) return Future.value();
     if (code == 1) {
-      if (_bytes case final bytes?) return Future.value(bytes);
+      if (_bytes case final bytes?) {
+        if (identical(_retention.peek(_retentionKey), this)) {
+          _retention.get(_retentionKey);
+        }
+        return Future.value(bytes);
+      }
     }
     if (code == 2) {
       if (_download case final download?) return download.future;
@@ -172,6 +232,21 @@ class AttachmentController extends ChangeNotifier {
         _feedback = AttachmentFeedback.downloadedTooLarge;
       } else {
         bytes = _bytes = result.bytes;
+        final replaced = _retention.peek(_retentionKey);
+        // Retain first: when a same-path predecessor is pinned by a
+        // live dialog, put refuses and the predecessor's bytes+pin
+        // stay intact; this controller keeps its bytes unretained
+        // (soft cap) instead of evicting the dialog. Only a retained
+        // replacement retires the predecessor it replaced.
+        final retained = _retention.put(
+          _retentionKey,
+          this,
+          result.bytes.length,
+          owner: this,
+        );
+        if (retained && replaced != null && !identical(replaced, this)) {
+          replaced._evictRetainedBytes();
+        }
       }
     } on _VaPlanError {
       rethrow;
@@ -311,6 +386,7 @@ class AttachmentController extends ChangeNotifier {
     _acting = true;
     _feedback = null;
     notifyListeners();
+    pinBytes();
     try {
       final bytes = await ensureBytes();
       if (!current()) return;
@@ -352,6 +428,7 @@ class AttachmentController extends ChangeNotifier {
       lastError = error;
       _feedback = AttachmentFeedback.saveFailed;
     } finally {
+      unpinBytes();
       if (_current(generation)) {
         _acting = false;
         notifyListeners();
@@ -372,6 +449,7 @@ class AttachmentController extends ChangeNotifier {
     _acting = true;
     _feedback = null;
     notifyListeners();
+    pinBytes();
     try {
       final bytes = await ensureBytes();
       if (!current()) return;
@@ -391,6 +469,7 @@ class AttachmentController extends ChangeNotifier {
       lastError = error;
       _feedback = AttachmentFeedback.shareFailed;
     } finally {
+      unpinBytes();
       if (_current(generation)) {
         _acting = false;
         notifyListeners();
@@ -414,6 +493,14 @@ class AttachmentController extends ChangeNotifier {
     _download = null;
     if (download != null && !download.isCompleted) download.complete(null);
     _bytes = null;
+    while (_ownPins > 0) {
+      unpinBytes();
+    }
+    if (identical(_retention.peek(_retentionKey), this)) {
+      // Owner-scoped: disposing this controller never drops another
+      // controller's pin on the same factory+path.
+      _retention.remove(_retentionKey, owner: this);
+    }
     _largeFile = null;
     _largeDownload = null;
     final directory = _largeDirectory;
@@ -487,16 +574,30 @@ const _attachmentSaveChannel = MethodChannel(
   'com.hermesagent.hermes_android/attachment_save',
 );
 
-/// Ask Android for a destination and stream-copy the cached file into it,
-/// so a 1 GB delivery is never held in memory. Null means Cancel.
+/// Ask the platform for a destination and stream-copy the cached file
+/// into it, so a 1 GiB delivery is never held in memory. Null means
+/// Cancel. Implemented by the Android document picker and the Windows
+/// runner; other platforms throw [MissingPluginException] and callers
+/// fall back to a destination-path picker plus a streamed copy.
+Future<String?> saveCachedFileToDestination({
+  required File file,
+  required String filename,
+  String? mimeType,
+}) => _attachmentSaveChannel.invokeMethod<String>('saveFile', {
+  'path': file.path,
+  'filename': filename,
+  'mimeType': mimeType ?? 'application/octet-stream',
+});
+
+/// [saveCachedFileToDestination] for an attachment reference.
 Future<String?> saveAttachmentFile({
   required File file,
   required MediaTagRef ref,
-}) => _attachmentSaveChannel.invokeMethod<String>('saveFile', {
-  'path': file.path,
-  'filename': ref.filename,
-  'mimeType': attachmentMimeType(ref.extension) ?? 'application/octet-stream',
-});
+}) => saveCachedFileToDestination(
+  file: file,
+  filename: ref.filename,
+  mimeType: attachmentMimeType(ref.extension),
+);
 
 // Leave unmapped formats to share_plus's filename-based MIME inference; forcing
 // generic binary here would hide compatible image/audio share recipients.
