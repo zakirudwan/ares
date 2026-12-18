@@ -455,11 +455,11 @@ void main() {
       findsOneWidget,
     );
     // Model names are painted onto the wedge tiles; the semantics label
-    // carries the full name and the hub pill keeps it readable.
+    // carries the full name + provider and the hub pill keeps it readable.
     final semantics = tester.getSemantics(
       find.byKey(const ValueKey('ng-wheel-model-anthropic-$_longModel')),
     );
-    expect(semantics.label, _longModel);
+    expect(semantics.label, '$_longModel · $_longProviderName');
     expect(tester.takeException(), isNull);
     await _dispose(tester, opened);
   });

@@ -611,11 +611,17 @@ class _ModelSheetState extends State<_ModelSheet> {
       final isStarred = starred.contains(m.key);
       return ListTile(
         dense: true,
+        // >=48dp target (2.5.5); current model announced as
+        // selected, not only a check icon + colour (1.4.1/4.1.2).
+        minTileHeight: 48,
+        selected: current,
         contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-        leading: Icon(
-          current ? Icons.check_circle : Icons.circle_outlined,
-          size: 20,
-          color: current ? c.accent : c.text3,
+        leading: ExcludeSemantics(
+          child: Icon(
+            current ? Icons.check_circle : Icons.circle_outlined,
+            size: 20,
+            color: current ? c.accent : c.text3,
+          ),
         ),
         title: Text(m.model, style: NgType.label.copyWith(color: c.text)),
         subtitle: switch (_badge(m)) {
@@ -635,13 +641,22 @@ class _ModelSheetState extends State<_ModelSheet> {
             style: NgType.caption.copyWith(color: c.text3),
           ),
         },
-        trailing: IconButton(
-          icon: Icon(
-            isStarred ? Icons.star : Icons.star_border,
-            color: isStarred ? c.warning : c.text3,
-            size: 20,
+        // Named + selected state + >=48dp; MergeSemantics so the
+        // selected flag lands on the button node itself.
+        trailing: MergeSemantics(
+          child: Semantics(
+            selected: isStarred,
+            child: IconButton(
+              tooltip: '${ngL.ng_starred} · ${m.model}',
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              icon: Icon(
+                isStarred ? Icons.star : Icons.star_border,
+                color: isStarred ? c.warning : c.text3,
+                size: 20,
+              ),
+              onPressed: () => _toggleStar(m.key),
+            ),
           ),
-          onPressed: () => _toggleStar(m.key),
         ),
         onTap: _mwBool(() => rust_msh.mshPickAllowed(switching: _switching))
             ? () => _pick(m)
@@ -674,9 +689,12 @@ class _ModelSheetState extends State<_ModelSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              ngL.ng_model,
-              style: NgType.title.copyWith(color: c.text),
+            child: Semantics(
+              header: true,
+              child: Text(
+                ngL.ng_model,
+                style: NgType.title.copyWith(color: c.text),
+              ),
             ),
           ),
           Padding(
@@ -734,7 +752,7 @@ class _ModelSheetState extends State<_ModelSheet> {
             child: NgSectionLabel(ngL.ng_thinking_2),
           ),
           SizedBox(
-            height: 40,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -785,7 +803,7 @@ class _ModelSheetState extends State<_ModelSheet> {
             ),
           ))
             SizedBox(
-              height: 44,
+              height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 2),
@@ -835,24 +853,32 @@ class _ModelSheetState extends State<_ModelSheet> {
           if (bodyCode == 0)
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                ngL.ng_couldn_t_load_models(_error ?? ''),
-                style: NgType.bodySmall.copyWith(color: c.danger),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  ngL.ng_couldn_t_load_models(_error ?? ''),
+                  style: NgType.bodySmall.copyWith(color: c.danger),
+                ),
               ),
             )
           else if (bodyCode == 1)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+              ),
             )
           else if (bodyCode == 2 || bodyCode == 3)
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                bodyCode == 2
-                    ? ngL.model_picker_all_hidden
-                    : ngL.ng_no_providers_are_set_up_on,
-                style: NgType.bodySmall.copyWith(color: c.text3),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  bodyCode == 2
+                      ? ngL.model_picker_all_hidden
+                      : ngL.ng_no_providers_are_set_up_on,
+                  style: NgType.bodySmall.copyWith(color: c.text3),
+                ),
               ),
             )
           else ...[
@@ -893,9 +919,12 @@ class _ModelSheetState extends State<_ModelSheet> {
             if (_mwBool(() => rust_msh.mshNoMatchShown(anyMatch: anyMatch)))
               Padding(
                 padding: const EdgeInsets.all(20),
-                child: Text(
-                  ngL.ng_no_models_match,
-                  style: NgType.bodySmall.copyWith(color: c.text3),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    ngL.ng_no_models_match,
+                    style: NgType.bodySmall.copyWith(color: c.text3),
+                  ),
                 ),
               ),
             for (final p in visibleProviders)

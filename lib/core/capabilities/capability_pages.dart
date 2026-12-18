@@ -84,6 +84,17 @@ Future<void> pushAndRelease(
   });
 }
 
+/// Status/error text announced when it appears (WCAG 4.1.3).
+/// The key stays on the inner Text so existing finders hold.
+Widget _capLive(Widget child) => Semantics(liveRegion: true, child: child);
+
+/// A bare Switch in a ListTile trailing slot has no name of its
+/// own (4.1.2); merge the item name onto the switch node. The
+/// Switch widget/key/value/onChanged are untouched.
+Widget _capSwitch(String label, Switch child) => MergeSemantics(
+  child: Semantics(label: label, child: child),
+);
+
 class CapabilityAdminScreen extends StatefulWidget {
   const CapabilityAdminScreen({required this.admin, super.key});
 
@@ -383,7 +394,8 @@ class _SkillsTabState extends State<_SkillsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_error != null) Text(_error!, key: const Key('capability-error')),
+        if (_error != null)
+          _capLive(Text(_error!, key: const Key('capability-error'))),
         TextField(
           key: const Key('hub-identifier'),
           controller: _identifier,
@@ -419,7 +431,8 @@ class _SkillsTabState extends State<_SkillsTab> {
             ),
           ],
         ),
-        if (_loading) const LinearProgressIndicator(),
+        if (_loading)
+          LinearProgressIndicator(semanticsLabel: context.sharedL10n.loading),
         for (final skill in _skills)
           ListTile(
             title: Text(skill.name),
@@ -427,26 +440,19 @@ class _SkillsTabState extends State<_SkillsTab> {
             trailing: Wrap(
               spacing: 4,
               children: [
-                Switch(
-                  key: Key('skill-enable-${skill.name}'),
-                  value: skill.enabled,
-                  onChanged: (enabled) =>
-                      _run(widget.admin.setSkillEnabled(skill.name, enabled)),
+                _capSwitch(
+                  skill.name,
+                  Switch(
+                    key: Key('skill-enable-${skill.name}'),
+                    value: skill.enabled,
+                    onChanged: (enabled) =>
+                        _run(widget.admin.setSkillEnabled(skill.name, enabled)),
+                  ),
                 ),
                 IconButton(
                   key: Key('skill-lock-${skill.name}'),
                   tooltip:
-                      _cpCode(
-                                () => rust_cp.cpSkillRowMask(
-                                  locked: skill.locked,
-                                  editable: skill.editable,
-                                ),
-                                3,
-                              ) &
-                              1 !=
-                          0
-                      ? context.sharedL10n.rel_ops_cap_unlock
-                      : context.sharedL10n.rel_ops_cap_lock,
+                      '${_cpCode(() => rust_cp.cpSkillRowMask(locked: skill.locked, editable: skill.editable), 3) & 1 != 0 ? context.sharedL10n.rel_ops_cap_unlock : context.sharedL10n.rel_ops_cap_lock} · ${skill.name}',
                   onPressed: () => _run(
                     widget.admin.setSkillLocked(skill.name, !skill.locked),
                   ),
@@ -463,13 +469,14 @@ class _SkillsTabState extends State<_SkillsTab> {
                     0) ...[
                   IconButton(
                     key: Key('skill-edit-${skill.name}'),
-                    tooltip: context.sharedL10n.edit,
+                    tooltip: '${context.sharedL10n.edit} · ${skill.name}',
                     onPressed: () => _edit(skill),
                     icon: const Icon(Icons.edit_outlined),
                   ),
                   IconButton(
                     key: Key('skill-archive-${skill.name}'),
-                    tooltip: context.sharedL10n.rel_ops_cap_archive,
+                    tooltip:
+                        '${context.sharedL10n.rel_ops_cap_archive} · ${skill.name}',
                     onPressed: () => _archive(skill),
                     icon: const Icon(Icons.archive_outlined),
                   ),
@@ -645,7 +652,8 @@ class _PluginsTabState extends State<_PluginsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_notice != null) Text(_notice!, key: const Key('plugin-notice')),
+        if (_notice != null)
+          _capLive(Text(_notice!, key: const Key('plugin-notice'))),
         for (final line in _lines) Text(line),
         TextField(
           key: const Key('plugin-identifier'),
@@ -742,17 +750,21 @@ class _PluginsTabState extends State<_PluginsTab> {
             trailing: Wrap(
               children: [
                 if (plugin.key.isNotEmpty)
-                  Switch(
-                    key: Key('plugin-enable-${plugin.name}'),
-                    value: plugin.enabled,
-                    onChanged: (enabled) => _guard(() async {
-                      await widget.admin.togglePlugin(plugin.key, enabled);
-                      await _load();
-                    }),
+                  _capSwitch(
+                    plugin.name,
+                    Switch(
+                      key: Key('plugin-enable-${plugin.name}'),
+                      value: plugin.enabled,
+                      onChanged: (enabled) => _guard(() async {
+                        await widget.admin.togglePlugin(plugin.key, enabled);
+                        await _load();
+                      }),
+                    ),
                   ),
                 IconButton(
                   key: Key('plugin-update-${plugin.name}'),
-                  tooltip: context.sharedL10n.rel_ops_cap_update,
+                  tooltip:
+                      '${context.sharedL10n.rel_ops_cap_update} · ${plugin.name}',
                   onPressed: () => _guard(() async {
                     await _show(
                       await widget.admin.updatePlugin(plugin.name),
@@ -763,7 +775,7 @@ class _PluginsTabState extends State<_PluginsTab> {
                 ),
                 IconButton(
                   key: Key('plugin-remove-${plugin.name}'),
-                  tooltip: context.sharedL10n.ng_remove,
+                  tooltip: '${context.sharedL10n.ng_remove} · ${plugin.name}',
                   onPressed: () async {
                     final confirmed = await showDialog<bool>(
                       context: context,
@@ -910,7 +922,8 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_error != null) Text(_error!, key: const Key('connector-error')),
+        if (_error != null)
+          _capLive(Text(_error!, key: const Key('connector-error'))),
         TextField(
           key: const Key('mcp-name'),
           controller: _name,
@@ -975,24 +988,28 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
             subtitle: Text(server.detail),
             trailing: Wrap(
               children: [
-                Switch(
-                  key: Key('mcp-enable-${server.name}'),
-                  value: server.enabled,
-                  onChanged: (enabled) => _guard(() async {
-                    await widget.admin.setMcpEnabled(server.name, enabled);
-                    final plan = _cp2Plan(
-                      () => rust_cp.cp2ConnectorActionPlan(
-                        action: 0,
-                        mounted: mounted,
-                      ),
-                      3,
-                    );
-                    if (plan & 2 != 0) await _load();
-                  }),
+                _capSwitch(
+                  server.name,
+                  Switch(
+                    key: Key('mcp-enable-${server.name}'),
+                    value: server.enabled,
+                    onChanged: (enabled) => _guard(() async {
+                      await widget.admin.setMcpEnabled(server.name, enabled);
+                      final plan = _cp2Plan(
+                        () => rust_cp.cp2ConnectorActionPlan(
+                          action: 0,
+                          mounted: mounted,
+                        ),
+                        3,
+                      );
+                      if (plan & 2 != 0) await _load();
+                    }),
+                  ),
                 ),
                 IconButton(
                   key: Key('mcp-probe-${server.name}'),
-                  tooltip: context.sharedL10n.rel_ops_cap_probe,
+                  tooltip:
+                      '${context.sharedL10n.rel_ops_cap_probe} · ${server.name}',
                   onPressed: () => _guard(() async {
                     final probe = await widget.admin.probeMcpServer(
                       server.name,
@@ -1027,7 +1044,8 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
                 ),
                 IconButton(
                   key: Key('mcp-logs-${server.name}'),
-                  tooltip: context.sharedL10n.rel_ops_cap_logs,
+                  tooltip:
+                      '${context.sharedL10n.rel_ops_cap_logs} · ${server.name}',
                   onPressed: () => _guard(() async {
                     final logs = await widget.admin.mcpLogs(
                       server: server.name,
@@ -1108,7 +1126,8 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
             subtitle: Text(account.connector),
             trailing: IconButton(
               key: Key('account-remove-${account.connectionId}'),
-              tooltip: context.sharedL10n.rel_ops_cap_remove_account,
+              tooltip:
+                  '${context.sharedL10n.rel_ops_cap_remove_account} · ${account.connector}',
               onPressed: () => _guard(() async {
                 await widget.admin.removeConnectorAccount(account.connectionId);
                 final accounts = await widget.admin.connectorAccounts();
@@ -1323,7 +1342,7 @@ class _BackendsTabState extends State<_BackendsTab> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        if (_error != null) Text(_error!),
+        if (_error != null) _capLive(Text(_error!)),
         for (final toolset in _toolsets)
           ListTile(
             title: Text(toolset.name),
@@ -1342,9 +1361,15 @@ class _BackendsTabState extends State<_BackendsTab> {
             }),
           ),
         if (_setup != null) ...[
-          Text(context.sharedL10n.rel_ops_cap_backends_for(_setup!.name)),
+          Semantics(
+            header: true,
+            child: Text(
+              context.sharedL10n.rel_ops_cap_backends_for(_setup!.name),
+            ),
+          ),
           for (final provider in _setup!.providers) ...[
             ListTile(
+              selected: provider.active,
               title: Text(provider.name),
               subtitle: Text(_capabilityValue(context, provider.status)),
               trailing:
@@ -1411,9 +1436,13 @@ class _BackendsTabState extends State<_BackendsTab> {
               ),
           ],
         ],
-        Text(context.sharedL10n.rel_ops_cap_terminal_backends),
+        Semantics(
+          header: true,
+          child: Text(context.sharedL10n.rel_ops_cap_terminal_backends),
+        ),
         for (final backend in _backends)
           ListTile(
+            selected: backend.active,
             title: Text(backend.label),
             subtitle: Text(
               '${_capabilityValue(context, backend.status)} ${backend.detail}'
@@ -1764,7 +1793,8 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          if (_error != null) Text(_error!, key: const Key('vault-error')),
+          if (_error != null)
+            _capLive(Text(_error!, key: const Key('vault-error'))),
           Text(
             context
                 .sharedL10n
@@ -1790,7 +1820,7 @@ class _BrowserVaultScreenState extends State<BrowserVaultScreen> {
                     ? IconButton(
                         key: Key('vault-remove-${item.id}'),
                         tooltip:
-                            context.sharedL10n.rel_ops_cap_remove_saved_item,
+                            '${context.sharedL10n.rel_ops_cap_remove_saved_item} · ${item.label}',
                         onPressed:
                             _cpCode(
                                   () => rust_cp.cpVaultItemCode(
@@ -2290,7 +2320,7 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                if (_error != null) Text(_error!),
+                if (_error != null) _capLive(Text(_error!)),
                 DropdownButton<String>(
                   key: const Key('approval-mode'),
                   value: policy.approvalMode,

@@ -165,10 +165,16 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                 1
             ? ListView(
                 children: [
-                  NgEmpty(
-                    icon: Icons.cloud_off,
-                    title: ngL.ng_couldn_t_load_scheduled_jobs,
-                    body: _error,
+                  Semantics(
+                    liveRegion: true,
+                    label: '${ngL.ng_couldn_t_load_scheduled_jobs} · $_error',
+                    child: ExcludeSemantics(
+                      child: NgEmpty(
+                        icon: Icons.cloud_off,
+                        title: ngL.ng_couldn_t_load_scheduled_jobs,
+                        body: _error,
+                      ),
+                    ),
                   ),
                 ],
               )
@@ -181,7 +187,9 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                     3,
                   ) ==
                   2
-            ? const Center(child: CircularProgressIndicator())
+            ? Center(
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+              )
             : _schCode(
                     () => rust_sch.schListCode(
                       hasError: _error != null,
@@ -213,88 +221,107 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                     ),
                   );
                   final last = job['last_status']?.toString();
-                  return NgCard(
-                    onTap: () async {
-                      await Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => _JobPage(
-                            job: job,
-                            onOpenSession: widget.onOpenSession,
+                  final schedule =
+                      job['schedule_display']?.toString() ??
+                      job['schedule']?.toString() ??
+                      '';
+                  final meta = [
+                    if (enabled)
+                      ngL.ng_next(ngWhen(ngParseTime(job['next_run_at']))),
+                    if (_schCode(
+                          () => rust_sch.schLastCode(
+                            hasLastRun: job['last_run_at'] != null,
+                            hasLastStatus: last != null,
                           ),
+                          2,
+                        ) ==
+                        1)
+                      ngL.ng_last(ngWhen(ngParseTime(job['last_run_at']))),
+                    if (_schCode(
+                          () => rust_sch.schLastCode(
+                            hasLastRun: job['last_run_at'] != null,
+                            hasLastStatus: last != null,
+                          ),
+                          2,
+                        ) ==
+                        2)
+                      ngL.ng_last_2(
+                        ngWhen(ngParseTime(job['last_run_at'])),
+                        ngScheduledStatusLabel(last!),
+                      ),
+                  ].join('   ');
+                  Future<void> open() async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _JobPage(
+                          job: job,
+                          onOpenSession: widget.onOpenSession,
                         ),
-                      );
-                      await _load();
-                    },
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                      ),
+                    );
+                    await _load();
+                  }
+
+                  // One button node naming job + status + schedule
+                  // + next/last (1.3.1/4.1.2); visual card excluded.
+                  return Semantics(
+                    button: true,
+                    label: [
+                      _jobName(job),
+                      enabled ? ngL.ng_active : ngL.ng_paused,
+                      if (schedule.isNotEmpty) schedule,
+                      if (meta.isNotEmpty) meta,
+                    ].join(' · '),
+                    onTap: open,
+                    child: NgCard(
+                      onTap: open,
+                      child: ExcludeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                _jobName(job),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.heading.copyWith(color: c.text),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _jobName(job),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NgType.heading.copyWith(
+                                      color: c.text,
+                                    ),
+                                  ),
+                                ),
+                                NgPill(
+                                  enabled ? ngL.ng_active : ngL.ng_paused,
+                                  tone: enabled
+                                      ? NgTone.success
+                                      : NgTone.neutral,
+                                ),
+                              ],
                             ),
-                            NgPill(
-                              enabled ? ngL.ng_active : ngL.ng_paused,
-                              tone: enabled ? NgTone.success : NgTone.neutral,
+                            const SizedBox(height: 4),
+                            Text(
+                              schedule,
+                              style: NgType.bodySmall.copyWith(color: c.text2),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              meta,
+                              style: NgType.caption.copyWith(
+                                color:
+                                    _schBool(
+                                      () => rust_sch.schLastDanger(
+                                        isError: last == 'error',
+                                        isFailed: last == 'failed',
+                                      ),
+                                    )
+                                    ? c.danger
+                                    : c.text3,
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          job['schedule_display']?.toString() ??
-                              job['schedule']?.toString() ??
-                              '',
-                          style: NgType.bodySmall.copyWith(color: c.text2),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          [
-                            if (enabled)
-                              ngL.ng_next(
-                                ngWhen(ngParseTime(job['next_run_at'])),
-                              ),
-                            if (_schCode(
-                                  () => rust_sch.schLastCode(
-                                    hasLastRun: job['last_run_at'] != null,
-                                    hasLastStatus: last != null,
-                                  ),
-                                  2,
-                                ) ==
-                                1)
-                              ngL.ng_last(
-                                ngWhen(ngParseTime(job['last_run_at'])),
-                              ),
-                            if (_schCode(
-                                  () => rust_sch.schLastCode(
-                                    hasLastRun: job['last_run_at'] != null,
-                                    hasLastStatus: last != null,
-                                  ),
-                                  2,
-                                ) ==
-                                2)
-                              ngL.ng_last_2(
-                                ngWhen(ngParseTime(job['last_run_at'])),
-                                ngScheduledStatusLabel(last!),
-                              ),
-                          ].join('   '),
-                          style: NgType.caption.copyWith(
-                            color:
-                                _schBool(
-                                  () => rust_sch.schLastDanger(
-                                    isError: last == 'error',
-                                    isFailed: last == 'failed',
-                                  ),
-                                )
-                                ? c.danger
-                                : c.text3,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   );
                 },
@@ -421,7 +448,7 @@ class _JobPageState extends State<_JobPage> {
       title: _jobName(_job),
       actions: [
         IconButton(
-          tooltip: ngL.ng_delete,
+          tooltip: '${ngL.ng_delete} · ${_jobName(_job)}',
           icon: Icon(Icons.delete_outline, color: c.danger),
           onPressed: _schCode(() => rust_sch.schBusyCode(busy: _busy), 1) == 1
               ? null
@@ -456,32 +483,42 @@ class _JobPageState extends State<_JobPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _job['schedule_display']?.toString() ??
-                      _job['schedule']?.toString() ??
-                      '',
-                  style: NgType.heading.copyWith(color: c.text),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _enabled
-                      ? ngL.ng_next_run(
-                          ngWhen(ngParseTime(_job['next_run_at'])),
-                        )
-                      : ngL.ng_paused,
-                  style: NgType.bodySmall.copyWith(color: c.text3),
-                ),
-                if (_schBool(
-                  () => rust_sch.schDeliverShown(
-                    nonEmpty: (_job['deliver']?.toString() ?? '').isNotEmpty,
+                // Schedule + next/paused + delivers read as one
+                // group (1.3.1); buttons below keep own nodes.
+                MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _job['schedule_display']?.toString() ??
+                            _job['schedule']?.toString() ??
+                            '',
+                        style: NgType.heading.copyWith(color: c.text),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        _enabled
+                            ? ngL.ng_next_run(
+                                ngWhen(ngParseTime(_job['next_run_at'])),
+                              )
+                            : ngL.ng_paused,
+                        style: NgType.bodySmall.copyWith(color: c.text3),
+                      ),
+                      if (_schBool(
+                        () => rust_sch.schDeliverShown(
+                          nonEmpty:
+                              (_job['deliver']?.toString() ?? '').isNotEmpty,
+                        ),
+                      )) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          ngL.ng_delivers_to(_job['deliver']),
+                          style: NgType.bodySmall.copyWith(color: c.text3),
+                        ),
+                      ],
+                    ],
                   ),
-                )) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    ngL.ng_delivers_to(_job['deliver']),
-                    style: NgType.bodySmall.copyWith(color: c.text3),
-                  ),
-                ],
+                ),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -544,9 +581,11 @@ class _JobPageState extends State<_JobPage> {
                 2,
               ) ==
               1)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+              ),
             )
           else if (_schCode(
                 () => rust_sch.schRunsCode(
@@ -654,7 +693,13 @@ class _NewJobSheetState extends State<_NewJobSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(ngL.ng_new_job, style: NgType.title.copyWith(color: c.text)),
+            Semantics(
+              header: true,
+              child: Text(
+                ngL.ng_new_job,
+                style: NgType.title.copyWith(color: c.text),
+              ),
+            ),
             const SizedBox(height: 16),
             NgField(controller: _name, label: ngL.ng_name_optional),
             const SizedBox(height: 12),
@@ -679,7 +724,13 @@ class _NewJobSheetState extends State<_NewJobSheet> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 10),
-              Text(_error!, style: NgType.bodySmall.copyWith(color: c.danger)),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _error!,
+                  style: NgType.bodySmall.copyWith(color: c.danger),
+                ),
+              ),
             ],
             const SizedBox(height: 18),
             NgPrimaryButton(

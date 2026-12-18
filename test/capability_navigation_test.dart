@@ -171,7 +171,7 @@ void main() {
       await tester.pump();
       await waitFor(find.text('fixture-skill'));
       await tester.tap(find.byKey(const Key('skill-lock-fixture-skill')));
-      await waitFor(find.byTooltip('Unlock'));
+      await waitFor(find.byTooltip('Unlock · fixture-skill'));
       expect(locks, [
         {'name': 'fixture-skill', 'locked': true},
       ]);

@@ -224,20 +224,27 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
       return ListTile(
         key: ValueKey('ng-choice-${p.slug}/${m.id}'),
         dense: true,
+        // >=48dp (2.5.5); current announced selected (1.4.1/4.1.2).
+        minTileHeight: 48,
+        selected: current,
         contentPadding: const EdgeInsets.symmetric(horizontal: 20),
         leading:
             _mcsBool(
               () => rust_mcs.mcsLeadingShown(selectable: widget.selectable),
             )
-            ? Icon(
-                _mcsBool(() => rust_mcs.mcsLeadingCurrent(current: current))
-                    ? Icons.check_circle
-                    : Icons.circle_outlined,
-                size: 20,
-                color:
-                    _mcsBool(() => rust_mcs.mcsLeadingCurrent(current: current))
-                    ? c.accent
-                    : c.text3,
+            ? ExcludeSemantics(
+                child: Icon(
+                  _mcsBool(() => rust_mcs.mcsLeadingCurrent(current: current))
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  size: 20,
+                  color:
+                      _mcsBool(
+                        () => rust_mcs.mcsLeadingCurrent(current: current),
+                      )
+                      ? c.accent
+                      : c.text3,
+                ),
               )
             : null,
         title: Text(
@@ -315,9 +322,12 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-            child: Text(
-              widget.title,
-              style: NgType.title.copyWith(color: c.text),
+            child: Semantics(
+              header: true,
+              child: Text(
+                widget.title,
+                style: NgType.title.copyWith(color: c.text),
+              ),
             ),
           ),
           if (_mcsBool(
@@ -339,24 +349,32 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
             ListTile(
               key: const ValueKey('ng-choice-default'),
               dense: true,
+              minTileHeight: 48,
+              selected: _mcsBool(
+                () => rust_mcs.mcsDefaultSelected(
+                  selectedModelNull: widget.selectedModel == null,
+                ),
+              ),
               contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-              leading: Icon(
-                _mcsBool(
-                      () => rust_mcs.mcsDefaultSelected(
-                        selectedModelNull: widget.selectedModel == null,
-                      ),
-                    )
-                    ? Icons.check_circle
-                    : Icons.circle_outlined,
-                size: 20,
-                color:
-                    _mcsBool(
-                      () => rust_mcs.mcsDefaultSelected(
-                        selectedModelNull: widget.selectedModel == null,
-                      ),
-                    )
-                    ? c.accent
-                    : c.text3,
+              leading: ExcludeSemantics(
+                child: Icon(
+                  _mcsBool(
+                        () => rust_mcs.mcsDefaultSelected(
+                          selectedModelNull: widget.selectedModel == null,
+                        ),
+                      )
+                      ? Icons.check_circle
+                      : Icons.circle_outlined,
+                  size: 20,
+                  color:
+                      _mcsBool(
+                        () => rust_mcs.mcsDefaultSelected(
+                          selectedModelNull: widget.selectedModel == null,
+                        ),
+                      )
+                      ? c.accent
+                      : c.text3,
+                ),
               ),
               title: Text(
                 ngL.ng_models_uses_default,
@@ -372,7 +390,7 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
               child: NgSectionLabel(ngL.ng_models_thinking_level),
             ),
             SizedBox(
-              height: 40,
+              height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -424,7 +442,7 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
                 rust_mcs.mcsShowProviderChrome(providerCount: providers.length),
           ))
             SizedBox(
-              height: 44,
+              height: 48,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(18, 6, 18, 2),
@@ -476,17 +494,23 @@ class _ModelChoiceSheetState extends State<_ModelChoiceSheet> {
           if (emptyCode == 1)
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                ngL.ng_no_providers_are_set_up_on,
-                style: NgType.bodySmall.copyWith(color: c.text3),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  ngL.ng_no_providers_are_set_up_on,
+                  style: NgType.bodySmall.copyWith(color: c.text3),
+                ),
               ),
             )
           else if (emptyCode == 2)
             Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                ngL.ng_no_models_match,
-                style: NgType.bodySmall.copyWith(color: c.text3),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  ngL.ng_no_models_match,
+                  style: NgType.bodySmall.copyWith(color: c.text3),
+                ),
               ),
             ),
           for (final p in visible)
