@@ -216,6 +216,7 @@ class AttachmentActions extends StatelessWidget {
             child: ExcludeSemantics(
               child: IconButton(
                 key: Key('media-card-download-${controller.ref.path}'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: l10n.download,
                 icon: const Icon(Icons.download_outlined),
                 onPressed: enabled ? save : null,
@@ -231,6 +232,7 @@ class AttachmentActions extends StatelessWidget {
             child: ExcludeSemantics(
               child: IconButton(
                 key: Key('media-card-share-${controller.ref.path}'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: l10n.attachment_share,
                 icon: const Icon(Icons.share_outlined),
                 onPressed: enabled ? share : null,

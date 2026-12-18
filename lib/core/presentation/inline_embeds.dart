@@ -1085,16 +1085,21 @@ class _EmbedLink extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = color ?? embedLinkColor(context);
     return Semantics(
+      container: true,
       link: true,
-      child: InkWell(
-        key: ValueKey('embed-link-$uri'),
-        onTap: () => _open(uri),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: ink,
-            decoration: TextDecoration.underline,
-            decorationColor: ink,
+      label: label,
+      onTap: () => _open(uri),
+      child: ExcludeSemantics(
+        child: InkWell(
+          key: ValueKey('embed-link-$uri'),
+          onTap: () => _open(uri),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: ink,
+              decoration: TextDecoration.underline,
+              decorationColor: ink,
+            ),
           ),
         ),
       ),
@@ -1324,24 +1329,58 @@ class _EmbedGateState extends State<EmbedGate> {
             spacing: 8,
             runSpacing: 4,
             children: [
-              FilledButton.tonalIcon(
-                key: ValueKey('embed-load-${widget.service}'),
-                onPressed: () => setState(() => _once = true),
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(l.appearance_embed_load),
+              Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                label:
+                    '${l.appearance_embed_load} · ${widget.serviceLabel} '
+                    '· ${widget.host}',
+                onTap: () => setState(() => _once = true),
+                child: ExcludeSemantics(
+                  child: FilledButton.tonalIcon(
+                    key: ValueKey('embed-load-${widget.service}'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => setState(() => _once = true),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: Text(l.appearance_embed_load),
+                  ),
+                ),
               ),
               if (gatePlan == 3)
-                OutlinedButton(
-                  key: ValueKey('embed-allow-${widget.service}'),
-                  onPressed: () => unawaited(
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label:
+                      '${l.appearance_embed_always_allow(widget.serviceLabel)} '
+                      '· ${widget.host}',
+                  onTap: () => unawaited(
                     reading!.allowEmbedService(widget.service).catchError((
                       Object e,
                     ) {
                       if (e is! ReadingControlsPlanError) throw e;
                     }),
                   ),
-                  child: Text(
-                    l.appearance_embed_always_allow(widget.serviceLabel),
+                  child: ExcludeSemantics(
+                    child: OutlinedButton(
+                      key: ValueKey('embed-allow-${widget.service}'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => unawaited(
+                        reading!.allowEmbedService(widget.service).catchError((
+                          Object e,
+                        ) {
+                          if (e is! ReadingControlsPlanError) throw e;
+                        }),
+                      ),
+                      child: Text(
+                        l.appearance_embed_always_allow(widget.serviceLabel),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -1391,77 +1430,81 @@ class _ProviderCardState extends State<_ProviderCard> {
         final thumbnail = preview?.thumbnail;
         final provider = embed.provider;
         return Semantics(
+          container: true,
           link: true,
           label: '${provider.label}: $title',
-          child: Card(
-            key: ValueKey('embed-card-${embed.id}'),
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => _open(embed.source),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (thumbnail != null)
-                      AspectRatio(
-                        aspectRatio: provider == EmbedProvider.spotify
-                            ? 1
-                            : provider == EmbedProvider.tiktok
-                            ? 3 / 4
-                            : 16 / 9,
-                        child: Image(
-                          image: CappedHttpsImage(
-                            thumbnail,
-                            maxBytes: _thumbnailMaxBytes,
-                            maxEdge: 960,
-                            allowed: (uri) =>
-                                embedRequestAllowed(provider, uri),
+          onTap: () => _open(embed.source),
+          child: ExcludeSemantics(
+            child: Card(
+              key: ValueKey('embed-card-${embed.id}'),
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _open(embed.source),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (thumbnail != null)
+                        AspectRatio(
+                          aspectRatio: provider == EmbedProvider.spotify
+                              ? 1
+                              : provider == EmbedProvider.tiktok
+                              ? 3 / 4
+                              : 16 / 9,
+                          child: Image(
+                            image: CappedHttpsImage(
+                              thumbnail,
+                              maxBytes: _thumbnailMaxBytes,
+                              maxEdge: 960,
+                              allowed: (uri) =>
+                                  embedRequestAllowed(provider, uri),
+                            ),
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, _, _) =>
+                                ColoredBox(color: scheme.surfaceContainerHigh),
                           ),
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, _, _) =>
-                              ColoredBox(color: scheme.surfaceContainerHigh),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      provider.label,
+                                      ?preview?.byline,
+                                      embed.host,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.open_in_new,
+                                  size: 16,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  [
-                                    provider.label,
-                                    ?preview?.byline,
-                                    embed.host,
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ),
-                              Icon(
-                                Icons.open_in_new,
-                                size: 16,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

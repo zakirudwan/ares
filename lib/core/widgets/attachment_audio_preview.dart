@@ -715,6 +715,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 child: ExcludeSemantics(
                   child: IconButton(
                     key: const Key('attachment-audio-play-pause'),
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
                     tooltip: playLabel,
                     onPressed: playEnabled ? () => unawaited(_toggle()) : null,
                     icon: Icon(switch (_aapInt(
