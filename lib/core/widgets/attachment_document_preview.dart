@@ -40,11 +40,16 @@ class AttachmentDocumentPreview extends StatefulWidget {
     super.key,
     required this.bytes,
     required this.extension,
+    this.filename,
     this.loader = AttachmentDocumentService.preview,
   });
 
   final Uint8List bytes;
   final String extension;
+
+  /// Display name for semantics labels only; null keeps the generic
+  /// localized labels. Never used to fetch or parse anything.
+  final String? filename;
   @visibleForTesting
   final AttachmentDocumentLoader loader;
 
@@ -157,6 +162,11 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
     super.dispose();
   }
 
+  String _withFilename(String base) {
+    final filename = widget.filename;
+    return filename == null || filename.isEmpty ? base : '$base · $filename';
+  }
+
   @override
   Widget build(BuildContext context) {
     final content = _content;
@@ -204,27 +214,55 @@ class _AttachmentDocumentPreviewState extends State<AttachmentDocumentPreview> {
               ? Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
-                    child: Text(
-                      body == 1
-                          ? l10n.attachment_document_failed
-                          : l10n.attachment_document_empty,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: scheme.onSurface),
+                    child: Semantics(
+                      container: true,
+                      liveRegion: true,
+                      label: _withFilename(
+                        body == 1
+                            ? l10n.attachment_document_failed
+                            : l10n.attachment_document_empty,
+                      ),
+                      child: ExcludeSemantics(
+                        child: Text(
+                          body == 1
+                              ? l10n.attachment_document_failed
+                              : l10n.attachment_document_empty,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: scheme.onSurface),
+                        ),
+                      ),
                     ),
                   ),
                 )
               : SingleChildScrollView(
                   padding: const EdgeInsets.all(16),
-                  child: SelectableText(
-                    content!.text,
-                    key: const Key('attachment-document-preview'),
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontFamily: 'monospace',
-                      color: scheme.onSurface,
-                    ),
-                  ),
+                  // Label konteks filename TANPA ExcludeSemantics:
+                  // seleksi/copy SelectableText tetap utuh (pola
+                  // diagnostics). Filename null = polos lama persis.
+                  child: widget.filename == null || widget.filename!.isEmpty
+                      ? SelectableText(
+                          content!.text,
+                          key: const Key('attachment-document-preview'),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                fontFamily: 'monospace',
+                                color: scheme.onSurface,
+                              ),
+                        )
+                      : Semantics(
+                          container: true,
+                          label: widget.filename,
+                          child: SelectableText(
+                            content!.text,
+                            key: const Key('attachment-document-preview'),
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  fontFamily: 'monospace',
+                                  color: scheme.onSurface,
+                                ),
+                          ),
+                        ),
                 ),
         ),
       ],

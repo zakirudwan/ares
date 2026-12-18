@@ -525,6 +525,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
         key: ObjectKey(controller),
         bytes: bytes,
         extension: extension,
+        filename: controller.ref.filename,
         playbackScope: playbackScope,
         playbackSource: controller.ref.path,
       );
@@ -534,13 +535,17 @@ class AttachmentPreviewDialog extends StatelessWidget {
         key: ObjectKey(controller),
         bytes: bytes,
         extension: extension,
+        filename: controller.ref.filename,
       );
     }
     if (code == 6) {
       return _AttachmentInfo(message: context.l10n.attachment_pdf_unavailable);
     }
     if (code == 7) {
-      return _AttachmentPdfPreview(bytes: bytes);
+      return _AttachmentPdfPreview(
+        bytes: bytes,
+        filename: controller.ref.filename,
+      );
     }
     if (code == 8) {
       final content = AttachmentTextContent(bytes);
@@ -643,8 +648,11 @@ class _AttachmentInfo extends StatelessWidget {
 }
 
 class _AttachmentPdfPreview extends StatefulWidget {
-  const _AttachmentPdfPreview({required this.bytes});
+  const _AttachmentPdfPreview({required this.bytes, this.filename});
   final Uint8List bytes;
+
+  /// Display name for semantics labels only.
+  final String? filename;
   @override
   State<_AttachmentPdfPreview> createState() => _AttachmentPdfPreviewState();
 }
@@ -780,6 +788,11 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
     super.dispose();
   }
 
+  String _withFilename(String base) {
+    final filename = widget.filename;
+    return filename == null || filename.isEmpty ? base : '$base · $filename';
+  }
+
   @override
   Widget build(BuildContext context) {
     final document = _document;
@@ -806,6 +819,17 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
                   child: Center(
                     child: Image.memory(
                       _pageBytes!,
+                      semanticLabel: document == null
+                          ? widget.filename
+                          : widget.filename == null || widget.filename!.isEmpty
+                          ? l10n.attachment_pdf_page(
+                              _apdCount(
+                                () => rust_apd.apdPdfPageLabel(page: _page),
+                              ),
+                              document.pageCount,
+                            )
+                          : '${widget.filename} · '
+                                '${l10n.attachment_pdf_page(_apdCount(() => rust_apd.apdPdfPageLabel(page: _page)), document.pageCount)}',
                       gaplessPlayback: true,
                       errorBuilder: (_, error, stackTrace) =>
                           _AttachmentInfo(message: l10n.attachment_pdf_failed),
@@ -817,47 +841,76 @@ class _AttachmentPdfPreviewState extends State<_AttachmentPdfPreview> {
               () => rust_apd.apdPdfNavVisible(hasDocument: document != null),
             ) &&
             document != null)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                key: const Key('attachment-pdf-previous'),
-                tooltip: l10n.attachment_previous_page,
-                onPressed:
-                    _apdBool(
-                      () => rust_apd.apdPdfPrevEnabled(
-                        loading: _loading,
-                        page: _page,
-                      ),
-                    )
-                    ? () => unawaited(_render(_page - 1))
-                    : null,
-                icon: const Icon(Icons.chevron_left),
-              ),
-              Flexible(
-                child: Text(
-                  l10n.attachment_pdf_page(
-                    _apdCount(() => rust_apd.apdPdfPageLabel(page: _page)),
-                    document.pageCount,
-                  ),
+          Builder(
+            builder: (context) {
+              final prevEnabled = _apdBool(
+                () =>
+                    rust_apd.apdPdfPrevEnabled(loading: _loading, page: _page),
+              );
+              final nextEnabled = _apdBool(
+                () => rust_apd.apdPdfNextEnabled(
+                  loading: _loading,
+                  page: _page,
+                  pageCount: document.pageCount,
                 ),
-              ),
-              IconButton(
-                key: const Key('attachment-pdf-next'),
-                tooltip: l10n.attachment_next_page,
-                onPressed:
-                    _apdBool(
-                      () => rust_apd.apdPdfNextEnabled(
-                        loading: _loading,
-                        page: _page,
-                        pageCount: document.pageCount,
+              );
+              final pageText = l10n.attachment_pdf_page(
+                _apdCount(() => rust_apd.apdPdfPageLabel(page: _page)),
+                document.pageCount,
+              );
+              void previous() => unawaited(_render(_page - 1));
+              void next() => unawaited(_render(_page + 1));
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Semantics(
+                    container: true,
+                    button: true,
+                    enabled: prevEnabled,
+                    label: _withFilename(l10n.attachment_previous_page),
+                    onTap: prevEnabled ? previous : null,
+                    child: ExcludeSemantics(
+                      child: IconButton(
+                        key: const Key('attachment-pdf-previous'),
+                        tooltip: l10n.attachment_previous_page,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: prevEnabled ? previous : null,
+                        icon: const Icon(Icons.chevron_left),
                       ),
-                    )
-                    ? () => unawaited(_render(_page + 1))
-                    : null,
-                icon: const Icon(Icons.chevron_right),
-              ),
-            ],
+                    ),
+                  ),
+                  Flexible(
+                    child: Semantics(
+                      container: true,
+                      label: _withFilename(pageText),
+                      child: ExcludeSemantics(child: Text(pageText)),
+                    ),
+                  ),
+                  Semantics(
+                    container: true,
+                    button: true,
+                    enabled: nextEnabled,
+                    label: _withFilename(l10n.attachment_next_page),
+                    onTap: nextEnabled ? next : null,
+                    child: ExcludeSemantics(
+                      child: IconButton(
+                        key: const Key('attachment-pdf-next'),
+                        tooltip: l10n.attachment_next_page,
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        onPressed: nextEnabled ? next : null,
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
       ],
     );

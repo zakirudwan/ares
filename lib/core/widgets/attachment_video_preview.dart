@@ -50,6 +50,7 @@ class AttachmentVideoPreview extends StatefulWidget {
     super.key,
     required this.bytes,
     required this.extension,
+    this.filename,
     this.fileStore = const AttachmentVideoFileStore(),
     this.playbackScope,
     this.playbackSource,
@@ -57,6 +58,10 @@ class AttachmentVideoPreview extends StatefulWidget {
 
   final Uint8List bytes;
   final String extension;
+
+  /// Display name for semantics labels only; null keeps the generic
+  /// localized labels. Never used to fetch or stage anything.
+  final String? filename;
 
   /// The chat the video belongs to ([RenderScope.chatKey]) and the source
   /// within it. With both, the position and speed are remembered for that
@@ -533,6 +538,30 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     }
   }
 
+  /// Label gabungan konteks filename; null/kosong = label generik lama.
+  String _withFilename(String base) {
+    final filename = widget.filename;
+    return filename == null || filename.isEmpty ? base : '$base · $filename';
+  }
+
+  /// Jalur seek tunggal slider visual + semantics increase/decrease.
+  /// Hanya dipanggil saat slider enabled (durasi positif); fence polos
+  /// menjaga panggilan basi tidak melempar.
+  void _seekFraction(double fraction) {
+    final session = _session;
+    final controller = session?.controller;
+    if (session == null || controller == null) return;
+    final duration = controller.value.duration;
+    unawaited(
+      _command(
+        session,
+        () => session.seekTo(
+          Duration(milliseconds: (fraction * duration.inMilliseconds).round()),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -540,12 +569,19 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       return Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            l10n.attachment_video_failed,
-            key: const Key('attachment-video-error'),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            label: _withFilename(l10n.attachment_video_failed),
+            child: ExcludeSemantics(
+              child: Text(
+                l10n.attachment_video_failed,
+                key: const Key('attachment-video-error'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
             ),
           ),
         ),
@@ -578,6 +614,63 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         ? value.aspectRatio
         : 1.0;
     final scheme = Theme.of(context).colorScheme;
+    // Label/handler tunggal: semantics onTap dan tombol visual
+    // memanggil jalur yang sama persis.
+    final playLabel =
+        _avpInt(
+              () => rust_avp.avpPlayTooltipCode(playing: value.isPlaying),
+              1,
+            ) ==
+            1
+        ? l10n.attachment_video_pause
+        : l10n.attachment_video_play;
+    void togglePlay() => unawaited(
+      _command(session!, value.isPlaying ? session.pause : session.play),
+    );
+    final muteLabel =
+        _avpInt(
+              () => rust_avp.avpMuteTooltipCode(volumeZero: value.volume == 0),
+              1,
+            ) ==
+            1
+        ? l10n.attachment_video_unmute
+        : l10n.attachment_video_mute;
+    void toggleMute() {
+      final muted = _avpBool(
+        () => rust_avp.avpMuteAction(volumeZero: value.volume == 0),
+      );
+      unawaited(_command(session!, () => session.setMuted(muted)));
+    }
+
+    final seekEnabled = _avpBool(
+      () => rust_avp.avpSliderEnabled(
+        durationPositive: value.duration.inMilliseconds > 0,
+      ),
+    );
+    final seekFraction =
+        _avpInt(
+              () => rust_avp.avpSliderValueCode(
+                durationPositive: value.duration.inMilliseconds > 0,
+              ),
+              1,
+            ) ==
+            1
+        ? (value.position.inMilliseconds / value.duration.inMilliseconds).clamp(
+            0.0,
+            1.0,
+          )
+        : 0.0;
+    String seekValueAt(double fraction) {
+      if (value.duration.inMilliseconds <= 0) {
+        return _timestamp(value.position);
+      }
+      final at = Duration(
+        milliseconds: (fraction * value.duration.inMilliseconds).round(),
+      );
+      return '${_timestamp(at)} / ${_timestamp(value.duration)} · '
+          '${(fraction * 100).round()}%';
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final height =
@@ -622,147 +715,161 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                         alignment: WrapAlignment.center,
                         spacing: 12,
                         children: [
-                          IconButton(
-                            key: const Key('attachment-video-play-pause'),
-                            tooltip:
-                                _avpInt(
-                                      () => rust_avp.avpPlayTooltipCode(
-                                        playing: value.isPlaying,
-                                      ),
-                                      1,
-                                    ) ==
-                                    1
-                                ? l10n.attachment_video_pause
-                                : l10n.attachment_video_play,
-                            onPressed: () => unawaited(
-                              _command(
-                                session!,
-                                value.isPlaying ? session.pause : session.play,
+                          Semantics(
+                            container: true,
+                            button: true,
+                            enabled: true,
+                            label: _withFilename(playLabel),
+                            onTap: togglePlay,
+                            child: ExcludeSemantics(
+                              child: IconButton(
+                                key: const Key('attachment-video-play-pause'),
+                                tooltip: playLabel,
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                onPressed: togglePlay,
+                                icon: Icon(switch (_avpInt(
+                                  () => rust_avp.avpPlayIconCode(
+                                    playing: value.isPlaying,
+                                    completed: value.isCompleted,
+                                    positionAtDuration:
+                                        value.position >= value.duration,
+                                  ),
+                                  2,
+                                )) {
+                                  0 => Icons.pause,
+                                  1 => Icons.replay,
+                                  _ => Icons.play_arrow,
+                                }, color: scheme.onSurface),
                               ),
                             ),
-                            icon: Icon(switch (_avpInt(
-                              () => rust_avp.avpPlayIconCode(
-                                playing: value.isPlaying,
-                                completed: value.isCompleted,
-                                positionAtDuration:
-                                    value.position >= value.duration,
-                              ),
-                              2,
-                            )) {
-                              0 => Icons.pause,
-                              1 => Icons.replay,
-                              _ => Icons.play_arrow,
-                            }, color: scheme.onSurface),
                           ),
-                          IconButton(
-                            key: const Key('attachment-video-mute'),
-                            tooltip:
-                                _avpInt(
-                                      () => rust_avp.avpMuteTooltipCode(
-                                        volumeZero: value.volume == 0,
-                                      ),
-                                      1,
-                                    ) ==
-                                    1
-                                ? l10n.attachment_video_unmute
-                                : l10n.attachment_video_mute,
-                            onPressed: () {
-                              final muted = _avpBool(
-                                () => rust_avp.avpMuteAction(
-                                  volumeZero: value.volume == 0,
+                          Semantics(
+                            container: true,
+                            button: true,
+                            enabled: true,
+                            label: _withFilename(muteLabel),
+                            onTap: toggleMute,
+                            child: ExcludeSemantics(
+                              child: IconButton(
+                                key: const Key('attachment-video-mute'),
+                                tooltip: muteLabel,
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
                                 ),
-                              );
-                              unawaited(
-                                _command(
-                                  session!,
-                                  () => session.setMuted(muted),
+                                onPressed: toggleMute,
+                                icon: Icon(
+                                  _avpInt(
+                                            () => rust_avp.avpMuteIconCode(
+                                              volumeZero: value.volume == 0,
+                                            ),
+                                            1,
+                                          ) ==
+                                          1
+                                      ? Icons.volume_off
+                                      : Icons.volume_up,
+                                  color: scheme.onSurface,
                                 ),
-                              );
-                            },
-                            icon: Icon(
-                              _avpInt(
-                                        () => rust_avp.avpMuteIconCode(
-                                          volumeZero: value.volume == 0,
-                                        ),
-                                        1,
-                                      ) ==
-                                      1
-                                  ? Icons.volume_off
-                                  : Icons.volume_up,
-                              color: scheme.onSurface,
+                              ),
                             ),
                           ),
                         ],
                       ),
+                      // Node slider adjustable tunggal pola audio: label +
+                      // value posisi/durasi/persen + increase/decrease
+                      // 10% lewat _seekFraction yang sama dengan visual.
                       Semantics(
-                        label: l10n.attachment_video_seek,
-                        child: Slider(
-                          key: const Key('attachment-video-seek'),
-                          value:
-                              _avpInt(
-                                    () => rust_avp.avpSliderValueCode(
-                                      durationPositive:
-                                          value.duration.inMilliseconds > 0,
-                                    ),
-                                    1,
-                                  ) ==
-                                  1
-                              ? (value.position.inMilliseconds /
-                                        value.duration.inMilliseconds)
-                                    .clamp(0.0, 1.0)
-                              : 0,
-                          onChanged:
-                              _avpBool(
-                                () => rust_avp.avpSliderEnabled(
-                                  durationPositive:
-                                      value.duration.inMilliseconds > 0,
-                                ),
+                        container: true,
+                        slider: true,
+                        enabled: seekEnabled,
+                        label: _withFilename(l10n.attachment_video_seek),
+                        value: seekValueAt(seekFraction),
+                        increasedValue: seekEnabled && seekFraction < 1
+                            ? seekValueAt((seekFraction + 0.1).clamp(0.0, 1.0))
+                            : null,
+                        decreasedValue: seekEnabled && seekFraction > 0
+                            ? seekValueAt((seekFraction - 0.1).clamp(0.0, 1.0))
+                            : null,
+                        onIncrease: seekEnabled && seekFraction < 1
+                            ? () => _seekFraction(
+                                (seekFraction + 0.1).clamp(0.0, 1.0),
                               )
-                              ? (position) => unawaited(
-                                  _command(
-                                    session!,
-                                    () => session.seekTo(
-                                      Duration(
-                                        milliseconds:
-                                            (position *
-                                                    value
-                                                        .duration
-                                                        .inMilliseconds)
-                                                .round(),
+                            : null,
+                        onDecrease: seekEnabled && seekFraction > 0
+                            ? () => _seekFraction(
+                                (seekFraction - 0.1).clamp(0.0, 1.0),
+                              )
+                            : null,
+                        child: ExcludeSemantics(
+                          child: Slider(
+                            key: const Key('attachment-video-seek'),
+                            value: seekFraction,
+                            onChanged: seekEnabled ? _seekFraction : null,
+                          ),
+                        ),
+                      ),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 6,
+                        children: [
+                          for (final speed in videoPlaybackSpeeds)
+                            Semantics(
+                              container: true,
+                              button: true,
+                              enabled: true,
+                              selected: _avpBool(
+                                () => rust_avp.avpSpeedSelected(
+                                  equal: _speed == speed,
+                                ),
+                              ),
+                              label: _withFilename(
+                                '${l10n.attachment_video_speed} · '
+                                '${_speedLabel(speed)}×',
+                              ),
+                              onTap: () => _setSpeed(session!, speed),
+                              child: ExcludeSemantics(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 48,
+                                    minHeight: 48,
+                                  ),
+                                  child: ChoiceChip(
+                                    key: Key('attachment-video-speed-$speed'),
+                                    label: Text('${_speedLabel(speed)}×'),
+                                    selected: _avpBool(
+                                      () => rust_avp.avpSpeedSelected(
+                                        equal: _speed == speed,
                                       ),
                                     ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                      ),
-                      Semantics(
-                        label: l10n.attachment_video_speed,
-                        child: Wrap(
-                          alignment: WrapAlignment.center,
-                          spacing: 6,
-                          children: [
-                            for (final speed in videoPlaybackSpeeds)
-                              ChoiceChip(
-                                key: Key('attachment-video-speed-$speed'),
-                                label: Text('${_speedLabel(speed)}×'),
-                                selected: _avpBool(
-                                  () => rust_avp.avpSpeedSelected(
-                                    equal: _speed == speed,
+                                    onSelected: (_) =>
+                                        _setSpeed(session!, speed),
                                   ),
                                 ),
-                                onSelected: (_) => _setSpeed(session!, speed),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
-                      Text(
-                        '${_timestamp(value.position)} / '
-                        '${_timestamp(value.duration)}',
-                        key: const Key('attachment-video-position'),
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
+                      // Terbaca saat difokus, TANPA liveRegion: posisi
+                      // berubah tiap detik, pengumuman = spam.
+                      Semantics(
+                        container: true,
+                        label: _withFilename(
+                          '${l10n.attachment_video_seek} · '
+                          '${_timestamp(value.position)} / '
+                          '${_timestamp(value.duration)}',
+                        ),
+                        child: ExcludeSemantics(
+                          child: Text(
+                            '${_timestamp(value.position)} / '
+                            '${_timestamp(value.duration)}',
+                            key: const Key('attachment-video-position'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
                         ),
                       ),
                     ],
