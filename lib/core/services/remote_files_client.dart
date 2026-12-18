@@ -305,6 +305,7 @@ class RemoteFilesClient
       if (uri.scheme != 'https' ||
           uri.host.isEmpty ||
           uri.userInfo.isNotEmpty ||
+          (uri.hasPort && uri.port != 443) ||
           _isPrivateHost(uri.host)) {
         throw const FormatException(
           'Attachment URLs must use HTTPS without credentials',
@@ -346,20 +347,45 @@ class RemoteFilesClient
   /// Injected test clients bypass this (they never open sockets).
   static http.Client _pinnedPublicClient() {
     final inner = HttpClient()
-      ..connectionFactory = (uri, proxyHost, proxyPort) async {
-        if (proxyHost != null) {
-          throw const SocketException('public download refuses proxies');
-        }
-        final addresses = await InternetAddress.lookup(uri.host);
-        if (addresses.isEmpty ||
-            addresses.any((address) => _isPrivateAddress(address))) {
-          throw const SocketException('private address refused');
-        }
-        return Socket.startConnect(
-          addresses.first,
-          uri.hasPort ? uri.port : 443,
-        );
-      };
+      ..findProxy = (_) => 'DIRECT'
+        ..idleTimeout = Duration.zero
+        ..autoUncompress = false
+        ..connectionFactory = (uri, proxyHost, proxyPort) async {
+          if (proxyHost != null || proxyPort != null || uri.scheme != 'https') {
+            throw const SocketException('public download refuses proxies');
+          }
+          final addresses = await InternetAddress.lookup(uri.host);
+          if (addresses.isEmpty ||
+              addresses.any((address) => _isPrivateAddress(address))) {
+            throw const SocketException('private address refused');
+          }
+          final task = await Socket.startConnect(
+            addresses.first,
+            uri.hasPort ? uri.port : 443,
+          );
+          Socket? raw;
+          var cancelled = false;
+          // HttpClient does not upgrade factory sockets: secure explicitly
+          // with the original host for SNI + hostname verification.
+          final secure = task.socket.then<Socket>((socket) async {
+            raw = socket;
+            if (cancelled) {
+              socket.destroy();
+              throw const SocketException('cancelled');
+            }
+            try {
+              return await SecureSocket.secure(socket, host: uri.host);
+            } catch (_) {
+              socket.destroy();
+              rethrow;
+            }
+          });
+          return ConnectionTask.fromSocket(secure, () {
+            cancelled = true;
+            raw?.destroy();
+            task.cancel();
+          });
+        };
     return IOClient(inner);
   }
 
@@ -389,6 +415,38 @@ class RemoteFilesClient
           (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) ||
           (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
     }
+    if (bytes.length == 16) {
+      bool embeddedPrivate(int offset) => _isPrivateAddress(
+        InternetAddress.fromRawAddress(
+          Uint8List.fromList(bytes.sublist(offset, offset + 4)),
+        ),
+      );
+      // NAT64 well-known 64:ff9b::/96 and IPv4-compatible ::a.b.c.d.
+      if (bytes[0] == 0x00 &&
+          bytes[1] == 0x64 &&
+          bytes[2] == 0xff &&
+          bytes[3] == 0x9b &&
+          bytes.sublist(4, 12).every((byte) => byte == 0)) {
+        return embeddedPrivate(12);
+      }
+      if (bytes.sublist(0, 12).every((byte) => byte == 0)) {
+        return embeddedPrivate(12);
+      }
+      if (bytes[0] == 0x20 &&
+          bytes[1] == 0x01 &&
+          bytes[2] == 0 &&
+          bytes[3] == 0) {
+        return true; // Teredo 2001::/32
+      }
+      if (bytes[0] == 0x00 &&
+          bytes[1] == 0x64 &&
+          bytes[2] == 0xff &&
+          bytes[3] == 0x9b &&
+          bytes[4] == 0x00 &&
+          bytes[5] == 0x01) {
+        return true; // local-use NAT64 64:ff9b:1::/48
+      }
+    }
     return bytes.every((byte) => byte == 0) ||
         (bytes[0] & 0xfe) == 0xfc ||
         (bytes[0] == 0xfe && bytes[1] & 0xc0 == 0xc0) ||
@@ -416,7 +474,10 @@ class RemoteFilesClient
       return parsed == null || _isPrivateAddress(parsed);
     }
     final address = InternetAddress.tryParse(host);
-    if (address == null) return false; // DNS name: pinned at connect time.
+    if (address == null) {
+      // Zone-id / malformed IP literal: fail closed, not a DNS name.
+      return host.contains(':') || host.contains('%');
+    }
     return _isPrivateAddress(address);
   }
 
@@ -492,9 +553,11 @@ class RemoteFilesClient
       await sink.flush();
       complete = true;
     } finally {
+      Object? closeError;
       try {
         await sink.close();
-      } catch (_) {
+      } catch (error) {
+        closeError = error;
         complete = false;
       }
       if (!complete) {
@@ -502,6 +565,7 @@ class RemoteFilesClient
           if (await target.exists()) await target.delete();
         } catch (_) {}
       }
+      if (closeError != null) throw closeError;
     }
     return _urlFilename(initial);
   }

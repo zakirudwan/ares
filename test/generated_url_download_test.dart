@@ -380,6 +380,10 @@ void main() {
       'https://[::1]/final.bin',
       'https://[fe80::1]/final.bin',
       'https://[fd00::1]/final.bin',
+      'https://[64:ff9b::a9fe:a9fe]/final.bin',
+      'https://[::7f00:1]/final.bin',
+      'https://[2001::1]/final.bin',
+      'https://cdn.example:2379/final.bin',
     ]) {
       var requests = 0;
       final files = _client(
