@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'connection_manager.dart';
+import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import '../../src/rust/api/local_runtime.dart' as rust_lr;
 
 // Rust-only decisions (jalur cepat): native failure or an out-of-range code
@@ -838,7 +839,9 @@ Future<bool> defaultLocalHealthProbe(int port, String sessionToken) async {
   )) {
     return false;
   }
-  final client = http.Client();
+  // Session token is a credential: never follow a redirect hop with it,
+  // even to another loopback port.
+  final client = NoGatewayRedirects(http.Client());
   try {
     final res = await client
         .get(

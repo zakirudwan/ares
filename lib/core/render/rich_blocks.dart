@@ -633,6 +633,8 @@ const _droppedTags = {
   'meta',
   'base',
   'style',
+  // Browsers never render template content; neither does the sandbox.
+  'template',
 };
 
 /// Reads agent HTML as a document. No script, handler or external frame runs.
@@ -643,7 +645,29 @@ SandboxDocument? parseSandboxedHtml(String source) {
   final controls = <SandboxControl>[];
   final text = StringBuffer();
 
-  void walk(dom.Node node) {
+  // Iterative walk with explicit caps: agent HTML is untrusted, and a
+  // recursive walk stack-overflows on deeply nested markup (html 0.15.8
+  // parses it fine; the projection must not be the crash). Depth/visited
+  // caps truncate instead of throwing.
+  const maxDepth = 512;
+  const maxVisited = 50000;
+  var visited = 0;
+  // (node, depth, writeNewlineAfter, foreignAncestor) — a null node is
+  // the newline marker. foreignAncestor tracks SVG/MathML ancestry so an
+  // HTML integration point inside foreign content cannot mint a control.
+  final stack = <(dom.Node?, int, bool, bool)>[];
+  final bodyNode = document.body;
+  if (bodyNode != null) stack.add((bodyNode, 0, false, false));
+  while (stack.isNotEmpty) {
+    final (node, depth, newlineAfter, foreignAncestor) = stack.removeLast();
+    if (node == null) {
+      if (newlineAfter) text.write('\n');
+      continue;
+    }
+    if (++visited > maxVisited || depth > maxDepth) {
+      dropped = true;
+      continue;
+    }
     final element = node is dom.Element ? node : null;
     final isElement = element != null;
     final name = isElement ? (element.localName?.toLowerCase() ?? '') : '';
@@ -662,7 +686,16 @@ SandboxDocument? parseSandboxedHtml(String source) {
           attrs.remove(entry.key);
         }
       }
-      send = attrs['data-hermes-send'];
+      // A control is an HTML affordance only: data-hermes-send smuggled
+      // onto SVG/MathML foreign content never becomes a tappable control.
+      final htmlNamespace =
+          !foreignAncestor &&
+          (element.namespaceUri == null ||
+              element.namespaceUri == 'http://www.w3.org/1999/xhtml');
+      if (!htmlNamespace && attrs.containsKey('data-hermes-send')) {
+        dropped = true;
+      }
+      send = htmlNamespace ? attrs['data-hermes-send'] : null;
     }
     final sendNonempty =
         isElement && !droppedTag && send != null && send.trim().isNotEmpty;
@@ -684,26 +717,29 @@ SandboxDocument? parseSandboxedHtml(String source) {
     );
     if (plan == 0) {
       dropped = true;
-      return;
+      continue;
     }
     if (plan == 1) {
       controls.add(SandboxControl(send!.trim(), element!.text.trim()));
-      return;
+      continue;
     }
     if (plan == 2 || plan == 3) {
-      for (final child in element!.nodes) {
-        walk(child);
+      if (plan == 2) stack.add((null, depth, true, foreignAncestor));
+      final childForeign =
+          foreignAncestor ||
+          (element!.namespaceUri != null &&
+              element.namespaceUri != 'http://www.w3.org/1999/xhtml');
+      final children = element!.nodes;
+      for (var i = children.length - 1; i >= 0; i--) {
+        stack.add((children[i], depth + 1, false, childForeign));
       }
-      if (plan == 2) text.write('\n');
-      return;
+      continue;
     }
     if (plan == 4) {
       text.write((node as dom.Text).text);
     }
   }
 
-  final body = document.body;
-  if (body != null) walk(body);
   return SandboxDocument(
     text: text.toString().replaceAll(RegExp(r'\n{3,}'), '\n\n').trim(),
     controls: controls,
