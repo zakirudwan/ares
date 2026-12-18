@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'connection_manager.dart';
+import 'public_host_guard.dart';
 import 'turn_notification_service.dart';
 
 import '../../src/rust/api/speaker_connector.dart' as rust_sc;
@@ -306,6 +307,13 @@ class ConnectorPush {
     if (relayCode == 2) {
       throw ConnectorPairingException('The relay did not report its keys.');
     }
+    // SSRF fence: relay_url is server-reported and is handed to the
+    // connector, which fetches it server-side; only public https may pass.
+    if (!isPublicHttpsUrl(relayUrl)) {
+      throw ConnectorPairingException(
+        'The relay reported an unsafe relay URL.',
+      );
+    }
 
     // 2. UnifiedPush endpoint (arrives asynchronously from the distributor).
     try {
@@ -377,6 +385,11 @@ class ConnectorPush {
 
     // 5. Tell the relay where to deliver this install's notifications.
     final latest = await refresh();
+    if (!isPublicHttpsUrl(latest.endpoint)) {
+      throw ConnectorPairingException(
+        'The push distributor reported an unsafe endpoint.',
+      );
+    }
     await _json(
       dashboard,
       'PUT',

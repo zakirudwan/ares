@@ -1,0 +1,175 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+/// Shared SSRF guard for public-URL fetches (embeds, reader, push relay,
+/// remote files): private/loopback/link-local/reserved hosts and DNS
+/// answers are refused, and sockets are pinned to validated addresses
+/// while TLS SNI/cert still use the original host.
+
+bool isPrivateAddress(InternetAddress address) {
+    if (address.isLoopback || address.isLinkLocal || address.isMulticast) {
+      return true;
+    }
+    var bytes = address.rawAddress;
+    // Unwrap IPv4-mapped ::ffff:a.b.c.d.
+    if (bytes.length == 16 &&
+        bytes.take(10).every((byte) => byte == 0) &&
+        bytes[10] == 0xff &&
+        bytes[11] == 0xff) {
+      bytes = bytes.sublist(12);
+    }
+    if (bytes.length == 4) {
+      return bytes[0] == 0 ||
+          bytes[0] == 10 ||
+          bytes[0] >= 240 ||
+          (bytes[0] == 127) ||
+          (bytes[0] == 172 && bytes[1] & 0xf0 == 16) ||
+          (bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0)) ||
+          (bytes[0] == 100 && bytes[1] & 0xc0 == 64) ||
+          (bytes[0] == 198 && bytes[1] & 0xfe == 18) ||
+          (bytes[0] == 169 && bytes[1] == 254) ||
+          (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2) ||
+          (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) ||
+          (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+    }
+    if (bytes.length == 16) {
+      bool embeddedPrivate(int offset) => isPrivateAddress(
+        InternetAddress.fromRawAddress(
+          Uint8List.fromList(bytes.sublist(offset, offset + 4)),
+        ),
+      );
+      // NAT64 well-known 64:ff9b::/96 and IPv4-compatible ::a.b.c.d.
+      if (bytes[0] == 0x00 &&
+          bytes[1] == 0x64 &&
+          bytes[2] == 0xff &&
+          bytes[3] == 0x9b &&
+          bytes.sublist(4, 12).every((byte) => byte == 0)) {
+        return embeddedPrivate(12);
+      }
+      if (bytes.sublist(0, 12).every((byte) => byte == 0)) {
+        return embeddedPrivate(12);
+      }
+      if (bytes[0] == 0x20 &&
+          bytes[1] == 0x01 &&
+          bytes[2] == 0 &&
+          bytes[3] == 0) {
+        return true; // Teredo 2001::/32
+      }
+      if (bytes[0] == 0x01 && bytes.sublist(1, 8).every((byte) => byte == 0)) {
+        return true; // discard-only 100::/64
+      }
+      if (bytes[0] == 0x00 &&
+          bytes[1] == 0x64 &&
+          bytes[2] == 0xff &&
+          bytes[3] == 0x9b &&
+          bytes[4] == 0x00 &&
+          bytes[5] == 0x01) {
+        return true; // local-use NAT64 64:ff9b:1::/48
+      }
+    }
+    return bytes.every((byte) => byte == 0) ||
+        (bytes[0] & 0xfe) == 0xfc ||
+        (bytes[0] == 0xfe && bytes[1] & 0xc0 == 0xc0) ||
+        (bytes[0] == 0x20 &&
+            bytes[1] == 0x01 &&
+            bytes[2] == 0x0d &&
+            bytes[3] == 0xb8) ||
+        (bytes[0] == 0x20 && bytes[1] == 0x02);
+  }
+
+bool isPrivateHost(String host) {
+    var lower = host.toLowerCase();
+    if (lower.endsWith('.')) lower = lower.substring(0, lower.length - 1);
+    if (lower == 'localhost' ||
+        lower.endsWith('.localhost') ||
+        lower.endsWith('.local') ||
+        lower.endsWith('.internal')) {
+      return true;
+    }
+    // Numeric-only host forms (2130706433, 0x7f000001, 127.1) resolve
+    // platform-dependently; refuse them outright.
+    if (RegExp(r'^[0-9.]+$').hasMatch(lower) ||
+        RegExp(r'^0x[0-9a-f]+$').hasMatch(lower)) {
+      final parsed = InternetAddress.tryParse(lower);
+      return parsed == null || isPrivateAddress(parsed);
+    }
+    final address = InternetAddress.tryParse(host);
+    if (address == null) {
+      // Zone-id / malformed IP literal: fail closed, not a DNS name.
+      return host.contains(':') || host.contains('%');
+    }
+    return isPrivateAddress(address);
+  }
+
+/// True only for an https URL on a public host without credentials.
+bool isPublicHttpsUrl(String? raw) {
+  if (raw == null || raw.isEmpty || raw.length > 4096) return false;
+  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
+  final uri = Uri.tryParse(raw);
+  return uri != null &&
+      uri.scheme == 'https' &&
+      uri.host.isNotEmpty &&
+      uri.userInfo.isEmpty &&
+      !isPrivateHost(uri.host);
+}
+
+/// HttpClient connectionFactory pinning DNS to validated public
+/// addresses. [allowLoopback] permits an exact loopback host (reader
+/// http loopback / local dev) and nothing else private.
+Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
+  Uri uri,
+  String? proxyHost,
+  int? proxyPort, {
+  bool allowLoopback = false,
+}) async {
+  if (proxyHost != null || proxyPort != null) {
+    throw const SocketException('public fetch refuses proxies');
+  }
+  const loopback = {'localhost', '127.0.0.1', '::1'};
+  final isLoopback = loopback.contains(uri.host.toLowerCase());
+  if (uri.scheme != 'https' && !(allowLoopback && isLoopback)) {
+    throw const SocketException('public fetch requires https');
+  }
+  if (!isLoopback && isPrivateHost(uri.host)) {
+    throw const SocketException('private host refused');
+  }
+  final addresses = await InternetAddress.lookup(uri.host);
+  if (addresses.isEmpty ||
+      addresses.any(
+        (a) => isPrivateAddress(a) && !(allowLoopback && a.isLoopback),
+      )) {
+    throw const SocketException('private address refused');
+  }
+  final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
+  final task = await Socket.startConnect(addresses.first, port);
+  Socket? raw;
+  var cancelled = false;
+  final socket = uri.scheme == 'https'
+      ? task.socket.then<Socket>((s) async {
+          raw = s;
+          if (cancelled) {
+            s.destroy();
+            throw const SocketException('cancelled');
+          }
+          try {
+            return await SecureSocket.secure(s, host: uri.host);
+          } catch (_) {
+            s.destroy();
+            rethrow;
+          }
+        })
+      : task.socket.then<Socket>((s) {
+          raw = s;
+          if (cancelled) {
+            s.destroy();
+            throw const SocketException('cancelled');
+          }
+          return s;
+        });
+  return ConnectionTask.fromSocket(socket, () {
+    cancelled = true;
+    raw?.destroy();
+    task.cancel();
+  });
+}

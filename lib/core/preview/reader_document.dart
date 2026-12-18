@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import '../services/public_host_guard.dart';
+
 /// The reader has no WebView, cookie jar, script engine, form submission,
 /// gateway client, app URL handler, asset loader or ambient TLS client key.
 class PreviewPolicy {
@@ -26,6 +28,7 @@ class PreviewPolicy {
         !(u.scheme == 'https' ||
             u.scheme == 'http' && _loopback.contains(u.host)) ||
         u.host.endsWith('.') ||
+        (!_loopback.contains(u.host) && isPrivateHost(u.host)) ||
         u.port == 0 ||
         u.port > 65535 ||
         u.origin == _gateway.origin ||
@@ -298,7 +301,14 @@ class ReaderLoad {
     final client = _active =
         HttpClient(context: SecurityContext(withTrustedRoots: true))
           ..connectionTimeout = const Duration(seconds: 8)
-          ..findProxy = (_) => 'DIRECT';
+          ..findProxy = (_) => 'DIRECT'
+          ..connectionFactory = (uri, proxyHost, proxyPort) =>
+              pinnedPublicConnectionFactory(
+                uri,
+                proxyHost,
+                proxyPort,
+                allowLoopback: true,
+              );
     final deadline = Timer(
       const Duration(seconds: 12),
       () => client.close(force: true),

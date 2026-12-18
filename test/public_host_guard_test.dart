@@ -1,0 +1,124 @@
+// SSRF guard: private hosts refused for embeds/reader/relay fetches,
+// direct-voice base URLs https-only (exact loopback exception).
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/preview/reader_document.dart';
+import 'package:hermes_android/core/services/client_direct_voice.dart';
+import 'package:hermes_android/core/services/public_host_guard.dart';
+
+void main() {
+  group('isPrivateHost', () {
+    test('refuses private, loopback, link-local and numeric forms', () {
+      for (final host in [
+        '127.0.0.1',
+        '10.0.0.5',
+        '172.16.0.1',
+        '192.168.1.10',
+        '169.254.169.254',
+        '100.64.0.1',
+        '::1',
+        'fe80::1',
+        'fd00::1',
+        'localhost',
+        'x.localhost',
+        'printer.local',
+        'svc.internal',
+        '2130706433',
+        '0x7f000001',
+        '127.1',
+      ]) {
+        expect(isPrivateHost(host), isTrue, reason: host);
+      }
+    });
+
+    test('allows public hosts', () {
+      for (final host in ['example.com', '8.8.8.8', 'api.openai.com']) {
+        expect(isPrivateHost(host), isFalse, reason: host);
+      }
+    });
+  });
+
+  group('isPublicHttpsUrl (push relay fence)', () {
+    test('only public https passes', () {
+      expect(isPublicHttpsUrl('https://relay.example.com'), isTrue);
+      for (final url in [
+        'http://relay.example.com',
+        'https://192.168.1.10/relay',
+        'https://127.0.0.1/relay',
+        'https://169.254.169.254/latest/meta-data',
+        'https://user@relay.example.com',
+        '//relay.example.com',
+        null,
+        '',
+      ]) {
+        expect(isPublicHttpsUrl(url), isFalse, reason: '$url');
+      }
+    });
+  });
+
+  group('reader PreviewPolicy private host', () {
+    final policy = PreviewPolicy(Uri.parse('https://gateway.example.com'));
+    test('https private host refused, public allowed', () {
+      expect(
+        () => policy.accept('https://192.168.1.10/admin'),
+        throwsA(isA<PreviewError>()),
+      );
+      expect(
+        () => policy.accept('https://169.254.169.254/'),
+        throwsA(isA<PreviewError>()),
+      );
+      expect(policy.accept('https://example.com/page').host, 'example.com');
+    });
+  });
+
+  group('secureDirectVoiceBaseUrl', () {
+    test('https and exact loopback http pass', () {
+      for (final url in [
+        'https://api.openai.com/v1',
+        'https://provider.example.com:8443/v1',
+        'http://127.0.0.1:11434/v1',
+        'http://localhost:8000/v1',
+        'http://[::1]:8000/v1',
+      ]) {
+        expect(secureDirectVoiceBaseUrl(url), isTrue, reason: url);
+      }
+    });
+
+    test('plaintext non-loopback and tricks refused', () {
+      for (final url in [
+        'http://api.example.com/v1',
+        'http://192.168.1.10:8000/v1',
+        'http://127.0.0.2/v1',
+        'http://2130706433/v1',
+        'http://sub.localhost/v1',
+        'ftp://api.example.com/v1',
+        '//api.example.com/v1',
+        'https://user@api.example.com/v1',
+        'https://api.example.com/v1?api_key=x',
+        'https://api.example.com/v1#frag',
+        '',
+      ]) {
+        expect(secureDirectVoiceBaseUrl(url), isFalse, reason: url);
+      }
+    });
+
+    test('insecure direction parses to relay, secure direction stays', () {
+      final config = parseVoiceClientConfig({
+        'ok': true,
+        'stt': {
+          'mode': 'direct',
+          'wire': 'openai-multipart',
+          'base_url': 'http://192.168.1.10:8000/v1',
+          'api_key': 'fixture-key',
+        },
+        'tts': {
+          'mode': 'direct',
+          'wire': 'openai-speech',
+          'base_url': 'https://tts.invalid/v1',
+          'api_key': 'fixture-key',
+        },
+      });
+      expect(config?.stt, isNull);
+      expect(config?.tts, isNotNull);
+    });
+  });
+}

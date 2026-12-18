@@ -324,6 +324,30 @@ class ClientDirectVoiceException implements Exception {
   String toString() => message;
 }
 
+
+/// Direct-voice base URLs carry a provider API key: https only, except
+/// exact loopback for a local provider. LAN/private http is refused
+/// (plaintext key + client-side SSRF); such providers must relay.
+bool secureDirectVoiceBaseUrl(String base) {
+  if (base.isEmpty ||
+      base.length > 4096 ||
+      RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(base)) {
+    return false;
+  }
+  final uri = Uri.tryParse(base);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return false;
+  }
+  const loopback = {'localhost', '127.0.0.1', '::1'};
+  return uri.scheme == 'https' ||
+      (uri.scheme == 'http' && loopback.contains(uri.host.toLowerCase()));
+}
+
 String _trim(Object? value) => value?.toString().trim() ?? '';
 
 double? _positiveSeconds(Object? value) {
@@ -355,7 +379,7 @@ DirectSttConfig? _parseStt(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && base.isEmpty,
+          baseEmpty: wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
         ),
         1,
       ) ==
@@ -415,7 +439,7 @@ DirectTtsConfig? _parseTts(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && base.isEmpty,
+          baseEmpty: wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
         ),
         1,
       ) ==
@@ -596,6 +620,11 @@ class VoiceClientConfigStore {
   }) async {
     final stt = config?.stt ?? (await configFor(scopeKey))?.stt;
     if (stt == null) return null;
+    if (!secureDirectVoiceBaseUrl(stt.baseUrl)) {
+      throw const ClientDirectVoiceException(
+        'Direct voice provider URL is not secure.',
+      );
+    }
     final wireXai = stt.wire == 'xai-stt';
     final wireCode = _cdvPlan(
       () => rust_cdv.cdvSttWire(
@@ -694,6 +723,11 @@ class VoiceClientConfigStore {
       return null;
     }
     final tts = ttsOrNull!;
+    if (!secureDirectVoiceBaseUrl(tts.baseUrl)) {
+      throw const ClientDirectVoiceException(
+        'Direct voice provider URL is not secure.',
+      );
+    }
     final isOpenAi = tts.wire == 'openai-speech';
     final uri = isOpenAi
         ? Uri.parse('${tts.baseUrl}/audio/speech')

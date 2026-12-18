@@ -24,6 +24,7 @@ import '../../nextgen/theme/nextgen_theme.dart';
 import '../../src/rust/api/embeds.dart' as rust_embeds;
 import '../../src/rust/api/inline_embeds.dart' as rust_iem;
 import '../l10n/l10n.dart';
+import '../services/public_host_guard.dart';
 import '../theme/hermes_theme.dart';
 import 'reading_controls.dart';
 
@@ -591,6 +592,8 @@ Future<Uint8List> fetchCappedHttps(
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
     ..idleTimeout = const Duration(seconds: 5)
+    ..findProxy = (_) => 'DIRECT'
+    ..connectionFactory = pinnedPublicConnectionFactory
     ..autoUncompress = true;
   try {
     var target = uri;
@@ -599,7 +602,11 @@ Future<Uint8List> fetchCappedHttps(
       final hostEmpty = target.host.isEmpty;
       final userinfoNonempty = target.userInfo.isNotEmpty;
       final allowedOk =
-          schemeHttps && !hostEmpty && !userinfoNonempty && allowed(target);
+          schemeHttps &&
+          !hostEmpty &&
+          !userinfoNonempty &&
+          !isPrivateHost(target.host) &&
+          allowed(target);
       final targetPlan = _iemPlan(
         () => rust_iem.iemFetchTargetGate(
           schemeHttps: schemeHttps,
