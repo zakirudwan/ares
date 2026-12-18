@@ -27835,6 +27835,7 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not load session housekeeping data'**
   String get ng_h1se_hk_load_failed;
+
   /// Discover read-only catalog.
   ///
   /// In en, this message translates to:
@@ -27906,7 +27907,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing part of the catalog.'**
   String get ng_discover_truncated;
-
 }
 
 class _AppLocalizationsDelegate
