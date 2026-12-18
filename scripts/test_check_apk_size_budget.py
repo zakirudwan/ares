@@ -125,6 +125,13 @@ class GateBTest(unittest.TestCase):
             baseline(a=entry()),
             baseline(a=entry(), b={"baseline_bytes": None}), False)
 
+    def test_new_variant_huge_tolerance_seeding_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()),
+                baseline(a=entry(), b={"baseline_bytes": None,
+                                       "tolerance_bytes": 1024 * MIB}), False)
+
     def test_ratchet_down_allowed(self):
         check_baseline_not_raised(
             baseline(a=entry()), baseline(a=entry(base=BASE - MIB)), False)

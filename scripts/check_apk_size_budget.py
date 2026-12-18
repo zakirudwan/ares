@@ -108,6 +108,13 @@ def check_baseline_not_raised(old: dict, new: dict, allow_increase: bool) -> lis
                     f"variant {name}: new measured baseline without "
                     "--allow-baseline-increase"
                 )
+            tolerance = entry.get("tolerance_bytes", DEFAULT_TOLERANCE)
+            if tolerance > DEFAULT_TOLERANCE and not allow_increase:
+                raise BudgetError(
+                    f"variant {name}: new variant tolerance {tolerance} "
+                    f"above default {DEFAULT_TOLERANCE} without "
+                    "--allow-baseline-increase"
+                )
             continue
         for field in ("baseline_bytes", "tolerance_bytes"):
             old_value = old_entry.get(field)
@@ -136,12 +143,21 @@ def check_baseline_not_raised(old: dict, new: dict, allow_increase: bool) -> lis
     return lines
 
 
-def load_baseline_at_ref(ref: str, path: str, root: Path) -> dict:
+def load_baseline_at_ref(ref: str, path: str, root: Path):
     result = subprocess.run(
         ["git", "show", f"{ref}:{path}"],
         cwd=root, capture_output=True, text=True,
     )
     if result.returncode != 0:
+        # Bootstrap: the introducing PR has no baseline at base. Only a
+        # resolved ref with the path absent counts; anything else fails.
+        probe = subprocess.run(
+            ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+            cwd=root, capture_output=True, text=True,
+        )
+        if probe.returncode == 0 and "does not exist" in result.stderr or \
+                probe.returncode == 0 and "exists on disk, but not in" in result.stderr:
+            return None
         raise BudgetError(f"cannot read baseline at {ref}:{path}: {result.stderr.strip()}")
     return parse_baseline(result.stdout)
 
@@ -167,8 +183,18 @@ def main(argv=None) -> int:
         baseline = parse_baseline(baseline_path.read_text(encoding="utf-8"))
         if args.base_ref:
             old = load_baseline_at_ref(args.base_ref, args.baseline_file, root)
-            for line in check_baseline_not_raised(old, baseline, args.allow_baseline_increase):
-                print(f"baseline increase: {line}")
+            if old is None:
+                measured = [n for n, e in baseline["variants"].items()
+                            if e.get("baseline_bytes") is not None]
+                if measured and not args.allow_baseline_increase:
+                    raise BudgetError(
+                        "bootstrap baseline must start measure-phase (null); "
+                        f"measured variant(s): {', '.join(sorted(measured))}"
+                    )
+                print("baseline bootstrap: no baseline at base ref")
+            else:
+                for line in check_baseline_not_raised(old, baseline, args.allow_baseline_increase):
+                    print(f"baseline increase: {line}")
         if args.baseline_only:
             print("APK size baseline gate OK")
             return 0

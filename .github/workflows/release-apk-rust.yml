@@ -117,7 +117,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          case "$TAG" in v*-rust.*) ;; *) echo "refusing non-rust tag: $TAG"; exit 1;; esac
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9][A-Za-z0-9._-]*-rust\.[A-Za-z0-9._-]+$'; then echo "refusing non-rust tag: $TAG"; exit 1; fi
           APK=build/app/outputs/flutter-apk/app-release.apk
           cp "$APK" "hermes-prime-${TAG}-arm64.apk"
           sha256sum "hermes-prime-${TAG}-arm64.apk" > SHA256SUMS
