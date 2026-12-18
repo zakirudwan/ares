@@ -61,6 +61,15 @@ void main() {
     );
     expect(mainPage, contains('void _openDiscover()'));
     expect(mainPage, contains('NgDiscoverPage()'));
+    // The /discover branch itself must open Discover, not Fleet:
+    // a mutant swapping the call inside the branch must go red.
+    final discoverBranch = mainPage.indexOf("path == '/discover'");
+    final branchBody = mainPage.substring(
+      discoverBranch,
+      mainPage.indexOf('} else if', discoverBranch),
+    );
+    expect(branchBody, contains('_openDiscover()'));
+    expect(branchBody, isNot(contains('_openFleet()')));
     expect(mainPage, contains("path == '/local'"));
     // Navigation-only: the three helpers push a route and nothing else.
     for (final helper in [
