@@ -1075,8 +1075,9 @@ class _ImageEmbed extends StatelessWidget {
 /// A tappable link for an embed that is not shown inline, in [color] or
 /// else the layout's link colour. One semantics node (container +
 /// link + label + onTap); the visual text is excluded so it is never
-/// announced twice. The tap target is always at least 48dp tall,
-/// standalone or inside the consent placeholder.
+/// announced twice. The tap target is always at least 48x48dp —
+/// width included, so a standalone one-character alt is still a full
+/// target — standalone or inside the consent placeholder.
 class _EmbedLink extends StatelessWidget {
   const _EmbedLink({required this.uri, required this.label, this.color});
 
@@ -1104,10 +1105,11 @@ class _EmbedLink extends StatelessWidget {
         child: InkWell(
           key: ValueKey('embed-link-$uri'),
           onTap: () => _open(uri),
-          // The hit area itself is 48dp tall, not just the
-          // semantics rect — also inside the consent placeholder.
+          // The hit area itself is 48x48dp, not just the semantics
+          // rect — also inside the consent placeholder (where the
+          // Expanded host link already exceeds the minimum width).
           child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             alignment: AlignmentDirectional.centerStart,
             child: text,
           ),
@@ -1494,6 +1496,10 @@ class _ProviderCardState extends State<_ProviderCard> {
         return Semantics(
           container: true,
           link: true,
+          // Once the preview settles (title or honest failure), the
+          // label change from "Loading…" is announced as a live
+          // region instead of silently replacing the loading title.
+          liveRegion: preview != null || snapshot.hasError,
           label: '${provider.label}: $title',
           onTap: () => _open(embed.source),
           child: ExcludeSemantics(

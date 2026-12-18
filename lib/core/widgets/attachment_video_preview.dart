@@ -773,9 +773,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       ),
     )) {
       return Center(
+        // Name the file and announce loading as a live region, like
+        // the audio preview, instead of an anonymous spinner.
         child: Semantics(
-          label: l10n.attachment_loading,
-          child: const CircularProgressIndicator(),
+          container: true,
+          liveRegion: true,
+          label: _withFilename(l10n.attachment_loading),
+          child: const ExcludeSemantics(child: CircularProgressIndicator()),
         ),
       );
     }

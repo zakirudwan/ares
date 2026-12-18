@@ -905,9 +905,15 @@ class _RadioSheetState extends State<_RadioSheet> {
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        radio.station.label,
-                        style: Theme.of(context).textTheme.titleLarge,
+                      // The station name is announced once, in the
+                      // live-region status label below; the visual
+                      // title is excluded so traversal does not read
+                      // the same station twice in a row.
+                      ExcludeSemantics(
+                        child: Text(
+                          radio.station.label,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
                       Row(
                         mainAxisSize: MainAxisSize.min,

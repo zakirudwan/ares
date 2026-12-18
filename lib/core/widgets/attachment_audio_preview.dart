@@ -827,11 +827,18 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             if (_aapBool(() => rust_aap.aapLoadingBranch(loading: _loading)))
               Padding(
                 padding: const EdgeInsets.all(12),
+                // Loading replaces the play button: name the file and
+                // announce it as a live region so focus/announcement
+                // does not silently fall off the control.
                 child: Semantics(
-                  label: l10n.attachment_loading,
-                  child: const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                  container: true,
+                  liveRegion: true,
+                  label: _withFilename(l10n.attachment_loading),
+                  child: const ExcludeSemantics(
+                    child: SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
                   ),
                 ),
               )

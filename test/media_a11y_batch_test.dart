@@ -426,6 +426,45 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('standalone one-char alt link is a full 48x48 target', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    await tester.pumpWidget(
+      _app(
+        Align(
+          alignment: Alignment.topLeft,
+          child: Builder(
+            builder: (context) => inlineImageEmbed(
+              context,
+              uri: 'https://images.example.org/x.png',
+              alt: 'x',
+              blocked: const Text('blocked'),
+            ),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('x'), findsOneWidget);
+    final node = _node(tester, 'x');
+    expect(node.flagsCollection.isLink, isTrue);
+    _expect48(node, 'standalone one-char alt');
+    final link = find.byKey(
+      const ValueKey('embed-link-https://images.example.org/x.png'),
+    );
+    expect(tester.getSize(link).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+    // Tap the far edge of the hit area, well past the glyph itself.
+    await tester.tapAt(tester.getBottomRight(link) + const Offset(-2, -2));
+    await tester.pumpAndSettle();
+    expect(opened, ['https://images.example.org/x.png']);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
   testWidgets('remote image one link node; error relabels, never doubles', (
     tester,
   ) async {
@@ -541,6 +580,11 @@ void main() {
     expect(find.bySemanticsLabel(label), findsOneWidget);
     final node = _node(tester, label);
     expect(node.flagsCollection.isLink, isTrue);
+    expect(
+      node.flagsCollection.isLiveRegion,
+      isTrue,
+      reason: 'settled title announced, not silently swapped',
+    );
     _expect48(node, 'provider card');
     _tapSemantics(tester, node);
     await tester.pump();
@@ -568,6 +612,10 @@ void main() {
       await tester.pumpAndSettle();
       const before = 'Chillsynth · Paused · Nightride FM';
       expect(find.bySemanticsLabel(before), findsOneWidget);
+      // Visual sheet title excluded: station read once, in the
+      // live-region label, not again as a bare title node. (The bar
+      // opener carries its own action+station label.)
+      expect(find.bySemanticsLabel('Chillsynth'), findsNothing);
       expect(_node(tester, before).flagsCollection.isLiveRegion, isTrue);
       // Next station: same provider, same status — only the station
       // name changes, and the live region must change with it.
@@ -698,6 +746,42 @@ void main() {
     final seek = _node(tester, 'Audio position · clip.wav');
     expect(seek.flagsCollection.isSlider, isTrue);
     expect(seek.rect.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('audio loading spinner names file as live region', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final fixture = AudioFixture();
+    final player = AudioFixturePlayer()..sourceGate = Completer<void>();
+    fixture.makePlayer = () => player;
+    await tester.pumpWidget(
+      _app(
+        fixture.wrap(
+          const AttachmentAudioPreview(
+            sourceIdentity: 'loading-named',
+            extension: 'wav',
+            localPath: '/private/cache/clip.wav',
+            filename: 'clip.wav',
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('attachment-audio-play-pause')));
+    await tester.pump();
+    await tester.pump();
+    const label = 'Loading preview… · clip.wav';
+    expect(find.bySemanticsLabel(label), findsOneWidget);
+    expect(_node(tester, label).flagsCollection.isLiveRegion, isTrue);
+    player.sourceGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Pause · clip.wav'), findsOneWidget);
     expect(tester.takeException(), isNull);
     handle.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
