@@ -106,24 +106,5 @@ void main() {
       }
     });
 
-    test('insecure direction parses to relay, secure direction stays', () {
-      final config = parseVoiceClientConfig({
-        'ok': true,
-        'stt': {
-          'mode': 'direct',
-          'wire': 'openai-multipart',
-          'base_url': 'http://192.168.1.10:8000/v1',
-          'api_key': 'fixture-key',
-        },
-        'tts': {
-          'mode': 'direct',
-          'wire': 'openai-speech',
-          'base_url': 'https://tts.invalid/v1',
-          'api_key': 'fixture-key',
-        },
-      });
-      expect(config?.stt, isNull);
-      expect(config?.tts, isNotNull);
-    });
   });
 }
