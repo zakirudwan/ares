@@ -4888,11 +4888,21 @@ class DashboardClient {
     ).replace(queryParameters: queryParameters);
     final http.Response res;
     if (maxBytes == null) {
-      res = await _http
-          .get(uri, headers: headers)
-          .timeout(ApiClient.requestTimeout);
+      // Never follow redirects with session credentials attached: a
+      // 3xx from a compromised/misconfigured dashboard must not carry
+      // X-Hermes-Session-Token/Cookie/custom headers to another host
+      // (SSRF from the phone). Ares v5.5.2 forbids this too; the fork
+      // had lost it on the download paths.
+      final request = http.Request('GET', uri)
+        ..headers.addAll(headers)
+        ..followRedirects = false;
+      res = await http.Response.fromStream(
+        await _http.send(request).timeout(ApiClient.requestTimeout),
+      ).timeout(ApiClient.requestTimeout);
     } else {
-      final request = http.Request('GET', uri)..headers.addAll(headers);
+      final request = http.Request('GET', uri)
+        ..headers.addAll(headers)
+        ..followRedirects = false;
       final response = await _http
           .send(request)
           .timeout(ApiClient.requestTimeout);
@@ -5008,6 +5018,7 @@ class DashboardClient {
     final tail = utf8.encode('\r\n--$boundary--\r\n');
     final size = await file.length();
     final request = http.StreamedRequest('POST', uri)
+      ..followRedirects = false
       ..headers.addAll(headers)
       ..headers['Content-Type'] = 'multipart/form-data; boundary=$boundary'
       ..contentLength = head.length + size + tail.length;
@@ -5077,7 +5088,11 @@ class DashboardClient {
     final uri = Uri.parse(
       '$_baseUrl/api/$endpoint',
     ).replace(queryParameters: queryParameters);
-    final request = http.Request('GET', uri)..headers.addAll(headers);
+    // Redirects are never followed with credentials (see apiGetBytes):
+    // a 3xx falls into the non-200 branch and throws honestly.
+    final request = http.Request('GET', uri)
+      ..headers.addAll(headers)
+      ..followRedirects = false;
     final response = await _http
         .send(request)
         .timeout(ApiClient.requestTimeout);
@@ -5120,29 +5135,39 @@ class DashboardClient {
     var received = 0;
     var complete = false;
     try {
-      await for (final chunk in response.stream.timeout(
-        ApiClient.requestTimeout,
-      )) {
-        if (isCancelled?.call() == true) {
-          throw StateError('Download cancelled');
-        }
-        received += chunk.length;
-        if ((_cm(
-              () => rust_cm.cmDownloadTooLargeCode(
-                size: received,
-                maxBytes: maxBytes,
-              ),
-            )) ==
-            1) {
-          throw const DownloadSizeLimitException();
-        }
-        sink.add(chunk);
-        onProgress?.call(received, total);
-      }
+      // addStream applies sink backpressure to the network source: a
+      // slow disk pauses the download instead of queueing up to 1 GiB
+      // of chunks in the heap, and cancellation/error aborts the
+      // subscription promptly. Counting/cap/cancel/progress run per
+      // chunk in the map, before the chunk reaches the sink.
+      await sink.addStream(
+        response.stream.timeout(ApiClient.requestTimeout).map((chunk) {
+          if (isCancelled?.call() == true) {
+            throw StateError('Download cancelled');
+          }
+          received += chunk.length;
+          if ((_cm(
+                () => rust_cm.cmDownloadTooLargeCode(
+                  size: received,
+                  maxBytes: maxBytes,
+                ),
+              )) ==
+              1) {
+            throw const DownloadSizeLimitException();
+          }
+          onProgress?.call(received, total);
+          return chunk;
+        }),
+      );
       await sink.flush();
       complete = true;
     } finally {
-      await sink.close();
+      // addStream already closed the sink on error; a second close
+      // throws FileSystemException and must not mask the real error
+      // (cancel/cap) the caller branches on.
+      try {
+        await sink.close();
+      } catch (_) {}
       if (!complete) {
         try {
           if (await target.exists()) await target.delete();

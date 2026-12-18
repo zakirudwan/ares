@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -214,6 +215,43 @@ void main() {
     );
     final download = await client.download('/srv/project/huge.bin');
     expect(download.bytes.length, maxAttachmentDownloadBytes + 1);
+    client.close();
+  });
+
+  test('downloadToFile plumbs maxBytes cap and isCancelled', () async {
+    final temp = await Directory.systemTemp.createTemp('remote-plumb-');
+    addTearDown(() => temp.delete(recursive: true));
+    final dashboard = dashboardWith((request) async {
+      expect(request.followRedirects, isFalse);
+      return http.Response.bytes([1, 2, 3, 4, 5], 200);
+    });
+    final client = RemoteFilesClient(dashboard: dashboard);
+    final target = File('${temp.path}/out.bin');
+    // Cap below body size: refused, no partial file.
+    await expectLater(
+      client.downloadToFile('/srv/big.bin', target, maxBytes: 4),
+      throwsA(isA<DownloadSizeLimitException>()),
+    );
+    expect(await target.exists(), isFalse);
+    // Cancel probe honored.
+    await expectLater(
+      client.downloadToFile(
+        '/srv/big.bin',
+        target,
+        maxBytes: 1024,
+        isCancelled: () => true,
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(await target.exists(), isFalse);
+    // Within cap: exact bytes and server filename fallback.
+    final name = await client.downloadToFile(
+      '/srv/big.bin',
+      target,
+      maxBytes: 1024,
+    );
+    expect(name, 'big.bin');
+    expect(await target.readAsBytes(), [1, 2, 3, 4, 5]);
     client.close();
   });
 }

@@ -18,11 +18,15 @@ const maxLargeAttachmentBytes = 1024 * 1024 * 1024;
 abstract class RemoteFileStreamingSource {
   /// Streams [path] into [target]; returns the server's filename, or null
   /// when this source can't stream that path (e.g. an external URL).
+  /// [maxBytes] caps the stream (default [maxLargeAttachmentBytes]);
+  /// iOS save passes the 25 MiB preview budget so an over-cap file is
+  /// refused during the download, not after it.
   Future<String?> downloadToFile(
     String path,
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   });
 }
 
@@ -245,6 +249,7 @@ class RemoteFilesClient
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   }) async {
     if (_closed) throw StateError('Remote files client is closed');
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(path)) {
@@ -254,7 +259,7 @@ class RemoteFilesClient
       'fs/download',
       target,
       queryParameters: _scopedQuery({'path': path}, includeSession: true),
-      maxBytes: maxLargeAttachmentBytes,
+      maxBytes: maxBytes ?? maxLargeAttachmentBytes,
       onProgress: onProgress,
       isCancelled: () => _closed || (isCancelled?.call() ?? false),
     );
