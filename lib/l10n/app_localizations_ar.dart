@@ -16716,4 +16716,43 @@ class AppLocalizationsAr extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'تشغيل $tool';
   }
+
+  @override
+  String get ng_discover_title => 'اكتشف';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'للتصفح فقط. لا يتم تثبيت أي شيء من هذه الصفحة.';
+
+  @override
+  String get ng_discover_search_hint => 'ابحث عن المهارات والإضافات والموصلات';
+
+  @override
+  String get ng_discover_empty => 'الكتالوج فارغ حاليًا.';
+
+  @override
+  String get ng_discover_no_results => 'لا شيء يطابق بحثك.';
+
+  @override
+  String get ng_discover_load_failed => 'تعذر تحميل الاكتشاف.';
+
+  @override
+  String get ng_discover_unavailable => 'الاكتشاف غير متاح بعد.';
+
+  @override
+  String get ng_discover_kind_skill => 'مهارة';
+
+  @override
+  String get ng_discover_kind_plugin => 'إضافة';
+
+  @override
+  String get ng_discover_kind_connector => 'موصل';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'المصدر: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'يتم عرض جزء من الكتالوج.';
 }

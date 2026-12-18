@@ -7661,5 +7661,17 @@
   "ng_phone_use_desc_show_alarms": "アラームを表示",
   "ng_phone_use_desc_set_alarm": "{time} にアラームを設定",
   "ng_phone_use_desc_clipboard_write": "{count, plural, other{{count}文字をクリップボードにコピー}}",
-  "ng_phone_use_desc_generic": "{tool} を実行"
+  "ng_phone_use_desc_generic": "{tool} を実行",
+  "ng_discover_title": "見つける",
+  "ng_discover_read_only_notice": "閲覧のみです。このページから何もインストールされません。",
+  "ng_discover_search_hint": "スキル、プラグイン、コネクタを検索",
+  "ng_discover_empty": "カタログは現在空です。",
+  "ng_discover_no_results": "検索に一致するものがありません。",
+  "ng_discover_load_failed": "見つけるを読み込めませんでした。",
+  "ng_discover_unavailable": "見つけるはまだ利用できません。",
+  "ng_discover_kind_skill": "スキル",
+  "ng_discover_kind_plugin": "プラグイン",
+  "ng_discover_kind_connector": "コネクタ",
+  "ng_discover_source_label": "ソース: {source}",
+  "ng_discover_truncated": "カタログの一部を表示しています。"
 }

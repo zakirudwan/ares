@@ -16920,4 +16920,43 @@ class AppLocalizationsUk extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Виконати $tool';
   }
+
+  @override
+  String get ng_discover_title => 'Огляд';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Лише перегляд. З цієї сторінки нічого не встановлюється.';
+
+  @override
+  String get ng_discover_search_hint => 'Пошук навичок, плагінів і конекторів';
+
+  @override
+  String get ng_discover_empty => 'Каталог зараз порожній.';
+
+  @override
+  String get ng_discover_no_results => 'Нічого не відповідає пошуку.';
+
+  @override
+  String get ng_discover_load_failed => 'Не вдалося завантажити огляд.';
+
+  @override
+  String get ng_discover_unavailable => 'Огляд ще недоступний.';
+
+  @override
+  String get ng_discover_kind_skill => 'Навичка';
+
+  @override
+  String get ng_discover_kind_plugin => 'Плагін';
+
+  @override
+  String get ng_discover_kind_connector => 'Конектор';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Джерело: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Показано частину каталогу.';
 }

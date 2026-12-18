@@ -16247,4 +16247,42 @@ class AppLocalizationsJa extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool を実行';
   }
+
+  @override
+  String get ng_discover_title => '見つける';
+
+  @override
+  String get ng_discover_read_only_notice => '閲覧のみです。このページから何もインストールされません。';
+
+  @override
+  String get ng_discover_search_hint => 'スキル、プラグイン、コネクタを検索';
+
+  @override
+  String get ng_discover_empty => 'カタログは現在空です。';
+
+  @override
+  String get ng_discover_no_results => '検索に一致するものがありません。';
+
+  @override
+  String get ng_discover_load_failed => '見つけるを読み込めませんでした。';
+
+  @override
+  String get ng_discover_unavailable => '見つけるはまだ利用できません。';
+
+  @override
+  String get ng_discover_kind_skill => 'スキル';
+
+  @override
+  String get ng_discover_kind_plugin => 'プラグイン';
+
+  @override
+  String get ng_discover_kind_connector => 'コネクタ';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'ソース: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'カタログの一部を表示しています。';
 }

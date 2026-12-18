@@ -7661,5 +7661,17 @@
   "ng_phone_use_desc_show_alarms": "Wecker anzeigen",
   "ng_phone_use_desc_set_alarm": "Wecker für {time} stellen",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{{count} Zeichen in die Zwischenablage kopieren} other{{count} Zeichen in die Zwischenablage kopieren}}",
-  "ng_phone_use_desc_generic": "{tool} ausführen"
+  "ng_phone_use_desc_generic": "{tool} ausführen",
+  "ng_discover_title": "Entdecken",
+  "ng_discover_read_only_notice": "Nur ansehen. Von dieser Seite wird nichts installiert.",
+  "ng_discover_search_hint": "Skills, Plugins und Konnektoren suchen",
+  "ng_discover_empty": "Der Katalog ist derzeit leer.",
+  "ng_discover_no_results": "Nichts entspricht deiner Suche.",
+  "ng_discover_load_failed": "Entdecken konnte nicht geladen werden.",
+  "ng_discover_unavailable": "Entdecken ist noch nicht verfügbar.",
+  "ng_discover_kind_skill": "Skill",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Konnektor",
+  "ng_discover_source_label": "Quelle: {source}",
+  "ng_discover_truncated": "Ein Teil des Katalogs wird gezeigt."
 }

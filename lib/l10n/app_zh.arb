@@ -7661,5 +7661,17 @@
   "ng_phone_use_desc_show_alarms": "显示闹钟",
   "ng_phone_use_desc_set_alarm": "设置 {time} 的闹钟",
   "ng_phone_use_desc_clipboard_write": "{count, plural, other{复制 {count} 个字符到剪贴板}}",
-  "ng_phone_use_desc_generic": "运行 {tool}"
+  "ng_phone_use_desc_generic": "运行 {tool}",
+  "ng_discover_title": "发现",
+  "ng_discover_read_only_notice": "仅供浏览。此页面不会安装任何内容。",
+  "ng_discover_search_hint": "搜索技能、插件和连接器",
+  "ng_discover_empty": "目录目前为空。",
+  "ng_discover_no_results": "没有与搜索匹配的内容。",
+  "ng_discover_load_failed": "无法加载发现。",
+  "ng_discover_unavailable": "发现尚不可用。",
+  "ng_discover_kind_skill": "技能",
+  "ng_discover_kind_plugin": "插件",
+  "ng_discover_kind_connector": "连接器",
+  "ng_discover_source_label": "来源：{source}",
+  "ng_discover_truncated": "正在显示目录的一部分。"
 }

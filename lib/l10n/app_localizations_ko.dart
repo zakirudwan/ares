@@ -16250,4 +16250,43 @@ class AppLocalizationsKo extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool 실행';
   }
+
+  @override
+  String get ng_discover_title => '둘러보기';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      '둘러보기 전용입니다. 이 페이지에서 아무것도 설치되지 않습니다.';
+
+  @override
+  String get ng_discover_search_hint => '스킬, 플러그인, 커넥터 검색';
+
+  @override
+  String get ng_discover_empty => '카탈로그가 현재 비어 있습니다.';
+
+  @override
+  String get ng_discover_no_results => '검색과 일치하는 항목이 없습니다.';
+
+  @override
+  String get ng_discover_load_failed => '둘러보기를 불러오지 못했습니다.';
+
+  @override
+  String get ng_discover_unavailable => '둘러보기는 아직 사용할 수 없습니다.';
+
+  @override
+  String get ng_discover_kind_skill => '스킬';
+
+  @override
+  String get ng_discover_kind_plugin => '플러그인';
+
+  @override
+  String get ng_discover_kind_connector => '커넥터';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return '출처: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => '카탈로그의 일부를 표시 중입니다.';
 }

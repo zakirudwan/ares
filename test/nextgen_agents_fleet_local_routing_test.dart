@@ -1,4 +1,4 @@
-// Agents/Fleet-Discover/Local routing from the command palette and
+// Agents/Fleet/Discover/Local routing from the command palette and
 // hermes://open deep links: navigation-only, same screen construction
 // as More (BotsScreen/FleetScreen) and Settings (NgLocalRuntimeScreen),
 // local gated on isSupported, existing l10n labels only.
@@ -36,7 +36,10 @@ void main() {
     expect(mainPage, contains('label: ngL.ng_more_bots'));
     expect(mainPage, contains("id: 'nav-fleet'"));
     expect(mainPage, contains('label: ngL.ng_release_more_gateway_fleet'));
-    expect(mainPage, contains("'discover'"));
+    expect(mainPage, contains("id: 'nav-discover'"));
+    expect(mainPage, contains('label: ngL.ng_discover_title'));
+    // Fleet must not claim Discover any more.
+    expect(mainPage, isNot(contains("keywords: const ['fleet', 'discover'")));
     expect(mainPage, contains("id: 'nav-local'"));
     expect(mainPage, contains('label: ngL.ng_local_title'));
     // nav-local only offered where the local runtime is supported.
@@ -48,12 +51,24 @@ void main() {
     expect(mainPage, contains("case 'nav-local':"));
   });
 
-  test('deep links /agents|/bots /fleet|/discover /local route only', () {
+  test('deep links /agents|/bots /fleet /discover /local route only', () {
     expect(mainPage, contains("path == '/agents' || path == '/bots'"));
-    expect(mainPage, contains("path == '/fleet' || path == '/discover'"));
+    expect(mainPage, contains("path == '/fleet'"));
+    expect(mainPage, contains("path == '/discover'"));
+    expect(
+      mainPage,
+      isNot(contains("path == '/fleet' || path == '/discover'")),
+    );
+    expect(mainPage, contains('void _openDiscover()'));
+    expect(mainPage, contains('NgDiscoverPage()'));
     expect(mainPage, contains("path == '/local'"));
     // Navigation-only: the three helpers push a route and nothing else.
-    for (final helper in ['_openAgents', '_openFleet', '_openLocal']) {
+    for (final helper in [
+      '_openAgents',
+      '_openFleet',
+      '_openDiscover',
+      '_openLocal',
+    ]) {
       final start = mainPage.indexOf('void $helper()');
       final end = mainPage.indexOf('\n  }', start);
       final body = mainPage.substring(start, end);

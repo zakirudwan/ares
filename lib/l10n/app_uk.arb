@@ -7777,5 +7777,17 @@
   "ng_phone_use_desc_show_alarms": "Показати будильники",
   "ng_phone_use_desc_set_alarm": "Встановити будильник на {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, one{Скопіювати {count} символ у буфер обміну} few{Скопіювати {count} символи у буфер обміну} many{Скопіювати {count} символів у буфер обміну} other{Скопіювати {count} символів у буфер обміну}}",
-  "ng_phone_use_desc_generic": "Виконати {tool}"
+  "ng_phone_use_desc_generic": "Виконати {tool}",
+  "ng_discover_title": "Огляд",
+  "ng_discover_read_only_notice": "Лише перегляд. З цієї сторінки нічого не встановлюється.",
+  "ng_discover_search_hint": "Пошук навичок, плагінів і конекторів",
+  "ng_discover_empty": "Каталог зараз порожній.",
+  "ng_discover_no_results": "Нічого не відповідає пошуку.",
+  "ng_discover_load_failed": "Не вдалося завантажити огляд.",
+  "ng_discover_unavailable": "Огляд ще недоступний.",
+  "ng_discover_kind_skill": "Навичка",
+  "ng_discover_kind_plugin": "Плагін",
+  "ng_discover_kind_connector": "Конектор",
+  "ng_discover_source_label": "Джерело: {source}",
+  "ng_discover_truncated": "Показано частину каталогу."
 }

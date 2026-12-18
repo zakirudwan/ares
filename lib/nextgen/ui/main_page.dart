@@ -29,6 +29,7 @@ import '../../core/screens/bots_screen.dart';
 import '../../core/screens/fleet_screen.dart';
 import '../../core/services/local_runtime_platform.dart';
 import 'capabilities_page.dart';
+import 'discover_page.dart';
 import 'local_runtime_screen.dart';
 import 'brand.dart';
 import 'chat_view.dart';
@@ -1149,7 +1150,7 @@ class _NgMainPageState extends State<_NgMainContent>
     );
   }
 
-  /// Gateway fleet / Discover, same construction as More (FleetScreen row).
+  /// Gateway fleet, same construction as More (FleetScreen row).
   void _openFleet() {
     final scope = NgScope.of(context);
     _scaffold.currentState?.closeDrawer();
@@ -1159,6 +1160,18 @@ class _NgMainPageState extends State<_NgMainContent>
           serving: scope.gateway.workspace,
           label: scope.connection.label,
         ),
+      ),
+    );
+  }
+
+  /// Discover read-only catalog. Navigation-only: browsing installs,
+  /// sends and executes nothing.
+  void _openDiscover() {
+    _scaffold.currentState?.closeDrawer();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/discover'),
+        builder: (_) => const NgDiscoverPage(),
       ),
     );
   }
@@ -1258,10 +1271,15 @@ class _NgMainPageState extends State<_NgMainContent>
           id: 'nav-fleet',
           label: ngL.ng_release_more_gateway_fleet,
           icon: Icons.people_outline,
-          keywords: const ['fleet', 'discover', 'gateway', 'gateways'],
+          keywords: const ['fleet', 'gateway', 'gateways'],
         ),
-        if ((scope.localRuntime ?? LocalRuntimeController.instance)
-            .isSupported)
+        PaletteAction(
+          id: 'nav-discover',
+          label: ngL.ng_discover_title,
+          icon: Icons.explore_outlined,
+          keywords: const ['discover', 'catalog', 'skills', 'plugins'],
+        ),
+        if ((scope.localRuntime ?? LocalRuntimeController.instance).isSupported)
           PaletteAction(
             id: 'nav-local',
             label: ngL.ng_local_title,
@@ -1333,6 +1351,8 @@ class _NgMainPageState extends State<_NgMainContent>
             _openAgents();
           case 'nav-fleet':
             _openFleet();
+          case 'nav-discover':
+            _openDiscover();
           case 'nav-local':
             _openLocal();
           case 'settings':
@@ -1410,8 +1430,10 @@ class _NgMainPageState extends State<_NgMainContent>
           _go(NgDestination.more);
         } else if (path == '/agents' || path == '/bots') {
           _openAgents();
-        } else if (path == '/fleet' || path == '/discover') {
+        } else if (path == '/fleet') {
           _openFleet();
+        } else if (path == '/discover') {
+          _openDiscover();
         } else if (path == '/local') {
           // No-op on unsupported platforms (gate inside _openLocal).
           _openLocal();

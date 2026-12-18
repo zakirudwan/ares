@@ -8607,5 +8607,17 @@
   "ng_phone_use_desc_show_alarms": "عرض المنبّهات",
   "ng_phone_use_desc_set_alarm": "ضبط منبّه للساعة {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, zero{نسخ {count} حرف إلى الحافظة} one{نسخ {count} حرف إلى الحافظة} two{نسخ {count} حرفين إلى الحافظة} few{نسخ {count} أحرف إلى الحافظة} many{نسخ {count} حرفًا إلى الحافظة} other{نسخ {count} حرف إلى الحافظة}}",
-  "ng_phone_use_desc_generic": "تشغيل {tool}"
+  "ng_phone_use_desc_generic": "تشغيل {tool}",
+  "ng_discover_title": "اكتشف",
+  "ng_discover_read_only_notice": "للتصفح فقط. لا يتم تثبيت أي شيء من هذه الصفحة.",
+  "ng_discover_search_hint": "ابحث عن المهارات والإضافات والموصلات",
+  "ng_discover_empty": "الكتالوج فارغ حاليًا.",
+  "ng_discover_no_results": "لا شيء يطابق بحثك.",
+  "ng_discover_load_failed": "تعذر تحميل الاكتشاف.",
+  "ng_discover_unavailable": "الاكتشاف غير متاح بعد.",
+  "ng_discover_kind_skill": "مهارة",
+  "ng_discover_kind_plugin": "إضافة",
+  "ng_discover_kind_connector": "موصل",
+  "ng_discover_source_label": "المصدر: {source}",
+  "ng_discover_truncated": "يتم عرض جزء من الكتالوج."
 }

@@ -7661,5 +7661,17 @@
   "ng_phone_use_desc_show_alarms": "Mostrar alarmes",
   "ng_phone_use_desc_set_alarm": "Definir um alarme para {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{Copiar {count} caractere para a área de transferência} other{Copiar {count} caracteres para a área de transferência}}",
-  "ng_phone_use_desc_generic": "Executar {tool}"
+  "ng_phone_use_desc_generic": "Executar {tool}",
+  "ng_discover_title": "Descobrir",
+  "ng_discover_read_only_notice": "Apenas para explorar. Nada é instalado a partir desta página.",
+  "ng_discover_search_hint": "Pesquisar habilidades, plugins e conectores",
+  "ng_discover_empty": "O catálogo está vazio agora.",
+  "ng_discover_no_results": "Nada corresponde à sua pesquisa.",
+  "ng_discover_load_failed": "Não foi possível carregar Descobrir.",
+  "ng_discover_unavailable": "Descobrir ainda não está disponível.",
+  "ng_discover_kind_skill": "Habilidade",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Conector",
+  "ng_discover_source_label": "Fonte: {source}",
+  "ng_discover_truncated": "Mostrando parte do catálogo."
 }
