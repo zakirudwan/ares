@@ -1,1 +1,29 @@
-{"comment":"Exact byte baselines per variant; null = measure phase (gate reports, does not fail). Set measured bytes via scripts/check_apk_size_budget.py --update in a reviewed PR. Signed vs unsigned and split vs universal are different variants, never mix.","variants":{"play-aab":{"baseline_bytes":null,"tolerance_bytes":5242880},"rust-arm64-release":{"baseline_bytes":null,"tolerance_bytes":5242880},"upstream-arm64-v8a-release":{"baseline_bytes":null,"tolerance_bytes":5242880},"upstream-armeabi-v7a-release":{"baseline_bytes":null,"tolerance_bytes":5242880},"upstream-x86_64-release":{"baseline_bytes":null,"tolerance_bytes":5242880}}}
+{
+  "comment": "Exact byte baselines per variant; null = measure phase (gate reports, does not fail). Set measured bytes via scripts/check_apk_size_budget.py --update in a reviewed PR. Signed vs unsigned and split vs universal are different variants, never mix.",
+  "variants": {
+    "automotive-aab": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    },
+    "play-aab": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    },
+    "rust-arm64-release": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    },
+    "upstream-arm64-v8a-release": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    },
+    "upstream-armeabi-v7a-release": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    },
+    "upstream-x86_64-release": {
+      "baseline_bytes": null,
+      "tolerance_bytes": 5242880
+    }
+  }
+}

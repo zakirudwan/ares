@@ -113,7 +113,7 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
-          python3 scripts/check_apk_size_budget.py "rust-arm64-release=$APK"
+          python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload APK
