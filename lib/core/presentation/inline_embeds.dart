@@ -1053,6 +1053,7 @@ class _ImageEmbed extends StatelessWidget {
       uri: uri,
       label: alt ?? uri.toString(),
       color: linkColor,
+      standalone: true,
     );
     // Plain http is never fetched; neither is anything in Off.
     if (uri.scheme != 'https' || _modeOf(reading) == InlineEmbedMode.off) {
@@ -1073,17 +1074,35 @@ class _ImageEmbed extends StatelessWidget {
 }
 
 /// A tappable link for an embed that is not shown inline, in [color] or
-/// else the layout's link colour.
+/// else the layout's link colour. One semantics node (container +
+/// link + label + onTap); the visual text is excluded so it is never
+/// announced twice. A [standalone] link is the whole embed, so its
+/// tap target is at least 48dp tall; a link inside the consent
+/// placeholder keeps the placeholder's compact row.
 class _EmbedLink extends StatelessWidget {
-  const _EmbedLink({required this.uri, required this.label, this.color});
+  const _EmbedLink({
+    required this.uri,
+    required this.label,
+    this.color,
+    this.standalone = false,
+  });
 
   final Uri uri;
   final String label;
   final Color? color;
+  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
     final ink = color ?? embedLinkColor(context);
+    final text = Text(
+      label,
+      style: TextStyle(
+        color: ink,
+        decoration: TextDecoration.underline,
+        decorationColor: ink,
+      ),
+    );
     return Semantics(
       container: true,
       link: true,
@@ -1093,21 +1112,22 @@ class _EmbedLink extends StatelessWidget {
         child: InkWell(
           key: ValueKey('embed-link-$uri'),
           onTap: () => _open(uri),
-          child: Text(
-            label,
-            style: TextStyle(
-              color: ink,
-              decoration: TextDecoration.underline,
-              decorationColor: ink,
-            ),
-          ),
+          // Standalone: the hit area itself is 48dp tall, not just
+          // the semantics rect.
+          child: standalone
+              ? Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: text,
+                )
+              : text,
         ),
       ),
     );
   }
 }
 
-class _RemoteImage extends StatelessWidget {
+class _RemoteImage extends StatefulWidget {
   const _RemoteImage({required this.uri, required this.alt, this.linkColor});
 
   final Uri uri;
@@ -1115,8 +1135,22 @@ class _RemoteImage extends StatelessWidget {
   final Color? linkColor;
 
   @override
+  State<_RemoteImage> createState() => _RemoteImageState();
+}
+
+class _RemoteImageState extends State<_RemoteImage> {
+  var _failed = false;
+
+  @override
+  void didUpdateWidget(_RemoteImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uri != widget.uri) _failed = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = context.sharedL10n;
+    final uri = widget.uri;
     // The reader chose this host (Load, Always allow, or Always). A redirect
     // may stay on it or go to a host that is itself allowed, never to an
     // unknown one: Always allow for one image host is not consent to the
@@ -1128,27 +1162,65 @@ class _RemoteImage extends StatelessWidget {
         target.host == uri.host ||
         always ||
         allowedHosts.contains(imageEmbedService(target.host));
+    final ink = widget.linkColor ?? embedLinkColor(context);
+    // One semantics node for the whole image link (container + link +
+    // label + onTap), including the error state: the failed label
+    // replaces the alt text on the same node instead of adding a
+    // second link node from the error builder. Everything visual is
+    // excluded so nothing is announced twice.
     return Semantics(
+      container: true,
       link: true,
-      label: alt ?? uri.host,
-      child: GestureDetector(
-        onTap: () => _open(uri),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
-          child: Image(
-            key: ValueKey('embed-remote-image-$uri'),
-            image: CappedHttpsImage(uri, allowed: follows),
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            gaplessPlayback: true,
-            frameBuilder: (context, child, frame, sync) =>
-                frame == null && !sync
-                ? _EmbedNote(text: l.appearance_embed_loading)
-                : child,
-            errorBuilder: (context, _, _) => _EmbedLink(
-              uri: uri,
-              label: l.appearance_embed_image_failed(uri.host),
-              color: linkColor,
+      label: _failed
+          ? l.appearance_embed_image_failed(uri.host)
+          : widget.alt ?? uri.host,
+      onTap: () => _open(uri),
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onTap: () => _open(uri),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
+              maxHeight: 320,
+            ),
+            child: Image(
+              key: ValueKey('embed-remote-image-$uri'),
+              image: CappedHttpsImage(uri, allowed: follows),
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              gaplessPlayback: true,
+              frameBuilder: (context, child, frame, sync) =>
+                  frame == null && !sync
+                  ? _EmbedNote(text: l.appearance_embed_loading)
+                  : child,
+              errorBuilder: (context, _, _) {
+                if (!_failed) {
+                  // Relabel the single node after this frame; the
+                  // visual fallback is plain text, not a second link.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && !_failed) {
+                      setState(() => _failed = true);
+                    }
+                  });
+                }
+                return Align(
+                  // Same key the old error link carried, so finders and
+                  // styling checks still locate the fallback; it is
+                  // plain excluded text under the one semantics node.
+                  key: ValueKey('embed-link-$uri'),
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: 1,
+                  child: Text(
+                    l.appearance_embed_image_failed(uri.host),
+                    style: TextStyle(
+                      color: ink,
+                      decoration: TextDecoration.underline,
+                      decorationColor: ink,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -1286,6 +1358,7 @@ class _EmbedGateState extends State<EmbedGate> {
         uri: widget.openUri,
         label: widget.caption ?? widget.openUri.toString(),
         color: widget.linkColor,
+        standalone: true,
       );
     }
     if (gatePlan == 1) return widget.loaded(context);

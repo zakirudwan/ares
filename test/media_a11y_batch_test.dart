@@ -1,7 +1,12 @@
 // Batch C accessibility: named 48dp controls, single semantics nodes,
 // no duplicate labels. TalkBack on a real phone remains unproven.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/presentation/inline_embeds.dart';
@@ -75,6 +80,102 @@ class _Files implements RemoteFilesDataSource {
       throw UnimplementedError();
   @override
   Future<RemoteTextPreview> readText(String path) => throw UnimplementedError();
+}
+
+
+final _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+);
+
+class _FakeHttp extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) => _FakeClient();
+}
+
+class _FakeClient implements HttpClient {
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) async => _FakeRequest(url);
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    if (invocation.isSetter || invocation.isGetter) return null;
+    if (invocation.memberName == #close) return null;
+    throw const SocketException('Unexpected request in this test.');
+  }
+}
+
+class _FakeHeaders implements HttpHeaders {
+  @override
+  String? value(String name) => null;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeRequest implements HttpClientRequest {
+  _FakeRequest(this.url);
+  final Uri url;
+  @override
+  HttpHeaders get headers => _FakeHeaders();
+  @override
+  Future<HttpClientResponse> close() async {
+    if (url.path.endsWith('/oembed')) {
+      return _FakeResponse(
+        200,
+        utf8.encode(
+          jsonEncode({
+            'title': 'Fixture video title',
+            'thumbnail_url': 'https://i.ytimg.com/vi/x/hqdefault.jpg',
+          }),
+        ),
+      );
+    }
+    if (url.path.endsWith('/ok.png') || url.path.endsWith('.jpg')) {
+      return _FakeResponse(200, _png);
+    }
+    return _FakeResponse(404, const []);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeResponse extends Stream<List<int>> implements HttpClientResponse {
+  _FakeResponse(this.statusCode, this.body);
+  @override
+  final int statusCode;
+  final List<int> body;
+  @override
+  int get contentLength => body.length;
+  @override
+  HttpHeaders get headers => _FakeHeaders();
+  @override
+  StreamSubscription<List<int>> listen(
+    void Function(List<int> event)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => Stream<List<int>>.value(body).listen(
+    onData,
+    onError: onError,
+    onDone: onDone,
+    cancelOnError: cancelOnError,
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+List<String> _launches() {
+  const channel = MethodChannel('plugins.flutter.io/url_launcher');
+  final opened = <String>[];
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    if (call.method == 'launch') {
+      opened.add((call.arguments as Map)['url'] as String);
+    }
+    return true;
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return opened;
 }
 
 void main() {
@@ -276,6 +377,170 @@ void main() {
     expect(tester.getSize(play).height, greaterThanOrEqualTo(48));
     expect(find.bySemanticsLabel('Play'), findsOneWidget);
     _expect48(_node(tester, 'Play'), 'audio play');
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets('standalone embed link one node, 48dp hit area, tap opens', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) => inlineImageEmbed(
+            context,
+            uri: 'https://images.example.org/p.png',
+            alt: 'pixel alt',
+            blocked: const Text('blocked'),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Exactly one node carries the label (visual text excluded).
+    expect(find.bySemanticsLabel('pixel alt'), findsOneWidget);
+    final node = _node(tester, 'pixel alt');
+    expect(node.flagsCollection.isLink, isTrue);
+    expect(node.rect.height, greaterThanOrEqualTo(48));
+    _tapSemantics(tester, node);
+    await tester.pumpAndSettle();
+    expect(opened, ['https://images.example.org/p.png']);
+    // Visual hit area is also 48 tall: tap near its bottom edge.
+    final link = find.byKey(
+      const ValueKey('embed-link-https://images.example.org/p.png'),
+    );
+    expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+    await tester.tapAt(
+      tester.getBottomLeft(link) + const Offset(4, -4),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, hasLength(2));
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets('remote image one link node; error relabels, never doubles', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    final previous = HttpOverrides.current;
+    HttpOverrides.global = _FakeHttp();
+    addTearDown(() => HttpOverrides.global = previous);
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final reading = ReadingControls(prefs);
+    addTearDown(reading.dispose);
+    await reading.setEmbedMode(InlineEmbedMode.always);
+    await tester.pumpWidget(
+      _app(
+        ReadingScope(
+          controls: reading,
+          child: Builder(
+            builder: (context) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                inlineImageEmbed(
+                  context,
+                  uri: 'https://images.example.org/ok.png',
+                  alt: 'good pixel',
+                  blocked: const Text('blocked'),
+                ),
+                inlineImageEmbed(
+                  context,
+                  uri: 'https://images.example.org/missing.png',
+                  alt: 'bad pixel',
+                  blocked: const Text('blocked'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // Loaded image: one link node with the alt label, 48dp target.
+    expect(find.bySemanticsLabel('good pixel'), findsOneWidget);
+    final good = _node(tester, 'good pixel');
+    expect(good.flagsCollection.isLink, isTrue);
+    _expect48(good, 'remote image');
+    _tapSemantics(tester, good);
+    await tester.pump();
+    expect(opened, ['https://images.example.org/ok.png']);
+    // Failed image: same single node relabelled with the failure,
+    // no second link node and no stale alt node.
+    const failedLabel =
+        "Couldn't load the image from images.example.org. Tap to open it.";
+    expect(find.bySemanticsLabel(failedLabel), findsOneWidget);
+    expect(find.bySemanticsLabel('bad pixel'), findsNothing);
+    final failed = _node(tester, failedLabel);
+    expect(failed.flagsCollection.isLink, isTrue);
+    expect(failed.rect.height, greaterThanOrEqualTo(48));
+    _tapSemantics(tester, failed);
+    await tester.pump();
+    expect(opened, [
+      'https://images.example.org/ok.png',
+      'https://images.example.org/missing.png',
+    ]);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets('provider card one link node, 48dp, semantics tap opens', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    final previous = HttpOverrides.current;
+    HttpOverrides.global = _FakeHttp();
+    addTearDown(() => HttpOverrides.global = previous);
+    debugResetEmbedPreviews();
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final reading = ReadingControls(prefs);
+    addTearDown(reading.dispose);
+    await reading.setEmbedMode(InlineEmbedMode.always);
+    const youtube = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    await tester.pumpWidget(
+      _app(
+        ReadingScope(
+          controls: reading,
+          child: Builder(
+            builder: (context) => withProviderEmbeds(
+              context,
+              'Watch $youtube',
+              const Text('Watch'),
+              complete: true,
+            ),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    const label = 'YouTube: Fixture video title';
+    expect(find.bySemanticsLabel(label), findsOneWidget);
+    final node = _node(tester, label);
+    expect(node.flagsCollection.isLink, isTrue);
+    _expect48(node, 'provider card');
+    _tapSemantics(tester, node);
+    await tester.pump();
+    expect(opened, [youtube]);
     expect(tester.takeException(), isNull);
     handle.dispose();
   });
