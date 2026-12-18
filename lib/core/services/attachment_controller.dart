@@ -4,7 +4,8 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show ChangeNotifier;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -573,16 +574,30 @@ const _attachmentSaveChannel = MethodChannel(
   'com.hermesagent.hermes_android/attachment_save',
 );
 
-/// Ask Android for a destination and stream-copy the cached file into it,
-/// so a 1 GB delivery is never held in memory. Null means Cancel.
+/// Ask the platform for a destination and stream-copy the cached file
+/// into it, so a 1 GiB delivery is never held in memory. Null means
+/// Cancel. Implemented by the Android document picker and the Windows
+/// runner; other platforms throw [MissingPluginException] and callers
+/// fall back to a destination-path picker plus a streamed copy.
+Future<String?> saveCachedFileToDestination({
+  required File file,
+  required String filename,
+  String? mimeType,
+}) => _attachmentSaveChannel.invokeMethod<String>('saveFile', {
+  'path': file.path,
+  'filename': filename,
+  'mimeType': mimeType ?? 'application/octet-stream',
+});
+
+/// [saveCachedFileToDestination] for an attachment reference.
 Future<String?> saveAttachmentFile({
   required File file,
   required MediaTagRef ref,
-}) => _attachmentSaveChannel.invokeMethod<String>('saveFile', {
-  'path': file.path,
-  'filename': ref.filename,
-  'mimeType': attachmentMimeType(ref.extension) ?? 'application/octet-stream',
-});
+}) => saveCachedFileToDestination(
+  file: file,
+  filename: ref.filename,
+  mimeType: attachmentMimeType(ref.extension),
+);
 
 // Leave unmapped formats to share_plus's filename-based MIME inference; forcing
 // generic binary here would hide compatible image/audio share recipients.

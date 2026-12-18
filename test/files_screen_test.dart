@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,66 @@ import 'package:hermes_android/core/theme/hermes_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 
 import 'support/markdown_file_fixture.dart';
+// ignore: depend_on_referenced_packages
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+
+class _Paths extends PathProviderPlatform {
+  _Paths(this.path);
+  final String path;
+  @override
+  Future<String?> getTemporaryPath() async => path;
+}
+
+/// Streaming source: the bytes path must never be used for a large
+/// file; downloadToFile writes chunked to the target cache file.
+class _StreamingFiles extends _FakeFilesDataSource
+    implements RemoteFileStreamingSource {
+  static const totalBytes = maxAttachmentDownloadBytes + 12345;
+  var downloadCalls = 0;
+  var started = false;
+  Completer<void>? gate;
+  String? streamResult = 'big.bin';
+
+  @override
+  Future<RemoteFileDownload> download(String path) async {
+    downloadCalls++;
+    throw StateError('bytes path must not buffer a large file');
+  }
+
+  @override
+  Future<String?> downloadToFile(
+    String path,
+    File target, {
+    void Function(int received, int? total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    started = true;
+    final sink = target.openWrite();
+    final chunk = List<int>.filled(1024 * 1024, 7);
+    var written = 0;
+    try {
+      while (written < totalBytes ~/ 2) {
+        sink.add(chunk);
+        written += chunk.length;
+      }
+      await sink.flush();
+      onProgress?.call(written, totalBytes);
+      await gate?.future;
+      while (written < totalBytes) {
+        final remaining = totalBytes - written;
+        sink.add(
+          remaining >= chunk.length ? chunk : chunk.sublist(0, remaining),
+        );
+        written += remaining >= chunk.length ? chunk.length : remaining;
+      }
+      await sink.flush();
+      onProgress?.call(written, totalBytes);
+    } finally {
+      await sink.close();
+    }
+    return streamResult;
+  }
+}
 
 class _FakeFilesDataSource implements RemoteFilesDataSource {
   Object? listError;
@@ -60,6 +121,18 @@ class _FakeFilesDataSource implements RemoteFilesDataSource {
   @override
   Future<RemoteFileDownload> download(String path) async =>
       RemoteFileDownload(filename: path.split('/').last, bytes: [1, 2, 3]);
+}
+
+/// Real file I/O initiated from the widget (fake-async) zone only
+/// advances when real time and frames interleave.
+Future<void> _until(WidgetTester tester, bool Function() condition) async {
+  for (var i = 0; i < 300 && !condition(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  expect(condition(), isTrue, reason: 'condition within ~6s real time');
 }
 
 Future<void> _pump(
@@ -269,5 +342,111 @@ void main() {
 
     expect(find.text('Could not load files'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets(
+    'large file streams to disk over 25MiB, progress, saved, temp cleaned',
+    (tester) async {
+      final temp = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('files-screen-stream-'),
+      );
+      final originalPaths = PathProviderPlatform.instance;
+      PathProviderPlatform.instance = _Paths(temp!.path);
+      const channel = MethodChannel(
+        'com.hermesagent.hermes_android/attachment_save',
+      );
+      final saves = <MethodCall>[];
+      var savedLength = 0;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        saves.add(call);
+        savedLength = File(
+          (call.arguments as Map)['path'] as String,
+        ).lengthSync();
+        return 'content://saved/big.bin';
+      });
+      addTearDown(() async {
+        PathProviderPlatform.instance = originalPaths;
+        messenger.setMockMethodCallHandler(channel, null);
+        await temp.delete(recursive: true);
+      });
+      final source = _StreamingFiles()..gate = Completer<void>();
+      await _pump(tester, source);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('README.md'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Download'));
+      await _until(
+        tester,
+        () => find.textContaining('Downloading').evaluate().isNotEmpty,
+      );
+      expect(find.textContaining('Downloading'), findsOneWidget);
+      source.gate!.complete();
+      await _until(tester, () => saves.isNotEmpty);
+      await _until(
+        tester,
+        () => find.text('big.bin downloaded').evaluate().isNotEmpty,
+      );
+      // Never buffered through download(); streamed file over the cap
+      // reached the platform saver intact.
+      expect(source.downloadCalls, 0);
+      expect(saves.single.method, 'saveFile');
+      expect((saves.single.arguments as Map)['filename'], 'big.bin');
+      expect(savedLength, _StreamingFiles.totalBytes);
+      expect(savedLength, greaterThan(maxAttachmentDownloadBytes));
+      expect(find.text('big.bin downloaded'), findsOneWidget);
+      // Temp staging directory cleaned up.
+      await _until(tester, () => temp.listSync().isEmpty);
+      expect(temp.listSync(), isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('streaming save cancel shows no success message', (
+    tester,
+  ) async {
+    final temp = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('files-screen-cancel-'),
+    );
+    final originalPaths = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _Paths(temp!.path);
+    const channel = MethodChannel(
+      'com.hermesagent.hermes_android/attachment_save',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var saves = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      saves++;
+      return null; // user cancelled the document picker
+    });
+    addTearDown(() async {
+      PathProviderPlatform.instance = originalPaths;
+      messenger.setMockMethodCallHandler(channel, null);
+      await temp.delete(recursive: true);
+    });
+    final source = _StreamingFiles();
+    await _pump(tester, source);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('README.md'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download'));
+    await _until(tester, () => saves > 0);
+    // Let cleanup/finally settle, then the button must be usable again.
+    await _until(tester, () => temp.listSync().isEmpty);
+    await tester.pump();
+    expect(source.downloadCalls, 0);
+    expect(find.text('big.bin downloaded'), findsNothing);
+    expect(find.textContaining('Download failed'), findsNothing);
+    // Download is offered again after cancel.
+    final button = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('Download'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(button.onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
   });
 }
