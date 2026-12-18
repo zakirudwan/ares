@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/discover_catalog.dart';
@@ -91,6 +93,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Discover is not available yet.'), findsOneWidget);
     expect(find.text('Gateway fleet'), findsNothing);
+  });
+
+  test('import fence: no install/webview/network/telemetry', () {
+    final model = File(
+      'lib/core/models/discover_catalog.dart',
+    ).readAsStringSync();
+    final page = File('lib/nextgen/ui/discover_page.dart').readAsStringSync();
+    expect(model, isNot(contains("import '")));
+    final imports = RegExp(
+      r"^import '([^']+)'",
+      multiLine: true,
+    ).allMatches(page).map((m) => m.group(1)).toSet();
+    expect(imports, {
+      'dart:convert',
+      'package:flutter/material.dart',
+      'package:flutter/services.dart',
+      '../../core/models/discover_catalog.dart',
+      '../nextgen_l10n.dart',
+      '../theme/nextgen_theme.dart',
+      'widgets.dart',
+    });
+    for (final bad in [
+      'WebView',
+      'launchUrl',
+      'HttpClient',
+      'Socket',
+      'Image.network',
+      'NetworkImage',
+      'analytics',
+      'telemetry',
+      'installCatalogPlugin',
+      'capability_admin',
+    ]) {
+      expect(page, isNot(contains(bad)), reason: bad);
+      expect(model, isNot(contains(bad)), reason: bad);
+    }
+  });
+
+  testWidgets('bundled catalog loads and is honestly empty', (tester) async {
+    final catalog = await loadBundledDiscoverCatalog();
+    expect(catalog.entries, isEmpty);
+    expect(catalog.dropped, 0);
   });
 
   testWidgets('load failure offers retry and recovers', (tester) async {

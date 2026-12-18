@@ -1,7 +1,7 @@
 // Discover: read-only catalog browse (list/detail/search).
 //
-// Deliberately no install/uninstall/enable, no WebView, no remote images,
-// no network fetch and no telemetry. The bundled catalog is display data
+// Deliberately no install/uninstall/enable, no scripted web view, no remote images,
+// no network fetch and no tracking. The bundled catalog is display data
 // only; entries are rendered as plain text. Installing anything remains
 // a separate, unapproved product decision behind explicit consent.
 import 'dart:convert';
@@ -38,6 +38,7 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
   DiscoverCatalog? _catalog;
   bool _failed = false;
   String _query = '';
+  int _loadGeneration = 0;
   final TextEditingController _search = TextEditingController();
 
   @override
@@ -53,13 +54,16 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
   }
 
   Future<void> _load() async {
-    setState(() => _failed = false);
+    final generation = ++_loadGeneration;
     try {
       final catalog = await (widget.loader ?? loadBundledDiscoverCatalog)();
-      if (!mounted) return;
-      setState(() => _catalog = catalog);
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _catalog = catalog;
+        _failed = false;
+      });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() => _failed = true);
     }
   }
@@ -92,34 +96,35 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              key: const ValueKey('ng-discover-search'),
-              controller: _search,
-              decoration: InputDecoration(
-                hintText: ngL.ng_discover_search_hint,
-                labelText: ngL.ng_search,
-                prefixIcon: const ExcludeSemantics(child: Icon(Icons.search)),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: ngL.ng_cancel,
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
+          if (catalog != null && catalog.entries.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: TextField(
+                key: const ValueKey('ng-discover-search'),
+                controller: _search,
+                decoration: InputDecoration(
+                  hintText: ngL.ng_discover_search_hint,
+                  labelText: ngL.ng_search,
+                  prefixIcon: const ExcludeSemantics(child: Icon(Icons.search)),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: ngL.ng_cancel,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
                         ),
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _search.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
+                ),
+                onChanged: (v) => setState(() => _query = v),
               ),
-              onChanged: (v) => setState(() => _query = v),
             ),
-          ),
-          if (catalog != null && catalog.truncated)
+          if (catalog != null && (catalog.truncated || catalog.dropped > 0))
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
@@ -174,20 +179,20 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
           if (e.source != null) ngL.ng_discover_source_label(e.source!),
           if (e.description.isNotEmpty) e.description,
         ].join(', ');
+        void open() => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            settings: RouteSettings(name: '/discover/${e.kind.name}/${e.id}'),
+            builder: (_) => _NgDiscoverDetailPage(entry: e),
+          ),
+        );
         return Semantics(
+          key: ValueKey('ng-discover-${e.kind.name}-${e.id}'),
           button: true,
           label: label,
+          onTap: open,
           child: ExcludeSemantics(
             child: NgCard(
-              key: ValueKey('ng-discover-${e.kind.name}-${e.id}'),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  settings: RouteSettings(
-                    name: '/discover/${e.kind.name}/${e.id}',
-                  ),
-                  builder: (_) => _NgDiscoverDetailPage(entry: e),
-                ),
-              ),
+              onTap: open,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Row(

@@ -31,8 +31,8 @@ final class DiscoverEntry {
   final String? author;
   final String? version;
 
-  /// Canonical display identity (e.g. owner/name), shown next to the
-  /// display name so a spoofed name cannot stand alone. Display only.
+  /// Unverified owner/name display label, shown next to the display
+  /// name. Format-checked; authenticates nothing.
   final String? source;
 }
 
@@ -56,7 +56,7 @@ final class DiscoverCatalog {
 
   static final RegExp _idRe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$');
   static final RegExp _badChars = RegExp(
-    '[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]',
+    '[\u0000-\u001f\u007f\u061c\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]',
   );
 
   /// Parses `{"schema":1,"items":[...]}`. Envelope errors fail loud;
@@ -65,7 +65,7 @@ final class DiscoverCatalog {
     if (result is! Map) {
       throw const FormatException('discover catalog: envelope not a map');
     }
-    if (result['schema'] != 1) {
+    if (result['schema'] is! int || result['schema'] != 1) {
       throw const FormatException('discover catalog: unsupported schema');
     }
     final items = result['items'];
@@ -127,7 +127,7 @@ final class DiscoverCatalog {
       tags: _tags(row['tags']),
       author: _clean(row['author'], 120),
       version: _clean(row['version'], 64),
-      source: _clean(row['source'], 160),
+      source: _source(row['source']),
     );
   }
 
@@ -135,7 +135,10 @@ final class DiscoverCatalog {
   /// collapses whitespace, truncates by runes with an ellipsis.
   static String? _clean(Object? value, int maxRunes) {
     if (value is! String) return null;
-    var text = value.replaceAll(_badChars, ' ');
+    final raw = value.length > maxRunes * 8
+        ? value.substring(0, maxRunes * 8)
+        : value;
+    var text = raw.replaceAll(_badChars, ' ');
     text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (text.isEmpty) return null;
     final runes = text.runes.toList();
@@ -145,11 +148,21 @@ final class DiscoverCatalog {
     return text;
   }
 
+  static final RegExp _sourceRe = RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$');
+
+  /// Unverified display label only; format-checked so it cannot carry
+  /// markup, URLs or traversal. It authenticates nothing.
+  static String? _source(Object? value) {
+    final text = _clean(value, 160);
+    if (text == null || !_sourceRe.hasMatch(text)) return null;
+    return text;
+  }
+
   static List<String> _tags(Object? value) {
     if (value is! List) return const [];
     final out = <String>[];
     final seen = <String>{};
-    for (final item in value) {
+    for (final item in value.take(64)) {
       if (out.length >= 16) break;
       final tag = _clean(item, 64);
       if (tag == null) continue;
@@ -158,7 +171,7 @@ final class DiscoverCatalog {
     return out;
   }
 
-  /// Local, deterministic filter. No network, no history, no telemetry.
+  /// Local, deterministic filter. No network, no history, no tracking.
   List<DiscoverEntry> filter(String query, {DiscoverKind? kind}) {
     final q = query.trim().toLowerCase();
     return entries
@@ -169,6 +182,9 @@ final class DiscoverCatalog {
               e.description.toLowerCase().contains(q) ||
               e.category.toLowerCase().contains(q) ||
               (e.author?.toLowerCase().contains(q) ?? false) ||
+              (e.source?.toLowerCase().contains(q) ?? false) ||
+              e.id.toLowerCase().contains(q) ||
+              e.kind.name.contains(q) ||
               e.tags.any((t) => t.toLowerCase().contains(q));
         })
         .toList(growable: false);
