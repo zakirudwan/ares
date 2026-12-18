@@ -176,6 +176,13 @@ class GatewayWakeToolbarButton extends StatelessWidget {
             toggled: active,
             button: true,
             excludeSemantics: true,
+            onLongPress: () => unawaited(
+              showGatewayWakeSheet(
+                context,
+                controller: controller,
+                sessionId: sessionId,
+              ),
+            ),
             child: IconButton(
               key: const ValueKey('gateway-wake-toggle'),
               tooltip: _wakeTooltip(context, state),

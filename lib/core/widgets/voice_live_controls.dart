@@ -490,17 +490,26 @@ class VoiceLiveInlineControls extends StatelessWidget {
                 ),
               ),
             ),
-            IconButton(
-              key: const ValueKey('voice-live-mute'),
-              visualDensity: VisualDensity.compact,
-              tooltip: muteCode == 1
+            Semantics(
+              button: true,
+              toggled: muteCode == 1,
+              label: muteCode == 1
                   ? l10n.voice_live_unmute
                   : l10n.voice_live_mute,
-              icon: Icon(
-                muteCode == 1 ? Icons.mic_off : Icons.mic,
-                color: muteCode == 1 ? scheme.error : scheme.primary,
+              excludeSemantics: true,
+              onTap: onToggleMute,
+              child: IconButton(
+                key: const ValueKey('voice-live-mute'),
+                visualDensity: VisualDensity.compact,
+                tooltip: muteCode == 1
+                    ? l10n.voice_live_unmute
+                    : l10n.voice_live_mute,
+                icon: Icon(
+                  muteCode == 1 ? Icons.mic_off : Icons.mic,
+                  color: muteCode == 1 ? scheme.error : scheme.primary,
+                ),
+                onPressed: onToggleMute,
               ),
-              onPressed: onToggleMute,
             ),
             IconButton(
               key: const ValueKey('voice-live-interrupt'),
