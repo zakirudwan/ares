@@ -279,7 +279,7 @@ final _yourCall = RegExp(
 /// Bare anchored asks: the whole sentence is just the ask. Unanchored
 /// setuju/lanjut would also match third-person status ("Dia setuju?").
 final _anchoredAsk = RegExp(
-  r'^(?:(?:setuju|lanjut|mau lanjut)(?:\s+(?:ya|kan))?\s*\?+|pilih (?:opsi \S+|[A-Za-z] atau [A-Za-z])\.?)$',
+  r'^(?:(?:setuju|lanjut|mau lanjut)(?:\s+(?:ya|kan))?\s*\?+|pilih (?:opsi \S+(?: atau \S+)?|[A-Za-z] atau [A-Za-z])\.?)$',
   caseSensitive: false,
 );
 
@@ -290,11 +290,11 @@ final _guardedPhrases = <RegExp>[
   // Third-person status, not a reader ask: "Sudah dipilih yang mana
   // oleh tim?", "Yang mana yang dipilih Budi?", "Tim sudah lanjutkan?"
   RegExp(
-    r'\b(?:sudah )?(?:dipilih|ditentukan) yang mana\b[^?,]*',
+    r'\b(?:sudah )?(?:dipilih|ditentukan) yang mana\b(?:(?!\b(?:dan|tapi|tetapi|namun|tolong|mohon|apakah)\b)[^?,])*',
     caseSensitive: false,
   ),
   RegExp(
-    r'\byang mana yang (?:dipilih|ditentukan)\b[^?,]*',
+    r'\byang mana yang (?:dipilih|ditentukan)\b(?:(?!\b(?:dan|tapi|tetapi|namun|tolong|mohon|apakah)\b)[^?,])*',
     caseSensitive: false,
   ),
   // Past statement dressed as imperative: "Tolong konfirmasinya sudah

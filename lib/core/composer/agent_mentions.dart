@@ -107,7 +107,7 @@ class AgentMentionToken {
 Iterable<AgentMentionToken> agentMentionTokens(String text) sync* {
   final code = RegExp(r'```[\s\S]*?```|`[^`\n]*`').allMatches(text).toList();
   for (final m in RegExp(
-    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_.-:]*)',
+    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_.:-]*)',
   ).allMatches(text)) {
     final start = m.start + m.group(1)!.length;
     if (code.any((c) => start >= c.start && start < c.end)) continue;
@@ -170,7 +170,7 @@ List<Map<String, dynamic>> resolveAgentMentionProfiles(
     if (name is! String || !seen.add(name)) continue;
     // Self-mention is excluded case-insensitively and through the
     // default<->hermes alias, so it can never loop back to the sender.
-    final handle = name == 'default' && !hermesTaken
+    final handle = name.toLowerCase() == 'default' && !hermesTaken
         ? 'hermes'
         : name.toLowerCase();
     if (active != null && (name.toLowerCase() == active || handle == active)) {

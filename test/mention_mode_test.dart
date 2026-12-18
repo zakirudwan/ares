@@ -188,6 +188,8 @@ void main() {
         'Apa yang harus saya lakukan selanjutnya?',
         'Apakah jadwal ini cocok untukmu?',
         'Yang mana yang dipilih Budi, tolong konfirmasi?',
+        'Yang mana yang dipilih Budi dan tolong konfirmasi?',
+        'Pilih opsi A atau B.',
       ]) {
         expect(messageAsksTheUser(text), isTrue, reason: text);
       }
@@ -353,6 +355,31 @@ void main() {
         'zh',
         'zh-Hant',
       });
+    });
+  });
+
+  group('re-review fixes', () {
+    test('slash is not part of a mention handle', () {
+      final plan = planMentionSend(
+        mode: MentionDispatchMode.dispatch,
+        text: '@zaki/foo halo',
+        roster: _roster(),
+      );
+      expect(plan.mentionedTargets, ['zaki']);
+    });
+
+    test('self alias exclusion is case-insensitive', () {
+      final plan = planMentionSend(
+        mode: MentionDispatchMode.dispatch,
+        text: '@hermes halo',
+        roster: {
+          'profiles': [
+            {'name': 'Default'},
+          ],
+        },
+        activeProfile: 'hermes',
+      );
+      expect(plan.mentionedTargets, isEmpty);
     });
   });
 }
