@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show TargetPlatform;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/attachment_controller.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
@@ -25,6 +27,7 @@ class _Streaming implements RemoteFilesDataSource, RemoteFileStreamingSource {
   final List<int> content;
   final Object? streamError;
   var streams = 0;
+  int? seenMaxBytes;
 
   @override
   Future<RemoteFileDownload> download(String path) async =>
@@ -36,8 +39,10 @@ class _Streaming implements RemoteFilesDataSource, RemoteFileStreamingSource {
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   }) async {
     streams++;
+    seenMaxBytes = maxBytes;
     if (streamError case final error?) throw error;
     await target.writeAsBytes(content, flush: true);
     onProgress?.call(content.length, content.length);
@@ -262,5 +267,138 @@ void main() {
     final split = ngSafeUploadName('${'a' * 199}\u{1f600}b');
     expect(split.length, 200);
     expect(split.codeUnits.last, 0xd83d);
+  });
+
+  group('shared saver fallback', () {
+    const missingChannel = MethodChannel('hermes-test/missing-saver');
+    setUpAll(TestWidgetsFlutterBinding.ensureInitialized);
+
+    test('desktop MissingPlugin falls back to picker + atomic copy', () async {
+      final source = File('${temp.path}/cached.bin')
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      final destination = '${temp.path}/chosen.bin';
+      File(destination).writeAsStringSync('old contents');
+      final picked = <String>[];
+      final result = await saveCachedFileToDestination(
+        file: source,
+        filename: 'cached.bin',
+        dialogTitle: 'Save cached.bin',
+        platform: TargetPlatform.linux,
+        channel: missingChannel,
+        pickDestination:
+            ({required dialogTitle, required fileName, bytes}) async {
+              picked.add('$dialogTitle|$fileName|${bytes?.length}');
+              return destination;
+            },
+      );
+      expect(result, destination);
+      expect(picked, ['Save cached.bin|cached.bin|null']);
+      expect(await File(destination).readAsBytes(), [1, 2, 3, 4]);
+      // No temp residue in the destination directory.
+      expect(
+        temp.listSync().where((e) => e.path.contains('.hermes-save-')),
+        isEmpty,
+      );
+    });
+
+    test('desktop picker cancel returns null, destination untouched', () async {
+      final source = File('${temp.path}/cached.bin')..writeAsBytesSync([9]);
+      final result = await saveCachedFileToDestination(
+        file: source,
+        filename: 'cached.bin',
+        platform: TargetPlatform.macOS,
+        channel: missingChannel,
+        pickDestination:
+            ({required dialogTitle, required fileName, bytes}) async => null,
+      );
+      expect(result, isNull);
+    });
+
+    test('iOS over 25MiB refused honestly, picker never called', () async {
+      final source = File('${temp.path}/huge.bin');
+      final raf = await source.open(mode: FileMode.write);
+      await raf.truncate(maxAttachmentDownloadBytes + 1);
+      await raf.close();
+      var picks = 0;
+      await expectLater(
+        saveCachedFileToDestination(
+          file: source,
+          filename: 'huge.bin',
+          tooLargeMessage: 'too large message',
+          platform: TargetPlatform.iOS,
+          channel: missingChannel,
+          pickDestination:
+              ({required dialogTitle, required fileName, bytes}) async {
+                picks++;
+                return 'x';
+              },
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'too large message',
+          ),
+        ),
+      );
+      expect(picks, 0);
+      // Without a localized message: typed size-limit error.
+      await expectLater(
+        saveCachedFileToDestination(
+          file: source,
+          filename: 'huge.bin',
+          platform: TargetPlatform.iOS,
+          channel: missingChannel,
+          pickDestination:
+              ({required dialogTitle, required fileName, bytes}) async => 'x',
+        ),
+        throwsA(isA<DownloadSizeLimitException>()),
+      );
+    });
+
+    test('iOS within budget goes through bytes picker', () async {
+      final source = File('${temp.path}/small.bin')
+        ..writeAsBytesSync([5, 6, 7]);
+      Uint8List? seenBytes;
+      final result = await saveCachedFileToDestination(
+        file: source,
+        filename: 'small.bin',
+        platform: TargetPlatform.iOS,
+        channel: missingChannel,
+        pickDestination:
+            ({required dialogTitle, required fileName, bytes}) async {
+              seenBytes = bytes;
+              return 'content://saved/small.bin';
+            },
+      );
+      expect(result, 'content://saved/small.bin');
+      expect(seenBytes, [5, 6, 7]);
+    });
+
+    test(
+      'atomic copy cancel/error leaves old file intact, no partial',
+      () async {
+        final source = File('${temp.path}/src.bin')
+          ..writeAsBytesSync(List<int>.filled(100000, 3));
+        final destination = '${temp.path}/dest.bin';
+        File(destination).writeAsStringSync('previous good file');
+        await expectLater(
+          copyFileAtomically(source, destination, isCancelled: () => true),
+          throwsA(isA<StateError>()),
+        );
+        expect(await File(destination).readAsString(), 'previous good file');
+        expect(
+          temp.listSync().where((e) => e.path.contains('.hermes-save-')),
+          isEmpty,
+        );
+        // Success replaces atomically.
+        await copyFileAtomically(source, destination);
+        expect(await File(destination).length(), 100000);
+        expect(
+          temp.listSync().where((e) => e.path.contains('.hermes-save-')),
+          isEmpty,
+        );
+      },
+    );
   });
 }

@@ -1,9 +1,15 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:flutter/foundation.dart'
+    show
+        ChangeNotifier,
+        TargetPlatform,
+        defaultTargetPlatform,
+        visibleForTesting;
 import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException;
 import 'package:path_provider/path_provider.dart';
@@ -109,17 +115,16 @@ class AttachmentController extends ChangeNotifier {
     this.isOwnerCurrent,
     AttachmentShareHandler? shareHandler,
     AttachmentFileShareHandler? fileShareHandler,
-    AttachmentFileSaveHandler? fileSaveHandler,
+    this._fileSaveHandler,
   }) : _shareHandler = shareHandler ?? shareAttachmentBytes,
-       _fileShareHandler = fileShareHandler ?? shareAttachmentFile,
-       _fileSaveHandler = fileSaveHandler ?? saveAttachmentFile;
+       _fileShareHandler = fileShareHandler ?? shareAttachmentFile;
 
   final MediaTagRef ref;
   final RemoteFilesDataSource Function() filesClient;
   final bool Function()? isOwnerCurrent;
   final AttachmentShareHandler _shareHandler;
   final AttachmentFileShareHandler _fileShareHandler;
-  final AttachmentFileSaveHandler _fileSaveHandler;
+  final AttachmentFileSaveHandler? _fileSaveHandler;
   Uint8List? _bytes;
   // Deliveries over the in-memory preview budget stream to this cache file
   // (up to [maxLargeAttachmentBytes]) for Save and Share.
@@ -285,15 +290,15 @@ class AttachmentController extends ChangeNotifier {
       )) ==
       1;
 
-  Future<File?> _ensureLargeFile(int generation) {
+  Future<File?> _ensureLargeFile(int generation, {int? maxBytes}) {
     if ((_va(() => rust_va.attEnsureLargeCode(hasFile: _largeFile != null))) ==
         1) {
       if (_largeFile case final file?) return Future.value(file);
     }
-    return _largeDownload ??= _streamLarge(generation);
+    return _largeDownload ??= _streamLarge(generation, maxBytes: maxBytes);
   }
 
-  Future<File?> _streamLarge(int generation) async {
+  Future<File?> _streamLarge(int generation, {int? maxBytes}) async {
     RemoteFilesDataSource? client;
     Directory? directory;
     var lastNotify = DateTime.fromMillisecondsSinceEpoch(0);
@@ -312,6 +317,7 @@ class AttachmentController extends ChangeNotifier {
       final name = await (client as RemoteFileStreamingSource).downloadToFile(
         ref.path,
         file,
+        maxBytes: maxBytes,
         isCancelled: () => !_current(generation),
         onProgress: (received, total) {
           if (!_current(generation)) return;
@@ -392,9 +398,25 @@ class AttachmentController extends ChangeNotifier {
       if (!current()) return;
       if (bytes == null) {
         if (!_shouldStreamLarge()) return;
-        final file = await _ensureLargeFile(generation);
+        // iOS has no saver channel and its bytes picker is capped at
+        // the preview budget: cap the stream itself at 25 MiB so a
+        // 1 GiB delivery is refused early, not downloaded then
+        // rejected. Other platforms stream the full 1 GiB budget.
+        final file = await _ensureLargeFile(
+          generation,
+          maxBytes: defaultTargetPlatform == TargetPlatform.iOS
+              ? maxAttachmentDownloadBytes
+              : null,
+        );
         if (!current() || file == null) return;
-        final destination = await _fileSaveHandler(file: file, ref: ref);
+        final handler =
+            _fileSaveHandler ??
+            ({required file, required ref}) => saveAttachmentFile(
+              file: file,
+              ref: ref,
+              dialogTitle: dialogTitle,
+            );
+        final destination = await handler(file: file, ref: ref);
         if (!current()) return;
         _feedback =
             AttachmentFeedback.values[_va(
@@ -426,7 +448,11 @@ class AttachmentController extends ChangeNotifier {
     } catch (error) {
       if (!current()) return;
       lastError = error;
-      _feedback = AttachmentFeedback.saveFailed;
+      // The saver refusing an over-cap file (iOS) is the honest
+      // too-large feedback, not a generic save failure.
+      _feedback = error is DownloadSizeLimitException
+          ? AttachmentFeedback.overPhoneLimit
+          : AttachmentFeedback.saveFailed;
     } finally {
       unpinBytes();
       if (_current(generation)) {
@@ -574,29 +600,158 @@ const _attachmentSaveChannel = MethodChannel(
   'com.hermesagent.hermes_android/attachment_save',
 );
 
+/// Destination picker seam for tests: returns the chosen path/URI, or
+/// null on Cancel. [bytes] non-null means the picker writes them.
+typedef SaveDestinationPicker =
+    Future<String?> Function({
+      required String dialogTitle,
+      required String fileName,
+      Uint8List? bytes,
+    });
+
+Future<String?> _pickSaveDestination({
+  required String dialogTitle,
+  required String fileName,
+  Uint8List? bytes,
+}) => FilePicker.saveFile(
+  dialogTitle: dialogTitle,
+  fileName: fileName,
+  type: FileType.any,
+  bytes: bytes,
+);
+
 /// Ask the platform for a destination and stream-copy the cached file
 /// into it, so a 1 GiB delivery is never held in memory. Null means
-/// Cancel. Implemented by the Android document picker and the Windows
-/// runner; other platforms throw [MissingPluginException] and callers
-/// fall back to a destination-path picker plus a streamed copy.
+/// Cancel. This is the ONE saver shared by the attachment controller
+/// and FilesScreen:
+///
+/// - Android/Windows: the platform channel stream-copies.
+/// - Desktop (channel missing): a destination-path picker, then a
+///   Dart stream copy via [copyFileAtomically] — the previous file at
+///   the destination survives any mid-copy error/cancel.
+/// - iOS (channel missing): only a file within the 25 MiB preview
+///   budget may go through the bytes picker; larger files are
+///   refused with [tooLargeMessage] as a [StateError] when the
+///   caller supplies a localized message, else
+///   [DownloadSizeLimitException]. Callers cap the download stream
+///   at 25 MiB on iOS so this refusal is early, not after 1 GiB.
 Future<String?> saveCachedFileToDestination({
   required File file,
   required String filename,
   String? mimeType,
-}) => _attachmentSaveChannel.invokeMethod<String>('saveFile', {
-  'path': file.path,
-  'filename': filename,
-  'mimeType': mimeType ?? 'application/octet-stream',
-});
+  String? dialogTitle,
+  String? tooLargeMessage,
+  bool Function()? isCancelled,
+  @visibleForTesting TargetPlatform? platform,
+  @visibleForTesting MethodChannel? channel,
+  @visibleForTesting SaveDestinationPicker? pickDestination,
+}) async {
+  try {
+    return await (channel ?? _attachmentSaveChannel)
+        .invokeMethod<String>('saveFile', {
+          'path': file.path,
+          'filename': filename,
+          'mimeType': mimeType ?? 'application/octet-stream',
+        });
+  } on MissingPluginException {
+    final picker = pickDestination ?? _pickSaveDestination;
+    final title = dialogTitle ?? filename;
+    if ((platform ?? defaultTargetPlatform) == TargetPlatform.iOS) {
+      if (await file.length() > maxAttachmentDownloadBytes) {
+        if (tooLargeMessage != null) throw StateError(tooLargeMessage);
+        throw const DownloadSizeLimitException();
+      }
+      return picker(
+        dialogTitle: title,
+        fileName: filename,
+        bytes: await file.readAsBytes(),
+      );
+    }
+    final destination = await picker(dialogTitle: title, fileName: filename);
+    if (destination == null || destination.isEmpty) return null;
+    await copyFileAtomically(file, destination, isCancelled: isCancelled);
+    return destination;
+  }
+}
+
+/// Stream-copy [source] to [destinationPath] without ever truncating
+/// an existing destination: bytes land in a temp file in the
+/// destination directory (sink backpressure via addStream), then an
+/// atomic rename swaps it in. A mid-copy error or cancel deletes
+/// only the temp file; the previous destination stays byte-for-byte
+/// intact and no partial file is left behind. Platforms whose rename
+/// cannot replace (Windows) go through a backup swap with restore
+/// on failure, after the copy has fully succeeded.
+Future<void> copyFileAtomically(
+  File source,
+  String destinationPath, {
+  bool Function()? isCancelled,
+}) async {
+  final destination = File(destinationPath);
+  final directory = destination.parent;
+  final suffix =
+      '$pid-${DateTime.now().microsecondsSinceEpoch}-'
+      '${Random.secure().nextInt(1 << 32)}';
+  final temp = File('${directory.path}/.hermes-save-$suffix.tmp');
+  try {
+    final sink = temp.openWrite();
+    try {
+      await sink.addStream(
+        source.openRead().map((chunk) {
+          if (isCancelled?.call() == true) {
+            throw StateError('Save cancelled');
+          }
+          return chunk;
+        }),
+      );
+      await sink.flush();
+    } finally {
+      // addStream closes on error; never mask the copy error.
+      try {
+        await sink.close();
+      } catch (_) {}
+    }
+    if (isCancelled?.call() == true) throw StateError('Save cancelled');
+    try {
+      await temp.rename(destinationPath);
+    } on FileSystemException {
+      if (!await destination.exists()) rethrow;
+      // Rename-over-existing unsupported: swap via backup, restoring
+      // the old file if the swap itself fails.
+      final backup = File('${directory.path}/.hermes-save-$suffix.bak');
+      await destination.rename(backup.path);
+      try {
+        await temp.rename(destinationPath);
+      } catch (_) {
+        await backup.rename(destinationPath);
+        rethrow;
+      }
+      try {
+        await backup.delete();
+      } catch (_) {
+        // The save succeeded; a stale backup is cleanup, not failure.
+      }
+    }
+  } catch (_) {
+    try {
+      if (await temp.exists()) await temp.delete();
+    } catch (_) {
+      // Preserve the copy error.
+    }
+    rethrow;
+  }
+}
 
 /// [saveCachedFileToDestination] for an attachment reference.
 Future<String?> saveAttachmentFile({
   required File file,
   required MediaTagRef ref,
+  String? dialogTitle,
 }) => saveCachedFileToDestination(
   file: file,
   filename: ref.filename,
   mimeType: attachmentMimeType(ref.extension),
+  dialogTitle: dialogTitle,
 );
 
 // Leave unmapped formats to share_plus's filename-based MIME inference; forcing

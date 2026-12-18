@@ -5,9 +5,9 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:path_provider/path_provider.dart';
 
+import '../services/connection_manager.dart' show DownloadSizeLimitException;
 import '../services/attachment_controller.dart'
     show attachmentMimeType, saveCachedFileToDestination;
 import '../services/remote_files_client.dart';
@@ -381,6 +381,8 @@ class _FilesScreenState extends State<FilesScreen> {
         return;
       }
       if (!mounted) return;
+      // A cancelled/stale transfer is not a failure to announce.
+      if (route?.isActive == false) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.download_failed(error))),
       );
@@ -448,33 +450,54 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       final target = File('${directory.path}/${_safeBasename(selected.name)}');
       var lastShown = -1;
-      final serverName = await source.downloadToFile(
-        selected.path,
-        target,
-        // Plain fence: a cancellation probe must never throw a plan
-        // error into the transfer.
-        isCancelled: () =>
-            !mounted || generation != _generation || route?.isActive == false,
-        onProgress: (received, total) {
-          if (!mounted || generation != _generation) return;
-          final shown = total != null && total > 0
-              ? (received * 100 ~/ total)
-              : received ~/ (1024 * 1024);
-          if (shown == lastShown) return;
-          lastShown = shown;
-          setState(() {
-            _downloadReceived = received;
-            _downloadTotal = total;
-          });
-        },
-      );
+      // iOS cannot save over the 25 MiB preview budget (no saver
+      // channel): cap the stream itself so refusal is early.
+      final iosCap = defaultTargetPlatform == TargetPlatform.iOS
+          ? maxAttachmentDownloadBytes
+          : null;
+      final String? serverName;
+      try {
+        serverName = await source.downloadToFile(
+          selected.path,
+          target,
+          maxBytes: iosCap,
+          // Plain fence: a cancellation probe must never throw a plan
+          // error into the transfer.
+          isCancelled: () =>
+              !mounted || generation != _generation || route?.isActive == false,
+          onProgress: (received, total) {
+            if (!mounted || generation != _generation) return;
+            final shown = total != null && total > 0
+                ? (received * 100 ~/ total)
+                : received ~/ (1024 * 1024);
+            if (shown == lastShown) return;
+            lastShown = shown;
+            setState(() {
+              _downloadReceived = received;
+              _downloadTotal = total;
+            });
+          },
+        );
+      } on DownloadSizeLimitException {
+        // On iOS the 25 MiB stream cap is the save limit: report the
+        // honest too-large message, not a generic download failure.
+        if (iosCap != null && mounted) {
+          throw StateError(context.l10n.assets_file_too_large);
+        }
+        rethrow;
+      }
       if (_downloadStale(generation, route)) return null;
       if (serverName == null) {
         return _downloadBytes(selected, generation, route);
       }
       if (!mounted) return null;
       final filename = _safeBasename(serverName);
-      final destination = await _saveStreamedFile(target, filename);
+      final destination = await _saveStreamedFile(
+        target,
+        filename,
+        generation,
+        route,
+      );
       if (_fscrBool(
         () => rust_fscr.fscrDestinationMissing(
           destinationIsNull: destination == null,
@@ -493,49 +516,30 @@ class _FilesScreenState extends State<FilesScreen> {
     }
   }
 
-  /// Save an already-streamed cache file to the user's destination.
-  /// Android/Windows stream-copy through the platform saver; desktop
-  /// pickers return a destination path and the copy streams in Dart.
-  /// iOS has neither: only a bounded (<=25 MiB) file may go through
-  /// the bytes picker, anything larger fails with an honest message
-  /// rather than unbounded buffering. Null means Cancel.
-  Future<String?> _saveStreamedFile(File target, String filename) async {
-    try {
-      final extension = filename.contains('.')
-          ? filename.split('.').last.toLowerCase()
-          : '';
-      return await saveCachedFileToDestination(
-        file: target,
-        filename: filename,
-        mimeType: attachmentMimeType(extension),
-      );
-    } on MissingPluginException {
-      if (!mounted) return null;
-      final l10n = context.l10n;
-      if (defaultTargetPlatform == TargetPlatform.iOS) {
-        if (await target.length() > maxAttachmentDownloadBytes) {
-          throw StateError(l10n.assets_file_too_large);
-        }
-        return FilePicker.saveFile(
-          dialogTitle: l10n.save_2(filename),
-          fileName: filename,
-          bytes: await target.readAsBytes(),
-        );
-      }
-      final destination = await FilePicker.saveFile(
-        dialogTitle: l10n.save_2(filename),
-        fileName: filename,
-      );
-      if (destination == null || destination.isEmpty) return null;
-      final sink = File(destination).openWrite();
-      try {
-        await sink.addStream(target.openRead());
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
-      return destination;
-    }
+  /// Save an already-streamed cache file to the user's destination
+  /// through the shared saver (channel on Android/Windows, desktop
+  /// picker + atomic stream copy, iOS bounded bytes picker with an
+  /// honest too-large refusal). Null means Cancel.
+  Future<String?> _saveStreamedFile(
+    File target,
+    String filename,
+    int generation,
+    ModalRoute<dynamic>? route,
+  ) async {
+    if (!mounted) return null;
+    final l10n = context.l10n;
+    final extension = filename.contains('.')
+        ? filename.split('.').last.toLowerCase()
+        : '';
+    return saveCachedFileToDestination(
+      file: target,
+      filename: filename,
+      mimeType: attachmentMimeType(extension),
+      dialogTitle: l10n.save_2(filename),
+      tooLargeMessage: l10n.assets_file_too_large,
+      isCancelled: () =>
+          !mounted || generation != _generation || route?.isActive == false,
+    );
   }
 
   Widget _directoryBody() {
@@ -636,6 +640,7 @@ class _FilesScreenState extends State<FilesScreen> {
                   : await source.download(selected.path);
               return result.bytes;
             },
+            filename: selected.name,
           ),
         ),
       );
