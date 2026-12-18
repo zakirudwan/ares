@@ -13,6 +13,13 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.';
 
   @override
+  String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vezes.';
+
+  @override
   String get attachment_audio_seek => 'Posição do áudio';
 
   @override
@@ -7733,6 +7740,20 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Começar a falar mais cedo';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Ler respostas longas por partes, para que a reprodução comece enquanto o resto ainda está a ser preparado';
+
+  @override
+  String get ng_voice_highlight_title => 'Destacar a frase que está a ser lida';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Enquanto uma resposta longa é lida em voz alta, mostrar por baixo a parte que está a ser lida';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'A ouvir (\"$phrase\")';
   }
@@ -8157,6 +8178,22 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'A ligação mudou. Reabra esta conversa para ver o estado em direto dos cartões.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avisar quando o Kanban não estiver disponível';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Mostra uma linha nas conversas a explicar porque o estado dos cartões Kanban não está em direto.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Mostrar primeiro as conversas que precisam de si';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Na barra lateral, mostra primeiro as conversas à espera de uma aprovação ou de uma resposta e indica o que cada uma precisa.';
 
   @override
   String get ng_bots_tab_roster => 'Equipa';
@@ -16969,6 +17006,26 @@ class AppLocalizationsPt extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Executar $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Mostrar tudo';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Mostrar tudo ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'A carregar mensagem completa…';
+
+  @override
+  String get ng_h1tt_retry => 'Tentar novamente';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'A ver histórico anterior';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16978,6 +17035,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get attachment_audio_failed =>
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da prévia foi excedido. Tente novamente, salve ou compartilhe o arquivo original.';
+
+  @override
+  String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vez.';
 
   @override
   String get attachment_audio_seek => 'Posição do áudio';
@@ -24693,6 +24757,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Começar a falar mais cedo';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Ler respostas longas em partes, para que a reprodução comece enquanto o resto ainda está sendo preparado';
+
+  @override
+  String get ng_voice_highlight_title => 'Destacar a frase que está sendo lida';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Enquanto uma resposta longa é lida em voz alta, mostrar abaixo a parte que está sendo lida';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Ouvindo (\"$phrase\")';
   }
@@ -25117,6 +25195,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_kanban_block_stale =>
       'A conexão mudou. Reabra este chat para ver o status dos cartões em tempo real.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avisar quando o Kanban estiver indisponível';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Mostra uma linha nas conversas explicando por que o status dos cartões do Kanban não está ao vivo.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Mostrar primeiro as conversas que precisam de você';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Na barra lateral, mostra primeiro as conversas que aguardam uma aprovação ou uma resposta e indica o que cada uma precisa.';
 
   @override
   String get ng_bots_tab_roster => 'Equipe';
@@ -33908,4 +34002,24 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String ng_phone_use_desc_generic(String tool) {
     return 'Executar $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Mostrar tudo';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Mostrar tudo ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Carregando mensagem completa…';
+
+  @override
+  String get ng_h1tt_retry => 'Tentar novamente';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Vendo histórico anterior';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
 }

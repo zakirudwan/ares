@@ -13,6 +13,13 @@ class AppLocalizationsPl extends AppLocalizations {
       'Tego dźwięku nie udało się odtworzyć. Format lub kodek mogą nie być obsługiwane albo przekroczono limit rozmiaru podglądu. Spróbuj ponownie lub zapisz albo udostępnij oryginalny plik.';
 
   @override
+  String get ng_shell_scale_icons => 'Skaluj ikony razem z rozmiarem tekstu';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Większy tekst powiększa też ikony i ich obszary dotyku, maksymalnie 1,3 razy.';
+
+  @override
   String get attachment_audio_seek => 'Pozycja dźwięku';
 
   @override
@@ -7734,6 +7741,20 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Zaczynaj mówić szybciej';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Czytaj długie odpowiedzi fragmentami, aby odtwarzanie zaczęło się, zanim reszta będzie gotowa';
+
+  @override
+  String get ng_voice_highlight_title => 'Wyróżniaj czytane zdanie';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Podczas czytania długiej odpowiedzi pokazuj pod nią aktualnie czytany fragment';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Nasłuchiwanie („$phrase”)';
   }
@@ -8158,6 +8179,22 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'Połączenie się zmieniło. Otwórz ten czat ponownie, aby widzieć status kart na żywo.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Ostrzegaj, gdy Kanban jest niedostępny';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Pokazuje w czatach wiersz wyjaśniający, dlaczego status kart Kanban nie jest aktualizowany na żywo.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Najpierw czaty, które na ciebie czekają';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Na pasku bocznym najpierw pokazuje czaty czekające na zatwierdzenie lub odpowiedź i podaje, czego każdy potrzebuje.';
 
   @override
   String get ng_bots_tab_roster => 'Agenci';
@@ -16916,4 +16953,25 @@ class AppLocalizationsPl extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Uruchom $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Pokaż wszystko';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Pokaż wszystko ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Wczytywanie pełnej wiadomości…';
+
+  @override
+  String get ng_h1tt_retry => 'Spróbuj ponownie';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history =>
+      'Przeglądanie wcześniejszej historii';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Przejdź do najnowszych';
 }

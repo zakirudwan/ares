@@ -13,6 +13,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.';
 
   @override
+  String get ng_shell_scale_icons => 'Scale icons with text size';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Larger text also makes icons and their tap areas bigger, up to 1.3 times.';
+
+  @override
   String get attachment_audio_seek => 'Audio position';
 
   @override
@@ -7662,6 +7669,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Start speaking sooner';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Read long replies in segments, so playback starts while the rest is still being prepared';
+
+  @override
+  String get ng_voice_highlight_title => 'Highlight the sentence being read';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'While a long reply is read aloud, show the part being read under it';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Listening (\"$phrase\")';
   }
@@ -8083,6 +8104,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'The connection changed. Reopen this chat to see live card status.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Warn when Kanban is unavailable';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Show a line in chats explaining why Kanban card status is not live.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Show chats that need you first';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'In the sidebar, list chats waiting for an approval or an answer first and say what each one needs.';
 
   @override
   String get ng_bots_tab_roster => 'Roster';
@@ -16725,4 +16762,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Run $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Show all';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Show all ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Loading full message…';
+
+  @override
+  String get ng_h1tt_retry => 'Retry';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Viewing earlier history';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Jump to latest';
 }

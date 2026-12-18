@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Dieses Audio konnte nicht abgespielt werden. Format oder Codec werden möglicherweise nicht unterstützt oder die Vorschau ist zu groß. Erneut versuchen oder die Originaldatei speichern oder teilen.",
+  "ng_shell_scale_icons": "Symbole mit der Textgröße skalieren",
+  "ng_shell_scale_icons_hint": "Größerer Text vergrößert auch Symbole und ihre Tippflächen, bis zum 1,3-Fachen.",
   "attachment_audio_seek": "Audioposition",
   "@@locale": "de",
   "workspace_workers": "Aktive Unteragenten",
@@ -2217,6 +2219,10 @@
   "voice_direct_stt_error": "STT-Fehler von {provider} (HTTP {status})",
   "voice_direct_tts_failed": "TTS-Anfrage an {provider} fehlgeschlagen",
   "voice_direct_tts_error": "TTS-Fehler von {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Früher mit dem Sprechen beginnen",
+  "ng_voice_stream_segments_subtitle": "Lange Antworten in Abschnitten vorlesen, damit die Wiedergabe beginnt, während der Rest noch vorbereitet wird",
+  "ng_voice_highlight_title": "Den vorgelesenen Satz hervorheben",
+  "ng_voice_highlight_subtitle": "Beim Vorlesen einer langen Antwort den gerade gelesenen Teil darunter anzeigen",
   "ng_wake_status_listening": "Hört zu („{phrase}“)",
   "ng_wake_status_off": "Aus („{phrase}“)",
   "ng_wire_setting_unavailable": "{setting} lässt sich über das gemeinsame Gateway noch nicht ändern",
@@ -2329,6 +2335,10 @@
   "ng_kanban_block_insecure": "Kanban benötigt HTTPS oder eine lokale Verbindung. Der Kartenstatus ist daher nicht live, und das Board lässt sich nicht öffnen.",
   "ng_kanban_block_unreachable": "Kanban ist auf diesem Gateway nicht erreichbar. Der Kartenstatus ist möglicherweise veraltet.",
   "ng_kanban_block_stale": "Die Verbindung hat sich geändert. Öffne diesen Chat erneut, um den Live-Status der Karten zu sehen.",
+  "ng_cards_kanban_notice_setting_title": "Warnen, wenn Kanban nicht verfügbar ist",
+  "ng_cards_kanban_notice_setting_subtitle": "Zeigt in Chats eine Zeile, die erklärt, warum der Kanban-Kartenstatus nicht live ist.",
+  "ng_sidebar_attention_first_title": "Chats, die dich brauchen, zuerst anzeigen",
+  "ng_sidebar_attention_first_subtitle": "Zeigt in der Seitenleiste zuerst Chats, die auf eine Genehmigung oder Antwort warten, und nennt, was jeder braucht.",
   "ng_bots_tab_roster": "Team",
   "ng_bots_tab_rooms": "Räume",
   "ng_bots_tab_screen": "Bildschirm",
@@ -7661,5 +7671,12 @@
   "ng_phone_use_desc_show_alarms": "Wecker anzeigen",
   "ng_phone_use_desc_set_alarm": "Wecker für {time} stellen",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{{count} Zeichen in die Zwischenablage kopieren} other{{count} Zeichen in die Zwischenablage kopieren}}",
-  "ng_phone_use_desc_generic": "{tool} ausführen"
+  "ng_phone_use_desc_generic": "{tool} ausführen",
+  "ng_h1tt_show_all": "Alles anzeigen",
+  "ng_h1tt_show_all_with_size": "Alles anzeigen ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Vollständige Nachricht wird geladen…",
+  "ng_h1tt_retry": "Erneut versuchen",
+  "ng_h1tt_viewing_earlier_history": "Älterer Verlauf wird angezeigt",
+  "ng_h1tt_jump_to_latest": "Zum Neuesten springen"
 }

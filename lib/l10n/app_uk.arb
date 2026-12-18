@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Не вдалося відтворити аудіо. Можливо, формат або кодек не підтримується чи перевищено розмір попереднього перегляду. Спробуйте ще раз, збережіть оригінальний файл або поділіться ним.",
+  "ng_shell_scale_icons": "Масштабувати значки разом із текстом",
+  "ng_shell_scale_icons_hint": "Більший текст також збільшує значки та області дотику, до 1,3 раза.",
   "attachment_audio_seek": "Позиція аудіо",
   "@@locale": "uk",
   "workspace_workers": "Активні субагенти",
@@ -2333,6 +2335,10 @@
   "voice_direct_stt_error": "Помилка STT {provider} (HTTP {status})",
   "voice_direct_tts_failed": "Запит TTS до {provider} не виконано",
   "voice_direct_tts_error": "Помилка TTS {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Починати говорити раніше",
+  "ng_voice_stream_segments_subtitle": "Читати довгі відповіді частинами, щоб відтворення починалося, поки готується решта",
+  "ng_voice_highlight_title": "Виділяти речення, що читається",
+  "ng_voice_highlight_subtitle": "Під час читання довгої відповіді показувати під нею частину, що читається",
   "ng_wake_status_listening": "Слухає («{phrase}»)",
   "ng_wake_status_off": "Вимкнено («{phrase}»)",
   "ng_wire_setting_unavailable": "Зміна параметра {setting} поки недоступна на спільному шлюзі",
@@ -2445,6 +2451,10 @@
   "ng_kanban_block_insecure": "Для Kanban потрібен HTTPS або локальне підключення, тому стан карток не оновлюється наживо, а дошку відкрити не можна.",
   "ng_kanban_block_unreachable": "Не вдалося зв’язатися з Kanban на цьому шлюзі. Стан карток може бути застарілим.",
   "ng_kanban_block_stale": "Підключення змінилося. Відкрийте цей чат знову, щоб бачити стан карток наживо.",
+  "ng_cards_kanban_notice_setting_title": "Попереджати, коли Kanban недоступний",
+  "ng_cards_kanban_notice_setting_subtitle": "Показувати в чатах рядок із поясненням, чому статус карток Kanban не оновлюється в реальному часі.",
+  "ng_sidebar_attention_first_title": "Спочатку чати, які чекають на вас",
+  "ng_sidebar_attention_first_subtitle": "На бічній панелі спочатку показує чати, що чекають на підтвердження або відповідь, і зазначає, що потрібно кожному.",
   "ng_bots_tab_roster": "Склад",
   "ng_bots_tab_rooms": "Кімнати",
   "ng_bots_tab_screen": "Екран",
@@ -7777,5 +7787,12 @@
   "ng_phone_use_desc_show_alarms": "Показати будильники",
   "ng_phone_use_desc_set_alarm": "Встановити будильник на {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, one{Скопіювати {count} символ у буфер обміну} few{Скопіювати {count} символи у буфер обміну} many{Скопіювати {count} символів у буфер обміну} other{Скопіювати {count} символів у буфер обміну}}",
-  "ng_phone_use_desc_generic": "Виконати {tool}"
+  "ng_phone_use_desc_generic": "Виконати {tool}",
+  "ng_h1tt_show_all": "Показати все",
+  "ng_h1tt_show_all_with_size": "Показати все ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Завантаження повного повідомлення…",
+  "ng_h1tt_retry": "Повторити",
+  "ng_h1tt_viewing_earlier_history": "Перегляд давнішої історії",
+  "ng_h1tt_jump_to_latest": "Перейти до останнього"
 }

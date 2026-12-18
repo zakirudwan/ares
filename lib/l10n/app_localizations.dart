@@ -127,6 +127,18 @@ abstract class AppLocalizations {
   /// **'This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.'**
   String get attachment_audio_failed;
 
+  /// Settings > Appearance switch: icons (and their touch targets) grow with the text size setting, up to 1.3x.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale icons with text size'**
+  String get ng_shell_scale_icons;
+
+  /// Subtitle for the 'Scale icons with text size' switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Larger text also makes icons and their tap areas bigger, up to 1.3 times.'**
+  String get ng_shell_scale_icons_hint;
+
   /// No description provided for @attachment_audio_seek.
   ///
   /// In en, this message translates to:
@@ -12905,6 +12917,30 @@ abstract class AppLocalizations {
   /// **'{provider} TTS error (HTTP {status})'**
   String voice_direct_tts_error(String provider, String status);
 
+  /// No description provided for @ng_voice_stream_segments_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Start speaking sooner'**
+  String get ng_voice_stream_segments_title;
+
+  /// No description provided for @ng_voice_stream_segments_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Read long replies in segments, so playback starts while the rest is still being prepared'**
+  String get ng_voice_stream_segments_subtitle;
+
+  /// No description provided for @ng_voice_highlight_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlight the sentence being read'**
+  String get ng_voice_highlight_title;
+
+  /// No description provided for @ng_voice_highlight_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'While a long reply is read aloud, show the part being read under it'**
+  String get ng_voice_highlight_subtitle;
+
   /// No description provided for @ng_wake_status_listening.
   ///
   /// In en, this message translates to:
@@ -13576,6 +13612,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The connection changed. Reopen this chat to see live card status.'**
   String get ng_kanban_block_stale;
+
+  /// Settings switch title: show a line in chats when Kanban card status cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Warn when Kanban is unavailable'**
+  String get ng_cards_kanban_notice_setting_title;
+
+  /// Settings switch subtitle for ng_cards_kanban_notice_setting_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a line in chats explaining why Kanban card status is not live.'**
+  String get ng_cards_kanban_notice_setting_subtitle;
+
+  /// Settings switch title: list chats waiting for the user first in the sessions sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'Show chats that need you first'**
+  String get ng_sidebar_attention_first_title;
+
+  /// Settings switch subtitle for ng_sidebar_attention_first_title.
+  ///
+  /// In en, this message translates to:
+  /// **'In the sidebar, list chats waiting for an approval or an answer first and say what each one needs.'**
+  String get ng_sidebar_attention_first_subtitle;
 
   /// No description provided for @ng_bots_tab_roster.
   ///
@@ -27361,6 +27421,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Run {tool}'**
   String ng_phone_use_desc_generic(String tool);
+
+  /// No description provided for @ng_h1tt_show_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get ng_h1tt_show_all;
+
+  /// No description provided for @ng_h1tt_show_all_with_size.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all ({size})'**
+  String ng_h1tt_show_all_with_size(String size);
+
+  /// No description provided for @ng_h1tt_loading_full_message.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading full message…'**
+  String get ng_h1tt_loading_full_message;
+
+  /// No description provided for @ng_h1tt_retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get ng_h1tt_retry;
+
+  /// No description provided for @ng_h1tt_viewing_earlier_history.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing earlier history'**
+  String get ng_h1tt_viewing_earlier_history;
+
+  /// No description provided for @ng_h1tt_jump_to_latest.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to latest'**
+  String get ng_h1tt_jump_to_latest;
 }
 
 class _AppLocalizationsDelegate

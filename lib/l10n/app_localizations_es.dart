@@ -13,6 +13,13 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se pudo reproducir este audio. Puede que el formato o códec no sea compatible o que se haya superado el límite de tamaño de la vista previa. Reintenta, guarda o comparte el archivo original.';
 
   @override
+  String get ng_shell_scale_icons => 'Escalar iconos con el tamaño del texto';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Un texto más grande también agranda los iconos y sus zonas táctiles, hasta 1,3 veces.';
+
+  @override
   String get attachment_audio_seek => 'Posición del audio';
 
   @override
@@ -7722,6 +7729,21 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Empezar a hablar antes';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Leer las respuestas largas por partes, para que la reproducción empiece mientras se prepara el resto';
+
+  @override
+  String get ng_voice_highlight_title =>
+      'Resaltar la frase que se está leyendo';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Mientras se lee en voz alta una respuesta larga, mostrar debajo la parte que se está leyendo';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Escuchando (\"$phrase\")';
   }
@@ -8146,6 +8168,22 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'La conexión ha cambiado. Vuelve a abrir este chat para ver el estado en vivo de las tarjetas.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avisar cuando Kanban no esté disponible';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Muestra una línea en los chats que explica por qué el estado de las tarjetas de Kanban no está en directo.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Mostrar primero los chats que te necesitan';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'En la barra lateral, muestra primero los chats que esperan una aprobación o una respuesta e indica qué necesita cada uno.';
 
   @override
   String get ng_bots_tab_roster => 'Equipo';
@@ -16971,4 +17009,24 @@ class AppLocalizationsEs extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Ejecutar $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Mostrar todo';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Mostrar todo ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Cargando mensaje completo…';
+
+  @override
+  String get ng_h1tt_retry => 'Reintentar';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Viendo historial anterior';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Ir al más reciente';
 }

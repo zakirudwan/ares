@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.",
+  "ng_shell_scale_icons": "Ajustar ícones ao tamanho do texto",
+  "ng_shell_scale_icons_hint": "Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vezes.",
   "attachment_audio_seek": "Posição do áudio",
   "@@locale": "pt",
   "workspace_workers": "Subagentes ativos",
@@ -2217,6 +2219,10 @@
   "voice_direct_stt_error": "Erro de STT de {provider} (HTTP {status})",
   "voice_direct_tts_failed": "O pedido de TTS a {provider} falhou",
   "voice_direct_tts_error": "Erro de TTS de {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Começar a falar mais cedo",
+  "ng_voice_stream_segments_subtitle": "Ler respostas longas por partes, para que a reprodução comece enquanto o resto ainda está a ser preparado",
+  "ng_voice_highlight_title": "Destacar a frase que está a ser lida",
+  "ng_voice_highlight_subtitle": "Enquanto uma resposta longa é lida em voz alta, mostrar por baixo a parte que está a ser lida",
   "ng_wake_status_listening": "A ouvir (\"{phrase}\")",
   "ng_wake_status_off": "Desligada (\"{phrase}\")",
   "ng_wire_setting_unavailable": "Alterar {setting} ainda não está disponível no gateway partilhado",
@@ -2329,6 +2335,10 @@
   "ng_kanban_block_insecure": "O Kanban precisa de HTTPS ou de uma ligação local, por isso o estado dos cartões não é em direto e o quadro não pode ser aberto.",
   "ng_kanban_block_unreachable": "Não foi possível contactar o Kanban neste gateway. O estado dos cartões pode estar desatualizado.",
   "ng_kanban_block_stale": "A ligação mudou. Reabra esta conversa para ver o estado em direto dos cartões.",
+  "ng_cards_kanban_notice_setting_title": "Avisar quando o Kanban não estiver disponível",
+  "ng_cards_kanban_notice_setting_subtitle": "Mostra uma linha nas conversas a explicar porque o estado dos cartões Kanban não está em direto.",
+  "ng_sidebar_attention_first_title": "Mostrar primeiro as conversas que precisam de si",
+  "ng_sidebar_attention_first_subtitle": "Na barra lateral, mostra primeiro as conversas à espera de uma aprovação ou de uma resposta e indica o que cada uma precisa.",
   "ng_bots_tab_roster": "Equipa",
   "ng_bots_tab_rooms": "Salas",
   "ng_bots_tab_screen": "Ecrã",
@@ -7661,5 +7671,12 @@
   "ng_phone_use_desc_show_alarms": "Mostrar alarmes",
   "ng_phone_use_desc_set_alarm": "Definir um alarme para as {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{Copiar {count} carácter para a área de transferência} other{Copiar {count} caracteres para a área de transferência}}",
-  "ng_phone_use_desc_generic": "Executar {tool}"
+  "ng_phone_use_desc_generic": "Executar {tool}",
+  "ng_h1tt_show_all": "Mostrar tudo",
+  "ng_h1tt_show_all_with_size": "Mostrar tudo ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "A carregar mensagem completa…",
+  "ng_h1tt_retry": "Tentar novamente",
+  "ng_h1tt_viewing_earlier_history": "A ver histórico anterior",
+  "ng_h1tt_jump_to_latest": "Ir para o mais recente"
 }

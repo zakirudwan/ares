@@ -13,6 +13,13 @@ class AppLocalizationsJa extends AppLocalizations {
       'この音声を再生できませんでした。形式やコーデックが非対応か、プレビューのサイズ制限を超えています。再試行するか、元のファイルを保存または共有してください。';
 
   @override
+  String get ng_shell_scale_icons => '文字サイズに合わせてアイコンを拡大';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      '文字を大きくすると、アイコンとタップ領域も最大 1.3 倍まで大きくなります。';
+
+  @override
   String get attachment_audio_seek => '音声の再生位置';
 
   @override
@@ -7467,6 +7474,19 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '早く話し始める';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      '長い返信を区切って読み上げ、残りを準備している間に再生を始めます';
+
+  @override
+  String get ng_voice_highlight_title => '読み上げ中の文を強調表示';
+
+  @override
+  String get ng_voice_highlight_subtitle => '長い返信の読み上げ中、読んでいる部分をその下に表示します';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '待機中（「$phrase」）';
   }
@@ -7877,6 +7897,20 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       '接続が変更されました。カードのリアルタイムの状態を確認するには、このチャットを開き直してください。';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban が利用できないときに警告する';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Kanban カードの状態がライブでない理由をチャット内に表示します。';
+
+  @override
+  String get ng_sidebar_attention_first_title => '対応が必要なチャットを先に表示';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'サイドバーで、承認または回答を待っているチャットを先頭に表示し、それぞれ何が必要かを示します。';
 
   @override
   String get ng_bots_tab_roster => 'ボット一覧';
@@ -16247,4 +16281,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool を実行';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'すべて表示';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'すべて表示 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'メッセージ全文を読み込み中…';
+
+  @override
+  String get ng_h1tt_retry => '再試行';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '過去の履歴を表示中';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '最新へ移動';
 }

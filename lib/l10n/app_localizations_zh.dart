@@ -13,6 +13,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '无法播放此音频。格式或编解码器可能不受支持，或超出了预览大小限制。请重试，或保存、分享原始文件。';
 
   @override
+  String get ng_shell_scale_icons => '图标随文字大小缩放';
+
+  @override
+  String get ng_shell_scale_icons_hint => '文字变大时，图标及其点按区域也会随之变大，最多 1.3 倍。';
+
+  @override
   String get attachment_audio_seek => '音频位置';
 
   @override
@@ -7336,6 +7342,18 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '更快开始朗读';
+
+  @override
+  String get ng_voice_stream_segments_subtitle => '分段朗读较长的回复，在准备其余内容时就开始播放';
+
+  @override
+  String get ng_voice_highlight_title => '高亮正在朗读的句子';
+
+  @override
+  String get ng_voice_highlight_subtitle => '朗读较长的回复时，在其下方显示正在朗读的部分';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '正在监听（“$phrase”）';
   }
@@ -7728,6 +7746,20 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_kanban_block_stale => '连接已更改。请重新打开此聊天，以查看卡片的实时状态。';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban 不可用时提醒';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      '在聊天中显示一行说明，解释 Kanban 卡片状态为何不是实时的。';
+
+  @override
+  String get ng_sidebar_attention_first_title => '优先显示需要你处理的聊天';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      '在侧边栏中，将等待批准或回答的聊天排在最前，并说明各自需要什么。';
 
   @override
   String get ng_bots_tab_roster => '名单';
@@ -15924,6 +15956,26 @@ class AppLocalizationsZh extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '运行 $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => '显示全部';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return '显示全部 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => '正在加载完整消息…';
+
+  @override
+  String get ng_h1tt_retry => '重试';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '正在查看较早记录';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '跳至最新';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -15933,6 +15985,12 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get attachment_audio_failed =>
       '无法播放此音频。格式或编解码器可能不受支持，或超出了预览大小限制。请重试，或保存、分享原始文件。';
+
+  @override
+  String get ng_shell_scale_icons => '图标随文字大小缩放';
+
+  @override
+  String get ng_shell_scale_icons_hint => '文字变大时，图标及其点按区域也会随之变大，最多 1.3 倍。';
 
   @override
   String get attachment_audio_seek => '音频位置';
@@ -23258,6 +23316,18 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '更快开始朗读';
+
+  @override
+  String get ng_voice_stream_segments_subtitle => '分段朗读较长的回复，在准备其余内容时就开始播放';
+
+  @override
+  String get ng_voice_highlight_title => '高亮正在朗读的句子';
+
+  @override
+  String get ng_voice_highlight_subtitle => '朗读较长的回复时，在其下方显示正在朗读的部分';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '正在监听（“$phrase”）';
   }
@@ -23650,6 +23720,20 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_kanban_block_stale => '连接已更改。请重新打开此聊天，以查看卡片的实时状态。';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban 不可用时提醒';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      '在聊天中显示一行说明，解释 Kanban 卡片状态为何不是实时的。';
+
+  @override
+  String get ng_sidebar_attention_first_title => '优先显示需要你处理的聊天';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      '在侧边栏中，将等待批准或回答的聊天排在最前，并说明各自需要什么。';
 
   @override
   String get ng_bots_tab_roster => '名单';
@@ -31846,6 +31930,26 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String ng_phone_use_desc_generic(String tool) {
     return '运行 $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => '显示全部';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return '显示全部 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => '正在加载完整消息…';
+
+  @override
+  String get ng_h1tt_retry => '重试';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '正在查看较早记录';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '跳至最新';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -31855,6 +31959,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get attachment_audio_failed =>
       '無法播放此音訊。格式或編解碼器可能不受支援，或超出了預覽大小限制。請重試，或儲存、分享原始檔案。';
+
+  @override
+  String get ng_shell_scale_icons => '圖示隨文字大小縮放';
+
+  @override
+  String get ng_shell_scale_icons_hint => '文字變大時，圖示及其點按區域也會隨之變大，最多 1.3 倍。';
 
   @override
   String get attachment_audio_seek => '音訊位置';
@@ -39186,6 +39296,18 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '更快開始朗讀';
+
+  @override
+  String get ng_voice_stream_segments_subtitle => '分段朗讀較長的回覆，在準備其餘內容時就開始播放';
+
+  @override
+  String get ng_voice_highlight_title => '醒目標示正在朗讀的句子';
+
+  @override
+  String get ng_voice_highlight_subtitle => '朗讀較長的回覆時，在其下方顯示正在朗讀的部分';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '正在聆聽（「$phrase」）';
   }
@@ -39577,6 +39699,20 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_kanban_block_stale => '連線已變更。請重新開啟此聊天，以查看卡片的即時狀態。';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban 無法使用時提醒';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      '在聊天中顯示一行說明，解釋 Kanban 卡片狀態為何不是即時的。';
+
+  @override
+  String get ng_sidebar_attention_first_title => '優先顯示需要你處理的聊天';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      '在側邊欄中，將等待核准或回答的聊天排在最前，並說明各自需要什麼。';
 
   @override
   String get ng_bots_tab_roster => '名單';
@@ -47776,4 +47912,24 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String ng_phone_use_desc_generic(String tool) {
     return '執行 $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => '顯示全部';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return '顯示全部 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => '正在載入完整訊息…';
+
+  @override
+  String get ng_h1tt_retry => '重試';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '正在檢視較早紀錄';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '跳至最新';
 }

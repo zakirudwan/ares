@@ -13,6 +13,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de lire cet audio. Le format ou le codec peut être incompatible, ou la taille limite de l’aperçu a été dépassée. Réessayez, enregistrez ou partagez le fichier original.';
 
   @override
+  String get ng_shell_scale_icons => 'Adapter les icônes à la taille du texte';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Un texte plus grand agrandit aussi les icônes et leurs zones tactiles, jusqu\'à 1,3 fois.';
+
+  @override
   String get attachment_audio_seek => 'Position audio';
 
   @override
@@ -7745,6 +7752,21 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Commencer à parler plus tôt';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Lire les longues réponses par segments, pour que la lecture commence pendant que la suite se prépare';
+
+  @override
+  String get ng_voice_highlight_title =>
+      'Surligner la phrase en cours de lecture';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Pendant la lecture à voix haute d’une longue réponse, afficher en dessous la partie en cours';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'À l’écoute (« $phrase »)';
   }
@@ -8170,6 +8192,22 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'La connexion a changé. Rouvrez cette discussion pour voir l’état en direct des cartes.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avertir quand Kanban est indisponible';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Affiche une ligne dans les conversations expliquant pourquoi le statut des cartes Kanban n\'est pas en direct.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Afficher d’abord les discussions qui vous attendent';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Dans la barre latérale, affiche d’abord les discussions en attente d’une approbation ou d’une réponse et indique ce dont chacune a besoin.';
 
   @override
   String get ng_bots_tab_roster => 'Équipe';
@@ -17016,4 +17054,25 @@ class AppLocalizationsFr extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Exécuter $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Tout afficher';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Tout afficher ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Chargement du message complet…';
+
+  @override
+  String get ng_h1tt_retry => 'Réessayer';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history =>
+      'Affichage de l\'historique antérieur';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Aller au plus récent';
 }

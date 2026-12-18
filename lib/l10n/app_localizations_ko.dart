@@ -13,6 +13,12 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 오디오를 재생할 수 없습니다. 형식 또는 코덱이 지원되지 않거나 미리 보기 크기 제한을 초과했을 수 있습니다. 다시 시도하거나 원본 파일을 저장 또는 공유하세요.';
 
   @override
+  String get ng_shell_scale_icons => '텍스트 크기에 맞춰 아이콘 크기 조정';
+
+  @override
+  String get ng_shell_scale_icons_hint => '텍스트를 키우면 아이콘과 탭 영역도 최대 1.3배까지 커집니다.';
+
+  @override
   String get attachment_audio_seek => '오디오 재생 위치';
 
   @override
@@ -7477,6 +7483,20 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '더 빨리 말하기 시작';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      '긴 답변을 구간별로 읽어 나머지를 준비하는 동안 재생을 시작합니다';
+
+  @override
+  String get ng_voice_highlight_title => '읽고 있는 문장 강조 표시';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      '긴 답변을 소리 내어 읽는 동안 읽고 있는 부분을 그 아래에 표시합니다';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '듣는 중(\"$phrase\")';
   }
@@ -7885,6 +7905,20 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       '연결이 변경되었습니다. 카드의 실시간 상태를 보려면 이 채팅을 다시 여세요.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban을 사용할 수 없을 때 경고';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Kanban 카드 상태가 실시간이 아닌 이유를 채팅에 한 줄로 표시합니다.';
+
+  @override
+  String get ng_sidebar_attention_first_title => '내 확인이 필요한 채팅 먼저 표시';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      '사이드바에서 승인이나 답변을 기다리는 채팅을 먼저 표시하고 각 채팅에 무엇이 필요한지 알려 줍니다.';
 
   @override
   String get ng_bots_tab_roster => '봇 목록';
@@ -16250,4 +16284,24 @@ class AppLocalizationsKo extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool 실행';
   }
+
+  @override
+  String get ng_h1tt_show_all => '모두 보기';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return '모두 보기 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => '전체 메시지를 불러오는 중…';
+
+  @override
+  String get ng_h1tt_retry => '다시 시도';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '이전 기록 보는 중';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '최신으로 이동';
 }

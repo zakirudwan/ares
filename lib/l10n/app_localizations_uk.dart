@@ -13,6 +13,13 @@ class AppLocalizationsUk extends AppLocalizations {
       'Не вдалося відтворити аудіо. Можливо, формат або кодек не підтримується чи перевищено розмір попереднього перегляду. Спробуйте ще раз, збережіть оригінальний файл або поділіться ним.';
 
   @override
+  String get ng_shell_scale_icons => 'Масштабувати значки разом із текстом';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Більший текст також збільшує значки та області дотику, до 1,3 раза.';
+
+  @override
   String get attachment_audio_seek => 'Позиція аудіо';
 
   @override
@@ -7723,6 +7730,20 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Починати говорити раніше';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Читати довгі відповіді частинами, щоб відтворення починалося, поки готується решта';
+
+  @override
+  String get ng_voice_highlight_title => 'Виділяти речення, що читається';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Під час читання довгої відповіді показувати під нею частину, що читається';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Слухає («$phrase»)';
   }
@@ -8146,6 +8167,22 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'Підключення змінилося. Відкрийте цей чат знову, щоб бачити стан карток наживо.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Попереджати, коли Kanban недоступний';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Показувати в чатах рядок із поясненням, чому статус карток Kanban не оновлюється в реальному часі.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Спочатку чати, які чекають на вас';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'На бічній панелі спочатку показує чати, що чекають на підтвердження або відповідь, і зазначає, що потрібно кожному.';
 
   @override
   String get ng_bots_tab_roster => 'Склад';
@@ -16920,4 +16957,25 @@ class AppLocalizationsUk extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Виконати $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Показати все';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Показати все ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message =>
+      'Завантаження повного повідомлення…';
+
+  @override
+  String get ng_h1tt_retry => 'Повторити';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Перегляд давнішої історії';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Перейти до останнього';
 }

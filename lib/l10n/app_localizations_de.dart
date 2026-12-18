@@ -13,6 +13,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Dieses Audio konnte nicht abgespielt werden. Format oder Codec werden möglicherweise nicht unterstützt oder die Vorschau ist zu groß. Erneut versuchen oder die Originaldatei speichern oder teilen.';
 
   @override
+  String get ng_shell_scale_icons => 'Symbole mit der Textgröße skalieren';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Größerer Text vergrößert auch Symbole und ihre Tippflächen, bis zum 1,3-Fachen.';
+
+  @override
   String get attachment_audio_seek => 'Audioposition';
 
   @override
@@ -7732,6 +7739,21 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title =>
+      'Früher mit dem Sprechen beginnen';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Lange Antworten in Abschnitten vorlesen, damit die Wiedergabe beginnt, während der Rest noch vorbereitet wird';
+
+  @override
+  String get ng_voice_highlight_title => 'Den vorgelesenen Satz hervorheben';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Beim Vorlesen einer langen Antwort den gerade gelesenen Teil darunter anzeigen';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Hört zu („$phrase“)';
   }
@@ -8157,6 +8179,22 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'Die Verbindung hat sich geändert. Öffne diesen Chat erneut, um den Live-Status der Karten zu sehen.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Warnen, wenn Kanban nicht verfügbar ist';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Zeigt in Chats eine Zeile, die erklärt, warum der Kanban-Kartenstatus nicht live ist.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Chats, die dich brauchen, zuerst anzeigen';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Zeigt in der Seitenleiste zuerst Chats, die auf eine Genehmigung oder Antwort warten, und nennt, was jeder braucht.';
 
   @override
   String get ng_bots_tab_roster => 'Team';
@@ -16946,4 +16984,26 @@ class AppLocalizationsDe extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool ausführen';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Alles anzeigen';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Alles anzeigen ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message =>
+      'Vollständige Nachricht wird geladen…';
+
+  @override
+  String get ng_h1tt_retry => 'Erneut versuchen';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history =>
+      'Älterer Verlauf wird angezeigt';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Zum Neuesten springen';
 }

@@ -13,6 +13,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذر تشغيل هذا الصوت. قد يكون التنسيق أو الترميز غير مدعوم، أو تم تجاوز حد حجم المعاينة. أعد المحاولة أو احفظ الملف الأصلي أو شاركه.';
 
   @override
+  String get ng_shell_scale_icons => 'تكبير الأيقونات مع حجم النص';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'النص الأكبر يكبّر أيضًا الأيقونات ومناطق النقر عليها، حتى 1.3 مرة.';
+
+  @override
   String get attachment_audio_seek => 'موضع الصوت';
 
   @override
@@ -7649,6 +7656,20 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'البدء بالتحدث أسرع';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'قراءة الردود الطويلة على أجزاء، ليبدأ التشغيل بينما يُجهَّز الباقي';
+
+  @override
+  String get ng_voice_highlight_title => 'تمييز الجملة التي تُقرأ';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'أثناء قراءة رد طويل بصوت عالٍ، اعرض الجزء الذي يُقرأ أسفله';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'جارٍ الاستماع (\"$phrase\")';
   }
@@ -8070,6 +8091,22 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'تغيّر الاتصال. أعد فتح هذه المحادثة لعرض الحالة المباشرة للبطاقات.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'التنبيه عند عدم توفر Kanban';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'عرض سطر في الدردشات يشرح سبب عدم تحديث حالة بطاقات Kanban مباشرة.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'عرض المحادثات التي تحتاج إليك أولاً';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'في الشريط الجانبي، اعرض أولاً المحادثات التي تنتظر موافقة أو إجابة مع بيان ما تحتاجه كل منها.';
 
   @override
   String get ng_bots_tab_roster => 'قائمة البوتات';
@@ -16716,4 +16753,24 @@ class AppLocalizationsAr extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'تشغيل $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'عرض الكل';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'عرض الكل ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'جارٍ تحميل الرسالة الكاملة…';
+
+  @override
+  String get ng_h1tt_retry => 'إعادة المحاولة';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'عرض السجل السابق';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'الانتقال إلى الأحدث';
 }
