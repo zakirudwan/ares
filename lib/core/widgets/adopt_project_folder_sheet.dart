@@ -298,17 +298,33 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  l10n.adopt_folder_action,
-                  style: tokens.typography.section.copyWith(
-                    color: tokens.onSurface,
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  label: l10n.adopt_folder_action,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      l10n.adopt_folder_action,
+                      style: tokens.typography.section.copyWith(
+                        color: tokens.onSurface,
+                      ),
+                    ),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: l10n.close,
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close),
+              // Tooltip alone leaves the node label empty (4.1.2).
+              Semantics(
+                container: true,
+                button: true,
+                label: l10n.close,
+                onTap: () => Navigator.of(context).pop(),
+                child: ExcludeSemantics(
+                  child: IconButton(
+                    tooltip: l10n.close,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ),
               ),
             ],
           ),
@@ -449,6 +465,9 @@ class _AdoptProjectFolderSheetState extends State<AdoptProjectFolderSheet> {
                     alignment: Alignment.centerLeft,
                     child: FilledButton(
                       key: const Key('adopt-folder-submit'),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
                       onPressed:
                           _apfBool(
                             () =>
@@ -494,87 +513,101 @@ class _FolderTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
+    final subtitle =
+        _apfCode(
+              () => rust_apf.apfTileSubtitleCode(registered: folder.registered),
+              1,
+            ) ==
+            0
+        ? context.l10n.adopt_folder_registered(
+            _apfBool(
+                  () => rust_apf.apfSubtitleNameFallback(
+                    namePresent: folder.registeredProjectName != null,
+                  ),
+                )
+                ? folder.name
+                : folder.registeredProjectName!,
+          )
+        : folder.path;
+    // One named button node when adoptable; a registered
+    // folder is announced disabled, not tappable (4.1.2).
     return Padding(
       padding: const EdgeInsets.only(bottom: HermesSpacing.sm),
-      child: HermesCard(
-        onTap: _apfCode(() => rust_apf.apfTileTapCode(enabled: enabled), 1) == 1
-            ? onTap
-            : null,
-        padding: const EdgeInsets.all(HermesSpacing.md),
-        child: Row(
-          children: [
-            Icon(
-              _apfCode(
-                        () => rust_apf.apfTileIconCode(
-                          registered: folder.registered,
-                        ),
-                        1,
-                      ) ==
-                      0
-                  ? Icons.folder_special_outlined
-                  : Icons.drive_folder_upload_outlined,
-              size: 20,
-              color:
+      child: Semantics(
+        container: true,
+        button: enabled,
+        enabled: enabled,
+        label: '${folder.name} · $subtitle',
+        onTap: enabled ? onTap : null,
+        child: ExcludeSemantics(
+          child: HermesCard(
+            onTap:
+                _apfCode(() => rust_apf.apfTileTapCode(enabled: enabled), 1) ==
+                    1
+                ? onTap
+                : null,
+            padding: const EdgeInsets.all(HermesSpacing.md),
+            child: Row(
+              children: [
+                Icon(
                   _apfCode(
-                        () => rust_apf.apfTileIconColorCode(
-                          registered: folder.registered,
+                            () => rust_apf.apfTileIconCode(
+                              registered: folder.registered,
+                            ),
+                            1,
+                          ) ==
+                          0
+                      ? Icons.folder_special_outlined
+                      : Icons.drive_folder_upload_outlined,
+                  size: 20,
+                  color:
+                      _apfCode(
+                            () => rust_apf.apfTileIconColorCode(
+                              registered: folder.registered,
+                            ),
+                            1,
+                          ) ==
+                          0
+                      ? tokens.muted
+                      : tokens.onSurface,
+                ),
+                const SizedBox(width: HermesSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        folder.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.body.copyWith(
+                          color:
+                              _apfCode(
+                                    () => rust_apf.apfTileNameColorCode(
+                                      registered: folder.registered,
+                                    ),
+                                    1,
+                                  ) ==
+                                  0
+                              ? tokens.muted
+                              : tokens.onSurface,
                         ),
-                        1,
-                      ) ==
-                      0
-                  ? tokens.muted
-                  : tokens.onSurface,
-            ),
-            const SizedBox(width: HermesSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    folder.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.body.copyWith(
-                      color:
-                          _apfCode(
-                                () => rust_apf.apfTileNameColorCode(
-                                  registered: folder.registered,
-                                ),
-                                1,
-                              ) ==
-                              0
-                          ? tokens.muted
-                          : tokens.onSurface,
-                    ),
+                      ),
+                      const SizedBox(height: HermesSpacing.xs),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.mono.copyWith(
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: HermesSpacing.xs),
-                  Text(
-                    _apfCode(
-                              () => rust_apf.apfTileSubtitleCode(
-                                registered: folder.registered,
-                              ),
-                              1,
-                            ) ==
-                            0
-                        ? context.l10n.adopt_folder_registered(
-                            _apfBool(
-                                  () => rust_apf.apfSubtitleNameFallback(
-                                    namePresent:
-                                        folder.registeredProjectName != null,
-                                  ),
-                                )
-                                ? folder.name
-                                : folder.registeredProjectName!,
-                          )
-                        : folder.path,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.mono.copyWith(color: tokens.muted),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -590,23 +623,32 @@ class _Notice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
+    // Status changes are announced as one live node; the icon
+    // is decorative beside the words (4.1.3/1.4.1).
     return Padding(
       padding: const EdgeInsets.only(bottom: HermesSpacing.sm),
-      child: HermesCard(
-        status: HermesStatus.idle,
-        padding: const EdgeInsets.all(HermesSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 18, color: tokens.muted),
-            const SizedBox(width: HermesSpacing.sm),
-            Expanded(
-              child: Text(
-                message,
-                style: tokens.typography.body.copyWith(color: tokens.muted),
-              ),
+      child: Semantics(
+        container: true,
+        liveRegion: true,
+        label: message,
+        child: ExcludeSemantics(
+          child: HermesCard(
+            status: HermesStatus.idle,
+            padding: const EdgeInsets.all(HermesSpacing.md),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 18, color: tokens.muted),
+                const SizedBox(width: HermesSpacing.sm),
+                Expanded(
+                  child: Text(
+                    message,
+                    style: tokens.typography.body.copyWith(color: tokens.muted),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

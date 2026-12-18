@@ -87,7 +87,7 @@ void main() {
     await pumpPicker(tester, text: '@diff ');
 
     expect(find.byType(InputChip), findsOneWidget);
-    expect(find.byTooltip('Remove reference'), findsOneWidget);
+    expect(find.byTooltip('Remove reference · @diff'), findsOneWidget);
     // Padded tap target: the chip semantics rect reaches 48dp tall
     // even though the visual chip is shorter (WCAG 2.5.5).
     final node = tester.getSemantics(find.byType(InputChip));

@@ -474,7 +474,8 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
                     label: Text(chip.raw, overflow: TextOverflow.ellipsis),
                     // Name the delete target (WCAG 4.1.2) instead of
                     // Material's generic "Delete" tooltip.
-                    deleteButtonTooltipMessage: l10n.composer_reference_remove,
+                    deleteButtonTooltipMessage:
+                        '${l10n.composer_reference_remove} · ${chip.raw}',
                     onPressed: () => _chipMenu(context, l10n, chip),
                     onDeleted: () => _remove(chip),
                   ),
@@ -596,10 +597,12 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              minTileHeight: 48,
               title: Text(l10n.composer_reference_copy),
               onTap: () => Navigator.pop(context, 'copy'),
             ),
             ListTile(
+              minTileHeight: 48,
               title: Text(l10n.composer_reference_remove),
               onTap: () => Navigator.pop(context, 'remove'),
             ),

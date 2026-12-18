@@ -108,6 +108,10 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
   ProjectSettingsSnapshot? _settings;
   WorkspaceFailure? _failure;
   bool _busy = false;
+  // One menu key per picker label so the semantics tap can open
+  // the same menu the visual button opens (WCAG 4.1.2).
+  final _pickerKeys =
+      <(String, Object?, Object?), GlobalKey<PopupMenuButtonState<String>>>{};
 
   @override
   void initState() {
@@ -434,18 +438,41 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
     final failure = forcedStale ? WorkspaceFailure.stale : _failure;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          context
+        title: Semantics(
+          container: true,
+          header: true,
+          label: context
               .sharedL10n
               .release_core_project_settings_view_project_settings,
+          child: ExcludeSemantics(
+            child: Text(
+              context
+                  .sharedL10n
+                  .release_core_project_settings_view_project_settings,
+            ),
+          ),
         ),
         actions: [
-          IconButton(
-            tooltip: l.refresh,
-            icon: const Icon(Icons.refresh),
-            onPressed: _psvBool(() => rust_psv.psvRefreshEnabled(busy: _busy))
+          // Tooltip alone leaves the node label empty; name the
+          // button and give it the same handler (WCAG 4.1.2).
+          Semantics(
+            container: true,
+            button: true,
+            enabled: _psvBool(() => rust_psv.psvRefreshEnabled(busy: _busy)),
+            label: l.refresh,
+            onTap: _psvBool(() => rust_psv.psvRefreshEnabled(busy: _busy))
                 ? () => _refresh(pane)
                 : null,
+            child: ExcludeSemantics(
+              child: IconButton(
+                tooltip: l.refresh,
+                icon: const Icon(Icons.refresh),
+                onPressed:
+                    _psvBool(() => rust_psv.psvRefreshEnabled(busy: _busy))
+                    ? () => _refresh(pane)
+                    : null,
+              ),
+            ),
           ),
         ],
       ),
@@ -454,7 +481,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_psvBool(() => rust_psv.psvProgressShown(busy: _busy)))
-              const LinearProgressIndicator(),
+              LinearProgressIndicator(semanticsLabel: l.loading),
             if (_psvBool(
               () => rust_psv.psvFailureShown(
                 forcedStale: forcedStale,
@@ -462,6 +489,7 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
               ),
             ))
               Semantics(
+                container: true,
                 liveRegion: true,
                 child: Text(switch (_psvCode(
                   () => rust_psv.psvFailureTextCode(
@@ -492,10 +520,43 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                 targetPresent: target != null,
                 settingsVisible: settings != null,
               ),
-            )) ...[
-              ListTile(
+            ))
+              ..._content(context, l, target!, settings!),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _content(
+    BuildContext context,
+    AppLocalizations l,
+    WorkspaceTarget target,
+    ProjectSettingsSnapshot settings,
+  ) => [
+    // Identity is one node; Active joins it instead of
+    // a separate chip node, and Set active names the
+    // project it acts on (WCAG 1.3.1/4.1.2). The button
+    // stays beside the identity so the row keeps its height.
+    Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            container: true,
+            label:
+                _psvCode(
+                      () => rust_psv.psvActiveTrailingCode(
+                        isActive: settings.isActive,
+                      ),
+                      1,
+                    ) ==
+                    0
+                ? '${settings.name} · ${settings.id} · ${l.active}'
+                : '${settings.name} · ${settings.id}',
+            child: ExcludeSemantics(
+              child: ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(settings!.name),
+                title: Text(settings.name),
                 subtitle: Text(settings.id),
                 trailing:
                     _psvCode(
@@ -506,207 +567,229 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
                         ) ==
                         0
                     ? Chip(label: Text(l.active))
-                    : OutlinedButton(
-                        onPressed:
-                            _psvBool(
-                              () => rust_psv.psvSetActiveEnabled(busy: _busy),
-                            )
-                            ? () => _change(
-                                target!,
-                                settings,
-                                () => target.setProjectActive(settings.id),
-                              )
-                            : null,
-                        child: Text(
-                          context
-                              .sharedL10n
-                              .release_core_project_settings_view_set_active,
-                        ),
-                      ),
+                    : null,
               ),
-              const Divider(),
-              Text(
-                l.appearance,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              _picker(
-                label:
-                    context.sharedL10n.release_core_project_settings_view_icon,
-                current: settings.icon,
-                mark: (key) => Icon(switch (_psvCode(
-                  () => rust_psv.psvGlyphCode(
-                    eqFolderLibrary: key == 'folder-library',
-                    eqRepo: key == 'repo',
-                    eqRocket: key == 'rocket',
-                    eqStarFull: key == 'star-full',
-                    eqBook: key == 'book',
-                    eqTerminal: key == 'terminal',
-                    pickerContext: true,
-                  ),
-                  7,
-                )) {
-                  0 => Icons.folder_copy_outlined,
-                  1 => Icons.source_outlined,
-                  2 => Icons.rocket_launch_outlined,
-                  3 => Icons.star,
-                  4 => Icons.menu_book,
-                  5 => Icons.terminal,
-                  _ => Icons.folder_outlined,
-                }),
-                choices: {
-                  '': l.ng_default,
-                  'folder-library': context
-                      .sharedL10n
-                      .release_core_project_settings_view_folder,
-                  'repo': context
-                      .sharedL10n
-                      .release_core_project_settings_view_repository,
-                  'rocket': context
-                      .sharedL10n
-                      .release_core_project_settings_view_rocket,
-                  'star-full': context
-                      .sharedL10n
-                      .release_core_project_settings_view_star,
-                  'book': context
-                      .sharedL10n
-                      .release_core_project_settings_view_book,
-                  'terminal': context
-                      .sharedL10n
-                      .release_core_project_settings_view_terminal,
-                },
-                onSelected: (icon) => _change(
-                  target!,
-                  settings,
-                  () => target.setProjectAppearance(settings.id, icon: icon),
+            ),
+          ),
+        ),
+        if (_psvCode(
+              () => rust_psv.psvActiveTrailingCode(isActive: settings.isActive),
+              1,
+            ) !=
+            0)
+          Semantics(
+            container: true,
+            button: true,
+            enabled: _psvBool(() => rust_psv.psvSetActiveEnabled(busy: _busy)),
+            label:
+                '${context.sharedL10n.release_core_project_settings_view_set_active} · ${settings.name}',
+            onTap: _psvBool(() => rust_psv.psvSetActiveEnabled(busy: _busy))
+                ? () => _change(
+                    target,
+                    settings,
+                    () => target.setProjectActive(settings.id),
+                  )
+                : null,
+            child: ExcludeSemantics(
+              child: OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(48, 48),
                 ),
-              ),
-              _picker(
-                label: context
-                    .sharedL10n
-                    .release_core_project_settings_view_colour,
-                current: settings.color,
-                mark: (key) => Icon(Icons.circle, color: projectSwatch(key)),
-                choices: {
-                  '': l.ng_default,
-                  _swatch(210): l.theme_palette_blue,
-                  _swatch(120): l.theme_palette_green,
-                  _swatch(30): l.theme_palette_orange,
-                  _swatch(270): l.theme_palette_purple,
-                },
-                onSelected: (color) => _change(
-                  target!,
-                  settings,
-                  () => target.setProjectAppearance(settings.id, color: color),
-                ),
-              ),
-              const Divider(),
-              Text(l.folders, style: Theme.of(context).textTheme.titleMedium),
-              for (final folder in settings.folders)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    _psvCode(
-                              () => rust_psv.psvFolderIconCode(
-                                isPrimary: folder.isPrimary,
-                              ),
-                              1,
-                            ) ==
-                            0
-                        ? Icons.folder_special_outlined
-                        : Icons.folder_outlined,
-                    semanticLabel:
-                        _psvBool(
-                          () => rust_psv.psvFolderSemanticShown(
-                            isPrimary: folder.isPrimary,
-                          ),
-                        )
-                        ? context
-                              .sharedL10n
-                              .release_core_project_settings_view_primary_folder
-                        : null,
-                  ),
-                  title: Text(folder.path),
-                  subtitle:
-                      _psvBool(
-                        () => rust_psv.psvFolderLabelShown(
-                          labelPresent: folder.label != null,
-                        ),
+                onPressed:
+                    _psvBool(() => rust_psv.psvSetActiveEnabled(busy: _busy))
+                    ? () => _change(
+                        target,
+                        settings,
+                        () => target.setProjectActive(settings.id),
                       )
-                      ? Text(folder.label!)
-                      : null,
-                ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _paths,
-                enabled: _psvBool(
-                  () => rust_psv.psvPathsFieldEnabled(busy: _busy),
-                ),
-                minLines: 2,
-                maxLines: 5,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(),
-                  labelText: context
+                    : null,
+                child: Text(
+                  context
                       .sharedL10n
-                      .release_core_project_settings_view_server_folder_paths,
-                  helperText: context
-                      .sharedL10n
-                      .release_core_project_settings_view_one_absolute_path_per_line_existing_folders_are,
-                  helperMaxLines: 2,
+                      .release_core_project_settings_view_set_active,
                 ),
               ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _paths,
-                  builder: (context, value, _) => FilledButton.icon(
-                    icon: const Icon(Icons.create_new_folder_outlined),
-                    label: Text(
-                      context
-                          .sharedL10n
-                          .release_core_project_settings_view_add_folders,
-                    ),
-                    onPressed:
-                        _psvBool(
-                          () => rust_psv.psvAddFoldersEnabled(
-                            busy: _busy,
-                            trimmedEmpty: value.text.trim().isEmpty,
-                          ),
-                        )
-                        ? () {
-                            // Materialize now: plan throws before busy,
-                            // not lazily inside _change.
-                            final paths = _paths.text
-                                .split(RegExp(r'\r?\n'))
-                                .where(
-                                  (p) => _psvBool(
-                                    () => rust_psv.psvPathLineIncluded(
-                                      lineEmpty: p.isEmpty,
-                                    ),
-                                  ),
-                                )
-                                .toList();
-                            _change(
-                              target!,
-                              settings,
-                              () =>
-                                  target.addProjectFolders(settings.id, paths),
-                              clearPaths: true,
-                            );
-                          }
-                        : null,
-                  ),
-                ),
-              ),
-            ],
-          ],
+            ),
+          ),
+      ],
+    ),
+    const Divider(),
+    Semantics(
+      container: true,
+      header: true,
+      label: l.appearance,
+      child: ExcludeSemantics(
+        child: Text(
+          l.appearance,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
       ),
-    );
-  }
+    ),
+    _picker(
+      label: context.sharedL10n.release_core_project_settings_view_icon,
+      current: settings.icon,
+      mark: (key) => Icon(switch (_psvCode(
+        () => rust_psv.psvGlyphCode(
+          eqFolderLibrary: key == 'folder-library',
+          eqRepo: key == 'repo',
+          eqRocket: key == 'rocket',
+          eqStarFull: key == 'star-full',
+          eqBook: key == 'book',
+          eqTerminal: key == 'terminal',
+          pickerContext: true,
+        ),
+        7,
+      )) {
+        0 => Icons.folder_copy_outlined,
+        1 => Icons.source_outlined,
+        2 => Icons.rocket_launch_outlined,
+        3 => Icons.star,
+        4 => Icons.menu_book,
+        5 => Icons.terminal,
+        _ => Icons.folder_outlined,
+      }),
+      choices: {
+        '': l.ng_default,
+        'folder-library':
+            context.sharedL10n.release_core_project_settings_view_folder,
+        'repo':
+            context.sharedL10n.release_core_project_settings_view_repository,
+        'rocket': context.sharedL10n.release_core_project_settings_view_rocket,
+        'star-full': context.sharedL10n.release_core_project_settings_view_star,
+        'book': context.sharedL10n.release_core_project_settings_view_book,
+        'terminal':
+            context.sharedL10n.release_core_project_settings_view_terminal,
+      },
+      onSelected: (icon) => _change(
+        target,
+        settings,
+        () => target.setProjectAppearance(settings.id, icon: icon),
+      ),
+    ),
+    _picker(
+      label: context.sharedL10n.release_core_project_settings_view_colour,
+      current: settings.color,
+      mark: (key) => Icon(Icons.circle, color: projectSwatch(key)),
+      choices: {
+        '': l.ng_default,
+        _swatch(210): l.theme_palette_blue,
+        _swatch(120): l.theme_palette_green,
+        _swatch(30): l.theme_palette_orange,
+        _swatch(270): l.theme_palette_purple,
+      },
+      onSelected: (color) => _change(
+        target,
+        settings,
+        () => target.setProjectAppearance(settings.id, color: color),
+      ),
+    ),
+    const Divider(),
+    Semantics(
+      container: true,
+      header: true,
+      label: l.folders,
+      child: ExcludeSemantics(
+        child: Text(l.folders, style: Theme.of(context).textTheme.titleMedium),
+      ),
+    ),
+    for (final folder in settings.folders)
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          _psvCode(
+                    () =>
+                        rust_psv.psvFolderIconCode(isPrimary: folder.isPrimary),
+                    1,
+                  ) ==
+                  0
+              ? Icons.folder_special_outlined
+              : Icons.folder_outlined,
+          semanticLabel:
+              _psvBool(
+                () => rust_psv.psvFolderSemanticShown(
+                  isPrimary: folder.isPrimary,
+                ),
+              )
+              ? context
+                    .sharedL10n
+                    .release_core_project_settings_view_primary_folder
+              : null,
+        ),
+        title: Text(folder.path),
+        subtitle:
+            _psvBool(
+              () => rust_psv.psvFolderLabelShown(
+                labelPresent: folder.label != null,
+              ),
+            )
+            ? Text(folder.label!)
+            : null,
+      ),
+    const SizedBox(height: 8),
+    TextField(
+      controller: _paths,
+      enabled: _psvBool(() => rust_psv.psvPathsFieldEnabled(busy: _busy)),
+      minLines: 2,
+      maxLines: 5,
+      autocorrect: false,
+      enableSuggestions: false,
+      keyboardType: TextInputType.multiline,
+      decoration: InputDecoration(
+        border: OutlineInputBorder(),
+        labelText: context
+            .sharedL10n
+            .release_core_project_settings_view_server_folder_paths,
+        helperText: context
+            .sharedL10n
+            .release_core_project_settings_view_one_absolute_path_per_line_existing_folders_are,
+        helperMaxLines: 2,
+      ),
+    ),
+    const SizedBox(height: 8),
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _paths,
+        builder: (context, value, _) => FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+          icon: const ExcludeSemantics(
+            child: Icon(Icons.create_new_folder_outlined),
+          ),
+          label: Text(
+            context.sharedL10n.release_core_project_settings_view_add_folders,
+          ),
+          onPressed:
+              _psvBool(
+                () => rust_psv.psvAddFoldersEnabled(
+                  busy: _busy,
+                  trimmedEmpty: value.text.trim().isEmpty,
+                ),
+              )
+              ? () {
+                  // Materialize now: plan throws before busy,
+                  // not lazily inside _change.
+                  final paths = _paths.text
+                      .split(RegExp(r'\r?\n'))
+                      .where(
+                        (p) => _psvBool(
+                          () => rust_psv.psvPathLineIncluded(
+                            lineEmpty: p.isEmpty,
+                          ),
+                        ),
+                      )
+                      .toList();
+                  _change(
+                    target,
+                    settings,
+                    () => target.addProjectFolders(settings.id, paths),
+                    clearPaths: true,
+                  );
+                }
+              : null,
+        ),
+      ),
+    ),
+  ];
 
   Widget _picker({
     required String label,
@@ -724,51 +807,81 @@ class _ProjectSettingsViewState extends State<ProjectSettingsView> {
         )
         ? ''
         : current!;
+    final valueText =
+        _psvCode(
+              () => rust_psv.psvPickerSubtitleCode(
+                selectedKnown: choices.containsKey(selected),
+              ),
+              1,
+            ) ==
+            0
+        ? choices[selected]!
+        : selected;
+    // PopupMenuButton resolves onSelected from its latest widget when the
+    // menu closes. Key by target/settings/label so an open menu cannot
+    // borrow a later target/row; the GlobalKey also lets the semantics
+    // tap open the same menu (WCAG 4.1.2).
+    final keyId = (label, _target, _settings);
+    _pickerKeys.removeWhere((id, _) => id.$1 == label && id != keyId);
+    final menuKey = _pickerKeys.putIfAbsent(
+      keyId,
+      GlobalKey<PopupMenuButtonState<String>>.new,
+    );
+    final enabled = _psvBool(() => rust_psv.psvPickerEnabled(busy: _busy));
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: mark(selected),
+      leading: ExcludeSemantics(child: mark(selected)),
       title: Text(label),
-      subtitle: Text(
-        _psvCode(
-                  () => rust_psv.psvPickerSubtitleCode(
-                    selectedKnown: choices.containsKey(selected),
-                  ),
-                  1,
-                ) ==
-                0
-            ? choices[selected]!
-            : selected,
-      ),
-      trailing: PopupMenuButton<String>(
-        // PopupMenuButton resolves onSelected from its latest widget when the
-        // menu closes. Don't let an open menu borrow a later target/row.
-        key: ValueKey((_target, _settings, label)),
-        enabled: _psvBool(() => rust_psv.psvPickerEnabled(busy: _busy)),
-        tooltip: context.sharedL10n.release_core_project_settings_view_choose(
-          label,
-        ),
-        icon: const Icon(Icons.edit_outlined),
-        initialValue: selected,
-        onSelected: onSelected,
-        itemBuilder: (_) => [
-          for (final choice in choices.entries)
-            PopupMenuItem(
-              value: choice.key,
-              child: Row(
-                children: [
-                  mark(choice.key),
-                  const SizedBox(width: 12),
-                  Flexible(child: Text(choice.value)),
-                  if (_psvBool(
-                    () => rust_psv.psvPickerCheckShown(
-                      selectedEqualChoice: selected == choice.key,
+      subtitle: Text(valueText),
+      trailing: Semantics(
+        container: true,
+        button: true,
+        enabled: enabled,
+        label:
+            '${context.sharedL10n.release_core_project_settings_view_choose(label)} · $valueText',
+        onTap: enabled ? () => menuKey.currentState?.showButtonMenu() : null,
+        child: ExcludeSemantics(
+          child: PopupMenuButton<String>(
+            key: menuKey,
+            enabled: enabled,
+            tooltip: context.sharedL10n
+                .release_core_project_settings_view_choose(label),
+            icon: const Icon(Icons.edit_outlined),
+            initialValue: selected,
+            onSelected: onSelected,
+            itemBuilder: (_) => [
+              for (final choice in choices.entries)
+                PopupMenuItem(
+                  value: choice.key,
+                  // The check mark is visual only; announce the
+                  // selected choice on the item node (1.4.1/4.1.2).
+                  child: Semantics(
+                    selected: _psvBool(
+                      () => rust_psv.psvPickerCheckShown(
+                        selectedEqualChoice: selected == choice.key,
+                      ),
                     ),
-                  ))
-                    const Icon(Icons.check, size: 18),
-                ],
-              ),
-            ),
-        ],
+                    label: choice.value,
+                    child: ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          mark(choice.key),
+                          const SizedBox(width: 12),
+                          Flexible(child: Text(choice.value)),
+                          if (_psvBool(
+                            () => rust_psv.psvPickerCheckShown(
+                              selectedEqualChoice: selected == choice.key,
+                            ),
+                          ))
+                            const Icon(Icons.check, size: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

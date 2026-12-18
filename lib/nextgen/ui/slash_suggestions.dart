@@ -785,8 +785,10 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
 
   static const double _listPadding = 4;
 
+  // Rows are tappable, so the extent never drops below the
+  // 48dp touch target (WCAG 2.5.5); it still grows with text.
   double _rowExtent(BuildContext context) =>
-      math.max(36, MediaQuery.textScalerOf(context).scale(17) + 20);
+      math.max(48, MediaQuery.textScalerOf(context).scale(17) + 20);
 
   Widget _overlay(BuildContext context, OverlayChildLayoutInfo info) {
     if (!_ssgBool(
@@ -842,13 +844,22 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     if (_items.isEmpty) {
       body = Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        child: Text(
-          _loading
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          label: _loading
               ? ngL.ng_slash_suggestions_loading
               : ngL.ng_slash_suggestions_empty,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: NgType.bodySmall.copyWith(color: c.text3),
+          child: ExcludeSemantics(
+            child: Text(
+              _loading
+                  ? ngL.ng_slash_suggestions_loading
+                  : ngL.ng_slash_suggestions_empty,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: NgType.bodySmall.copyWith(color: c.text3),
+            ),
+          ),
         ),
       );
     } else {
@@ -888,74 +899,83 @@ class _NgSlashSuggestionsState extends State<NgSlashSuggestions> {
     final item = _items[index];
     final marked = index == _marked;
     return Semantics(
+      container: true,
       button: true,
       selected: marked,
-      child: InkWell(
-        key: ValueKey('ng-slash-suggestion-${item.label}'),
-        canRequestFocus: false,
-        onTap: () => _accept(item),
-        onHover: (hovering) {
-          if (!_ssgBool(
-            () => rust_ssg.ssgHoverMarks(
-              hovering: hovering,
-              markedEqual: _marked == index,
-            ),
-          )) {
-            return;
-          }
-          _markedByUser = true;
-          setState(() => _marked = index);
-        },
-        child: Container(
-          color: marked ? c.surface2 : null,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          child: Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width * 0.5),
-                child: Text(
-                  item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.label.copyWith(
-                    color: item.isSkill ? c.accentText : c.text,
-                    fontWeight: FontWeight.w600,
+      label: [
+        item.label,
+        if (item.isSkill) ngL.ng_slash_suggestions_skill,
+        if (item.description.isNotEmpty) item.description,
+      ].join(' · '),
+      onTap: () => _accept(item),
+      child: ExcludeSemantics(
+        child: InkWell(
+          key: ValueKey('ng-slash-suggestion-${item.label}'),
+          canRequestFocus: false,
+          onTap: () => _accept(item),
+          onHover: (hovering) {
+            if (!_ssgBool(
+              () => rust_ssg.ssgHoverMarks(
+                hovering: hovering,
+                markedEqual: _marked == index,
+              ),
+            )) {
+              return;
+            }
+            _markedByUser = true;
+            setState(() => _marked = index);
+          },
+          child: Container(
+            color: marked ? c.surface2 : null,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: width * 0.5),
+                  child: Text(
+                    item.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NgType.label.copyWith(
+                      color: item.isSkill ? c.accentText : c.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              if (item.isSkill)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(start: 6),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: c.accentSoft,
-                      borderRadius: BorderRadius.circular(NgRadii.xs),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 1,
+                if (item.isSkill)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 6),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: c.accentSoft,
+                        borderRadius: BorderRadius.circular(NgRadii.xs),
                       ),
-                      child: Text(
-                        ngL.ng_slash_suggestions_skill,
-                        style: NgType.caption.copyWith(
-                          color: c.accentText,
-                          fontSize: 11,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        child: Text(
+                          ngL.ng_slash_suggestions_skill,
+                          style: NgType.caption.copyWith(
+                            color: c.accentText,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
                     ),
                   ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    item.description,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: NgType.caption.copyWith(color: c.text3),
+                  ),
                 ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  item.description,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.caption.copyWith(color: c.text3),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -159,27 +159,57 @@ Future<void> showComposerStatusSheet({
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ListTile(title: Text(l10n.composer_status)),
+                Semantics(
+                  container: true,
+                  header: true,
+                  label: l10n.composer_status,
+                  child: ExcludeSemantics(
+                    child: ListTile(title: Text(l10n.composer_status)),
+                  ),
+                ),
                 for (final item in items)
-                  CheckboxListTile(
-                    key: ValueKey('composer-status-${item.id}'),
-                    value: _ccstBool(
+                  // CheckboxListTile splits title and checked
+                  // into two nodes; one named checked node here
+                  // (WCAG 4.1.2), same toggle handler.
+                  Semantics(
+                    container: true,
+                    checked: _ccstBool(
                       () => rust_ccst.ccstCheckboxValue(
                         visible: current.visible(item.id),
                       ),
                     ),
-                    title: Text(item.label),
-                    subtitle:
+                    label:
                         _ccstBool(
                           () => rust_ccst.ccstNotReportedShown(
                             reported: item.reported,
                           ),
                         )
-                        ? Text(l10n.composer_status_not_reported)
-                        : null,
-                    onChanged: (_) => toggle(item.id),
+                        ? '${item.label} · ${l10n.composer_status_not_reported}'
+                        : item.label,
+                    onTap: () => toggle(item.id),
+                    child: ExcludeSemantics(
+                      child: CheckboxListTile(
+                        key: ValueKey('composer-status-${item.id}'),
+                        value: _ccstBool(
+                          () => rust_ccst.ccstCheckboxValue(
+                            visible: current.visible(item.id),
+                          ),
+                        ),
+                        title: Text(item.label),
+                        subtitle:
+                            _ccstBool(
+                              () => rust_ccst.ccstNotReportedShown(
+                                reported: item.reported,
+                              ),
+                            )
+                            ? Text(l10n.composer_status_not_reported)
+                            : null,
+                        onChanged: (_) => toggle(item.id),
+                      ),
+                    ),
                   ),
                 ListTile(
+                  minTileHeight: 48,
                   title: Text(l10n.composer_status_reset),
                   onTap: () {
                     current = current.reset();
@@ -198,7 +228,7 @@ Future<void> showComposerStatusSheet({
 
 /// The Status control on its own, for a row the composer already has (the
 /// Classic model row), so it adds no height.
-class ComposerStatusMenu extends StatelessWidget {
+class ComposerStatusMenu extends StatefulWidget {
   const ComposerStatusMenu({
     super.key,
     required this.layout,
@@ -217,55 +247,95 @@ class ComposerStatusMenu extends StatelessWidget {
   final ValueChanged<StatusBarLayout> onLayout;
 
   @override
+  State<ComposerStatusMenu> createState() => _ComposerStatusMenuState();
+}
+
+class _ComposerStatusMenuState extends State<ComposerStatusMenu> {
+  // Lets the semantics tap open the same menu (WCAG 4.1.2).
+  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+
+  @override
   Widget build(BuildContext context) {
     final l10n = context.sharedL10n;
-    return PopupMenuButton<String>(
+    final layout = widget.layout;
+    return Semantics(
       key: const ValueKey('composer-status-menu'),
-      tooltip: l10n.composer_status,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Align(
-            widthFactor: 1,
-            child: Text(l10n.composer_status, overflow: TextOverflow.fade),
+      container: true,
+      button: true,
+      label: l10n.composer_status,
+      onTap: () => _menuKey.currentState?.showButtonMenu(),
+      child: ExcludeSemantics(
+        child: PopupMenuButton<String>(
+          key: _menuKey,
+          tooltip: l10n.composer_status,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Align(
+                widthFactor: 1,
+                child: Text(l10n.composer_status, overflow: TextOverflow.fade),
+              ),
+            ),
           ),
+          itemBuilder: (context) => [
+            for (final item in _statusItems(
+              l10n,
+              usage: widget.usage,
+              breakdown: widget.breakdown,
+              runningSinceMs: widget.runningSinceMs,
+              sessionSinceMs: widget.sessionSinceMs,
+            ))
+              PopupMenuItem(
+                value: item.id,
+                // The check mark is visual only; announce the
+                // checked state on the item node (1.4.1/4.1.2).
+                child: Semantics(
+                  checked: _ccstBool(
+                    () => rust_ccst.ccstCheckShown(
+                      visible: layout.visible(item.id),
+                    ),
+                  ),
+                  label:
+                      _ccstBool(
+                        () => rust_ccst.ccstNotReportedShown(
+                          reported: item.reported,
+                        ),
+                      )
+                      ? '${item.label} · ${l10n.composer_status_not_reported}'
+                      : item.label,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      '${item.label} ${_ccstBool(() => rust_ccst.ccstCheckShown(visible: layout.visible(item.id))) ? '\u2713' : ''}'
+                      '${_ccstBool(() => rust_ccst.ccstNotReportedShown(reported: item.reported)) ? ' \u00b7 ${l10n.composer_status_not_reported}' : ''}',
+                    ),
+                  ),
+                ),
+              ),
+            const PopupMenuDivider(),
+            PopupMenuItem(
+              value: 'reset',
+              child: Text(l10n.composer_status_reset),
+            ),
+          ],
+          onSelected: (id) {
+            if (_ccstBool(
+              () => rust_ccst.ccstResetSelected(isReset: id == 'reset'),
+            )) {
+              widget.onLayout(layout.reset());
+              return;
+            }
+            widget.onLayout(
+              layout.setVisible(
+                id,
+                _ccstBool(
+                  () => rust_ccst.ccstToggleValue(visible: layout.visible(id)),
+                ),
+              ),
+            );
+          },
         ),
       ),
-      itemBuilder: (context) => [
-        for (final item in _statusItems(
-          l10n,
-          usage: usage,
-          breakdown: breakdown,
-          runningSinceMs: runningSinceMs,
-          sessionSinceMs: sessionSinceMs,
-        ))
-          PopupMenuItem(
-            value: item.id,
-            child: Text(
-              '${item.label} ${_ccstBool(() => rust_ccst.ccstCheckShown(visible: layout.visible(item.id))) ? '\u2713' : ''}'
-              '${_ccstBool(() => rust_ccst.ccstNotReportedShown(reported: item.reported)) ? ' \u00b7 ${l10n.composer_status_not_reported}' : ''}',
-            ),
-          ),
-        const PopupMenuDivider(),
-        PopupMenuItem(value: 'reset', child: Text(l10n.composer_status_reset)),
-      ],
-      onSelected: (id) {
-        if (_ccstBool(
-          () => rust_ccst.ccstResetSelected(isReset: id == 'reset'),
-        )) {
-          onLayout(layout.reset());
-          return;
-        }
-        onLayout(
-          layout.setVisible(
-            id,
-            _ccstBool(
-              () => rust_ccst.ccstToggleValue(visible: layout.visible(id)),
-            ),
-          ),
-        );
-      },
     );
   }
 }
@@ -724,10 +794,20 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
       2,
     );
     if (code == 0) {
-      return Text(l10n.composer_status_loading);
+      return Semantics(
+        container: true,
+        liveRegion: true,
+        label: l10n.composer_status_loading,
+        child: ExcludeSemantics(child: Text(l10n.composer_status_loading)),
+      );
     }
     if (code == 1) {
-      return Text(l10n.composer_status_empty);
+      return Semantics(
+        container: true,
+        liveRegion: true,
+        label: l10n.composer_status_empty,
+        child: ExcludeSemantics(child: Text(l10n.composer_status_empty)),
+      );
     }
     return Column(
       key: const ValueKey('composer-context-breakdown'),

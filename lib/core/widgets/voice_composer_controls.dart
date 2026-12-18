@@ -78,18 +78,22 @@ class VoiceComposerIndicator extends StatelessWidget {
                   1,
                 ) ==
                 1;
-            final status = Row(
-              mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
-              children: [
-                Icon(Icons.mic, color: scheme.onErrorContainer),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    l10n.listening(elapsed),
-                    style: TextStyle(color: scheme.onErrorContainer),
+            // The live label already names this; the visual row
+            // would duplicate it as loose nodes (4.1.3).
+            final status = ExcludeSemantics(
+              child: Row(
+                mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
+                children: [
+                  Icon(Icons.mic, color: scheme.onErrorContainer),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      l10n.listening(elapsed),
+                      style: TextStyle(color: scheme.onErrorContainer),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
             final actions = Wrap(
               alignment: WrapAlignment.end,
@@ -99,10 +103,12 @@ class VoiceComposerIndicator extends StatelessWidget {
                   label: l10n.stop_voice_input,
                   button: true,
                   excludeSemantics: true,
+                  onTap: onStop,
                   child: TextButton.icon(
                     key: stopKey,
                     style: TextButton.styleFrom(
                       foregroundColor: scheme.onErrorContainer,
+                      minimumSize: const Size(48, 48),
                     ),
                     onPressed: onStop,
                     icon: const Icon(Icons.stop_rounded),
@@ -113,10 +119,12 @@ class VoiceComposerIndicator extends StatelessWidget {
                   label: l10n.cancel_voice_input,
                   button: true,
                   excludeSemantics: true,
+                  onTap: onCancel,
                   child: TextButton.icon(
                     key: cancelKey,
                     style: TextButton.styleFrom(
                       foregroundColor: scheme.onErrorContainer,
+                      minimumSize: const Size(48, 48),
                     ),
                     onPressed: onCancel,
                     icon: const Icon(Icons.close),
@@ -206,6 +214,7 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
                 button: true,
                 enabled: continueCode == 1,
                 excludeSemantics: true,
+                onTap: continueCode == 1 ? onContinue : null,
                 child: Material(
                   type: MaterialType.transparency,
                   child: InkWell(
@@ -213,7 +222,7 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                     onTap: continueCode == 1 ? onContinue : null,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: 44),
+                      constraints: const BoxConstraints(minHeight: 48),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 6,
@@ -246,6 +255,7 @@ class VoiceComposerPausedIndicator extends StatelessWidget {
               label: l10n.dismiss,
               button: true,
               excludeSemantics: true,
+              onTap: onDismiss,
               child: IconButton(
                 key: dismissKey,
                 icon: Icon(Icons.close, color: scheme.onSecondaryContainer),
@@ -286,6 +296,7 @@ class VoiceComposerStartButton extends StatelessWidget {
       button: true,
       enabled: startCode == 1,
       excludeSemantics: true,
+      onTap: startCode == 1 ? onPressed : null,
       child: IconButton.filledTonal(
         icon: const Icon(Icons.mic),
         onPressed: startCode == 1 ? onPressed : null,
