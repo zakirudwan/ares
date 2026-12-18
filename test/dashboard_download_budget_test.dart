@@ -284,6 +284,96 @@ void main() {
     },
   );
 
+  test('upload redirect is never followed with credentials', () async {
+    final temp = await Directory.systemTemp.createTemp('upload-redirect-');
+    addTearDown(() => temp.delete(recursive: true));
+    final source = File('${temp.path}/report.pdf')
+      ..writeAsStringSync('PDF body');
+    final requests = <http.BaseRequest>[];
+    final dashboard = DashboardClient(
+      host: 'fixture.test',
+      proxied: true,
+      httpClient: _StreamingClient((request) async {
+        requests.add(request);
+        // Drain the streamed multipart body like a real client.
+        unawaited(request.finalize().drain<void>());
+        return http.StreamedResponse(
+          const Stream.empty(),
+          302,
+          headers: {'location': 'https://evil.example/steal'},
+        );
+      }),
+    );
+    final res = await dashboard.apiUploadStream(
+      source,
+      targetPath: '/home/me/report.pdf',
+      filename: 'report.pdf',
+    );
+    expect(res.statusCode, 302, reason: 'redirect surfaced, not followed');
+    expect(requests, hasLength(1), reason: 'redirect target never hit');
+    expect(requests.single.followRedirects, isFalse);
+    dashboard.close();
+  });
+
+  test('empty body + cancelled is never a successful download', () async {
+    final temp = await Directory.systemTemp.createTemp('dl-empty-cancel-');
+    addTearDown(() => temp.delete(recursive: true));
+    final dashboard = DashboardClient(
+      host: 'fixture.test',
+      proxied: true,
+      httpClient: _StreamingClient(
+        (request) async =>
+            http.StreamedResponse(const Stream.empty(), 200, contentLength: 0),
+      ),
+    );
+    final target = File('${temp.path}/out.bin');
+    await expectLater(
+      dashboard.apiDownloadToFile(
+        'fs/download',
+        target,
+        maxBytes: 1024,
+        isCancelled: () => true,
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(await target.exists(), isFalse, reason: 'no partial/success file');
+    dashboard.close();
+  });
+
+  test('cancel landing with the last chunk cleans the partial', () async {
+    final temp = await Directory.systemTemp.createTemp('dl-last-cancel-');
+    addTearDown(() => temp.delete(recursive: true));
+    final dashboard = DashboardClient(
+      host: 'fixture.test',
+      proxied: true,
+      httpClient: _StreamingClient(
+        (request) async => http.StreamedResponse(
+          Stream.fromIterable([
+            [1, 2, 3],
+          ]),
+          200,
+          contentLength: 3,
+        ),
+      ),
+    );
+    final target = File('${temp.path}/out.bin');
+    var cancelled = false;
+    await expectLater(
+      dashboard.apiDownloadToFile(
+        'fs/download',
+        target,
+        maxBytes: 1024,
+        isCancelled: () => cancelled,
+        onProgress: (received, _) {
+          if (received == 3) cancelled = true;
+        },
+      ),
+      throwsA(isA<StateError>()),
+    );
+    expect(await target.exists(), isFalse, reason: 'partial cleaned');
+    dashboard.close();
+  });
+
   test('file download cap aborts mid-stream and cleans partial', () async {
     final temp = await Directory.systemTemp.createTemp('dl-cap-');
     addTearDown(() => temp.delete(recursive: true));

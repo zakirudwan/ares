@@ -626,15 +626,21 @@ Future<String?> _pickSaveDestination({
 /// and FilesScreen:
 ///
 /// - Android/Windows: the platform channel stream-copies.
-/// - Desktop (channel missing): a destination-path picker, then a
-///   Dart stream copy via [copyFileAtomically] — the previous file at
-///   the destination survives any mid-copy error/cancel.
+/// - Desktop {macOS, Linux, Windows} (channel missing): a
+///   destination-path picker, then a Dart stream copy via
+///   [copyFileAtomically] — the previous file at the destination
+///   survives any mid-copy error/cancel (except the macOS sandbox
+///   direct-copy fallback documented there).
 /// - iOS (channel missing): only a file within the 25 MiB preview
 ///   budget may go through the bytes picker; larger files are
 ///   refused with [tooLargeMessage] as a [StateError] when the
 ///   caller supplies a localized message, else
 ///   [DownloadSizeLimitException]. Callers cap the download stream
 ///   at 25 MiB on iOS so this refusal is early, not after 1 GiB.
+/// - Any other platform (Android/Fuchsia) with a missing channel:
+///   the [MissingPluginException] is rethrown honestly. The picker
+///   there returns a content URI, not a filesystem path, so feeding
+///   it to [File] would silently write nowhere useful.
 Future<String?> saveCachedFileToDestination({
   required File file,
   required String filename,
@@ -656,44 +662,81 @@ Future<String?> saveCachedFileToDestination({
   } on MissingPluginException {
     final picker = pickDestination ?? _pickSaveDestination;
     final title = dialogTitle ?? filename;
-    if ((platform ?? defaultTargetPlatform) == TargetPlatform.iOS) {
-      if (await file.length() > maxAttachmentDownloadBytes) {
-        if (tooLargeMessage != null) throw StateError(tooLargeMessage);
-        throw const DownloadSizeLimitException();
-      }
-      return picker(
-        dialogTitle: title,
-        fileName: filename,
-        bytes: await file.readAsBytes(),
-      );
+    switch (platform ?? defaultTargetPlatform) {
+      case TargetPlatform.iOS:
+        if (await file.length() > maxAttachmentDownloadBytes) {
+          if (tooLargeMessage != null) throw StateError(tooLargeMessage);
+          throw const DownloadSizeLimitException();
+        }
+        return picker(
+          dialogTitle: title,
+          fileName: filename,
+          bytes: await file.readAsBytes(),
+        );
+      case TargetPlatform.macOS ||
+          TargetPlatform.linux ||
+          TargetPlatform.windows:
+        final destination = await picker(
+          dialogTitle: title,
+          fileName: filename,
+        );
+        if (destination == null || destination.isEmpty) return null;
+        await copyFileAtomically(file, destination, isCancelled: isCancelled);
+        return destination;
+      case TargetPlatform.android || TargetPlatform.fuchsia:
+        rethrow;
     }
-    final destination = await picker(dialogTitle: title, fileName: filename);
-    if (destination == null || destination.isEmpty) return null;
-    await copyFileAtomically(file, destination, isCancelled: isCancelled);
-    return destination;
   }
 }
 
-/// Stream-copy [source] to [destinationPath] without ever truncating
-/// an existing destination: bytes land in a temp file in the
+/// Stream-copy [source] to [destinationPath] without truncating an
+/// existing destination: bytes land in a temp file in the
 /// destination directory (sink backpressure via addStream), then an
 /// atomic rename swaps it in. A mid-copy error or cancel deletes
 /// only the temp file; the previous destination stays byte-for-byte
 /// intact and no partial file is left behind. Platforms whose rename
 /// cannot replace (Windows) go through a backup swap with restore
 /// on failure, after the copy has fully succeeded.
+///
+/// One honest exception: when creating the temp sibling is refused
+/// with a permission error — the macOS sandbox, where NSSavePanel
+/// grants access to the chosen file only, not its directory — the
+/// copy falls back to streaming directly into the destination.
+/// That path is NOT atomic: a mid-copy error/cancel can leave a
+/// partial destination, and the error still propagates honestly.
+/// Any other temp-creation failure (missing directory, …) rethrows
+/// without touching the destination.
 Future<void> copyFileAtomically(
   File source,
   String destinationPath, {
   bool Function()? isCancelled,
+  @visibleForTesting Future<void> Function(File temp)? createTempFile,
+  @visibleForTesting Future<void> Function(File from, String to)? renameFile,
 }) async {
+  if (isCancelled?.call() == true) throw StateError('Save cancelled');
   final destination = File(destinationPath);
   final directory = destination.parent;
   final suffix =
       '$pid-${DateTime.now().microsecondsSinceEpoch}-'
       '${Random.secure().nextInt(1 << 32)}';
   final temp = File('${directory.path}/.hermes-save-$suffix.tmp');
+  Future<void> rename(File from, String to) async {
+    if (renameFile != null) return renameFile(from, to);
+    await from.rename(to);
+  }
+
   try {
+    try {
+      if (createTempFile != null) {
+        await createTempFile(temp);
+      } else {
+        await temp.create(exclusive: true);
+      }
+    } on FileSystemException catch (error) {
+      if (!_isPermissionError(error)) rethrow;
+      await _copyDirectly(source, destination, isCancelled: isCancelled);
+      return;
+    }
     final sink = temp.openWrite();
     try {
       await sink.addStream(
@@ -713,17 +756,17 @@ Future<void> copyFileAtomically(
     }
     if (isCancelled?.call() == true) throw StateError('Save cancelled');
     try {
-      await temp.rename(destinationPath);
+      await rename(temp, destinationPath);
     } on FileSystemException {
       if (!await destination.exists()) rethrow;
       // Rename-over-existing unsupported: swap via backup, restoring
       // the old file if the swap itself fails.
       final backup = File('${directory.path}/.hermes-save-$suffix.bak');
-      await destination.rename(backup.path);
+      await rename(destination, backup.path);
       try {
-        await temp.rename(destinationPath);
+        await rename(temp, destinationPath);
       } catch (_) {
-        await backup.rename(destinationPath);
+        await rename(backup, destinationPath);
         rethrow;
       }
       try {
@@ -740,6 +783,44 @@ Future<void> copyFileAtomically(
     }
     rethrow;
   }
+}
+
+/// EPERM/EACCES (POSIX/macOS sandbox) and ERROR_ACCESS_DENIED
+/// (Windows): the only temp-creation failures that may fall back to
+/// a direct copy into the user-chosen destination file.
+bool _isPermissionError(FileSystemException error) {
+  final code = error.osError?.errorCode;
+  return code == 1 || code == 13 || code == 5;
+}
+
+/// Non-atomic fallback for sandboxed destinations (see
+/// [copyFileAtomically]): stream straight into [destination] with
+/// sink backpressure. A pre-cancelled save never opens (truncates)
+/// the destination; a mid-copy error/cancel propagates honestly
+/// and may leave a partial file.
+Future<void> _copyDirectly(
+  File source,
+  File destination, {
+  bool Function()? isCancelled,
+}) async {
+  if (isCancelled?.call() == true) throw StateError('Save cancelled');
+  final sink = destination.openWrite();
+  try {
+    await sink.addStream(
+      source.openRead().map((chunk) {
+        if (isCancelled?.call() == true) {
+          throw StateError('Save cancelled');
+        }
+        return chunk;
+      }),
+    );
+    await sink.flush();
+  } finally {
+    try {
+      await sink.close();
+    } catch (_) {}
+  }
+  if (isCancelled?.call() == true) throw StateError('Save cancelled');
 }
 
 /// [saveCachedFileToDestination] for an attachment reference.

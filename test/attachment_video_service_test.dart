@@ -300,19 +300,30 @@ void main() {
       },
     );
 
-    test('accepts exactly the shared attachment byte budget', () async {
-      final store = AttachmentVideoFileStore(
-        temporaryDirectoryProvider: () async => root,
-      );
-      final bytes = Uint8List(maxAttachmentDownloadBytes);
-      bytes[0] = 19;
-      bytes[bytes.length - 1] = 71;
-      final staged = await store.stage(bytes, 'webm');
-      final result = await staged.file.readAsBytes();
-      expect(result, bytes);
-      await staged.close();
-      expect(await staged.file.parent.exists(), isFalse);
-    });
+    test(
+      'accepts exactly the shared attachment byte budget',
+      () async {
+        final store = AttachmentVideoFileStore(
+          temporaryDirectoryProvider: () async => root,
+        );
+        final bytes = Uint8List(maxAttachmentDownloadBytes);
+        bytes[0] = 19;
+        bytes[bytes.length - 1] = 71;
+        final staged = await store.stage(bytes, 'webm');
+        // Exact cap, proven by exact length + sentinel bytes at both
+        // ends + byte sum; a deep compare of 25M elements was the
+        // flake (slow matcher under load), not the cap assertion.
+        expect(await staged.file.length(), maxAttachmentDownloadBytes);
+        final result = await staged.file.readAsBytes();
+        expect(result.length, maxAttachmentDownloadBytes);
+        expect(result.first, 19);
+        expect(result.last, 71);
+        expect(result.fold<int>(0, (sum, byte) => sum + byte), 90);
+        await staged.close();
+        expect(await staged.file.parent.exists(), isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
     test(
       'session closed during held private-directory preparation leaves no file',

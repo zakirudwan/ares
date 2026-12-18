@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:file_picker/src/platform/file_picker_method_channel.dart';
 import 'package:file_picker/src/platform/file_picker_platform_interface.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -559,6 +561,34 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('iOS FilesScreen caps the save stream early at 25 MiB', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await streamTemp(tester, 'files-ios-cap-');
+    final saves = <MethodCall>[];
+    mockSaver(tester, saves);
+    final source = _StreamingFiles()..totalBytes = 1024 * 1024;
+    await _pump(tester, source);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('README.md'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download'));
+    await _until(
+      tester,
+      () => find.textContaining('downloaded').evaluate().isNotEmpty,
+    );
+    expect(
+      source.seenMaxBytes,
+      maxAttachmentDownloadBytes,
+      reason: 'refused during download, not after 1 GiB',
+    );
+    expect(saves, hasLength(1));
+    expect(tester.takeException(), isNull);
+    // Foundation debug vars must be unset before the test body ends.
+    debugDefaultTargetPlatformOverride = null;
+  });
 
   testWidgets('progress MB label exact when total unknown', (tester) async {
     await streamTemp(tester, 'files-mb-');

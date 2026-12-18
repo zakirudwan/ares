@@ -5131,6 +5131,13 @@ class DashboardClient {
       await response.stream.listen((_) {}).cancel();
       throw const DownloadSizeLimitException();
     }
+    // A download cancelled before the sink opens (including an
+    // empty body that would never trip the per-chunk probe) is a
+    // cancellation, never a success, and never truncates [target].
+    if (isCancelled?.call() == true) {
+      await response.stream.listen((_) {}).cancel();
+      throw StateError('Download cancelled');
+    }
     final sink = target.openWrite();
     var received = 0;
     var complete = false;
@@ -5159,7 +5166,16 @@ class DashboardClient {
           return chunk;
         }),
       );
+      // Empty body + cancelled (or cancelled as the last chunk
+      // landed): the per-chunk probe never ran, so check again
+      // before declaring success; the partial is cleaned below.
+      if (isCancelled?.call() == true) {
+        throw StateError('Download cancelled');
+      }
       await sink.flush();
+      if (isCancelled?.call() == true) {
+        throw StateError('Download cancelled');
+      }
       complete = true;
     } finally {
       // addStream already closed the sink on error; a second close
