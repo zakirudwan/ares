@@ -1053,7 +1053,6 @@ class _ImageEmbed extends StatelessWidget {
       uri: uri,
       label: alt ?? uri.toString(),
       color: linkColor,
-      standalone: true,
     );
     // Plain http is never fetched; neither is anything in Off.
     if (uri.scheme != 'https' || _modeOf(reading) == InlineEmbedMode.off) {
@@ -1076,21 +1075,14 @@ class _ImageEmbed extends StatelessWidget {
 /// A tappable link for an embed that is not shown inline, in [color] or
 /// else the layout's link colour. One semantics node (container +
 /// link + label + onTap); the visual text is excluded so it is never
-/// announced twice. A [standalone] link is the whole embed, so its
-/// tap target is at least 48dp tall; a link inside the consent
-/// placeholder keeps the placeholder's compact row.
+/// announced twice. The tap target is always at least 48dp tall,
+/// standalone or inside the consent placeholder.
 class _EmbedLink extends StatelessWidget {
-  const _EmbedLink({
-    required this.uri,
-    required this.label,
-    this.color,
-    this.standalone = false,
-  });
+  const _EmbedLink({required this.uri, required this.label, this.color});
 
   final Uri uri;
   final String label;
   final Color? color;
-  final bool standalone;
 
   @override
   Widget build(BuildContext context) {
@@ -1112,15 +1104,13 @@ class _EmbedLink extends StatelessWidget {
         child: InkWell(
           key: ValueKey('embed-link-$uri'),
           onTap: () => _open(uri),
-          // Standalone: the hit area itself is 48dp tall, not just
-          // the semantics rect.
-          child: standalone
-              ? Container(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  alignment: AlignmentDirectional.centerStart,
-                  child: text,
-                )
-              : text,
+          // The hit area itself is 48dp tall, not just the
+          // semantics rect — also inside the consent placeholder.
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 48),
+            alignment: AlignmentDirectional.centerStart,
+            child: text,
+          ),
         ),
       ),
     );
@@ -1173,7 +1163,7 @@ class _RemoteImageState extends State<_RemoteImage> {
       link: true,
       label: _failed
           ? l.appearance_embed_image_failed(uri.host)
-          : widget.alt ?? uri.host,
+          : widget.alt ?? l.appearance_embed_image_link(uri.host),
       onTap: () => _open(uri),
       child: ExcludeSemantics(
         child: GestureDetector(
@@ -1358,7 +1348,6 @@ class _EmbedGateState extends State<EmbedGate> {
         uri: widget.openUri,
         label: widget.caption ?? widget.openUri.toString(),
         color: widget.linkColor,
-        standalone: true,
       );
     }
     if (gatePlan == 1) return widget.loaded(context);

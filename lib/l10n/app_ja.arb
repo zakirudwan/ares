@@ -1935,6 +1935,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "{host} の画像。タップして開きます。",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "プレビューを表示できません",
   "appearance_emoji_reactions": "絵文字リアクション",
   "appearance_celebration_hearts": "お祝いのハート",

@@ -6653,6 +6653,11 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'صورة من $host. انقر لفتحها.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'المعاينة غير متاحة';
 
   @override

@@ -2896,6 +2896,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Image from {host}. Tap to open it.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Preview unavailable",
   "appearance_emoji_reactions": "Emoji reactions",
   "appearance_celebration_hearts": "Celebration hearts",

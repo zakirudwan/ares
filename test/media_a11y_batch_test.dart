@@ -25,22 +25,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/audio_preview_fixture.dart';
 
-Widget _app(Widget child, {double width = 800}) => MaterialApp(
-  locale: const Locale('en'),
-  supportedLocales: AppLocalizations.supportedLocales,
-  localizationsDelegates: const [
-    AppLocalizations.delegate,
-    GlobalMaterialLocalizations.delegate,
-    GlobalWidgetsLocalizations.delegate,
-    GlobalCupertinoLocalizations.delegate,
-  ],
-  home: Scaffold(
-    body: Align(
-      alignment: Alignment.topLeft,
-      child: SizedBox(width: width, child: child),
-    ),
-  ),
-);
+Widget _app(Widget child, {double width = 800, double textScale = 1}) =>
+    MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: child),
+        ),
+      ),
+    );
 
 SemanticsNode _node(WidgetTester tester, String label) =>
     tester.getSemantics(find.bySemanticsLabel(label));
@@ -538,6 +545,206 @@ void main() {
     _tapSemantics(tester, node);
     await tester.pump();
     expect(opened, [youtube]);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets(
+    'radio opener names action+station; live region announces station change',
+    (tester) async {
+      final handle = tester.ensureSemantics();
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final radio = AresRadio.fromPreferences(prefs);
+      addTearDown(radio.dispose);
+      await radio.setEnabled(true);
+      await tester.pumpWidget(_app(AresRadioBar(radio: radio), width: 400));
+      await tester.pumpAndSettle();
+      const opener = 'Choose a station · Chillsynth';
+      expect(find.bySemanticsLabel(opener), findsOneWidget);
+      _expect48(_node(tester, opener), 'radio opener');
+      // Open sheet through the semantics node itself.
+      _tapSemantics(tester, _node(tester, opener));
+      await tester.pumpAndSettle();
+      const before = 'Chillsynth · Paused · Nightride FM';
+      expect(find.bySemanticsLabel(before), findsOneWidget);
+      expect(_node(tester, before).flagsCollection.isLiveRegion, isTrue);
+      // Next station: same provider, same status — only the station
+      // name changes, and the live region must change with it.
+      // Bar + sheet both carry a Next button; tap the sheet's (last).
+      _tapSemantics(
+        tester,
+        tester.getSemantics(find.bySemanticsLabel('Next station').last),
+      );
+      await tester.pumpAndSettle();
+      expect(radio.station.label, 'Nightride');
+      const after = 'Nightride · Paused · Nightride FM';
+      expect(find.bySemanticsLabel(after), findsOneWidget);
+      expect(find.bySemanticsLabel(before), findsNothing);
+      expect(_node(tester, after).flagsCollection.isLiveRegion, isTrue);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    },
+  );
+
+  testWidgets('placeholder host link is 48dp, one node', (tester) async {
+    final handle = tester.ensureSemantics();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final reading = ReadingControls(prefs);
+    addTearDown(reading.dispose);
+    await tester.pumpWidget(
+      _app(
+        ReadingScope(
+          controls: reading,
+          child: EmbedGate(
+            service: 'youtube',
+            serviceLabel: 'YouTube',
+            host: 'youtube.com',
+            openUri: Uri.parse('https://youtube.com/watch?v=x'),
+            loaded: (_) => const Text('loaded embed'),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('youtube.com'), findsOneWidget);
+    final node = _node(tester, 'youtube.com');
+    expect(node.rect.height, greaterThanOrEqualTo(48));
+    final link = find.byKey(
+      const ValueKey('embed-link-https://youtube.com/watch?v=x'),
+    );
+    expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets('remote image without alt names image+host in one node', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    final previous = HttpOverrides.current;
+    HttpOverrides.global = _FakeHttp();
+    addTearDown(() => HttpOverrides.global = previous);
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final reading = ReadingControls(prefs);
+    addTearDown(reading.dispose);
+    await reading.setEmbedMode(InlineEmbedMode.always);
+    await tester.pumpWidget(
+      _app(
+        ReadingScope(
+          controls: reading,
+          child: Builder(
+            builder: (context) => inlineImageEmbed(
+              context,
+              uri: 'https://images.example.org/ok.png',
+              alt: null,
+              blocked: const Text('blocked'),
+            ),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    const label = 'Image from images.example.org. Tap to open it.';
+    expect(find.bySemanticsLabel(label), findsOneWidget);
+    expect(find.bySemanticsLabel('images.example.org'), findsNothing);
+    final node = _node(tester, label);
+    expect(node.flagsCollection.isLink, isTrue);
+    _expect48(node, 'remote image no alt');
+    _tapSemantics(tester, node);
+    await tester.pump();
+    expect(opened, ['https://images.example.org/ok.png']);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
+
+  testWidgets('audio play/seek labels carry filename, large text ok', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final fixture = AudioFixture();
+    await tester.pumpWidget(
+      _app(
+        fixture.wrap(
+          const AttachmentAudioPreview(
+            sourceIdentity: 'named',
+            extension: 'wav',
+            localPath: '/private/cache/clip.wav',
+            filename: 'clip.wav',
+          ),
+        ),
+        width: 320,
+        textScale: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Disabled-before-load semantics stay honest at large text.
+    expect(find.bySemanticsLabel('Play · clip.wav'), findsOneWidget);
+    _expect48(_node(tester, 'Play · clip.wav'), 'audio play named');
+    await tester.tap(find.byKey(const Key('attachment-audio-play-pause')));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Pause · clip.wav'), findsOneWidget);
+    expect(find.bySemanticsLabel('Audio position · clip.wav'), findsOneWidget);
+    final seek = _node(tester, 'Audio position · clip.wav');
+    expect(seek.flagsCollection.isSlider, isTrue);
+    expect(seek.rect.height, greaterThanOrEqualTo(48));
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('radio bar + embed gate survive large text scaler', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final radio = AresRadio.fromPreferences(prefs);
+    addTearDown(radio.dispose);
+    await radio.setEnabled(true);
+    final reading = ReadingControls(prefs);
+    addTearDown(reading.dispose);
+    await tester.pumpWidget(
+      _app(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AresRadioBar(radio: radio),
+            ReadingScope(
+              controls: reading,
+              child: EmbedGate(
+                service: 'youtube',
+                serviceLabel: 'YouTube',
+                host: 'youtube.com',
+                openUri: Uri.parse('https://youtube.com/watch?v=x'),
+                loaded: (_) => const Text('loaded embed'),
+              ),
+            ),
+          ],
+        ),
+        width: 320,
+        textScale: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.bySemanticsLabel('Choose a station · Chillsynth'),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('youtube.com'), findsOneWidget);
+    expect(_node(tester, 'youtube.com').rect.height, greaterThanOrEqualTo(48));
     expect(tester.takeException(), isNull);
     handle.dispose();
   });

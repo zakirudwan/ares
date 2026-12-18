@@ -6492,6 +6492,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return '$host の画像。タップして開きます。';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'プレビューを表示できません';
 
   @override

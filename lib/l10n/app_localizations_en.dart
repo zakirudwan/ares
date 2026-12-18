@@ -6654,6 +6654,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Image from $host. Tap to open it.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Preview unavailable';
 
   @override

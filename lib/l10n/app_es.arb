@@ -1935,6 +1935,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Imagen de {host}. Toca para abrirla.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Vista previa no disponible",
   "appearance_emoji_reactions": "Reacciones con emojis",
   "appearance_celebration_hearts": "Corazones de celebración",

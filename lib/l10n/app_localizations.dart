@@ -11211,6 +11211,12 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load the image from {host}. Tap to open it.'**
   String appearance_embed_image_failed(String host);
 
+  /// No description provided for @appearance_embed_image_link.
+  ///
+  /// In en, this message translates to:
+  /// **'Image from {host}. Tap to open it.'**
+  String appearance_embed_image_link(String host);
+
   /// No description provided for @appearance_embed_preview_unavailable.
   ///
   /// In en, this message translates to:

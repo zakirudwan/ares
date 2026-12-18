@@ -523,6 +523,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
             extension: extension,
             loadBytes: controller.ensureBytes,
             ownerValidity: ownerValidity,
+            filename: controller.ref.filename,
           ),
         ),
       );

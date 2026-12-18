@@ -6724,6 +6724,11 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Image de $host. Touchez pour l\'ouvrir.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Aperçu indisponible';
 
   @override

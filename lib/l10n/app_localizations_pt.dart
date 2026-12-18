@@ -6714,6 +6714,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Imagem de $host. Toque para abrir.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable =>
       'Pré-visualização indisponível';
 
@@ -23680,6 +23685,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String appearance_embed_image_failed(String host) {
     return 'Não foi possível carregar a imagem de $host. Toque para abri-la.';
+  }
+
+  @override
+  String appearance_embed_image_link(String host) {
+    return 'Imagem de $host. Toque para abrir.';
   }
 
   @override

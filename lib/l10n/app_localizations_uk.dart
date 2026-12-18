@@ -6705,6 +6705,11 @@ class AppLocalizationsUk extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Зображення з $host. Торкніться, щоб відкрити.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable =>
       'Попередній перегляд недоступний';
 

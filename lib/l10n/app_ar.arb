@@ -2832,6 +2832,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "صورة من {host}. انقر لفتحها.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "المعاينة غير متاحة",
   "appearance_emoji_reactions": "تفاعلات الإيموجي",
   "appearance_celebration_hearts": "قلوب الاحتفال",

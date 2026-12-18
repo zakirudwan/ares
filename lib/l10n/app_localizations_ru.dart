@@ -6706,6 +6706,11 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Изображение с $host. Нажмите, чтобы открыть.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Превью недоступно';
 
   @override

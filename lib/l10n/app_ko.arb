@@ -1935,6 +1935,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "{host}의 이미지입니다. 탭하여 엽니다.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "미리보기를 사용할 수 없음",
   "appearance_emoji_reactions": "이모지 반응",
   "appearance_celebration_hearts": "축하 하트",
