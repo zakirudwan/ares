@@ -109,7 +109,7 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
-                          tooltip: ngL.ng_cancel,
+                          tooltip: ngL.ng_clear,
                           constraints: const BoxConstraints(
                             minWidth: 48,
                             minHeight: 48,
