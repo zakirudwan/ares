@@ -168,7 +168,11 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
   String? proxyHost,
   int? proxyPort, {
   bool allowLoopback = false,
+  Duration timeout = const Duration(seconds: 10),
 }) async {
+  if (timeout <= Duration.zero) {
+    throw ArgumentError.value(timeout, 'timeout', 'Must be positive');
+  }
   if (proxyHost != null || proxyPort != null) {
     throw const SocketException('public fetch refuses proxies');
   }
@@ -180,67 +184,92 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
   if (!isLoopback && isPrivateHost(uri.host)) {
     throw const SocketException('private host refused');
   }
-  final addresses = await InternetAddress.lookup(uri.host);
-  if (addresses.isEmpty ||
-      (allowLoopback && isLoopback
-          ? addresses.any((a) => !a.isLoopback)
-          : addresses.any(isPrivateAddress))) {
-    throw const SocketException('private address refused');
-  }
   final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
-  final task = await Socket.startConnect(addresses.first, port);
-  Socket? raw;
+  final clock = Stopwatch()..start();
+  Duration remaining() => timeout - clock.elapsed;
   var cancelled = false;
-  final socket = uri.scheme == 'https'
-      ? task.socket.then<Socket>((s) async {
-          raw = s;
-          if (cancelled) {
-            s.destroy();
-            throw const SocketException('cancelled');
-          }
-          try {
-            return await SecureSocket.secure(s, host: uri.host);
-          } catch (_) {
-            s.destroy();
-            rethrow;
-          }
-        })
-      : task.socket.then<Socket>((s) {
-          raw = s;
-          if (cancelled) {
-            s.destroy();
-            throw const SocketException('cancelled');
-          }
-          return s;
-        });
-  return ConnectionTask.fromSocket(socket, () {
-    cancelled = true;
-    raw?.destroy();
-    task.cancel();
-  });
-}
+  ConnectionTask<Socket>? attempt;
+  Socket? raw;
+  Future<Socket> connect() async {
+    final lookupBudget = remaining() ~/ 2;
+    final cap = lookupBudget < const Duration(seconds: 2)
+        ? lookupBudget
+        : const Duration(seconds: 2);
+    final addresses = await InternetAddress.lookup(uri.host).timeout(
+      cap,
+      onTimeout: () =>
+          throw const SocketException('pinned DNS lookup timed out'),
+    );
+    if (cancelled) throw const SocketException('cancelled');
+    if (addresses.isEmpty ||
+        (allowLoopback && isLoopback
+            ? addresses.any((a) => !a.isLoopback)
+            : addresses.any(isPrivateAddress))) {
+      throw const SocketException('private address refused');
+    }
+    final seen = <String>{};
+    final candidates = [
+      for (final a in addresses)
+        if (seen.add(a.address)) a,
+    ].take(8).toList();
+    Object? lastError;
+    for (var i = 0; i < candidates.length; i++) {
+      if (cancelled) throw const SocketException('cancelled');
+      final left = remaining();
+      if (left <= Duration.zero) break;
+      final budget =
+          (i == candidates.length - 1 || left <= const Duration(seconds: 3))
+          ? left
+          : const Duration(seconds: 3);
+      try {
+        attempt = await Socket.startConnect(candidates[i], port);
+        final socket = await attempt!.socket.timeout(
+          budget,
+          onTimeout: () {
+            attempt?.cancel();
+            throw const SocketException('pinned connect timed out');
+          },
+        );
+        raw = socket;
+        if (cancelled) {
+          socket.destroy();
+          throw const SocketException('cancelled');
+        }
+        if (uri.scheme != 'https') return socket;
+        final tlsLeft = remaining();
+        if (tlsLeft <= Duration.zero) {
+          socket.destroy();
+          throw const SocketException('pinned connection timed out');
+        }
+        try {
+          return await SecureSocket.secure(socket, host: uri.host).timeout(
+            tlsLeft,
+            onTimeout: () {
+              socket.destroy();
+              throw const SocketException('pinned TLS timed out');
+            },
+          );
+        } catch (e) {
+          socket.destroy();
+          if (e is CertificateException) rethrow;
+          lastError = e;
+        }
+      } on CertificateException {
+        rethrow;
+      } catch (e) {
+        if (cancelled) throw const SocketException('cancelled');
+        lastError = e;
+      }
+    }
+    if (remaining() <= Duration.zero) {
+      throw const SocketException('pinned connection timed out');
+    }
+    throw lastError ?? const SocketException('pinned connect failed');
+  }
 
-/// Push relay URL fence: the relay legitimately runs on the server's
-/// loopback (connector fetches it server-side), so exact loopback is
-/// allowed; anything else must be public https. Private/LAN/metadata
-/// hosts are refused either way.
-bool isRelayUrlAllowed(String? raw) {
-  if (raw == null || raw.isEmpty || raw.length > 4096) return false;
-  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
-  final uri = Uri.tryParse(raw);
-  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
-    return false;
-  }
-  // Exact pin: only legitimate loopback relay is http://127.0.0.1:8651
-  // no path/query/fragment; other loopback = SSRF to local services.
-  if (uri.host == '127.0.0.1') {
-    return uri.scheme == 'http' &&
-        uri.hasPort &&
-        uri.port == 8651 &&
-        (uri.path.isEmpty || uri.path == '/') &&
-        !uri.hasQuery &&
-        !uri.hasFragment;
-  }
-  if (uri.host == 'localhost' || uri.host == '::1') return false;
-  return isPublicHttpsUrl(raw);
+  return ConnectionTask.fromSocket(connect(), () {
+    cancelled = true;
+    attempt?.cancel();
+    raw?.destroy();
+  });
 }

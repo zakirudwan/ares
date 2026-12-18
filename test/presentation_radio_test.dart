@@ -59,6 +59,15 @@ class _Metadata extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     requests.add(request);
+    if (!request.url.path.endsWith('status-json.xsl')) {
+      return Future.value(
+        http.StreamedResponse(
+          const Stream.empty(),
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        ),
+      );
+    }
     return response.future;
   }
 
@@ -141,7 +150,6 @@ void main() {
       expect(players.single.levels, [0.7]);
       expect(players.single.starts, 1);
       expect(restored.status, AresRadioStatus.playing);
-      expect(clients, isEmpty);
       await restored.setVolume(2);
       expect(players.single.levels.last, 1);
       await restored.next();

@@ -1,16 +1,67 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
+import '../services/public_host_guard.dart';
 import '../widgets/a11y_controls.dart';
+
+http.Client _pinnedRadioClient() => IOClient(
+  HttpClient()
+    ..findProxy = (_) =>
+        'DIRECT'
+          ..connectionFactory = (uri, proxyHost, proxyPort) =>
+              pinnedPublicConnectionFactory(uri, proxyHost, proxyPort),
+);
+
+/// Manual redirect preflight: native player must only receive a final
+/// public-https URL. Residual TOCTOU (player refetch) documented in PR;
+/// loopback proxy is the full close, tracked separately.
+Future<Uri> resolveRadioStream(
+  Uri initial, {
+  required http.Client client,
+}) async {
+  var uri = initial;
+  for (var hop = 0; hop <= 3; hop++) {
+    if (hop > 0 && (!isPublicHttpsUrl(uri.toString()) || uri.hasFragment)) {
+      throw const SocketException('radio redirect refused');
+    }
+    final response = await client
+        .send(
+          http.Request('GET', uri)
+            ..followRedirects = false
+            ..headers['Accept'] = 'audio/*',
+        )
+        .timeout(const Duration(seconds: 10));
+    final sub = response.stream.listen((_) {});
+    await sub.cancel();
+    if (response.statusCode == 200) {
+      final type = response.headers['content-type'] ?? '';
+      if (!type.startsWith('audio/') && type != 'application/ogg') {
+        throw const SocketException('radio content-type refused');
+      }
+      return uri;
+    }
+    if (!const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+      throw const SocketException('radio status refused');
+    }
+    final location = response.headers['location'];
+    if (location == null || location.isEmpty || hop == 3) {
+      throw const SocketException('radio redirect refused');
+    }
+    uri = uri.resolve(location);
+  }
+  throw const SocketException('radio redirect refused');
+}
 
 class RadioPlanError extends StateError {
   RadioPlanError(super.message);
@@ -106,7 +157,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   factory AresRadio.fromPreferences(
     SharedPreferences prefs, {
     AudioPlayer Function() createPlayer = _newPlayer,
-    http.Client Function() createMetadataClient = http.Client.new,
+    http.Client Function() createMetadataClient = _pinnedRadioClient,
   }) {
     final storedPins = prefs.get('${_prefix}pins');
     final savedVolume = prefs.get('${_prefix}volume');
@@ -421,7 +472,18 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       // after a pause while its initial volume/creation call was still held.
       await player.setVolume(volume);
       if (!_current(generation)) return;
-      await player.setSource(UrlSource(station.streamUrl));
+      final client = _createMetadataClient();
+      final Uri resolved;
+      try {
+        resolved = await resolveRadioStream(
+          Uri.parse(station.streamUrl),
+          client: client,
+        );
+      } finally {
+        client.close();
+      }
+      if (!_current(generation)) return;
+      await player.setSource(UrlSource(resolved.toString()));
       if (!_current(generation)) return;
       await player.resume();
       if (!_current(generation)) return;
