@@ -31,6 +31,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -53,7 +54,7 @@ def verdict(status: int, body: bytes) -> tuple[int, dict]:
     key_shape = {"present": isinstance(key, str) and bool(key)}
     if key_shape["present"]:
         try:
-            raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
+            raw = base64.b64decode(key + "=" * (-len(key) % 4), altchars=b"-_", validate=True)
             key_shape["decoded_len"] = len(raw)
             key_shape["uncompressed_point"] = len(raw) == 65 and raw[0] == 4
         except Exception:
@@ -70,8 +71,12 @@ def verdict(status: int, body: bytes) -> tuple[int, dict]:
         }
     )
     ready = (
-        data.get("schema") == 1
+        type(data.get("schema")) is int
+        and data.get("schema") == 1
+        and type(data.get("registration_fence")) is int
         and data.get("registration_fence") == 1
+        and isinstance(modes, list)
+        and "authorized" in modes
         and data.get("enabled") is True
         and isinstance(transports, list)
         and "webpush" in transports
@@ -81,7 +86,17 @@ def verdict(status: int, body: bytes) -> tuple[int, dict]:
     return (0 if ready else 2), report
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    # Credentials must never follow a redirect to another origin.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def probe(base_url: str, profile: str | None, timeout: float) -> tuple[int, dict]:
+    parsed = urllib.parse.urlparse(base_url)
+    loopback = parsed.hostname in ("127.0.0.1", "localhost", "::1")
+    if parsed.scheme != "https" and not (parsed.scheme == "http" and loopback):
+        return 3, {"result": "insecure_base_url"}
     url = base_url.rstrip("/") + "/api/plugins/mobile-push/capabilities"
     if profile:
         from urllib.parse import quote
@@ -101,7 +116,8 @@ def probe(base_url: str, profile: str | None, timeout: float) -> tuple[int, dict
         headers["Authorization"] = "Basic " + basic
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        opener = urllib.request.build_opener(_NoRedirect)
+        with opener.open(request, timeout=timeout) as response:
             return verdict(response.status, response.read(65536))
     except urllib.error.HTTPError as error:
         return verdict(error.code, b"")
@@ -141,11 +157,22 @@ def self_test() -> int:
             "unavailable_or_relay_filtered",
         ),
         "/missing": (404, {"detail": "not found"}, 3, "http_error"),
+        "/bool-schema": (200, {"schema": True, "registration_fence": True, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": vapid}, 2, "unavailable_or_relay_filtered"),
+        "/junk-vapid": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": vapid + "!!$$"}, 2, "unavailable_or_relay_filtered"),
+        "/no-modes": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "vapid_public_key": vapid}, 2, "unavailable_or_relay_filtered"),
     }
     state = {"path": "/ready"}
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802 - stdlib name
+            if state["path"] == "/redirect":
+                state["leaked"] = bool(self.headers.get("Cookie") or self.headers.get("Authorization"))
+                self.send_response(302)
+                self.send_header("Location", "/ready")
+                self.end_headers()
+                return
+            if state.get("expect_no_creds") and (self.headers.get("Cookie") or self.headers.get("Authorization")):
+                state["leaked"] = True
             status, payload, _, _ = cases[state["path"]]
             body = json.dumps(payload).encode()
             self.send_response(status)
@@ -176,6 +203,21 @@ def self_test() -> int:
             )
             if not ok or leaked:
                 failures += 1
+        # Redirect must not be followed with credentials attached.
+        os.environ["HERMES_GATE_COOKIE"] = "session=selftest"
+        state["path"] = "/redirect"
+        state["leaked"] = False
+        code, report = probe(f"http://127.0.0.1:{server.server_port}", None, 5.0)
+        ok = code == 3 and report.get("result") == "http_error"
+        print(json.dumps({"case": "/redirect", "ok": ok, "report": report}))
+        if not ok:
+            failures += 1
+        os.environ.pop("HERMES_GATE_COOKIE", None)
+        code, report = probe("http://example.com", None, 5.0)
+        ok = code == 3 and report.get("result") == "insecure_base_url"
+        print(json.dumps({"case": "insecure-http", "ok": ok, "report": report}))
+        if not ok:
+            failures += 1
     finally:
         server.shutdown()
     print(json.dumps({"self_test": "pass" if failures == 0 else "fail"}))
