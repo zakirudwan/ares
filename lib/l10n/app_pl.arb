@@ -13733,6 +13733,8 @@
   "ng_discover_kind_connector": "Konektor",
   "ng_discover_source_label": "Źródło: {source}",
   "ng_discover_truncated": "Wyświetlana jest część katalogu.",
+  "ng_discover_dropped": "{count, plural, =1{Pominięto 1 nieprawidłowy wpis katalogu.} other{Pominięto {count} nieprawidłowych wpisów katalogu.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
   "appearance_embed_image_link": "Obraz z {host}. Stuknij, aby go otworzyć.",
   "@appearance_embed_image_link": {
     "placeholders": {

@@ -7875,5 +7875,7 @@
   "ng_discover_kind_plugin": "插件",
   "ng_discover_kind_connector": "连接器",
   "ng_discover_source_label": "来源：{source}",
-  "ng_discover_truncated": "正在显示目录的一部分。"
+  "ng_discover_truncated": "正在显示目录的一部分。",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

@@ -7875,5 +7875,7 @@
   "ng_discover_kind_plugin": "プラグイン",
   "ng_discover_kind_connector": "コネクタ",
   "ng_discover_source_label": "ソース: {source}",
-  "ng_discover_truncated": "カタログの一部を表示しています。"
+  "ng_discover_truncated": "カタログの一部を表示しています。",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

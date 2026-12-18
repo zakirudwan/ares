@@ -1,4 +1,5 @@
-// Dormant leaf ported verbatim from Ares v5.5.2; no caller yet — not wired
+// Dormant leaf from Ares v5.5.2, grammar aligned to agent_mentions.dart;
+// no caller yet — not wired
 // into markdown prose or chat. MIT, Sam Russell and contributors (see
 // upstream LICENSE).
 import 'package:flutter/material.dart';
@@ -7,8 +8,11 @@ import 'package:markdown/markdown.dart' as md;
 
 /// Highlights a roster `@handle` the way the composer does: accent ink,
 /// medium weight, no underline. Unknown tags and emails stay plain text.
+/// [isAgent] must be case-insensitive and alias-aware (default<->hermes),
+/// matching the composer resolver; display keeps the typed case.
 class AgentMentionSyntax extends md.InlineSyntax {
-  AgentMentionSyntax(this.isAgent) : super(r'@([A-Za-z0-9][A-Za-z0-9_.:-]*)');
+  AgentMentionSyntax(this.isAgent)
+    : super(r'@([A-Za-z0-9][A-Za-z0-9_-]{0,63})');
 
   final bool Function(String handle) isAgent;
 
@@ -21,17 +25,22 @@ class AgentMentionSyntax extends md.InlineSyntax {
       final prev = parser.source[match.start - 1];
       if (!RegExp(r'[\s(\[{]').hasMatch(prev)) return false;
     }
-    if (match.end < parser.source.length && parser.source[match.end] == '@') {
+    if (match.end < parser.source.length &&
+        RegExp(r'[@a-zA-Z0-9_-]').hasMatch(parser.source[match.end])) {
       return false;
     }
-    final handle = match[1]!;
+    var handle = match[1]!;
+    while (handle.length > 1 &&
+        (handle.endsWith('-') || handle.endsWith('_'))) {
+      handle = handle.substring(0, handle.length - 1);
+    }
     if (!isAgent(handle)) return false;
     parser.writeText();
     parser.addNode(
       md.Element.text('agentmention', '@$handle')
         ..attributes['handle'] = handle,
     );
-    parser.consume(match[0]!.length);
+    parser.consume(1 + handle.length);
     return true;
   }
 

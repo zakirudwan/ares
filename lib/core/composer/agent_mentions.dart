@@ -113,6 +113,10 @@ Iterable<AgentMentionToken> agentMentionTokens(String text) sync* {
     if (code.any((c) => start >= c.start && start < c.end)) continue;
     // Never treat a qualified/foreign identity or an email as a local tag.
     if (m.end < text.length && text[m.end] == '@') continue;
+    // Overlong handle: reject whole token, never truncate to a roster name.
+    if (m.end < text.length && RegExp(r'[a-zA-Z0-9_-]').hasMatch(text[m.end])) {
+      continue;
+    }
     // Sentence punctuation is not part of the handle: "halo @zaki."
     // mentions zaki. Trim trailing separators the greedy charset ate.
     var handle = m.group(2)!;

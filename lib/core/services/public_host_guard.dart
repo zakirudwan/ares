@@ -40,7 +40,8 @@ bool isPrivateAddress(InternetAddress address) {
         (bytes[0] == 169 && bytes[1] == 254) ||
         (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2) ||
         (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) ||
-        (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+        (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113) ||
+        (bytes[0] == 192 && bytes[1] == 88 && bytes[2] == 99);
   }
   if (bytes.length == 16) {
     bool embeddedPrivate(int offset) => isPrivateAddress(
@@ -65,6 +66,12 @@ bool isPrivateAddress(InternetAddress address) {
         bytes[3] == 0) {
       return true; // Teredo 2001::/32
     }
+    if (bytes[8] == 0 &&
+        bytes[9] == 0 &&
+        bytes[10] == 0x5e &&
+        bytes[11] == 0xfe) {
+      return true; // ISATAP IID embeds an IPv4 address
+    }
     if (bytes[0] == 0x01 && bytes.sublist(1, 8).every((byte) => byte == 0)) {
       return true; // discard-only 100::/64
     }
@@ -85,7 +92,7 @@ bool isPrivateAddress(InternetAddress address) {
           bytes[2] == 0x0d &&
           bytes[3] == 0xb8) ||
       (bytes[0] == 0x20 && bytes[1] == 0x02) ||
-      // Benchmarking 2001:2::/48, ORCHIDv2 2001:20::/28,
+      // Benchmarking 2001:2::/48, ORCHID 2001:10::/28 + ORCHIDv2 2001:20::/28,
       // documentation 3fff::/20, SRv6 SIDs 5f00::/16.
       (bytes[0] == 0x20 &&
           bytes[1] == 0x01 &&
@@ -94,7 +101,7 @@ bool isPrivateAddress(InternetAddress address) {
       (bytes[0] == 0x20 &&
           bytes[1] == 0x01 &&
           bytes[2] == 0x00 &&
-          (bytes[3] & 0xf0) == 0x20) ||
+          ((bytes[3] & 0xf0) == 0x20 || (bytes[3] & 0xf0) == 0x10)) ||
       (bytes[0] == 0x3f && (bytes[1] & 0xf0) == 0xf0) ||
       (bytes[0] == 0x5f && bytes[1] == 0x00);
 }

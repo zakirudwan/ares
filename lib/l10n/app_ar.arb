@@ -8821,5 +8821,7 @@
   "ng_discover_kind_plugin": "إضافة",
   "ng_discover_kind_connector": "موصل",
   "ng_discover_source_label": "المصدر: {source}",
-  "ng_discover_truncated": "يتم عرض جزء من الكتالوج."
+  "ng_discover_truncated": "يتم عرض جزء من الكتالوج.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

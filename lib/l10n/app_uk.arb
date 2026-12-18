@@ -7991,5 +7991,7 @@
   "ng_discover_kind_plugin": "Плагін",
   "ng_discover_kind_connector": "Конектор",
   "ng_discover_source_label": "Джерело: {source}",
-  "ng_discover_truncated": "Показано частину каталогу."
+  "ng_discover_truncated": "Показано частину каталогу.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

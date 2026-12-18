@@ -7875,5 +7875,7 @@
   "ng_discover_kind_plugin": "플러그인",
   "ng_discover_kind_connector": "커넥터",
   "ng_discover_source_label": "출처: {source}",
-  "ng_discover_truncated": "카탈로그의 일부를 표시 중입니다."
+  "ng_discover_truncated": "카탈로그의 일부를 표시 중입니다.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

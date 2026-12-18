@@ -27913,6 +27913,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing part of the catalog.'**
   String get ng_discover_truncated;
+
+  /// No description provided for @ng_discover_dropped.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}'**
+  String ng_discover_dropped(int count);
 }
 
 class _AppLocalizationsDelegate

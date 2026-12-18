@@ -33,6 +33,12 @@ void main() {
         '0177.0.0.1',
         '0x7f.0.0.1',
         '::ffff:0:7f00:1',
+        '2001:10::1',
+        '2001:1f::ffff',
+        '2606:4700::5efe:7f00:1',
+        '192.88.99.1',
+        '::ffff:192.88.99.1',
+        '64:ff9b::c058:6301',
       ]) {
         expect(isPrivateHost(host), isTrue, reason: host);
       }
@@ -88,6 +94,18 @@ void main() {
         'http://[::1]:8000/v1',
       ]) {
         expect(secureDirectVoiceBaseUrl(url), isTrue, reason: url);
+      }
+    });
+
+    test('loopback arbitrary port/path refused', () {
+      for (final url in [
+        'http://127.0.0.1:2375/v1',
+        'http://127.0.0.1:8651/',
+        'http://localhost:22/v1',
+        'http://127.0.0.1:8000/admin',
+        'http://127.0.0.1/v1',
+      ]) {
+        expect(secureDirectVoiceBaseUrl(url), isFalse, reason: url);
       }
     });
 

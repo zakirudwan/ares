@@ -75,8 +75,11 @@ class NgModelSettingsController extends ChangeNotifier {
     Duration catalogCoalesce = const Duration(milliseconds: 1500),
     // ignore: prefer_initializing_formals
   }) : _catalogCoalesce = catalogCoalesce {
-    _eventsSub = events?.listen(_onEvent);
-    _reconnectedSub = reconnected?.listen((_) => _scheduleCatalogReload());
+    _eventsSub = events?.listen(_onEvent, onError: (_) {});
+    _reconnectedSub = reconnected?.listen(
+      (_) => _scheduleCatalogReload(),
+      onError: (_) {},
+    );
   }
 
   final DashboardClient _client;
@@ -693,6 +696,13 @@ class NgModelSettingsController extends ChangeNotifier {
     });
   }
 
+  void _drainCatalogPending(int generation) {
+    if (_catalogReloadPending && !_disposed && generation == _generation) {
+      _catalogReloadPending = false;
+      _reloadCatalogChanged();
+    }
+  }
+
   Future<NgModelSave> _save(
     Future<NgModelSave> Function(int generation) run,
   ) async {
@@ -707,12 +717,14 @@ class NgModelSettingsController extends ChangeNotifier {
       if (!_disposed && generation == _generation) {
         saving = false;
         _notify();
+        _drainCatalogPending(generation);
       }
       rethrow;
     } on MainModelRoutePlanError {
       if (!_disposed && generation == _generation) {
         saving = false;
         _notify();
+        _drainCatalogPending(generation);
       }
       rethrow;
     } catch (_) {
@@ -722,10 +734,7 @@ class NgModelSettingsController extends ChangeNotifier {
       saving = false;
       _notify();
     }
-    if (_catalogReloadPending && !_disposed && generation == _generation) {
-      _catalogReloadPending = false;
-      _reloadCatalogChanged();
-    }
+    _drainCatalogPending(generation);
     return result;
   }
 }

@@ -349,7 +349,12 @@ bool secureDirectVoiceBaseUrl(String base) {
   const loopback = {'localhost', '127.0.0.1', '::1'};
   final host = uri.host.toLowerCase();
   if (loopback.contains(host)) {
-    return uri.scheme == 'https' || uri.scheme == 'http';
+    // Exact local-provider ports only: a server-reported base must not
+    // POST the key/audio to arbitrary local services (Docker, relay...).
+    return (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.hasPort &&
+        const {8000, 8080, 8880, 11434, 1234}.contains(uri.port) &&
+        (uri.path.isEmpty || uri.path == '/' || uri.path == '/v1');
   }
   // https to a private/LAN host still leaks the key to that host and
   // probes the phone's network; such providers must relay.

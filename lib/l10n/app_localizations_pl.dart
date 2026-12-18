@@ -17255,4 +17255,15 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => 'Wyświetlana jest część katalogu.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Pominięto $count nieprawidłowych wpisów katalogu.',
+      one: 'Pominięto 1 nieprawidłowy wpis katalogu.',
+    );
+    return '$_temp0';
+  }
 }

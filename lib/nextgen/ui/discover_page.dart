@@ -124,11 +124,19 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
-          if (catalog != null && catalog.truncated && visible.isNotEmpty)
+          if (catalog != null && catalog.truncated)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
                 ngL.ng_discover_truncated,
+                style: NgType.body.copyWith(color: c.text2),
+              ),
+            ),
+          if (catalog != null && catalog.dropped > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                ngL.ng_discover_dropped(catalog.dropped),
                 style: NgType.body.copyWith(color: c.text2),
               ),
             ),

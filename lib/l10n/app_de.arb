@@ -7875,5 +7875,7 @@
   "ng_discover_kind_plugin": "Plugin",
   "ng_discover_kind_connector": "Konnektor",
   "ng_discover_source_label": "Quelle: {source}",
-  "ng_discover_truncated": "Ein Teil des Katalogs wird gezeigt."
+  "ng_discover_truncated": "Ein Teil des Katalogs wird gezeigt.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

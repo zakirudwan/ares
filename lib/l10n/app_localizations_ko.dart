@@ -16571,4 +16571,15 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => '카탈로그의 일부를 표시 중입니다.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
+  }
 }

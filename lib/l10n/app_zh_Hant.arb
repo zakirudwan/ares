@@ -8833,5 +8833,7 @@
   "ng_discover_kind_plugin": "外掛程式",
   "ng_discover_kind_connector": "連接器",
   "ng_discover_source_label": "來源：{source}",
-  "ng_discover_truncated": "正在顯示目錄的一部分。"
+  "ng_discover_truncated": "正在顯示目錄的一部分。",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }
