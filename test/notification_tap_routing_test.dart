@@ -179,7 +179,7 @@ void main() {
             // that Ares never registers, and nothing is answered. The plugin
             // sends UNNotificationActionOptions bits (foreground == 1 << 2).
             expect(action['options'], [
-              1 << DarwinNotificationActionOption.foreground.index,
+              DarwinNotificationActionOption.foreground.value,
             ]);
           }
         },

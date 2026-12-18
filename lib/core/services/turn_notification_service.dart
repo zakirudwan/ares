@@ -346,7 +346,7 @@ abstract interface class TurnNotificationChannelCleaner {
   Future<void> deleteChannel(String id);
 }
 
-/// Windows uses a runner channel; FLN v18 still owns Android and Darwin.
+/// Windows uses a runner channel; FLN v22 still owns Android and Darwin.
 TurnNotificationSink defaultTurnNotificationSink({
   FlutterLocalNotificationsPlugin? plugin,
 }) => isWindowsPlatform
