@@ -541,4 +541,39 @@ void main() {
     expect(tester.takeException(), isNull);
     handle.dispose();
   });
+
+  testWidgets('single-activation: physical tap opens exactly once', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final opened = _launches();
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) => inlineImageEmbed(
+            context,
+            uri: 'https://images.example.org/single.png',
+            alt: 'single pixel',
+            blocked: const Text('blocked'),
+          ),
+        ),
+        width: 320,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('single pixel'), findsOneWidget);
+    final node = _node(tester, 'single pixel');
+    expect(node.flagsCollection.isLink, isTrue);
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    // Physical tap: exactly one launch, never doubled by Semantics.onTap.
+    await tester.tap(
+      find.byKey(
+        const ValueKey('embed-link-https://images.example.org/single.png'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, ['https://images.example.org/single.png']);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+  });
 }

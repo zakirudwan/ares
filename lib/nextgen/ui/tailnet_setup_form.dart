@@ -17,6 +17,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/l10n/l10n.dart';
+import '../../core/widgets/a11y_controls.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
 
@@ -99,12 +100,14 @@ class NgTailnetSetupForm extends StatelessWidget {
                       label: l.tailnet_hostname,
                       textInputAction: TextInputAction.done,
                     ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(l.tailnet_ephemeral),
-                      subtitle: Text(l.tailnet_ephemeral_hint),
-                      value: ephemeral,
-                      onChanged: busy ? null : onEphemeral,
+                    A11ySwitchTile(
+                      child: SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(l.tailnet_ephemeral),
+                        subtitle: Text(l.tailnet_ephemeral_hint),
+                        value: ephemeral,
+                        onChanged: busy ? null : onEphemeral,
+                      ),
                     ),
                   ],
                 ),

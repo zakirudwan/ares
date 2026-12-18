@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/settings/settings_browser.dart';
+import '../../core/widgets/a11y_controls.dart';
 import '../data/kanban_block_notice_setting.dart';
 import '../nextgen_l10n.dart';
 
@@ -18,12 +19,14 @@ SettingsItem ngKanbanBlockNoticeSettingsItem(SharedPreferences prefs) =>
       builder: (_) => ValueListenableBuilder<bool>(
         valueListenable: nextGenKanbanBlockNotice,
         builder: (context, enabled, _) => Card(
-          child: SwitchListTile(
-            key: const ValueKey('ng-kanban-block-notice-setting'),
-            title: Text(ngL.ng_cards_kanban_notice_setting_title),
-            subtitle: Text(ngL.ng_cards_kanban_notice_setting_subtitle),
-            value: enabled,
-            onChanged: (value) => ngSetKanbanBlockNotice(prefs, value),
+          A11ySwitchTile(
+            child: SwitchListTile(
+              key: const ValueKey('ng-kanban-block-notice-setting'),
+              title: Text(ngL.ng_cards_kanban_notice_setting_title),
+              subtitle: Text(ngL.ng_cards_kanban_notice_setting_subtitle),
+              value: enabled,
+              onChanged: (value) => ngSetKanbanBlockNotice(prefs, value),
+            ),
           ),
         ),
       ),
