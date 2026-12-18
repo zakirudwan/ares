@@ -2481,10 +2481,12 @@ class _NgChatViewState extends State<NgChatView>
           content: Text(result.message),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(context, false),
               child: Text(context.sharedL10n.cancel),
             ),
             FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(context, true),
               child: Text(context.sharedL10n.composer_failure_switch_model),
             ),
@@ -3472,26 +3474,43 @@ class _NgChatViewState extends State<NgChatView>
                         },
                       ),
                 titleSpacing: 0,
-                title: GestureDetector(
+                // Title + connection subtitle as one named node
+                // (WCAG 1.3.1/4.1.2): a button with a rename hint
+                // when rename is possible, a plain header for a
+                // new chat. The subtitle words carry the
+                // connection state, not its colour alone (1.4.1).
+                title: Semantics(
+                  container: true,
+                  header: true,
+                  button: !chat.isNew,
+                  label:
+                      '${chat.title.isEmpty ? ngL.ng_new_chat : chat.title}'
+                      ' · ${_subtitle(state)}',
+                  hint: chat.isNew ? null : ngL.ng_rename_chat,
                   onTap: chat.isNew ? null : _rename,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        chat.title.isEmpty ? ngL.ng_new_chat : chat.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NgType.heading.copyWith(color: c.text),
+                  child: ExcludeSemantics(
+                    child: GestureDetector(
+                      onTap: chat.isNew ? null : _rename,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            chat.title.isEmpty ? ngL.ng_new_chat : chat.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.heading.copyWith(color: c.text),
+                          ),
+                          Text(
+                            _subtitle(state),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.caption.copyWith(
+                              color: state.isConnected ? c.text3 : c.warning,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        _subtitle(state),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NgType.caption.copyWith(
-                          color: state.isConnected ? c.text3 : c.warning,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 actions: [
@@ -3930,15 +3949,22 @@ class _NgChatViewState extends State<NgChatView>
   void _showUsage() {
     final u = chat.usage!;
     final c = NgColors.of(context);
-    Widget row(String k, String v) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(k, style: NgType.label.copyWith(color: c.text2)),
+    // Label + value read as one node (WCAG 1.3.1).
+    Widget row(String k, String v) => Semantics(
+      container: true,
+      label: '$k · $v',
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(k, style: NgType.label.copyWith(color: c.text2)),
+              ),
+              Text(v, style: NgType.label.copyWith(color: c.text)),
+            ],
           ),
-          Text(v, style: NgType.label.copyWith(color: c.text)),
-        ],
+        ),
       ),
     );
     showNgSheet<void>(
@@ -3950,9 +3976,16 @@ class _NgChatViewState extends State<NgChatView>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                ngL.ng_this_chat,
-                style: NgType.title.copyWith(color: c.text),
+              Semantics(
+                container: true,
+                header: true,
+                label: ngL.ng_this_chat,
+                child: ExcludeSemantics(
+                  child: Text(
+                    ngL.ng_this_chat,
+                    style: NgType.title.copyWith(color: c.text),
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               row(ngL.ng_input_tokens, ngCompactNumber(u.input)),
@@ -3981,6 +4014,12 @@ class _NgChatViewState extends State<NgChatView>
                 LinearProgressIndicator(
                   value: (u.contextUsed! / u.contextMax!).clamp(0, 1),
                   borderRadius: BorderRadius.circular(4),
+                  // Bar length is not the only signal (WCAG 1.4.1).
+                  semanticsLabel: ngL.ng_context,
+                  semanticsValue: ngL.ng_rel_chat_context_ratio(
+                    ngCompactNumber(u.contextUsed!),
+                    ngCompactNumber(u.contextMax!),
+                  ),
                 ),
               ],
             ],
@@ -3994,6 +4033,11 @@ class _NgChatViewState extends State<NgChatView>
     final state = gateway.state;
     final expired = state.phase == NgConnectionPhase.sessionExpired;
     final failed = state.phase == NgConnectionPhase.failed;
+    final bannerText = expired
+        ? ngL.ng_your_sign_in_expired
+        : state.reason == null
+        ? state.label
+        : ngL.ng_rel_chat_connection_reason(state.label, state.reason!);
     return Container(
       width: double.infinity,
       color: (expired || failed ? c.dangerSoft : c.warningSoft),
@@ -4001,25 +4045,29 @@ class _NgChatViewState extends State<NgChatView>
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              expired
-                  ? ngL.ng_your_sign_in_expired
-                  : state.reason == null
-                  ? state.label
-                  : ngL.ng_rel_chat_connection_reason(
-                      state.label,
-                      state.reason!,
-                    ),
-              style: NgType.bodySmall.copyWith(color: c.text),
+            // Connection loss/expiry is a status message
+            // (WCAG 4.1.3); the action keeps its own node.
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              label: bannerText,
+              child: ExcludeSemantics(
+                child: Text(
+                  bannerText,
+                  style: NgType.bodySmall.copyWith(color: c.text),
+                ),
+              ),
             ),
           ),
           if (expired)
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: NgScope.of(context).signInAgain,
               child: Text(ngL.ng_sign_in_2),
             )
           else
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: gateway.requestRetry,
               child: Text(ngL.ng_retry),
             ),
@@ -4186,13 +4234,22 @@ class _NgChatViewState extends State<NgChatView>
             initialValue: draft,
             onChanged: (v) => draft = v,
             maxLines: 4,
+            // Named field (WCAG 3.3.2/4.1.2), same words as the
+            // dialog title.
+            decoration: InputDecoration(
+              labelText: context
+                  .sharedL10n
+                  .release_core_client_held_queue_bar_edit_unsent_prompt,
+            ),
           ),
           actions: [
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(context),
               child: Text(context.sharedL10n.cancel),
             ),
             FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => Navigator.pop(context, draft),
               child: Text(context.sharedL10n.save),
             ),
@@ -4242,7 +4299,9 @@ class _NgChatViewState extends State<NgChatView>
 
   Widget _transcript(NgColors c) {
     if (chat.loadingHistory && chat.items.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+      );
     }
     if (chat.items.isEmpty) {
       final brand = chat.isNew && chat.historyError == null;
@@ -4258,6 +4317,9 @@ class _NgChatViewState extends State<NgChatView>
             NgEmpty empty(String? body) => NgEmpty(
               header: header,
               icon: Icons.auto_awesome,
+              // A history failure is announced (WCAG 4.1.3); the
+              // ordinary empty greeting is not live.
+              liveRegion: chat.historyError != null,
               title: chat.historyError ?? ngL.ng_what_should_we_work_on,
               titleWidget: chat.canPickProject && chat.historyError == null
                   ? NgProjectGreeting(chat: chat)
@@ -4589,17 +4651,20 @@ class _NgChatViewState extends State<NgChatView>
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
+                                deleteButtonTooltipMessage:
+                                    '${ngL.ng_remove} · ${d.name}',
                                 onDeleted: () => _removeDraft(d),
                               ),
                             ),
                           if (_preparing)
-                            const Padding(
-                              padding: EdgeInsets.all(10),
+                            Padding(
+                              padding: const EdgeInsets.all(10),
                               child: SizedBox(
                                 width: 18,
                                 height: 18,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
+                                  semanticsLabel: ngL.loading,
                                 ),
                               ),
                             ),
@@ -4860,24 +4925,36 @@ class _NgChatViewState extends State<NgChatView>
                           !_listening &&
                           !_voiceComposer.starting &&
                           !_voiceComposer.releasing)
-                        GestureDetector(
+                        // Long-press sheet also as a semantics
+                        // long-press action on the button node
+                        // (WCAG 2.5.1/4.1.2), same handler.
+                        Semantics(
+                          hint: ngL.voice_engine_title,
                           onLongPress: () => unawaited(
                             showVoiceEngineSheet(
                               context,
                               controller: _voiceMode,
                             ),
                           ),
-                          child: IconButton(
-                            key: const ValueKey('voice-live-start'),
-                            tooltip: ngL.voice_live_start,
-                            icon: Icon(
-                              Icons.graphic_eq,
-                              color: _voiceMode.effectiveMode == 'gpt-live'
-                                  ? c.accent
-                                  : c.text2,
+                          child: GestureDetector(
+                            onLongPress: () => unawaited(
+                              showVoiceEngineSheet(
+                                context,
+                                controller: _voiceMode,
+                              ),
                             ),
-                            onPressed: () =>
-                                unawaited(_startVoiceConversation()),
+                            child: IconButton(
+                              key: const ValueKey('voice-live-start'),
+                              tooltip: ngL.voice_live_start,
+                              icon: Icon(
+                                Icons.graphic_eq,
+                                color: _voiceMode.effectiveMode == 'gpt-live'
+                                    ? c.accent
+                                    : c.text2,
+                              ),
+                              onPressed: () =>
+                                  unawaited(_startVoiceConversation()),
+                            ),
                           ),
                         ),
                       if (chat.running && !hasText)
@@ -4981,72 +5058,96 @@ class _SystemCardState extends State<_SystemCard> {
     final preview = item.preview;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Material(
-        color: c.surface2,
-        borderRadius: BorderRadius.circular(NgRadii.md),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => setState(() => item.expanded = !item.expanded),
-          onLongPress: () {
-            Clipboard.setData(ClipboardData(text: item.body));
-            ngToast(context, ngL.ng_copied);
-          },
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+      // One named button node: title, time, preview, expanded
+      // state, copy hint for the long-press (WCAG 1.3.1/4.1.2).
+      // The expanded body stays its own readable node.
+      child: Semantics(
+        button: true,
+        expanded: item.expanded,
+        label: [
+          title,
+          if (item.time != null) ngStamp(context, item.time!),
+          if (!item.expanded && preview.isNotEmpty) preview,
+        ].join(' · '),
+        hint: ngL.ng_copy,
+        child: Material(
+          color: c.surface2,
+          borderRadius: BorderRadius.circular(NgRadii.md),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => setState(() => item.expanded = !item.expanded),
+            onLongPress: () {
+              Clipboard.setData(ClipboardData(text: item.body));
+              ngToast(context, ngL.ng_copied);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(icon, size: 16, color: tint),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NgType.label.copyWith(color: c.text2),
+                    ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          Icon(icon, size: 16, color: tint),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NgType.label.copyWith(color: c.text2),
+                            ),
+                          ),
+                          if (item.time != null)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Text(
+                                ngStamp(context, item.time!),
+                                style: NgType.caption.copyWith(
+                                  color: c.textMuted,
+                                ),
+                              ),
+                            ),
+                          Icon(
+                            item.expanded
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 18,
+                            color: c.text3,
+                          ),
+                        ],
                       ),
                     ),
-                    if (item.time != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Text(
-                          ngStamp(context, item.time!),
-                          style: NgType.caption.copyWith(color: c.textMuted),
+                    if (!item.expanded && preview.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 24, right: 8),
+                          child: Text(
+                            preview,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.caption.copyWith(color: c.text3),
+                          ),
                         ),
                       ),
-                    Icon(
-                      item.expanded ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                      color: c.text3,
-                    ),
+                    ],
+                    if (item.expanded) ...[
+                      const SizedBox(height: 8),
+                      SelectableText(
+                        ngCapShown(item.body),
+                        style: NgType.caption.copyWith(
+                          color: c.text2,
+                          fontFamily: NgType.mono,
+                          height: 1.45,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
-                if (!item.expanded && preview.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Padding(
-                    padding: const EdgeInsets.only(left: 24, right: 8),
-                    child: Text(
-                      preview,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: NgType.caption.copyWith(color: c.text3),
-                    ),
-                  ),
-                ],
-                if (item.expanded) ...[
-                  const SizedBox(height: 8),
-                  SelectableText(
-                    ngCapShown(item.body),
-                    style: NgType.caption.copyWith(
-                      color: c.text2,
-                      fontFamily: NgType.mono,
-                      height: 1.45,
-                    ),
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
         ),
@@ -5081,9 +5182,19 @@ class _CommandCardState extends State<_CommandCard> {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
+      // Named button node: command, running/failed in words,
+      // expanded state, copy hint (WCAG 1.3.1/1.4.1/4.1.2).
+      // The expanded output stays its own readable node.
       child: Semantics(
-        container: true,
-        label: ngL.ng_slash_command_output,
+        button: hasOutput,
+        expanded: hasOutput ? item.expanded : null,
+        label: [
+          item.command,
+          if (item.running) ngL.ng_running,
+          if (item.failed) ngL.ng_subagent_failed,
+          ngL.ng_slash_command_output,
+        ].join(' · '),
+        hint: hasOutput ? ngL.ng_copy : null,
         child: Material(
           key: const ValueKey('ng-command-card'),
           color: c.surface2,
@@ -5099,75 +5210,88 @@ class _CommandCardState extends State<_CommandCard> {
                     ngToast(context, ngL.ng_copied);
                   }
                 : null,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        item.failed ? Icons.error_outline : Icons.terminal,
-                        size: 16,
-                        color: tint,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          item.command,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NgType.label.copyWith(
-                            color: c.text2,
-                            fontFamily: NgType.mono,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          Icon(
+                            item.failed ? Icons.error_outline : Icons.terminal,
+                            size: 16,
+                            color: tint,
                           ),
-                        ),
-                      ),
-                      if (item.running)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.8,
-                              color: c.accent,
-                              semanticsLabel: ngL.ng_slash_command_running,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              item.command,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NgType.label.copyWith(
+                                color: c.text2,
+                                fontFamily: NgType.mono,
+                              ),
                             ),
                           ),
-                        )
-                      else
-                        Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Text(
-                            ngStamp(context, item.time),
-                            style: NgType.caption.copyWith(color: c.textMuted),
-                          ),
-                        ),
-                      if (hasOutput)
-                        Icon(
-                          item.expanded ? Icons.expand_less : Icons.expand_more,
-                          size: 18,
-                          color: c.text3,
-                        ),
-                    ],
-                  ),
-                  if (hasOutput && item.expanded) ...[
-                    const SizedBox(height: 8),
-                    SelectableText(ngCapShown(output), style: bodyStyle),
-                  ] else if (hasOutput) ...[
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.only(left: 24, right: 8),
-                      child: Text(
-                        output,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: bodyStyle,
+                          if (item.running)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              child: SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: c.accent,
+                                  semanticsLabel: ngL.ng_slash_command_running,
+                                ),
+                              ),
+                            )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: Text(
+                                ngStamp(context, item.time),
+                                style: NgType.caption.copyWith(
+                                  color: c.textMuted,
+                                ),
+                              ),
+                            ),
+                          if (hasOutput)
+                            Icon(
+                              item.expanded
+                                  ? Icons.expand_less
+                                  : Icons.expand_more,
+                              size: 18,
+                              color: c.text3,
+                            ),
+                        ],
                       ),
                     ),
+                    if (hasOutput && item.expanded) ...[
+                      const SizedBox(height: 8),
+                      SelectableText(ngCapShown(output), style: bodyStyle),
+                    ] else if (hasOutput) ...[
+                      const SizedBox(height: 4),
+                      ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 24, right: 8),
+                          child: Text(
+                            output,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: bodyStyle,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -5359,12 +5483,18 @@ class _UserBubble extends StatelessWidget {
                     if (onEdit != null)
                       TextButton(
                         key: const Key('ng-user-edit'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
                         onPressed: onEdit,
                         child: Text(ngL.ng_edit_and_resend),
                       ),
                     if (onRestore != null)
                       TextButton(
                         key: const Key('ng-user-restore'),
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
                         onPressed: onRestore,
                         child: Text(ngL.ng_restore_turn_confirm),
                       ),
@@ -5385,13 +5515,28 @@ class _UserBubble extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
-                      child: Text(
-                        ngL.ng_not_sent(item.failure ?? ''),
-                        style: NgType.caption.copyWith(color: c.danger),
+                      // Send failure announced, not red text only
+                      // (WCAG 4.1.3/1.4.1); retry keeps its node.
+                      child: Semantics(
+                        container: true,
+                        liveRegion: true,
+                        label: ngL.ng_not_sent(item.failure ?? ''),
+                        child: ExcludeSemantics(
+                          child: Text(
+                            ngL.ng_not_sent(item.failure ?? ''),
+                            style: NgType.caption.copyWith(color: c.danger),
+                          ),
+                        ),
                       ),
                     ),
                     if (onRetry != null)
-                      TextButton(onPressed: onRetry, child: Text(ngL.ng_retry)),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: onRetry,
+                        child: Text(ngL.ng_retry),
+                      ),
                   ],
                 ),
               ),
@@ -5827,7 +5972,8 @@ class _ActionIcon extends StatelessWidget {
     final c = NgColors.of(context);
     return IconButton(
       tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
+      // >=48dp target (WCAG 2.5.5); the glyph stays compact.
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       iconSize: 17,
       color: c.text3,
       icon: Icon(icon),
@@ -5861,40 +6007,54 @@ class _Disclosure extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(NgRadii.sm),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (busy)
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.6,
-                        color: c.accent,
-                      ),
-                    )
-                  else
-                    Icon(icon, size: 16, color: c.text3),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NgType.label.copyWith(color: c.text3),
+          // Named button with expanded state (WCAG 4.1.2),
+          // >=48dp target (2.5.5); icon/chevron/spinner are
+          // decorative beside the label. The open body below
+          // stays its own readable node.
+          Semantics(
+            button: true,
+            expanded: open,
+            label: label,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(NgRadii.sm),
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (busy)
+                          SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.6,
+                              color: c.accent,
+                            ),
+                          )
+                        else
+                          Icon(icon, size: 16, color: c.text3),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.label.copyWith(color: c.text3),
+                          ),
+                        ),
+                        Icon(
+                          open ? Icons.expand_less : Icons.expand_more,
+                          size: 16,
+                          color: c.text3,
+                        ),
+                      ],
                     ),
                   ),
-                  Icon(
-                    open ? Icons.expand_less : Icons.expand_more,
-                    size: 16,
-                    color: c.text3,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -5934,81 +6094,96 @@ class _ToolRowState extends State<_ToolRow> {
     final detail = t.summary ?? t.detail;
     final hasBody =
         (t.input?.isNotEmpty ?? false) || (t.output?.isNotEmpty ?? false);
+    final duration = t.durationSeconds != null
+        ? ngL.ng_release_chat_tool_seconds(
+            t.durationSeconds!.toStringAsFixed(1),
+          )
+        : (t.startedAt != null &&
+              t.finishedAt != null &&
+              t.finishedAt!.isAfter(t.startedAt!))
+        ? ngL.ng_release_chat_tool_seconds(
+            (t.finishedAt!.difference(t.startedAt!).inMilliseconds / 1000)
+                .toStringAsFixed(1),
+          )
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: hasBody ? () => setState(() => _open = !_open) : null,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              children: [
-                Icon(
-                  t.running
-                      ? Icons.more_horiz
-                      : t.failed
-                      ? Icons.error_outline
-                      : Icons.check,
-                  size: 15,
-                  color: t.failed ? c.danger : c.text3,
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  flex: 2,
-                  child: Text(
-                    t.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: NgType.label.copyWith(color: c.text2),
-                  ),
-                ),
-                if (detail != null && detail.isNotEmpty) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 3,
-                    child: Text(
-                      detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: NgType.caption.copyWith(color: c.text3),
-                    ),
-                  ),
-                ] else
-                  const Spacer(),
-                if (t.startedAt != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      ngStamp(context, t.startedAt!, seconds: true),
-                      key: const ValueKey('ng-tool-time'),
-                      style: NgType.caption.copyWith(color: c.textMuted),
-                    ),
-                  ),
-                if (t.durationSeconds != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Text(
-                      ngL.ng_release_chat_tool_seconds(
-                        t.durationSeconds!.toStringAsFixed(1),
+        // One named node: tool, detail, running/failed in
+        // words, duration (WCAG 1.3.1/1.4.1/4.1.2); a button
+        // with expanded state only when there is a body.
+        Semantics(
+          button: hasBody,
+          expanded: hasBody ? _open : null,
+          label: [
+            t.name,
+            if (detail != null && detail.isNotEmpty) detail,
+            if (t.running) ngL.ng_running,
+            if (t.failed) ngL.ng_subagent_failed,
+            ?duration,
+          ].join(' · '),
+          child: InkWell(
+            onTap: hasBody ? () => setState(() => _open = !_open) : null,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Icon(
+                        t.running
+                            ? Icons.more_horiz
+                            : t.failed
+                            ? Icons.error_outline
+                            : Icons.check,
+                        size: 15,
+                        color: t.failed ? c.danger : c.text3,
                       ),
-                      style: NgType.caption.copyWith(color: c.textMuted),
-                    ),
-                  )
-                else if (t.startedAt != null &&
-                    t.finishedAt != null &&
-                    t.finishedAt!.isAfter(t.startedAt!))
-                  Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: Text(
-                      ngL.ng_release_chat_tool_seconds(
-                        (t.finishedAt!.difference(t.startedAt!).inMilliseconds /
-                                1000)
-                            .toStringAsFixed(1),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        flex: 2,
+                        child: Text(
+                          t.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: NgType.label.copyWith(color: c.text2),
+                        ),
                       ),
-                      style: NgType.caption.copyWith(color: c.textMuted),
-                    ),
+                      if (detail != null && detail.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            detail,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.caption.copyWith(color: c.text3),
+                          ),
+                        ),
+                      ] else
+                        const Spacer(),
+                      if (t.startedAt != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Text(
+                            ngStamp(context, t.startedAt!, seconds: true),
+                            key: const ValueKey('ng-tool-time'),
+                            style: NgType.caption.copyWith(color: c.textMuted),
+                          ),
+                        ),
+                      if (duration != null)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Text(
+                            duration,
+                            style: NgType.caption.copyWith(color: c.textMuted),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
+                ),
+              ),
             ),
           ),
         ),
@@ -6237,6 +6412,7 @@ class _InputPanelState extends State<_InputPanel> {
           children: [
             TextButton(
               key: const ValueKey('clarify-skip'),
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: () => _done(widget.chat.cancelClarify()),
               child: Text(ngL.ng_skip),
             ),
@@ -6247,6 +6423,7 @@ class _InputPanelState extends State<_InputPanel> {
                 backgroundColor: c.accent,
                 foregroundColor: c.onAccent,
                 shape: const StadiumBorder(),
+                minimumSize: const Size(0, 48),
               ),
               onPressed: () => _done(
                 widget.chat.answerClarify([
@@ -6281,6 +6458,7 @@ class _InputPanelState extends State<_InputPanel> {
                         style: OutlinedButton.styleFrom(
                           foregroundColor: c.danger,
                           shape: const StadiumBorder(),
+                          minimumSize: const Size(0, 48),
                         ),
                         onPressed: () =>
                             _done(widget.chat.answerApproval(choice)),
@@ -6295,6 +6473,7 @@ class _InputPanelState extends State<_InputPanel> {
                               ? c.onAccent
                               : c.text,
                           shape: const StadiumBorder(),
+                          minimumSize: const Size(0, 48),
                         ),
                         onPressed: () =>
                             _done(widget.chat.answerApproval(choice)),
@@ -6309,9 +6488,16 @@ class _InputPanelState extends State<_InputPanel> {
             if (r.questions.length > 1 || r.questions[i].question.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  r.questions[i].question,
-                  style: NgType.label.copyWith(color: c.text),
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  label: r.questions[i].question,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      r.questions[i].question,
+                      style: NgType.label.copyWith(color: c.text),
+                    ),
+                  ),
                 ),
               ),
             // One full-width row per option: long wording wraps onto as many
@@ -6343,11 +6529,19 @@ class _InputPanelState extends State<_InputPanel> {
         ];
       case NgRequestKind.secret:
         return [
-          NgField(controller: _text, obscure: r.masked, autofocus: true),
+          // Named field (WCAG 3.3.2/4.1.2): the request title
+          // is what the secret is for.
+          NgField(
+            controller: _text,
+            hint: r.title,
+            obscure: r.masked,
+            autofocus: true,
+          ),
           const SizedBox(height: 12),
           Row(
             children: [
               TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
                 onPressed: () => _done(widget.chat.answerValue('')),
                 child: Text(ngL.ng_cancel),
               ),
@@ -6357,6 +6551,7 @@ class _InputPanelState extends State<_InputPanel> {
                   backgroundColor: c.accent,
                   foregroundColor: c.onAccent,
                   shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 48),
                 ),
                 onPressed: () => _done(widget.chat.answerValue(_text.text)),
                 child: Text(ngL.ng_send),
@@ -6373,6 +6568,7 @@ class _InputPanelState extends State<_InputPanel> {
           Row(
             children: [
               TextButton(
+                style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
                 onPressed: () => _done(widget.chat.answerSaveLogin('', '')),
                 child: Text(ngL.ng_not_now),
               ),
@@ -6382,6 +6578,7 @@ class _InputPanelState extends State<_InputPanel> {
                   backgroundColor: c.accent,
                   foregroundColor: c.onAccent,
                   shape: const StadiumBorder(),
+                  minimumSize: const Size(0, 48),
                 ),
                 onPressed: () => _done(
                   widget.chat.answerSaveLogin(_user.text.trim(), _text.text),

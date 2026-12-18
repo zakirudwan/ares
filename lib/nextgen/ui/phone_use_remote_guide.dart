@@ -105,7 +105,15 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        title: Text(l.ng_phone_use_remote_guide_title),
+        // Header semantics for the page title (WCAG 1.3.1).
+        title: Semantics(
+          container: true,
+          header: true,
+          label: l.ng_phone_use_remote_guide_title,
+          child: ExcludeSemantics(
+            child: Text(l.ng_phone_use_remote_guide_title),
+          ),
+        ),
         actions: [
           IconButton(
             key: const ValueKey('phone-use-guide-github'),
@@ -131,14 +139,24 @@ class _PhoneUseRemoteGuidePageState extends State<PhoneUseRemoteGuidePage> {
           );
           if (bodyCode == 2) {
             return Center(
-              child: Text(
-                l.ng_phone_use_remote_guide_load_error,
-                style: NgType.body.copyWith(color: c.text2),
+              // Load failure is a status message (WCAG 4.1.3).
+              child: Semantics(
+                container: true,
+                liveRegion: true,
+                label: l.ng_phone_use_remote_guide_load_error,
+                child: ExcludeSemantics(
+                  child: Text(
+                    l.ng_phone_use_remote_guide_load_error,
+                    style: NgType.body.copyWith(color: c.text2),
+                  ),
+                ),
               ),
             );
           }
           if (bodyCode == 0) {
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+              child: CircularProgressIndicator(semanticsLabel: l.loading),
+            );
           }
           return MarkdownFilePreview(text: snap.data!);
         },

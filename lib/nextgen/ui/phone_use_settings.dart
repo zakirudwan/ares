@@ -316,11 +316,13 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
         actions: [
           TextButton(
             key: const ValueKey('phone-use-disclosure-decline'),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: Text(l.ng_phone_use_disclosure_not_now),
           ),
           FilledButton(
             key: const ValueKey('phone-use-disclosure-agree'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: Text(l.ng_phone_use_disclosure_agree),
           ),
@@ -515,12 +517,21 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
-        title: Text(l.ng_phone_use_title),
+        // Header semantics for the page title (WCAG 1.3.1).
+        title: Semantics(
+          container: true,
+          header: true,
+          label: l.ng_phone_use_title,
+          child: ExcludeSemantics(child: Text(l.ng_phone_use_title)),
+        ),
       ),
       body: SafeArea(
         top: false,
         child: status == null
-            ? const Center(child: CircularProgressIndicator())
+            ? Center(
+                // Busy with a name (WCAG 4.1.3).
+                child: CircularProgressIndicator(semanticsLabel: l.loading),
+              )
             : ListView(
                 key: const ValueKey('phone-use-settings-list'),
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
@@ -562,6 +573,9 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                                   key: const ValueKey(
                                     'phone-use-reset-disclosures',
                                   ),
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 48),
+                                  ),
                                   onPressed: _saving
                                       ? null
                                       : () => unawaited(
@@ -596,6 +610,9 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                           ? null
                           : TextButton(
                               key: const ValueKey('phone-use-clear-audit'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                              ),
                               onPressed: () async {
                                 await _platform.clearAudit();
                                 unawaited(_refresh());
@@ -616,9 +633,16 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              l.ng_phone_use_intro_heading,
-              style: NgType.heading.copyWith(color: c.text),
+            Semantics(
+              container: true,
+              header: true,
+              label: l.ng_phone_use_intro_heading,
+              child: ExcludeSemantics(
+                child: Text(
+                  l.ng_phone_use_intro_heading,
+                  style: NgType.heading.copyWith(color: c.text),
+                ),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -635,18 +659,46 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
             const SizedBox(height: 4),
             TextButton.icon(
               key: const ValueKey('phone-use-remote-guide-link'),
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              // >=48dp target (WCAG 2.5.5); flush left like before.
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 48),
+                alignment: Alignment.centerLeft,
+              ),
               onPressed: _openGuide,
-              icon: const Icon(Icons.menu_book_outlined, size: 18),
+              icon: const ExcludeSemantics(
+                child: Icon(Icons.menu_book_outlined, size: 18),
+              ),
               label: Text(l.ng_phone_use_remote_guide_link),
             ),
           ],
         ),
       );
 
-  Widget _master(NgColors c, AppLocalizations l, PhoneUseStatus status) =>
-      NgCard(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+  Widget _master(
+    NgColors c,
+    AppLocalizations l,
+    PhoneUseStatus status,
+  ) => NgCard(
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+    // Title/subtitle and the toggled state read as one
+    // named switch node (WCAG 4.1.2); the tile visual is
+    // excluded so its unnamed switch node does not split
+    // name from state. Same save handler.
+    child: Semantics(
+      container: true,
+      toggled: status.settings.masterEnabled,
+      label:
+          '${l.ng_phone_use_title} · '
+          '${status.settings.masterEnabled ? l.ng_phone_use_master_on : l.ng_phone_use_master_off}',
+      onTap: _saving
+          ? null
+          : () => _save(
+              status.settings.copyWith(
+                masterEnabled: !status.settings.masterEnabled,
+              ),
+            ),
+      child: ExcludeSemantics(
         child: SwitchListTile(
           key: const ValueKey('phone-use-master'),
           title: Text(l.ng_phone_use_title),
@@ -660,7 +712,9 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
               ? null
               : (v) => _save(status.settings.copyWith(masterEnabled: v)),
         ),
-      );
+      ),
+    ),
+  );
 
   Widget _access(
     NgColors c,
@@ -682,7 +736,21 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
       subtitle: ok ? okText : fixText,
       trailing: ok
           ? null
-          : TextButton(onPressed: fix, child: Text(l.ng_phone_use_access_open)),
+          // Named for the access it opens, not a bare "Open"
+          // (WCAG 4.1.2), >=48dp (2.5.5). Same handler as the row;
+          // the trailing button keeps its own node (never merged).
+          : Semantics(
+              button: true,
+              label: '${l.ng_phone_use_access_open} · $title',
+              onTap: fix,
+              child: ExcludeSemantics(
+                child: TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                  onPressed: fix,
+                  child: Text(l.ng_phone_use_access_open),
+                ),
+              ),
+            ),
       onTap: ok ? null : fix,
     );
     final perms = s.permissions;
@@ -800,15 +868,31 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
             Builder(
               builder: (_) {
                 final info = _categoryInfo(l, key, isIos: isIos);
-                return SwitchListTile(
-                  key: ValueKey('phone-use-cat-$key'),
-                  secondary: Icon(info.$3),
-                  title: Text(info.$1),
-                  subtitle: Text(info.$2),
-                  value: settings.enabled.contains(key),
-                  onChanged: _saving
+                return Semantics(
+                  container: true,
+                  toggled: settings.enabled.contains(key),
+                  label: '${info.$1} · ${info.$2}',
+                  onTap: _saving
                       ? null
-                      : (v) => unawaited(_toggleCategory(status, key, v)),
+                      : () => unawaited(
+                          _toggleCategory(
+                            status,
+                            key,
+                            !settings.enabled.contains(key),
+                          ),
+                        ),
+                  child: ExcludeSemantics(
+                    child: SwitchListTile(
+                      key: ValueKey('phone-use-cat-$key'),
+                      secondary: ExcludeSemantics(child: Icon(info.$3)),
+                      title: Text(info.$1),
+                      subtitle: Text(info.$2),
+                      value: settings.enabled.contains(key),
+                      onChanged: _saving
+                          ? null
+                          : (v) => unawaited(_toggleCategory(status, key, v)),
+                    ),
+                  ),
                 );
               },
             ),
@@ -820,20 +904,47 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
             ))
               Padding(
                 padding: const EdgeInsets.only(left: 56),
-                child: CheckboxListTile(
-                  key: ValueKey('phone-use-allow-$key'),
-                  dense: true,
-                  title: Text(l.ng_phone_use_allow_without_asking),
-                  value: settings.allowWithoutAsking.contains(key),
-                  onChanged: _saving
-                      ? null
-                      : (v) => _save(
-                          settings.copyWith(
-                            allowWithoutAsking: {...settings.allowWithoutAsking}
-                              ..removeWhere((e) => e == key)
-                              ..addAll(v == true ? {key} : const {}),
+                // Dense tile, but the touch target stays >=48dp
+                // (WCAG 2.5.5).
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Semantics(
+                    container: true,
+                    checked: settings.allowWithoutAsking.contains(key),
+                    label: l.ng_phone_use_allow_without_asking,
+                    onTap: _saving
+                        ? null
+                        : () => _save(
+                            settings.copyWith(
+                              allowWithoutAsking:
+                                  {...settings.allowWithoutAsking}
+                                    ..removeWhere((e) => e == key)
+                                    ..addAll(
+                                      settings.allowWithoutAsking.contains(key)
+                                          ? const {}
+                                          : {key},
+                                    ),
+                            ),
                           ),
-                        ),
+                    child: ExcludeSemantics(
+                      child: CheckboxListTile(
+                        key: ValueKey('phone-use-allow-$key'),
+                        dense: true,
+                        title: Text(l.ng_phone_use_allow_without_asking),
+                        value: settings.allowWithoutAsking.contains(key),
+                        onChanged: _saving
+                            ? null
+                            : (v) => _save(
+                                settings.copyWith(
+                                  allowWithoutAsking:
+                                      {...settings.allowWithoutAsking}
+                                        ..removeWhere((e) => e == key)
+                                        ..addAll(v == true ? {key} : const {}),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -868,6 +979,10 @@ class _PhoneUseSettingsPageState extends State<PhoneUseSettingsPage>
                 );
                 return NgRow(
                   icon: code & 1 != 0 ? Icons.check : Icons.block,
+                  // Blocked must not be icon/colour only (WCAG
+                  // 1.4.1); allowed rows already say their result
+                  // in the subtitle.
+                  semanticLabelSuffix: code & 1 != 0 ? null : l.ng_goal_blocked,
                   title: '${e['tool']}',
                   subtitle: [
                     if (code & 2 != 0) '${e['result']}',

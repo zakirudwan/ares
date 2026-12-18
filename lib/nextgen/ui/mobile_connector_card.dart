@@ -104,7 +104,8 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
   /// Link buttons start at the card's left edge like the rows above them.
   static final _flush = TextButton.styleFrom(
     padding: const EdgeInsets.only(right: 12),
-    minimumSize: const Size(0, 40),
+    // >=48dp touch target (WCAG 2.5.5).
+    minimumSize: const Size(0, 48),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   );
 
@@ -372,9 +373,16 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      ngL.ng_connector_title,
-                      style: NgType.heading.copyWith(color: c.text),
+                    Semantics(
+                      container: true,
+                      header: true,
+                      label: ngL.ng_connector_title,
+                      child: ExcludeSemantics(
+                        child: Text(
+                          ngL.ng_connector_title,
+                          style: NgType.heading.copyWith(color: c.text),
+                        ),
+                      ),
                     ),
                     Text(hint, style: NgType.caption.copyWith(color: c.text3)),
                   ],
@@ -384,10 +392,20 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
               // Flexible: at narrow widths with large text the status shares
               // the row with the title (and ellipsises) instead of overflowing.
               Flexible(
-                child: NgPill(
-                  status,
-                  key: const ValueKey('ng-mobile-connector-status'),
-                  tone: tone,
+                // Status changes are announced (WCAG 4.1.3) as
+                // status + hint in words; the pill tone is never
+                // the only signal (1.4.1).
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  label: '$status · $hint',
+                  child: ExcludeSemantics(
+                    child: NgPill(
+                      status,
+                      key: const ValueKey('ng-mobile-connector-status'),
+                      tone: tone,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -396,10 +414,17 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
             () => rust_mcc.mccActionErrorVisible(present: _actionError != null),
           )) ...[
             const SizedBox(height: 8),
-            Text(
-              _actionError!,
-              key: const ValueKey('ng-mobile-connector-error'),
-              style: NgType.caption.copyWith(color: c.danger),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              label: _actionError!,
+              child: ExcludeSemantics(
+                child: Text(
+                  _actionError!,
+                  key: const ValueKey('ng-mobile-connector-error'),
+                  style: NgType.caption.copyWith(color: c.danger),
+                ),
+              ),
             ),
           ],
           const SizedBox(height: 8),
@@ -413,6 +438,7 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
               ))
                 FilledButton.icon(
                   key: const ValueKey('ng-mobile-connector-pair'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                   onPressed:
                       _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy))
                       ? null
@@ -423,11 +449,16 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
                             1,
                           ) ==
                           0
-                      ? const SizedBox.square(
+                      ? SizedBox.square(
                           dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            semanticsLabel: ngL.loading,
+                          ),
                         )
-                      : const Icon(Icons.link_rounded, size: 18),
+                      : const ExcludeSemantics(
+                          child: Icon(Icons.link_rounded, size: 18),
+                        ),
                   label: Text(
                     _mccCode(() => rust_mcc.mccPairLabelCode(busy: _busy), 1) ==
                             0
@@ -440,25 +471,34 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
               ))
                 OutlinedButton.icon(
                   key: const ValueKey('ng-mobile-connector-unpair'),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
                   onPressed:
                       _mccBool(() => rust_mcc.mccButtonDisabled(busy: _busy))
                       ? null
                       : _unpair,
-                  icon: const Icon(Icons.link_off_rounded, size: 18),
+                  icon: const ExcludeSemantics(
+                    child: Icon(Icons.link_off_rounded, size: 18),
+                  ),
                   label: Text(ngL.ng_connector_unpair),
                 ),
               TextButton.icon(
                 key: const ValueKey('ng-mobile-connector-plugin-link'),
                 style: _flush,
                 onPressed: () => _open(NgMobileConnectorCard.pluginUrl),
-                icon: const Icon(Icons.open_in_new, size: 18),
+                icon: const ExcludeSemantics(
+                  child: Icon(Icons.open_in_new, size: 18),
+                ),
                 label: Text(ngL.ng_connector_plugin_page),
               ),
               TextButton.icon(
                 key: const ValueKey('ng-mobile-connector-announcement-link'),
                 style: _flush,
                 onPressed: () => _open(NgMobileConnectorCard.announcementUrl),
-                icon: const Icon(Icons.campaign_outlined, size: 18),
+                icon: const ExcludeSemantics(
+                  child: Icon(Icons.campaign_outlined, size: 18),
+                ),
                 label: Text(ngL.ng_connector_announcement),
               ),
               TextButton.icon(
@@ -473,7 +513,9 @@ class _NgMobileConnectorCardState extends State<NgMobileConnectorCard> {
                     )
                     ? null
                     : _refresh,
-                icon: const Icon(Icons.refresh, size: 18),
+                icon: const ExcludeSemantics(
+                  child: Icon(Icons.refresh, size: 18),
+                ),
                 label: Text(ngL.ng_connector_refresh),
               ),
             ],
