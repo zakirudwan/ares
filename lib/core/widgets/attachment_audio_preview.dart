@@ -334,7 +334,6 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     final session = _session = create?.call() ?? AttachmentAudioSession();
     final generation = _generation;
     final path = widget.localPath;
-    final loader = widget.loadBytes ?? () => session.fileStore.readLocal(path!);
     final extension = widget.extension;
     setState(() {
       _loading = true;
@@ -351,9 +350,16 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
       )) {
         return;
       }
-      final ready = await session
-          .open(loader, extension)
-          .timeout(const Duration(seconds: 20));
+      // Local drafts stream file -> staging disk; remote callers keep
+      // the bounded-bytes path. Neither materializes a second copy.
+      final ready =
+          await (path != null
+                  ? session.openStream(
+                      () => session.fileStore.openLocal(path),
+                      extension,
+                    )
+                  : session.open(widget.loadBytes!, extension))
+              .timeout(const Duration(seconds: 20));
       if (!_aapBool(
         () => rust_aap.aapOpenProceed(
           current: _current(session, generation),

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart' show MethodChannel;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/media_byte_lru.dart';
 import '../utils/media_tags.dart';
 import 'connection_manager.dart' show DownloadSizeLimitException;
 import 'remote_files_client.dart';
@@ -62,6 +63,37 @@ typedef AttachmentFileSaveHandler =
 /// A different source/ref gets a new controller; no pending action can borrow
 /// the replacement's filename, cached bytes or credentials.
 class AttachmentController extends ChangeNotifier {
+  /// Total retained preview bytes across all controllers. Individual
+  /// downloads are already capped at [maxAttachmentDownloadBytes]; this
+  /// bounds how many of them stay resident at once.
+  static const retainedBytesCapacity = 64 * 1024 * 1024;
+
+  /// Retention registry keyed by (authority, path): the files-client
+  /// factory identity is the authority scope, so the same path under a
+  /// different connection never shares or evicts another scope's bytes.
+  static final MediaByteLru<(Object, String), AttachmentController> _retention =
+      MediaByteLru(
+        capacityBytes: retainedBytesCapacity,
+        onEvict: (_, controller) => controller._evictRetainedBytes(),
+      );
+
+  (Object, String) get _retentionKey => (filesClient, ref.path);
+
+  /// Pin retained bytes while a dialog/save/share/staging action uses
+  /// them. Refcounted; may be taken before the download lands.
+  var _ownPins = 0;
+
+  void pinBytes() {
+    _ownPins++;
+    _retention.pin(_retentionKey);
+  }
+
+  void unpinBytes() {
+    if (_ownPins == 0) return;
+    _ownPins--;
+    _retention.unpin(_retentionKey);
+  }
+
   AttachmentController({
     required this.ref,
     required this.filesClient,
@@ -94,6 +126,20 @@ class AttachmentController extends ChangeNotifier {
   var _acting = false;
   AttachmentFeedback? _feedback;
   Object? lastError;
+  var _evictNotifyScheduled = false;
+
+  void _evictRetainedBytes() {
+    if (_bytes == null) return;
+    _bytes = null;
+    // Coalesce: one microtask notify per controller, never synchronous
+    // inside another controller's download completion.
+    if (_evictNotifyScheduled) return;
+    _evictNotifyScheduled = true;
+    scheduleMicrotask(() {
+      _evictNotifyScheduled = false;
+      if (_active) notifyListeners();
+    });
+  }
 
   Uint8List? get bytes => _bytes;
   bool get active => _active && (isOwnerCurrent?.call() ?? true);
@@ -137,7 +183,12 @@ class AttachmentController extends ChangeNotifier {
     );
     if (code == 0) return Future.value();
     if (code == 1) {
-      if (_bytes case final bytes?) return Future.value(bytes);
+      if (_bytes case final bytes?) {
+        if (identical(_retention.peek(_retentionKey), this)) {
+          _retention.get(_retentionKey);
+        }
+        return Future.value(bytes);
+      }
     }
     if (code == 2) {
       if (_download case final download?) return download.future;
@@ -172,6 +223,11 @@ class AttachmentController extends ChangeNotifier {
         _feedback = AttachmentFeedback.downloadedTooLarge;
       } else {
         bytes = _bytes = result.bytes;
+        final replaced = _retention.peek(_retentionKey);
+        if (replaced != null && !identical(replaced, this)) {
+          replaced._evictRetainedBytes();
+        }
+        _retention.put(_retentionKey, this, result.bytes.length);
       }
     } on _VaPlanError {
       rethrow;
@@ -311,6 +367,7 @@ class AttachmentController extends ChangeNotifier {
     _acting = true;
     _feedback = null;
     notifyListeners();
+    pinBytes();
     try {
       final bytes = await ensureBytes();
       if (!current()) return;
@@ -352,6 +409,7 @@ class AttachmentController extends ChangeNotifier {
       lastError = error;
       _feedback = AttachmentFeedback.saveFailed;
     } finally {
+      unpinBytes();
       if (_current(generation)) {
         _acting = false;
         notifyListeners();
@@ -372,6 +430,7 @@ class AttachmentController extends ChangeNotifier {
     _acting = true;
     _feedback = null;
     notifyListeners();
+    pinBytes();
     try {
       final bytes = await ensureBytes();
       if (!current()) return;
@@ -391,6 +450,7 @@ class AttachmentController extends ChangeNotifier {
       lastError = error;
       _feedback = AttachmentFeedback.shareFailed;
     } finally {
+      unpinBytes();
       if (_current(generation)) {
         _acting = false;
         notifyListeners();
@@ -414,6 +474,12 @@ class AttachmentController extends ChangeNotifier {
     _download = null;
     if (download != null && !download.isCompleted) download.complete(null);
     _bytes = null;
+    while (_ownPins > 0) {
+      unpinBytes();
+    }
+    if (identical(_retention.peek(_retentionKey), this)) {
+      _retention.remove(_retentionKey);
+    }
     _largeFile = null;
     _largeDownload = null;
     final directory = _largeDirectory;

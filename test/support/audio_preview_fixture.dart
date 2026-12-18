@@ -30,6 +30,28 @@ class AudioFixtureStore extends AttachmentAudioFileStore {
   }
 
   @override
+  Stream<List<int>> openLocal(String path) {
+    reads.add(path);
+    final gate = readGate;
+    if (gate != null) return Stream.fromFuture(gate.future);
+    return Stream.value(Uint8List.fromList([1, 2, 3]));
+  }
+
+  @override
+  Future<AttachmentVideoFile> stageStream(
+    Stream<List<int>> source,
+    String extension,
+  ) async {
+    if (error case final error?) throw error;
+    // Drain like the real store: a held local read holds staging.
+    await for (final _ in source) {}
+    if (stageGate case final gate?) return gate.future;
+    final file = AudioFixtureFile();
+    files.add(file);
+    return file;
+  }
+
+  @override
   Future<AttachmentVideoFile> stage(Uint8List bytes, String extension) async {
     if (error case final error?) throw error;
     if (stageGate case final gate?) return gate.future;

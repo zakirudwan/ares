@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -181,4 +182,38 @@ void main() {
       client.close();
     },
   );
+
+  test(
+    'download without explicit budget is capped at preview budget',
+    () async {
+      final dashboard = dashboardWith((request) async {
+        return http.Response.bytes(
+          Uint8List(maxAttachmentDownloadBytes + 1),
+          200,
+        );
+      });
+      final client = RemoteFilesClient(dashboard: dashboard);
+      await expectLater(
+        client.download('/srv/project/huge.bin'),
+        throwsA(isA<DownloadSizeLimitException>()),
+      );
+      client.close();
+    },
+  );
+
+  test('explicit larger budget opts in beyond the preview cap', () async {
+    final dashboard = dashboardWith((request) async {
+      return http.Response.bytes(
+        Uint8List(maxAttachmentDownloadBytes + 1),
+        200,
+      );
+    });
+    final client = RemoteFilesClient(
+      dashboard: dashboard,
+      maxDownloadBytes: maxAttachmentDownloadBytes + 10,
+    );
+    final download = await client.download('/srv/project/huge.bin');
+    expect(download.bytes.length, maxAttachmentDownloadBytes + 1);
+    client.close();
+  });
 }

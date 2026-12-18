@@ -202,9 +202,12 @@ class RemoteFilesClient
     return RemoteTextPreview.fromJson(data);
   }
 
+  /// Fail-closed: without an explicit [maxDownloadBytes] budget the
+  /// in-memory download is capped at the preview budget. Callers that
+  /// need more must opt in explicitly (or stream to disk, 1 GiB).
   @override
   Future<RemoteFileDownload> download(String path) =>
-      _download(path, maxDownloadBytes);
+      _download(path, maxDownloadBytes ?? maxAttachmentDownloadBytes);
 
   /// A browser owns this client; previewing must not close it or inherit an
   /// unbounded Save budget. Enforce the preview limit on the HTTP stream.

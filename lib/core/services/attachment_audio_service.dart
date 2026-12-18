@@ -41,7 +41,12 @@ class AttachmentAudioFileStore extends AttachmentVideoFileStore {
   bool acceptsExtension(String extension) => attachmentIsAudio(extension);
 
   /// Only composer-owned cache paths may call this boundary, never remote refs.
-  /// Read a bounded snapshot so deleting a draft cannot delete a native source.
+  /// Streams the draft cache file into staging (see [stageStream]) so the
+  /// whole file is never held in memory; deleting the draft afterwards
+  /// cannot delete the staged native source.
+  Stream<List<int>> openLocal(String path) => File(path).openRead();
+
+  /// Bounded in-memory snapshot for callers that truly need bytes.
   Future<Uint8List> readLocal(String path) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in File(path).openRead()) {
@@ -111,11 +116,33 @@ class AttachmentAudioSession {
   AudioPlayer? get player => _closed ? null : _player;
 
   Future<bool> open(Future<Uint8List?> Function() bytes, String extension) =>
-      _opening ??= _prepare(bytes, extension);
+      _opening ??= _prepare(extension, () async {
+        final data = await bytes();
+        _avCode(
+          () => rust_av.audioDataCode(closed: _closed, hasData: data != null),
+          _closed ? 0 : (data == null ? 1 : 2),
+          'audioDataCode',
+        );
+        if (_closed) return null;
+        if (data == null) {
+          throw const FormatException('Audio unavailable');
+        }
+        return fileStore.stage(data, extension);
+      });
+
+  /// Stream variant of [open] sharing the same preparation: staging
+  /// writes straight to disk under the preview cap.
+  Future<bool> openStream(
+    Stream<List<int>> Function() source,
+    String extension,
+  ) => _opening ??= _prepare(
+    extension,
+    () => fileStore.stageStream(source(), extension),
+  );
 
   Future<bool> _prepare(
-    Future<Uint8List?> Function() bytes,
     String extension,
+    Future<AttachmentVideoFile?> Function() stageIt,
   ) async {
     final isAudio = attachmentIsAudio(extension);
     _avCode(
@@ -127,18 +154,8 @@ class AttachmentAudioSession {
     if (!isAudio) {
       throw const FormatException('Unsupported audio container');
     }
-    final data = await bytes();
-    _avCode(
-      () => rust_av.audioDataCode(closed: _closed, hasData: data != null),
-      _closed ? 0 : (data == null ? 1 : 2),
-      'audioDataCode',
-    );
-    if (_closed) return false;
-    if (data == null) {
-      throw const FormatException('Audio unavailable');
-    }
-    _file = await fileStore.stage(data, extension);
-    if (_closed) return false;
+    _file = await stageIt();
+    if (_closed || _file == null) return false;
     final player = _player = createPlayer();
     await player.setReleaseMode(ReleaseMode.stop);
     if (_closed) return false;

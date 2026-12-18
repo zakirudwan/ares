@@ -78,6 +78,62 @@ class AttachmentVideoFileStore {
       rethrow;
     }
   }
+
+  /// Stream variant of [stage]: same owner directory, naming and
+  /// [maxAttachmentDownloadBytes] cap, but the bytes never sit in memory
+  /// whole. The extension is validated before the source is listened to.
+  /// Chunks are counted as they pass; exceeding the cap (or an empty
+  /// stream) aborts, deletes only this staging directory, and rethrows
+  /// the original error. The sink is flushed and closed before the file
+  /// is handed to a native player.
+  Future<AttachmentVideoFile> stageStream(
+    Stream<List<int>> source,
+    String extension,
+  ) async {
+    if (!acceptsExtension(extension)) {
+      throw const FormatException('Unsupported video container');
+    }
+    final root = await temporaryDirectoryProvider();
+    await AttachmentVideoDirectoryOwner.sweep(root);
+    final owner = await AttachmentVideoDirectoryOwner.create(root);
+    final owned = _OwnedAttachmentVideoFile(
+      owner,
+      File('${owner.directory.path}/attachment.${extension.toLowerCase()}'),
+    );
+    final sink = owned.file.openWrite();
+    var total = 0;
+    try {
+      // addStream applies sink backpressure to the source; the counting
+      // map aborts the subscription the moment the cap is exceeded.
+      await sink.addStream(
+        source.map((chunk) {
+          total += chunk.length;
+          if (total > maxAttachmentDownloadBytes) {
+            throw const FormatException('Video exceeds preview bounds');
+          }
+          return chunk;
+        }),
+      );
+      if (total == 0) {
+        throw const FormatException('Video exceeds preview bounds');
+      }
+      await sink.flush();
+      await sink.close();
+      return owned;
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {
+        // Preserve the staging error.
+      }
+      try {
+        await owned.close();
+      } catch (_) {
+        // Preserve the staging error; never widen cleanup to the cache root.
+      }
+      rethrow;
+    }
+  }
 }
 
 class _OwnedAttachmentVideoFile implements AttachmentVideoFile {
@@ -141,13 +197,34 @@ class AttachmentVideoSession {
     if (_closed) {
       return Future<bool>.error(StateError('Video preview is closed'));
     }
-    return _opening ??= _prepare(bytes, extension);
+    return _opening ??= _prepare(() => fileStore.stage(bytes, extension));
   }
 
-  Future<bool> _prepare(Uint8List bytes, String extension) async {
+  /// Stream variant of [open]: staging writes straight to disk under the
+  /// same cap, so a gateway/local source never materializes whole in
+  /// memory. [source] is only invoked once opening actually starts.
+  Future<bool> openStream(
+    Stream<List<int>> Function() source,
+    String extension,
+  ) {
+    if (isParkedAutomotive) {
+      return Future.error(UnsupportedError('Video playback disabled'));
+    }
+    if (!attachmentVideoPreviewSupported()) {
+      return Future<bool>.error(UnsupportedError('Video playback unsupported'));
+    }
+    if (_closed) {
+      return Future<bool>.error(StateError('Video preview is closed'));
+    }
+    return _opening ??= _prepare(
+      () => fileStore.stageStream(source(), extension),
+    );
+  }
+
+  Future<bool> _prepare(Future<AttachmentVideoFile> Function() stageIt) async {
     var failed = false;
     try {
-      _file = await fileStore.stage(bytes, extension);
+      _file = await stageIt();
       if (_closed) return false;
       final controller = _controller = VideoPlayerController.file(
         _file!.file,

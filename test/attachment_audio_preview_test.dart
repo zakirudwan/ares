@@ -237,7 +237,12 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(fixture.players, isEmpty);
+      // Stream staging owns a file even when the local read was held;
+      // close joins opening and deletes it in both branches.
       expect(file.closes, staging ? 1 : 0);
+      if (!staging) {
+        expect(fixture.store.files.single.closes, 1);
+      }
     }
   });
 

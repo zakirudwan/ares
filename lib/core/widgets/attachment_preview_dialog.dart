@@ -281,7 +281,10 @@ DialogRoute<void> attachmentPreviewRoute({
   ValueListenable<bool>? ownerValidity,
 }) {
   final chat = RenderScope.maybeOf(context)?.chatKey;
-  return DialogRoute<void>(
+  // The dialog (and any audio/video staging from its bytes) pins the
+  // retained bytes for exactly the route's lifetime.
+  controller.pinBytes();
+  final route = DialogRoute<void>(
     context: context,
     builder: (_) =>
         _apdCode(() => rust_apd.apdRouteCode(active: controller.active), 1) == 1
@@ -292,6 +295,8 @@ DialogRoute<void> attachmentPreviewRoute({
           )
         : const SizedBox.shrink(),
   );
+  unawaited(route.popped.then((_) => controller.unpinBytes()));
+  return route;
 }
 
 class AttachmentPreviewDialog extends StatelessWidget {
