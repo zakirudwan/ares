@@ -84,6 +84,8 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   msix: ^3.16.8
   flutter_lints: ^6.0.0
   video_player_platform_interface: ^6.6.0
