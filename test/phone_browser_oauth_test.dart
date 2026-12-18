@@ -770,4 +770,85 @@ void main() {
       expect(find.text('Signed out'), findsNothing);
     },
   );
+
+  testWidgets('resume after Connected never re-reads the catalog', (
+    tester,
+  ) async {
+    final client = pkceClient();
+    await startPkce(tester, client);
+    await tester.enterText(
+      find.byKey(const ValueKey('provider-oauth-code')),
+      'code-paste#fixture',
+    );
+    await tester.tap(find.text('Complete sign-in'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Connected. Model list refreshed.'), findsOneWidget);
+    final catalogs = client.catalogs;
+    final models = client.models;
+    client.catalogFailures = 99;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(client.catalogs, catalogs);
+    expect(client.models, models);
+    expect(find.text('Connected. Model list refreshed.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    client.close();
+  });
+
+  testWidgets('resume after approved-but-unconfirmed reads back again', (
+    tester,
+  ) async {
+    final client = pkceClient();
+    await startPkce(tester, client);
+    client.catalogFailures = 99;
+    await tester.enterText(
+      find.byKey(const ValueKey('provider-oauth-code')),
+      'code-paste#fixture',
+    );
+    await tester.tap(find.text('Complete sign-in'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump();
+    expect(
+      find.textContaining('account verification unavailable'),
+      findsOneWidget,
+    );
+    final catalogs = client.catalogs;
+    client.catalogFailures = 0;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump();
+    expect(client.catalogs, catalogs + 1);
+    expect(client.models, 1);
+    expect(find.text('Connected. Model list refreshed.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    client.close();
+  });
+
+  testWidgets('readback retry is exactly once when catalog keeps failing', (
+    tester,
+  ) async {
+    final client = pkceClient();
+    await startPkce(tester, client);
+    final catalogs = client.catalogs;
+    client.catalogFailures = 99;
+    await tester.enterText(
+      find.byKey(const ValueKey('provider-oauth-code')),
+      'code-paste#fixture',
+    );
+    await tester.tap(find.text('Complete sign-in'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 800));
+    await tester.pump(const Duration(seconds: 2));
+    // Exactly two attempts: first + one retry, never a third.
+    expect(client.catalogs, catalogs + 2);
+    expect(client.models, 0);
+    await tester.pumpWidget(const SizedBox());
+    client.close();
+  });
 }

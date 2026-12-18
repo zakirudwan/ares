@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
@@ -206,5 +207,239 @@ void main() {
       throwsStateError,
     );
     expect(requests, 0);
+  });
+
+  test('stream-to-disk follows pinned 3xx set and writes final body', () async {
+    for (final status in [301, 302, 303, 307, 308]) {
+      final requests = <Uri>[];
+      final files = _client(
+        _StreamClient((request) async {
+          requests.add(request.url);
+          expect(request.headers, isEmpty);
+          expect(request.followRedirects, isFalse);
+          if (requests.length == 1) {
+            return http.StreamedResponse(
+              const Stream.empty(),
+              status,
+              headers: {'location': '/final.bin'},
+            );
+          }
+          return http.StreamedResponse(Stream.value([9, 8, 7]), 200);
+        }),
+      );
+      final dir = await Directory.systemTemp.createTemp('seam3xx');
+      final target = File('${dir.path}/out.bin');
+      final name = await files.downloadToFile(
+        'https://cdn.example/start.bin',
+        target,
+      );
+      expect(name, 'start.bin', reason: 'status $status');
+      expect(await target.readAsBytes(), [9, 8, 7], reason: 'status $status');
+      expect(requests.length, 2, reason: 'status $status');
+      files.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('stream-to-disk never follows other 3xx or empty Location', () async {
+    for (final status in [300, 304, 305, 306]) {
+      var requests = 0;
+      final files = _client(
+        _StreamClient((_) async {
+          requests++;
+          return http.StreamedResponse(
+            const Stream.empty(),
+            status,
+            headers: {'location': 'https://cdn.example/final.bin'},
+          );
+        }),
+      );
+      final dir = await Directory.systemTemp.createTemp('seam3xx');
+      final target = File('${dir.path}/out.bin');
+      await expectLater(
+        files.downloadToFile('https://cdn.example/start.bin', target),
+        throwsA(isA<http.ClientException>()),
+      );
+      expect(requests, 1, reason: 'status $status');
+      expect(await target.exists(), isFalse, reason: 'status $status');
+      files.close();
+      await dir.delete(recursive: true);
+    }
+    var requests = 0;
+    final files = _client(
+      _StreamClient((_) async {
+        requests++;
+        return http.StreamedResponse(
+          const Stream.empty(),
+          302,
+          headers: {'location': '  '},
+        );
+      }),
+    );
+    addTearDown(files.close);
+    final dir = await Directory.systemTemp.createTemp('seam3xx');
+    addTearDown(() => dir.delete(recursive: true));
+    await expectLater(
+      files.downloadToFile(
+        'https://cdn.example/start.bin',
+        File('${dir.path}/out.bin'),
+      ),
+      throwsFormatException,
+    );
+    expect(requests, 1);
+  });
+
+  test('stream-to-disk refuses downgrade and private hosts unsent', () async {
+    for (final location in [
+      'http://cdn.example/final.bin',
+      'https://127.0.0.1/final.bin',
+      'https://192.168.1.9/final.bin',
+      'https://localhost/final.bin',
+      'https://user:pass@cdn.example/final.bin',
+    ]) {
+      final requests = <Uri>[];
+      final files = _client(
+        _StreamClient((request) async {
+          requests.add(request.url);
+          return http.StreamedResponse(
+            const Stream.empty(),
+            302,
+            headers: {'location': location},
+          );
+        }),
+      );
+      final dir = await Directory.systemTemp.createTemp('seam3xx');
+      final target = File('${dir.path}/out.bin');
+      await expectLater(
+        files.downloadToFile('https://cdn.example/start.bin', target),
+        throwsFormatException,
+      );
+      expect(requests.length, 1, reason: location);
+      expect(await target.exists(), isFalse, reason: location);
+      files.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('stream-to-disk redirect budget: 3 follows ok, 4th refused', () async {
+    var requests = 0;
+    final files = _client(
+      _StreamClient((_) async {
+        requests++;
+        if (requests <= 3) {
+          return http.StreamedResponse(
+            const Stream.empty(),
+            302,
+            headers: {'location': '/hop$requests.bin'},
+          );
+        }
+        return http.StreamedResponse(Stream.value([1]), 200);
+      }),
+    );
+    addTearDown(files.close);
+    final dir = await Directory.systemTemp.createTemp('seam3xx');
+    addTearDown(() => dir.delete(recursive: true));
+    final target = File('${dir.path}/out.bin');
+    await files.downloadToFile('https://cdn.example/start.bin', target);
+    expect(requests, 4);
+    expect(await target.readAsBytes(), [1]);
+
+    var loopRequests = 0;
+    final loopFiles = _client(
+      _StreamClient((_) async {
+        loopRequests++;
+        return http.StreamedResponse(
+          const Stream.empty(),
+          302,
+          headers: {'location': '/loop$loopRequests.bin'},
+        );
+      }),
+    );
+    addTearDown(loopFiles.close);
+    final loopTarget = File('${dir.path}/loop.bin');
+    await expectLater(
+      loopFiles.downloadToFile('https://cdn.example/start.bin', loopTarget),
+      throwsFormatException,
+    );
+    expect(loopRequests, 4);
+    expect(await loopTarget.exists(), isFalse);
+  });
+
+  test('private host literal forms refused as initial URL unsent', () async {
+    for (final url in [
+      'https://[::ffff:127.0.0.1]/final.bin',
+      'https://[::]/final.bin',
+      'https://localhost./final.bin',
+      'https://foo.localhost./final.bin',
+      'https://printer.local/final.bin',
+      'https://2130706433/final.bin',
+      'https://0x7f000001/final.bin',
+      'https://10.0.0.9/final.bin',
+      'https://172.16.0.9/final.bin',
+      'https://169.254.169.254/final.bin',
+      'https://[::1]/final.bin',
+      'https://[fe80::1]/final.bin',
+      'https://[fd00::1]/final.bin',
+    ]) {
+      var requests = 0;
+      final files = _client(
+        _StreamClient((_) async {
+          requests++;
+          return http.StreamedResponse(Stream.value([1]), 200);
+        }),
+      );
+      final dir = await Directory.systemTemp.createTemp('seam3xx');
+      final target = File('${dir.path}/out.bin');
+      await expectLater(
+        files.downloadToFile(url, target),
+        throwsFormatException,
+      );
+      expect(requests, 0, reason: url);
+      expect(await target.exists(), isFalse, reason: url);
+      files.close();
+      await dir.delete(recursive: true);
+    }
+  });
+
+  test('stream-to-disk partial file deleted on mid-stream error', () async {
+    final body = StreamController<List<int>>();
+    final files = _client(
+      _StreamClient(
+        (_) async => http.StreamedResponse(body.stream, 200, contentLength: 10),
+      ),
+    );
+    addTearDown(files.close);
+    final dir = await Directory.systemTemp.createTemp('seam3xx');
+    addTearDown(() => dir.delete(recursive: true));
+    final target = File('${dir.path}/out.bin');
+    final download = files.downloadToFile(
+      'https://cdn.example/start.bin',
+      target,
+    );
+    final assertion = expectLater(download, throwsA(anything));
+    body.add([1, 2, 3]);
+    await Future<void>.delayed(Duration.zero);
+    body.addError(StateError('fixture stream failure'));
+    await assertion;
+    expect(await target.exists(), isFalse);
+    await body.close();
+  });
+
+  test('stream-to-disk truncated body refused and partial deleted', () async {
+    final files = _client(
+      _StreamClient(
+        (_) async =>
+            http.StreamedResponse(Stream.value([1, 2]), 200, contentLength: 10),
+      ),
+    );
+    addTearDown(files.close);
+    final dir = await Directory.systemTemp.createTemp('seam3xx');
+    addTearDown(() => dir.delete(recursive: true));
+    final target = File('${dir.path}/out.bin');
+    await expectLater(
+      files.downloadToFile('https://cdn.example/start.bin', target),
+      throwsFormatException,
+    );
+    expect(await target.exists(), isFalse);
   });
 }

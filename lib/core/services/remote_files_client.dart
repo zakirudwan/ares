@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 
 import 'connection_manager.dart';
 import 'desktop_gateway_client.dart';
@@ -17,7 +18,8 @@ const maxLargeAttachmentBytes = 1024 * 1024 * 1024;
 /// A data source that can write a gateway file straight to disk.
 abstract class RemoteFileStreamingSource {
   /// Streams [path] into [target]; returns the server's filename, or null
-  /// when this source can't stream that path (e.g. an external URL).
+  /// when this source can't stream that path. Public https URLs stream
+  /// under the pinned redirect/private-host rules.
   Future<String?> downloadToFile(
     String path,
     File target, {
@@ -248,7 +250,12 @@ class RemoteFilesClient
   }) async {
     if (_closed) throw StateError('Remote files client is closed');
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(path)) {
-      return null;
+      return _downloadUrlToFile(
+        Uri.parse(path),
+        target,
+        onProgress: onProgress,
+        isCancelled: isCancelled,
+      );
     }
     final headers = await dashboard.apiDownloadToFile(
       'fs/download',
@@ -279,16 +286,26 @@ class RemoteFilesClient
   /// URL-only image-generation results are not filesystem paths. Fetch them
   /// only after an explicit tap, on a separate client with no dashboard auth,
   /// cookies or client certificate. Validate every redirect before sending it.
-  Future<RemoteFileDownload> _downloadUrl(Uri initial, {int? maxBytes}) async {
-    final limit = maxBytes ?? maxDownloadBytes ?? maxAttachmentDownloadBytes;
-    if (limit <= 0) throw ArgumentError.value(limit, 'maxDownloadBytes');
-    final client = _urlHttpClient ??= http.Client();
+  ///
+  /// Redirect pin (shared by in-memory and stream-to-disk): follow only
+  /// 301/302/303/307/308 with a non-empty Location, at most 3 follows
+  /// (4 requests), success only on 200. Every hop must stay https with a
+  /// non-empty host, no userinfo, and no literal private/loopback/
+  /// link-local host. Other 3xx (300/304/305/306) are never followed.
+  Future<http.StreamedResponse> _openPublicUrl(
+    Uri initial, {
+    bool Function()? isCancelled,
+  }) async {
+    final client = _urlHttpClient ??= _pinnedPublicClient();
     var uri = initial;
     for (var redirects = 0; redirects <= 3; redirects++) {
-      if (_closed) throw StateError('Remote files client is closed');
+      if (_closed || (isCancelled?.call() ?? false)) {
+        throw StateError('Remote files client is closed');
+      }
       if (uri.scheme != 'https' ||
           uri.host.isEmpty ||
-          uri.userInfo.isNotEmpty) {
+          uri.userInfo.isNotEmpty ||
+          _isPrivateHost(uri.host)) {
         throw const FormatException(
           'Attachment URLs must use HTTPS without credentials',
         );
@@ -297,14 +314,14 @@ class RemoteFilesClient
       final response = await client
           .send(request)
           .timeout(ApiClient.requestTimeout);
-      if (_closed) {
+      if (_closed || (isCancelled?.call() ?? false)) {
         await response.stream.listen((_) {}).cancel();
         throw StateError('Remote files client is closed');
       }
       if (const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
         await response.stream.listen((_) {}).cancel();
-        final location = response.headers['location'];
-        if (location == null || redirects == 3) {
+        final location = response.headers['location']?.trim();
+        if (location == null || location.isEmpty || redirects == 3) {
           throw const FormatException(
             'Attachment redirect limit exceeded or missing destination',
           );
@@ -318,30 +335,175 @@ class RemoteFilesClient
           'Attachment download failed: HTTP ${response.statusCode}',
         );
       }
-      if ((response.contentLength ?? 0) > limit) {
-        await response.stream.listen((_) {}).cancel();
+      return response;
+    }
+    throw const FormatException('Attachment redirect limit exceeded');
+  }
+
+  /// Public-URL client with DNS pinned to validated addresses: every
+  /// resolved address must be public, and the socket connects to a
+  /// validated address while TLS SNI/cert still use the original host.
+  /// Injected test clients bypass this (they never open sockets).
+  static http.Client _pinnedPublicClient() {
+    final inner = HttpClient()
+      ..connectionFactory = (uri, proxyHost, proxyPort) async {
+        if (proxyHost != null) {
+          throw const SocketException('public download refuses proxies');
+        }
+        final addresses = await InternetAddress.lookup(uri.host);
+        if (addresses.isEmpty ||
+            addresses.any((address) => _isPrivateAddress(address))) {
+          throw const SocketException('private address refused');
+        }
+        return Socket.startConnect(
+          addresses.first,
+          uri.hasPort ? uri.port : 443,
+        );
+      };
+    return IOClient(inner);
+  }
+
+  static bool _isPrivateAddress(InternetAddress address) {
+    if (address.isLoopback || address.isLinkLocal || address.isMulticast) {
+      return true;
+    }
+    var bytes = address.rawAddress;
+    // Unwrap IPv4-mapped ::ffff:a.b.c.d.
+    if (bytes.length == 16 &&
+        bytes.take(10).every((byte) => byte == 0) &&
+        bytes[10] == 0xff &&
+        bytes[11] == 0xff) {
+      bytes = bytes.sublist(12);
+    }
+    if (bytes.length == 4) {
+      return bytes[0] == 0 ||
+          bytes[0] == 10 ||
+          bytes[0] >= 240 ||
+          (bytes[0] == 127) ||
+          (bytes[0] == 172 && bytes[1] & 0xf0 == 16) ||
+          (bytes[0] == 192 && (bytes[1] == 168 || bytes[1] == 0)) ||
+          (bytes[0] == 100 && bytes[1] & 0xc0 == 64) ||
+          (bytes[0] == 198 && bytes[1] & 0xfe == 18) ||
+          (bytes[0] == 169 && bytes[1] == 254) ||
+          (bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 2) ||
+          (bytes[0] == 198 && bytes[1] == 51 && bytes[2] == 100) ||
+          (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113);
+    }
+    return bytes.every((byte) => byte == 0) ||
+        (bytes[0] & 0xfe) == 0xfc ||
+        (bytes[0] == 0xfe && bytes[1] & 0xc0 == 0xc0) ||
+        (bytes[0] == 0x20 &&
+            bytes[1] == 0x01 &&
+            bytes[2] == 0x0d &&
+            bytes[3] == 0xb8) ||
+        (bytes[0] == 0x20 && bytes[1] == 0x02);
+  }
+
+  static bool _isPrivateHost(String host) {
+    var lower = host.toLowerCase();
+    if (lower.endsWith('.')) lower = lower.substring(0, lower.length - 1);
+    if (lower == 'localhost' ||
+        lower.endsWith('.localhost') ||
+        lower.endsWith('.local') ||
+        lower.endsWith('.internal')) {
+      return true;
+    }
+    // Numeric-only host forms (2130706433, 0x7f000001, 127.1) resolve
+    // platform-dependently; refuse them outright.
+    if (RegExp(r'^[0-9.]+$').hasMatch(lower) ||
+        RegExp(r'^0x[0-9a-f]+$').hasMatch(lower)) {
+      final parsed = InternetAddress.tryParse(lower);
+      return parsed == null || _isPrivateAddress(parsed);
+    }
+    final address = InternetAddress.tryParse(host);
+    if (address == null) return false; // DNS name: pinned at connect time.
+    return _isPrivateAddress(address);
+  }
+
+  static String _urlFilename(Uri initial) =>
+      initial.pathSegments.where((segment) => segment.isNotEmpty).lastOrNull ??
+      'attachment';
+
+  Future<RemoteFileDownload> _downloadUrl(Uri initial, {int? maxBytes}) async {
+    final limit = maxBytes ?? maxDownloadBytes ?? maxAttachmentDownloadBytes;
+    if (limit <= 0) throw ArgumentError.value(limit, 'maxDownloadBytes');
+    final response = await _openPublicUrl(initial);
+    if ((response.contentLength ?? 0) > limit) {
+      await response.stream.listen((_) {}).cancel();
+      throw const DownloadSizeLimitException();
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream.timeout(
+      ApiClient.requestTimeout,
+    )) {
+      if (_closed) throw StateError('Remote files client is closed');
+      if (bytes.length + chunk.length > limit) {
         throw const DownloadSizeLimitException();
       }
-      final bytes = BytesBuilder(copy: false);
+      bytes.add(chunk);
+    }
+    return RemoteFileDownload(
+      filename: _urlFilename(initial),
+      bytes: bytes.takeBytes(),
+    );
+  }
+
+  /// Public URL streamed straight to disk under the same 1 GiB budget as
+  /// gateway files. The sink opens only after the final 200 and its
+  /// advertised length pass; partial files are deleted on any failure.
+  Future<String> _downloadUrlToFile(
+    Uri initial,
+    File target, {
+    void Function(int received, int? total)? onProgress,
+    bool Function()? isCancelled,
+  }) async {
+    final response = await _openPublicUrl(initial, isCancelled: isCancelled);
+    final total = response.contentLength;
+    if ((total ?? 0) > maxLargeAttachmentBytes) {
+      await response.stream.listen((_) {}).cancel();
+      throw const DownloadSizeLimitException();
+    }
+    final sink = target.openWrite();
+    var received = 0;
+    var sinceFlush = 0;
+    var complete = false;
+    try {
       await for (final chunk in response.stream.timeout(
         ApiClient.requestTimeout,
       )) {
-        if (_closed) throw StateError('Remote files client is closed');
-        if (bytes.length + chunk.length > limit) {
+        if (_closed || (isCancelled?.call() ?? false)) {
+          throw StateError('Download cancelled');
+        }
+        received += chunk.length;
+        sinceFlush += chunk.length;
+        if (received > maxLargeAttachmentBytes) {
           throw const DownloadSizeLimitException();
         }
-        bytes.add(chunk);
+        sink.add(chunk);
+        if (sinceFlush >= 8 * 1024 * 1024) {
+          await sink.flush();
+          sinceFlush = 0;
+        }
+        onProgress?.call(received, total);
       }
-      return RemoteFileDownload(
-        filename:
-            initial.pathSegments
-                .where((segment) => segment.isNotEmpty)
-                .lastOrNull ??
-            'attachment',
-        bytes: bytes.takeBytes(),
-      );
+      if (total != null && received != total) {
+        throw const FormatException('Attachment download truncated');
+      }
+      await sink.flush();
+      complete = true;
+    } finally {
+      try {
+        await sink.close();
+      } catch (_) {
+        complete = false;
+      }
+      if (!complete) {
+        try {
+          if (await target.exists()) await target.delete();
+        } catch (_) {}
+      }
     }
-    throw const FormatException('Attachment redirect limit exceeded');
+    return _urlFilename(initial);
   }
 
   void close() {

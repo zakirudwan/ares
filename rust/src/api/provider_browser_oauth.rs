@@ -103,10 +103,11 @@ pub fn pob_readback_entry(current: bool, reading_back: bool) -> bool {
 pub fn pob_readback_retry(attempt: i64, confirmed: bool) -> bool {
     !confirmed && attempt == 0
 }
-/// On resume, an approved-but-unconfirmed sign-in reads back again.
+/// On resume, an approved-but-unconfirmed sign-in reads back again;
+/// once connected, resume never re-reads.
 #[flutter_rust_bridge::frb(sync)]
-pub fn pob_resume_readback(approved: bool, reading_back: bool) -> bool {
-    approved && !reading_back
+pub fn pob_resume_readback(approved: bool, reading_back: bool, connected: bool) -> bool {
+    approved && !reading_back && !connected
 }
 /// Browser launch mode code: 0 external system browser (desktop runners
 /// have no in-app browser view), 1 in-app Custom Tab (mobile return stays
@@ -147,9 +148,16 @@ mod tests {
         assert!(pob_readback_retry(0, false));
         assert!(!pob_readback_retry(0, true));
         assert!(!pob_readback_retry(1, false));
-        assert!(pob_resume_readback(true, false));
-        assert!(!pob_resume_readback(true, true));
-        assert!(!pob_resume_readback(false, false));
+        assert!(pob_resume_readback(true, false, false));
+        assert!(!pob_resume_readback(true, false, true));
+        assert!(!pob_resume_readback(true, true, false));
+        assert!(!pob_resume_readback(true, true, true));
+        assert!(!pob_resume_readback(false, false, false));
+        assert!(!pob_resume_readback(false, false, true));
+        assert!(!pob_resume_readback(false, true, false));
+        assert!(!pob_resume_readback(false, true, true));
+        assert!(!pob_retry_visible(true));
+        assert!(pob_retry_visible(false));
         assert_eq!(pob_launch_mode_code(true), 0);
         assert_eq!(pob_launch_mode_code(false), 1);
     }

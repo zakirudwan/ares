@@ -134097,12 +134097,14 @@ fn wire__crate__api__provider_browser_oauth__pob_resume_readback_impl(
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
             let api_approved = <bool>::sse_decode(&mut deserializer);
             let api_reading_back = <bool>::sse_decode(&mut deserializer);
+            let api_connected = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok =
                     Ok::<_, ()>(crate::api::provider_browser_oauth::pob_resume_readback(
                         api_approved,
                         api_reading_back,
+                        api_connected,
                     ))?;
                 std::result::Result::Ok(output_ok)
             })())

@@ -210,12 +210,17 @@ bool pobReadbackRetry({
   confirmed: confirmed,
 );
 
-/// On resume, an approved-but-unconfirmed sign-in reads back again.
-bool pobResumeReadback({required bool approved, required bool readingBack}) =>
-    RustLib.instance.api.crateApiProviderBrowserOauthPobResumeReadback(
-      approved: approved,
-      readingBack: readingBack,
-    );
+/// On resume, an approved-but-unconfirmed sign-in reads back again;
+/// once connected, resume never re-reads.
+bool pobResumeReadback({
+  required bool approved,
+  required bool readingBack,
+  required bool connected,
+}) => RustLib.instance.api.crateApiProviderBrowserOauthPobResumeReadback(
+  approved: approved,
+  readingBack: readingBack,
+  connected: connected,
+);
 
 /// Browser launch mode code: 0 external system browser (desktop runners
 /// have no in-app browser view), 1 in-app Custom Tab (mobile return stays

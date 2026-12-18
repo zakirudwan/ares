@@ -24,8 +24,6 @@
 // and JSON import over the existing [DashboardClient].
 import 'dart:async';
 
-import '../../core/widgets/a11y_controls.dart';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

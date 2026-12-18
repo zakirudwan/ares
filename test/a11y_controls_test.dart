@@ -153,4 +153,79 @@ void main() {
     expect(disabledTaps, 0);
     handle.dispose();
   });
+
+  testWidgets('switch tile: exactly one onChanged per activation channel', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final calls = <bool>[];
+    var value = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => A11ySwitchTile(
+              child: SwitchListTile(
+                key: const Key('count-sw'),
+                title: const Text('Counted'),
+                value: value,
+                onChanged: (v) => setState(() {
+                  value = v;
+                  calls.add(v);
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Physical tap on tile body: exactly one call.
+    await tester.tap(find.byKey(const Key('count-sw')));
+    await tester.pump();
+    expect(calls, [true]);
+    // Physical tap on the Switch thumb: exactly one more.
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    expect(calls, [true, false]);
+    // Semantics tap: exactly one more, no synthesized physical tap.
+    final node = tester.getSemantics(find.bySemanticsLabel('Counted'));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(calls, [true, false, true]);
+    handle.dispose();
+  });
+
+  testWidgets('disabled switch: zero calls from either channel', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: A11ySwitchTile(
+            child: SwitchListTile(
+              key: const Key('locked-sw'),
+              title: const Text('Locked counted'),
+              value: true,
+              enabled: false,
+              onChanged: (_) => calls++,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('locked-sw')));
+    await tester.pump();
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    final node = tester.getSemantics(find.bySemanticsLabel('Locked counted'));
+    expect(node.flagsCollection.isEnabled.name, 'isFalse');
+    expect(node.flagsCollection.isToggled.name, 'isTrue');
+    expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(calls, 0);
+    handle.dispose();
+  });
 }

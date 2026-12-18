@@ -24,6 +24,8 @@ final class _PobPlanError extends StateError {
 bool _pobBool(bool Function() call) {
   try {
     return call();
+  } on DesktopOsPlanError {
+    rethrow;
   } catch (e) {
     throw _PobPlanError('provider_browser_oauth plan failed: $e');
   }
@@ -34,6 +36,8 @@ int _pobCode(int Function() call, int max) {
   final int v;
   try {
     v = call();
+  } on DesktopOsPlanError {
+    rethrow;
   } catch (e) {
     throw _PobPlanError('provider_browser_oauth plan failed: $e');
   }
@@ -451,7 +455,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     _readingBack = true;
     try {
       var confirmed = false;
-      for (var attempt = 0; !confirmed; attempt++) {
+      // Belt: Rust gate decides retry; Dart cap stops a Rust regression
+      // from looping forever.
+      for (var attempt = 0; attempt < 2 && !confirmed; attempt++) {
         if (attempt != 0) {
           // Returning from a Custom Tab can race the local runtime's resume.
           // Retry the durable account read once before showing an error.
@@ -507,11 +513,17 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
     } finally {
-      if (_pobBool(
-        () =>
-            rust_pob.pobClearFlag(generation: generation, current: _generation),
-      )) {
-        _readingBack = false;
+      var clear = false;
+      try {
+        clear = _pobBool(
+          () => rust_pob.pobClearFlag(
+            generation: generation,
+            current: _generation,
+          ),
+        );
+      } finally {
+        // Even if the gate throws, never leave this generation's flag stuck.
+        if (clear || generation == _generation) _readingBack = false;
       }
     }
   }
@@ -659,6 +671,8 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       if (!opened) throw StateError('Browser unavailable');
     } on _PobPlanError {
       rethrow;
+    } on DesktopOsPlanError {
+      rethrow;
     } catch (_) {
       if (mounted && identical(_session, session)) {
         setState(() => _message = _BrowserNotice.browserFailed);
@@ -720,13 +734,13 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     final generation = _generation;
     // Once connected, resume must not re-read (no sequential loop, and a
     // transient catalog failure must not overwrite the Connected notice).
-    if (!_connected &&
-        _pobBool(
-          () => rust_pob.pobResumeReadback(
-            approved: _approved,
-            readingBack: _readingBack,
-          ),
-        )) {
+    if (_pobBool(
+      () => rust_pob.pobResumeReadback(
+        approved: _approved,
+        readingBack: _readingBack,
+        connected: _connected,
+      ),
+    )) {
       // A readback that raced the browser return must recover on resume too.
       unawaited(_readback(generation));
       return;

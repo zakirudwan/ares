@@ -19813,6 +19813,7 @@ abstract class RustLibApi extends BaseApi {
   bool crateApiProviderBrowserOauthPobResumeReadback({
     required bool approved,
     required bool readingBack,
+    required bool connected,
   });
 
   bool crateApiProviderBrowserOauthPobResumeRotate({
@@ -165335,6 +165336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   bool crateApiProviderBrowserOauthPobResumeReadback({
     required bool approved,
     required bool readingBack,
+    required bool connected,
   }) {
     return handler.executeSync(
       SyncTask(
@@ -165342,6 +165344,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_bool(approved, serializer);
           sse_encode_bool(readingBack, serializer);
+          sse_encode_bool(connected, serializer);
           return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -165353,7 +165356,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: null,
         ),
         constMeta: kCrateApiProviderBrowserOauthPobResumeReadbackConstMeta,
-        argValues: [approved, readingBack],
+        argValues: [approved, readingBack, connected],
         apiImpl: this,
       ),
     );
@@ -165362,7 +165365,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiProviderBrowserOauthPobResumeReadbackConstMeta =>
       const TaskConstMeta(
         debugName: "pob_resume_readback",
-        argNames: ["approved", "readingBack"],
+        argNames: ["approved", "readingBack", "connected"],
       );
 
   @override

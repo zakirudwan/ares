@@ -31,12 +31,13 @@ class A11ySwitchTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = _tileLabel(child.title, child.subtitle, semanticSubtitle);
     final onChanged = child.onChanged;
+    final enabled = onChanged != null && (child.enabled ?? true);
     return Semantics(
       container: true,
-      enabled: onChanged != null,
+      enabled: enabled,
       toggled: child.value,
       label: label.isEmpty ? null : label,
-      onTap: onChanged == null ? null : () => onChanged(!child.value),
+      onTap: enabled ? () => onChanged(!child.value) : null,
       child: ExcludeSemantics(child: child),
     );
   }

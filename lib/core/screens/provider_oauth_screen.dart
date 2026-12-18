@@ -86,6 +86,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   Timer? _expiryTimer;
   int _generation = 0;
   int _catalogLoad = 0;
+  int _busyOwner = 0;
   bool _loading = true;
   bool _busy = false;
   bool _foreground = true;
@@ -467,6 +468,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   Future<void> _loadCatalog() async {
     final generation = _generation;
     final load = ++_catalogLoad;
+    if (_busy) _busyOwner = load;
     try {
       final data = await _client!.getProviderOAuthCatalog();
       final rows = data['providers'];
@@ -482,6 +484,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _providers = providers;
         _loading = false;
         _unavailable = null;
+        if (_busyOwner == load) _busy = false;
       });
       _restorePendingFlow(generation);
     } on _PosPlanError {
@@ -503,6 +506,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       setState(() {
         _loading = false;
         _unavailable = _OAuthNotice.catalogFailed;
+        if (_busyOwner == load) _busy = false;
       });
     }
   }
@@ -901,6 +905,9 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   }
 
   Future<void> _refreshAfterApproval(int generation) async {
+    // Latest-wins: approval refresh owns the catalog; invalidate any
+    // in-flight _loadCatalog so its stale snapshot cannot overwrite us.
+    final load = ++_catalogLoad;
     final client = _client!;
     final providerId = _provider!.id;
     await _finish(
@@ -908,6 +915,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       keepBusy: true,
       preservePending: true,
     );
+    _busyOwner = load;
     if (!_current(generation)) return;
     try {
       // OAuth-scoped transport rejects redirects and retains profile/auth/mTLS.
@@ -938,10 +946,27 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // replacement. Replaying one cannot verify the current account, even
       // alongside logged_in:true. Keep approval distinct from identity proof.
       if (!_current(generation)) return;
+      if (load != _catalogLoad) {
+        // Newer load owns UI/catalog, but confirmed approval side
+        // effects must still run exactly once here.
+        final store = widget.flowStore;
+        if (store != null) {
+          _ignorePreferenceWrite(
+            store.clear(widget.connection, providerId: providerId),
+          );
+        }
+        widget.onProviderChanged?.call();
+        if (mounted && generation == _generation && _busyOwner == load) {
+          setState(() => _busy = false);
+        }
+        return;
+      }
       setState(() {
         _providers = providers;
         _message = _OAuthNotice.connected;
         _busy = false;
+        _loading = false;
+        _unavailable = null;
       });
       final store = widget.flowStore;
       if (store != null) {
@@ -953,17 +978,22 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // but do invalidate model discovery through the account that signed in.
       widget.onProviderChanged?.call();
     } on _PosPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && _busyOwner == load) {
         setState(() => _busy = false);
       }
       rethrow;
     } on OAuthUrlPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && _busyOwner == load) {
         setState(() => _busy = false);
       }
       rethrow;
     } catch (_) {
       if (!(mounted && generation == _generation)) return;
+      if (load != _catalogLoad) {
+        // A newer load owns the catalog; release busy only if still ours.
+        if (_busyOwner == load) setState(() => _busy = false);
+        return;
+      }
       // Approval is durable on the host. A transient catalog/readback failure
       // (notably while a local runtime changes its loopback endpoint on
       // resume) must not erase the restorable session before Connected.
@@ -972,6 +1002,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _providers = const [];
         _message = _OAuthNotice.verificationUnavailable;
         _busy = false;
+        _loading = false;
       });
     }
   }
