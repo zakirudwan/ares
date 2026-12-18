@@ -58,6 +58,34 @@ void main() {
     });
   }
 
+  for (final transports in <List<String>>[
+    [],
+    ['relay'],
+  ]) {
+    test(
+      'relay-filtered push transport $transports rejects honestly, retry after gateway fix succeeds',
+      () async {
+        // Hermes Agent pre-v1.0.6 relay mode filtered the send-only push
+        // adapter: pairing succeeded while push stayed disconnected.
+        f.capsTransports = transports;
+        await f.service.initialize(f.manager);
+        await expectLater(
+          f.service.enableAutomatic(f.connection),
+          throwsFormatException,
+        );
+        expect(f.methods, isNot(contains('permission')));
+        expect(f.methods, isNot(contains('enable')));
+        expect(f.native['enabled'], isNot(true));
+        // Release advice: retry mobile setup once the gateway is on v1.0.6.
+        // The failed attempt must not wedge the same service instance.
+        f.capsTransports = ['webpush'];
+        await f.service.enableAutomatic(f.connection);
+        expect(f.native['session_scope'], 'authorized');
+        expect(f.native['distributor'], 'automatic');
+      },
+    );
+  }
+
   test(
     'authorized PUT omits IDs and retains nonce/revision; event query binds authority/profile',
     () async {

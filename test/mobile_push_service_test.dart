@@ -48,6 +48,7 @@ class Fixture {
   int capsStatus = 200;
   int? registrationFence = 1;
   bool capsEnabled = true;
+  List<String> capsTransports = ['webpush'];
   List<String>? scopeModes = ['explicit', 'authorized'];
   bool permission = true;
   String? enableFailureCode;
@@ -266,7 +267,7 @@ class Fixture {
               'registration_fence': registrationFence,
               'session_scope_modes': scopeModes,
               'enabled': capsEnabled,
-              'transports': ['webpush'],
+              'transports': capsTransports,
               'vapid_public_key': base64Url
                   .encode([4, ...List<int>.filled(64, 1)])
                   .replaceAll('=', ''),
