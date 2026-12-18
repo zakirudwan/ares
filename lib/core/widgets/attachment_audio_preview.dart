@@ -198,10 +198,15 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   Duration _position = Duration.zero;
   Duration? _duration;
 
-  /// Local scrub fraction while dragging: thumb, label and semantics
-  /// value follow the finger immediately; the native seek itself is
-  /// throttled latest-wins in the session. Null when not scrubbing.
+  /// Local scrub fraction: thumb, label and semantics value follow the
+  /// finger immediately; the native seek itself is throttled
+  /// latest-wins in the session. Retained after scrub end / semantics
+  /// step until the committed seek applies (or fails, or the native
+  /// position catches up) so the thumb never flickers back to the old
+  /// position while the flush is in flight. Null when idle.
   double? _scrubFraction;
+  bool _scrubbing = false;
+  int _scrubEpoch = 0;
 
   /// A native seek failed; the session stays alive at its old position.
   bool _seekFailed = false;
@@ -405,10 +410,24 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
           (value) => changed(() => _duration = value),
           onError: streamError,
         ),
-        player.onPositionChanged.listen(
-          (value) => changed(() => _position = value),
-          onError: streamError,
-        ),
+        player.onPositionChanged.listen((value) {
+          changed(() {
+            _position = value;
+            // Native position caught up with the retained scrub target:
+            // the thumb can follow the player again.
+            final fraction = _scrubFraction;
+            final duration = _duration;
+            if (!_scrubbing &&
+                fraction != null &&
+                duration != null &&
+                duration.inMilliseconds > 0) {
+              final target = fraction * duration.inMilliseconds;
+              if ((value.inMilliseconds - target).abs() <= 250) {
+                _scrubFraction = null;
+              }
+            }
+          });
+        }, onError: streamError),
         player.eventStream.listen((_) {}, onError: streamError),
       ]);
       final duration = await player.getDuration().timeout(
@@ -479,8 +498,12 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
 
   void _retire() {
     // Scrub/session change cancels any uncommitted scrub: the pending
-    // seek is dropped, never committed against a stale session.
+    // seek is dropped, never committed against a stale session. A
+    // committed seek belongs to the retiring session and reports
+    // disposed on close; it is never carried into the replacement.
     _scrubFraction = null;
+    _scrubbing = false;
+    _scrubEpoch++;
     _seekFailed = false;
     _session?.cancelPendingSeek();
     _generation++;
@@ -558,6 +581,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     if (!value.isFinite || duration.inMilliseconds <= 0) return;
     final fraction = value.clamp(0.0, 1.0);
     final generation = _generation;
+    // A committed (flush) seek owns the retained scrub fraction until
+    // it settles; a newer scrub/semantics step bumps the epoch and
+    // takes ownership, so a superseded result never clears its thumb.
+    final epoch = flush ? ++_scrubEpoch : _scrubEpoch;
     unawaited(() async {
       try {
         final result = await session.seek(
@@ -565,9 +592,25 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
           flush: flush,
         );
         if (!_currentPlain(session, generation)) return;
-        final failed = result.outcome == ThrottleOutcome.failed;
-        if (failed != _seekFailed) {
-          setState(() => _seekFailed = failed);
+        // Banner: only an applied seek clears it, only a failed seek
+        // sets it. Superseded/disposed results say nothing about the
+        // position the user finally settled on.
+        final seekFailed = switch (result.outcome) {
+          ThrottleOutcome.applied => false,
+          ThrottleOutcome.failed => true,
+          ThrottleOutcome.superseded || ThrottleOutcome.disposed =>
+            _seekFailed,
+        };
+        final releaseScrub =
+            flush &&
+            epoch == _scrubEpoch &&
+            !_scrubbing &&
+            result.outcome != ThrottleOutcome.superseded;
+        if (seekFailed != _seekFailed || releaseScrub) {
+          setState(() {
+            _seekFailed = seekFailed;
+            if (releaseScrub) _scrubFraction = null;
+          });
         }
       } on _AapPlanError {
         if (_currentPlain(session, generation)) _fail(session);
@@ -581,6 +624,8 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
 
   void _scrubStart(double value) {
     if (!value.isFinite) return;
+    _scrubbing = true;
+    _scrubEpoch++;
     setState(() => _scrubFraction = value.clamp(0.0, 1.0));
   }
 
@@ -592,13 +637,28 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   }
 
   void _scrubEnd(double value) {
+    _scrubbing = false;
     if (!value.isFinite) {
       setState(() => _scrubFraction = null);
       return;
     }
     final fraction = value.clamp(0.0, 1.0);
-    setState(() => _scrubFraction = null);
-    // Final value is a barrier: applied before any later command.
+    // Retain the fraction until the committed flush settles: clearing
+    // it here would flicker the thumb back to the old position while
+    // an in-flight seek is still gated.
+    setState(() => _scrubFraction = fraction);
+    // Final value is a committed barrier: applied before any later
+    // pause/play/background command.
+    _seekFraction(fraction, flush: true);
+  }
+
+  /// Semantics increase/decrease: same retained-fraction + committed
+  /// flush path as scrub end, so the thumb moves immediately and
+  /// stays until the seek applies.
+  void _stepFraction(double value) {
+    if (!value.isFinite) return;
+    final fraction = value.clamp(0.0, 1.0);
+    setState(() => _scrubFraction = fraction);
     _seekFraction(fraction, flush: true);
   }
 
@@ -683,10 +743,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             child: Semantics(
               container: true,
               liveRegion: true,
-              label: l10n.attachment_audio_failed,
+              label: l10n.attachment_audio_seek_failed,
               child: ExcludeSemantics(
                 child: Text(
-                  l10n.attachment_audio_failed,
+                  l10n.attachment_audio_seek_failed,
                   key: const Key('attachment-audio-seek-error'),
                 ),
               ),
@@ -753,16 +813,10 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                     ? seekValueAt((seekFraction - 0.1).clamp(0.0, 1.0))
                     : null,
                 onIncrease: seekEnabled && seekFraction < 1
-                    ? () => _seekFraction(
-                        (seekFraction + 0.1).clamp(0.0, 1.0),
-                        flush: true,
-                      )
+                    ? () => _stepFraction(seekFraction + 0.1)
                     : null,
                 onDecrease: seekEnabled && seekFraction > 0
-                    ? () => _seekFraction(
-                        (seekFraction - 0.1).clamp(0.0, 1.0),
-                        flush: true,
-                      )
+                    ? () => _stepFraction(seekFraction - 0.1)
                     : null,
                 child: ExcludeSemantics(
                   child: ConstrainedBox(
@@ -789,7 +843,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             container: true,
             label:
                 '${l10n.attachment_audio_seek} · '
-                '${_time(_position)} / ${_time(duration!)}',
+                '${_time(displayPosition)} / ${_time(duration!)}',
             child: ExcludeSemantics(
               child: Text(
                 '${_time(displayPosition)} / ${_time(duration)}',

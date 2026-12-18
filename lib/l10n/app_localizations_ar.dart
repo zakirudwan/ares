@@ -16,6 +16,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get attachment_audio_seek => 'موضع الصوت';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'تعذّر التقديم في هذا الصوت. يستمر التشغيل من الموضع السابق.';
+
+  @override
   String get workspace_workers => 'العمّال النشطون';
 
   @override
@@ -448,6 +452,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'موضع التشغيل في الفيديو';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'تعذّر التقديم في هذا الفيديو. يستمر التشغيل من الموضع السابق.';
 
   @override
   String get attachment_close => 'إغلاق المعاينة';

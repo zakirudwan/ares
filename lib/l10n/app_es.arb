@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "No se pudo reproducir este audio. Puede que el formato o códec no sea compatible o que se haya superado el límite de tamaño de la vista previa. Reintenta, guarda o comparte el archivo original.",
   "attachment_audio_seek": "Posición del audio",
+  "attachment_audio_seek_failed": "No se pudo buscar en este audio. La reproducción continúa desde la posición anterior.",
   "@@locale": "es",
   "workspace_workers": "Subagentes activos",
   "workers_unattached": "Solo se muestran cantidades. Para dirigir un subagente, elige Subagentes activos en el chat principal conectado.",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "Silenciar",
   "attachment_video_unmute": "Activar sonido",
   "attachment_video_seek": "Posición del vídeo",
+  "attachment_video_seek_failed": "No se pudo buscar en este vídeo. La reproducción continúa desde la posición anterior.",
   "attachment_close": "Cerrar vista previa",
   "attachment_retry": "Reintentar",
   "saved_history_heading": "Historial guardado",

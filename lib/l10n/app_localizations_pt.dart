@@ -16,6 +16,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get attachment_audio_seek => 'Posição do áudio';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Não foi possível avançar neste áudio. A reprodução continua da posição anterior.';
+
+  @override
   String get workspace_workers => 'Subagentes ativos';
 
   @override
@@ -450,6 +454,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Posição do vídeo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.';
 
   @override
   String get attachment_close => 'Fechar pré-visualização';
@@ -16983,6 +16991,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get attachment_audio_seek => 'Posição do áudio';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Não foi possível avançar neste áudio. A reprodução continua da posição anterior.';
+
+  @override
   String get workspace_workers => 'Subagentes ativos';
 
   @override
@@ -17415,6 +17427,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get attachment_video_seek => 'Posição do vídeo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.';
 
   @override
   String get attachment_close => 'Fechar prévia';

@@ -16,6 +16,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get attachment_audio_seek => '音声の再生位置';
 
   @override
+  String get attachment_audio_seek_failed => 'この音声のシークに失敗しました。前の位置から再生を続けます。';
+
+  @override
   String get workspace_workers => '実行中のサブエージェント';
 
   @override
@@ -436,6 +439,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get attachment_video_seek => '動画の再生位置';
+
+  @override
+  String get attachment_video_seek_failed => 'この動画のシークに失敗しました。前の位置から再生を続けます。';
 
   @override
   String get attachment_close => 'プレビューを閉じる';

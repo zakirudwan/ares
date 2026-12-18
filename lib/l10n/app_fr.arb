@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "Impossible de lire cet audio. Le format ou le codec peut être incompatible, ou la taille limite de l’aperçu a été dépassée. Réessayez, enregistrez ou partagez le fichier original.",
   "attachment_audio_seek": "Position audio",
+  "attachment_audio_seek_failed": "Impossible de chercher dans cet audio. La lecture continue depuis la position précédente.",
   "@@locale": "fr",
   "workspace_workers": "Sous-agents actifs",
   "workers_unattached": "Seul le nombre est affiché. Pour guider un sous-agent, choisissez Sous-agents actifs dans la conversation parente connectée.",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "Couper le son",
   "attachment_video_unmute": "Activer le son",
   "attachment_video_seek": "Position de la vidéo",
+  "attachment_video_seek_failed": "Impossible de chercher dans cette vidéo. La lecture continue depuis la position précédente.",
   "attachment_close": "Fermer l’aperçu",
   "attachment_retry": "Réessayer",
   "saved_history_heading": "Historique enregistré",

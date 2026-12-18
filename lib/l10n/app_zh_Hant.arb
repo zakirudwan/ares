@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "無法播放此音訊。格式或編解碼器可能不受支援，或超出了預覽大小限制。請重試，或儲存、分享原始檔案。",
   "attachment_audio_seek": "音訊位置",
+  "attachment_audio_seek_failed": "無法在此音訊中定位。播放將從之前的位置繼續。",
   "@@locale": "zh_Hant",
   "workspace_workers": "即時工作者",
   "workers_unattached": "僅顯示數量。若要引導工作者，請在其所屬的上層聊天中選擇「即時工作者」。",
@@ -197,6 +198,7 @@
   "attachment_video_mute": "靜音",
   "attachment_video_unmute": "取消靜音",
   "attachment_video_seek": "影片進度",
+  "attachment_video_seek_failed": "無法在此影片中定位。播放將從之前的位置繼續。",
   "attachment_close": "關閉預覽",
   "attachment_retry": "重試",
   "saved_history_heading": "已儲存的記錄",

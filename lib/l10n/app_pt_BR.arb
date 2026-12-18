@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da prévia foi excedido. Tente novamente, salve ou compartilhe o arquivo original.",
   "attachment_audio_seek": "Posição do áudio",
+  "attachment_audio_seek_failed": "Não foi possível avançar neste áudio. A reprodução continua da posição anterior.",
   "@@locale": "pt_BR",
   "workspace_workers": "Subagentes ativos",
   "workers_unattached": "Apenas contagens. Para orientar um subagente, selecione Subagentes ativos na conversa principal conectada.",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "Silenciar",
   "attachment_video_unmute": "Ativar som",
   "attachment_video_seek": "Posição do vídeo",
+  "attachment_video_seek_failed": "Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.",
   "attachment_close": "Fechar prévia",
   "attachment_retry": "Tentar novamente",
   "saved_history_heading": "Histórico salvo",

@@ -16,6 +16,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get attachment_audio_seek => '音频位置';
 
   @override
+  String get attachment_audio_seek_failed => '无法在此音频中定位。播放将从之前的位置继续。';
+
+  @override
   String get workspace_workers => '运行中的子代理';
 
   @override
@@ -417,6 +420,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get attachment_video_seek => '视频进度';
+
+  @override
+  String get attachment_video_seek_failed => '无法在此视频中定位。播放将从之前的位置继续。';
 
   @override
   String get attachment_close => '关闭预览';
@@ -15938,6 +15944,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get attachment_audio_seek => '音频位置';
 
   @override
+  String get attachment_audio_seek_failed => '无法在此音频中定位。播放将从之前的位置继续。';
+
+  @override
   String get workspace_workers => '运行中的子代理';
 
   @override
@@ -16339,6 +16348,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get attachment_video_seek => '视频进度';
+
+  @override
+  String get attachment_video_seek_failed => '无法在此视频中定位。播放将从之前的位置继续。';
 
   @override
   String get attachment_close => '关闭预览';
@@ -31860,6 +31872,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get attachment_audio_seek => '音訊位置';
 
   @override
+  String get attachment_audio_seek_failed => '無法在此音訊中定位。播放將從之前的位置繼續。';
+
+  @override
   String get workspace_workers => '即時工作者';
 
   @override
@@ -32261,6 +32276,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get attachment_video_seek => '影片進度';
+
+  @override
+  String get attachment_video_seek_failed => '無法在此影片中定位。播放將從之前的位置繼續。';
 
   @override
   String get attachment_close => '關閉預覽';

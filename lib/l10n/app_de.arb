@@ -1,6 +1,7 @@
 {
   "attachment_audio_failed": "Dieses Audio konnte nicht abgespielt werden. Format oder Codec werden möglicherweise nicht unterstützt oder die Vorschau ist zu groß. Erneut versuchen oder die Originaldatei speichern oder teilen.",
   "attachment_audio_seek": "Audioposition",
+  "attachment_audio_seek_failed": "Spulen in diesem Audio fehlgeschlagen. Die Wiedergabe läuft ab der vorherigen Position weiter.",
   "@@locale": "de",
   "workspace_workers": "Aktive Unteragenten",
   "workers_unattached": "Nur Anzahl. Wähle zum Steuern im verbundenen übergeordneten Chat „Aktive Unteragenten“.",
@@ -124,6 +125,7 @@
   "attachment_video_mute": "Stummschalten",
   "attachment_video_unmute": "Ton einschalten",
   "attachment_video_seek": "Videoposition",
+  "attachment_video_seek_failed": "Spulen in diesem Video fehlgeschlagen. Die Wiedergabe läuft ab der vorherigen Position weiter.",
   "attachment_close": "Vorschau schließen",
   "attachment_retry": "Erneut versuchen",
   "saved_history_heading": "Gespeicherter Verlauf",

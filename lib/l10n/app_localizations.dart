@@ -131,6 +131,12 @@ abstract class AppLocalizations {
   /// **'Audio position'**
   String get attachment_audio_seek;
 
+  /// No description provided for @attachment_audio_seek_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not seek in this audio. Playback continues from the previous position.'**
+  String get attachment_audio_seek_failed;
+
   /// No description provided for @workspace_workers.
   ///
   /// In en, this message translates to:
@@ -862,6 +868,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Video position'**
   String get attachment_video_seek;
+
+  /// No description provided for @attachment_video_seek_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not seek in this video. Playback continues from the previous position.'**
+  String get attachment_video_seek_failed;
 
   /// No description provided for @attachment_close.
   ///
