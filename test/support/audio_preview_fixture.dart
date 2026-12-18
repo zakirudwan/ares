@@ -68,6 +68,9 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
   final events = StreamController<AudioEvent>.broadcast(sync: true);
   final sources = <Source>[];
   final seeks = <Duration>[];
+
+  /// Native call order ('seek:2000', 'pause', 'resume') for ordering tests.
+  final calls = <String>[];
   int plays = 0;
   int pauses = 0;
   int disposals = 0;
@@ -79,6 +82,7 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
   Object? sourceError;
   Object? disposeError;
   Object? pauseError;
+  Object? seekError;
   Completer<Duration?>? durationGate;
   @override
   Stream<PlayerState> get onPlayerStateChanged => states.stream;
@@ -102,6 +106,7 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
       durationGate?.future ?? const Duration(seconds: 10);
   @override
   Future<void> resume() async {
+    calls.add('resume');
     plays++;
     await playGate?.future;
     states.add(PlayerState.playing);
@@ -109,6 +114,7 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
 
   @override
   Future<void> pause() async {
+    calls.add('pause');
     pauses++;
     await pauseGate?.future;
     if (pauseError case final error?) throw error;
@@ -117,8 +123,10 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
 
   @override
   Future<void> seek(Duration position) async {
+    calls.add('seek:${position.inMilliseconds}');
     seeks.add(position);
     await seekGate?.future;
+    if (seekError case final error?) throw error;
     positions.add(position);
   }
 

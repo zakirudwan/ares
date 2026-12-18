@@ -258,4 +258,97 @@ void main() {
       expect(executed, [0]);
     });
   });
+
+  test('committed pending survives cancelPending; joinCommitted applies it',
+      () {
+    fakeAsync((async) {
+      final executed = <int>[];
+      final gate = Completer<void>();
+      final throttle = LatestWinsThrottle<int>(
+        execute: (value) async {
+          executed.add(value);
+          if (value == 0) await gate.future;
+        },
+      );
+      unawaited(throttle.submit(0));
+      ThrottleResult? committed;
+      unawaited(
+        throttle.submit(7, committed: true).then((r) => committed = r),
+      );
+      async.flushMicrotasks();
+      expect(throttle.hasCommittedPending, isTrue);
+      // Pause/play/background intent: must not drop the committed value.
+      throttle.cancelPending();
+      var joined = false;
+      unawaited(throttle.joinCommitted().then((_) => joined = true));
+      async.flushMicrotasks();
+      expect(executed, [0]);
+      expect(joined, isFalse);
+      gate.complete();
+      async.flushMicrotasks();
+      // Final value applied (cooldown bypassed) before the join returns.
+      expect(executed, [0, 7]);
+      expect(committed?.outcome, ThrottleOutcome.applied);
+      expect(joined, isTrue);
+      unawaited(throttle.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('commitPending marks the pending value; newer submit still wins', () {
+    fakeAsync((async) {
+      final executed = <int>[];
+      final gate = Completer<void>();
+      final throttle = LatestWinsThrottle<int>(
+        execute: (value) async {
+          executed.add(value);
+          if (value == 0) await gate.future;
+        },
+      );
+      unawaited(throttle.submit(0));
+      ThrottleResult? first;
+      unawaited(throttle.submit(1).then((r) => first = r));
+      throttle.commitPending();
+      expect(throttle.hasCommittedPending, isTrue);
+      // Latest-wins: a newer scrub value replaces even a committed one;
+      // the replacement is uncommitted until its own scrub end.
+      ThrottleResult? second;
+      unawaited(throttle.submit(2).then((r) => second = r));
+      async.flushMicrotasks();
+      expect(first?.outcome, ThrottleOutcome.superseded);
+      expect(throttle.hasCommittedPending, isFalse);
+      throttle.cancelPending();
+      async.flushMicrotasks();
+      expect(second?.outcome, ThrottleOutcome.superseded);
+      gate.complete();
+      async.flushMicrotasks();
+      expect(executed, [0]);
+      unawaited(throttle.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('executor disposed signal is disposed, never applied or failed', () {
+    fakeAsync((async) {
+      var sync = true;
+      final throttle = LatestWinsThrottle<int>(
+        execute: (value) {
+          if (sync) throw const ThrottleDisposedException();
+          return Future<void>.error(const ThrottleDisposedException());
+        },
+      );
+      ThrottleResult? first;
+      unawaited(throttle.submit(0).then((r) => first = r));
+      async.flushMicrotasks();
+      expect(first?.outcome, ThrottleOutcome.disposed);
+      sync = false;
+      async.elapse(const Duration(milliseconds: 100));
+      ThrottleResult? second;
+      unawaited(throttle.submit(1).then((r) => second = r));
+      async.flushMicrotasks();
+      expect(second?.outcome, ThrottleOutcome.disposed);
+      unawaited(throttle.dispose());
+      async.flushMicrotasks();
+    });
+  });
 }

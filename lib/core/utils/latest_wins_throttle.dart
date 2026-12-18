@@ -5,6 +5,13 @@ import 'dart:async';
 /// (e.g. a slider drag) cannot produce unhandled async errors.
 enum ThrottleOutcome { applied, superseded, failed, disposed }
 
+/// Thrown by an executor that can no longer run because its owner is
+/// closed. The submission completes as [ThrottleOutcome.disposed],
+/// never as a fake [ThrottleOutcome.applied] and never as a failure.
+final class ThrottleDisposedException implements Exception {
+  const ThrottleDisposedException();
+}
+
 /// Result of one [LatestWinsThrottle.submit] call.
 final class ThrottleResult {
   const ThrottleResult(this.outcome, [this.error, this.stackTrace]);
@@ -30,10 +37,18 @@ final class ThrottleResult {
 /// - An execution error completes that submission as
 ///   [ThrottleOutcome.failed] and never locks the throttle: a pending
 ///   value still runs afterwards.
-/// - [flush] is an explicit barrier: it cancels the cooldown, runs the
-///   pending value as soon as any in-flight execution finishes, and
-///   completes only when nothing is running or pending. Flushing resets
-///   the cooldown window (the next submission may run immediately).
+/// - A submission may be *committed* ([submit] with `committed: true`,
+///   [commitPending], or [flush]): the user has settled on that value
+///   (scrub end, semantics step, position restore). Committed pending
+///   values are never dropped by [cancelPending] — a later pause/play/
+///   background intent must [joinCommitted] and let the final position
+///   apply before its own native command. Only a newer submission
+///   (latest-wins) or [dispose] can replace a committed value.
+/// - [flush] is an explicit barrier: it commits and cancels the
+///   cooldown, runs the pending value as soon as any in-flight
+///   execution finishes, and completes only when nothing is running or
+///   pending. Flushing resets the cooldown window (the next submission
+///   may run immediately).
 /// - [dispose] cancels the pending value ([ThrottleOutcome.disposed])
 ///   and the timer, then joins the in-flight execution. Submissions
 ///   after dispose complete as disposed, never throw.
@@ -63,8 +78,9 @@ class LatestWinsThrottle<T> {
   bool get isDisposed => _disposed;
   bool get isRunning => _running;
   bool get hasPending => _pending != null;
+  bool get hasCommittedPending => _pending?.committed ?? false;
 
-  Future<ThrottleResult> submit(T value) {
+  Future<ThrottleResult> submit(T value, {bool committed = false}) {
     if (_disposed) {
       return Future<ThrottleResult>.value(
         const ThrottleResult(ThrottleOutcome.disposed),
@@ -76,7 +92,7 @@ class LatestWinsThrottle<T> {
       return completer.future;
     }
     final replaced = _pending;
-    final pending = _Pending<T>(value);
+    final pending = _Pending<T>(value, committed: committed);
     _pending = pending;
     replaced?.completer.complete(
       const ThrottleResult(ThrottleOutcome.superseded),
@@ -84,13 +100,22 @@ class LatestWinsThrottle<T> {
     return pending.completer.future;
   }
 
-  /// Drops the pending value (completes as superseded) without touching
-  /// an in-flight execution or the cooldown window. Used when a newer
-  /// intent (pause/play) makes a queued value stale.
+  /// Marks the pending value committed: it must apply (see class doc).
+  /// No-op when nothing is pending.
+  void commitPending() {
+    _pending?.committed = true;
+  }
+
+  /// Drops an *uncommitted* pending value (completes as superseded)
+  /// without touching an in-flight execution, the cooldown window, or
+  /// a committed pending value. Used when a newer intent (pause/play/
+  /// background) makes an uncommitted queued value stale; a committed
+  /// final position survives and is joined via [joinCommitted].
   void cancelPending() {
     final pending = _pending;
+    if (pending == null || pending.committed) return;
     _pending = null;
-    pending?.completer.complete(
+    pending.completer.complete(
       const ThrottleResult(ThrottleOutcome.superseded),
     );
   }
@@ -98,9 +123,30 @@ class LatestWinsThrottle<T> {
   /// Completes when no execution is in flight. Never errors.
   Future<void> joinInFlight() => _inFlight ?? Future<void>.value();
 
+  /// Barrier for committed work only: joins any in-flight execution
+  /// and runs a committed pending value as soon as it finishes
+  /// (bypassing the cooldown), completing when no committed value is
+  /// left. An uncommitted pending value is left for the cooldown
+  /// timer; callers drop it first with [cancelPending] when stale.
+  /// Pause/play/background commands await this before their native
+  /// command so a committed final position applies first. Never
+  /// errors; after [dispose] it only joins the in-flight execution.
+  Future<void> joinCommitted() async {
+    while (!_disposed && (_running || hasCommittedPending)) {
+      if (!_running && _pending != null) {
+        final pending = _pending!;
+        _pending = null;
+        _run(pending.value, pending.completer, startCooldown: false);
+      }
+      await joinInFlight();
+    }
+    if (_disposed) await joinInFlight();
+  }
+
   /// Barrier: run the pending value now (after any in-flight execution)
   /// and complete when quiescent. Resets the cooldown window.
   Future<void> flush() async {
+    commitPending();
     _cooldown?.cancel();
     _cooldown = null;
     while (!_disposed && (_running || _pending != null)) {
@@ -145,6 +191,11 @@ class LatestWinsThrottle<T> {
     final Future<void> execution;
     try {
       execution = _execute(value);
+    } on ThrottleDisposedException {
+      _running = false;
+      completer.complete(const ThrottleResult(ThrottleOutcome.disposed));
+      _afterExecution();
+      return;
     } catch (error, stackTrace) {
       // A synchronous throw is an execution failure, not a caller error.
       _running = false;
@@ -163,7 +214,9 @@ class LatestWinsThrottle<T> {
       onError: (Object error, StackTrace stackTrace) {
         _running = false;
         completer.complete(
-          ThrottleResult(ThrottleOutcome.failed, error, stackTrace),
+          error is ThrottleDisposedException
+              ? const ThrottleResult(ThrottleOutcome.disposed)
+              : ThrottleResult(ThrottleOutcome.failed, error, stackTrace),
         );
         _afterExecution();
       },
@@ -197,8 +250,9 @@ class LatestWinsThrottle<T> {
 }
 
 final class _Pending<T> {
-  _Pending(this.value);
+  _Pending(this.value, {this.committed = false});
 
   final T value;
+  bool committed;
   final Completer<ThrottleResult> completer = Completer<ThrottleResult>();
 }

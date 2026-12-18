@@ -649,6 +649,36 @@ void main() {
     });
 
     test(
+      'committed restore seek pending at background applies before pause',
+      () async {
+        await open();
+        await session.setPlaybackAllowed(true);
+        final gate = platform.seekGate = Completer<void>();
+        // Scrub seek gated in flight; restore position committed behind it.
+        final leading = session.seekTo(const Duration(seconds: 2));
+        await _drainMicrotasks();
+        final restore = session.seekTo(
+          const Duration(seconds: 7),
+          flush: true,
+        );
+        await _drainMicrotasks();
+        // Backgrounding must not drop the committed restore position.
+        final backgrounded = session.setPlaybackAllowed(false);
+        await _drainMicrotasks();
+        expect(log, isNot(contains('seek:1:7000')));
+        gate.complete();
+        await Future.wait([leading, restore, backgrounded]);
+        expect((await restore).outcome, ThrottleOutcome.applied);
+        expect(
+          log.indexOf('seek:1:7000'),
+          lessThan(log.lastIndexOf('pause:1')),
+          reason: 'final position applies before the background pause',
+        );
+        expect(log.where((entry) => entry.startsWith('play:')), isEmpty);
+      },
+    );
+
+    test(
       'failed native disposal retains its source rather than deleting under a reader',
       () async {
         await open();

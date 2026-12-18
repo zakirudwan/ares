@@ -245,6 +245,53 @@ void main() {
     expect(player.plays, 1);
     await session.close();
   });
+
+  test(
+    'committed flush seek applies before pause despite gated in-flight',
+    () async {
+      final fixture = AudioFixture();
+      final session = fixture.create();
+      await session.open(() async => Uint8List.fromList([1]), 'wav');
+      final player = fixture.players.single;
+      await session.play();
+      player.calls.clear();
+      final gate = player.seekGate = Completer<void>();
+      // Scrub: leading seek gated in flight, final position committed.
+      final leading = session.seek(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final committed = session.seek(const Duration(seconds: 8), flush: true);
+      await pumpEventQueue();
+      // Pause must not drop the committed final position.
+      final paused = session.pause();
+      await pumpEventQueue();
+      expect(player.calls, ['seek:2000']);
+      gate.complete();
+      await Future.wait([leading, committed, paused]);
+      expect((await committed).outcome, ThrottleOutcome.applied);
+      // Final position applied before the native pause.
+      expect(player.calls, ['seek:2000', 'seek:8000', 'pause']);
+      await session.close();
+    },
+  );
+
+  test('committed seek pending at close reports disposed, not applied',
+      () async {
+    final fixture = AudioFixture();
+    final session = fixture.create();
+    await session.open(() async => Uint8List.fromList([1]), 'wav');
+    final player = fixture.players.single;
+    final gate = player.seekGate = Completer<void>();
+    final leading = session.seek(const Duration(seconds: 2));
+    await pumpEventQueue();
+    final committed = session.seek(const Duration(seconds: 8), flush: true);
+    await pumpEventQueue();
+    final closing = session.close();
+    gate.complete();
+    await closing;
+    expect((await leading).outcome, ThrottleOutcome.applied);
+    expect((await committed).outcome, ThrottleOutcome.disposed);
+    expect(player.seeks, [const Duration(seconds: 2)]);
+  });
 }
 
 class _SeekFailingPlayer extends AudioFixturePlayer {

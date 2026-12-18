@@ -8,7 +8,7 @@ import '../utils/attachment_types.dart';
 import '../utils/latest_wins_throttle.dart';
 
 export '../utils/latest_wins_throttle.dart'
-    show ThrottleOutcome, ThrottleResult;
+    show ThrottleDisposedException, ThrottleOutcome, ThrottleResult;
 import 'attachment_video_service.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
@@ -94,15 +94,21 @@ class AttachmentAudioSession {
 
   /// Seek coalescing: native seek runs directly from the throttle
   /// executor (never through [_commands], so a drag cannot queue an
-  /// unbounded chain). Pause/play drop a pending seek as stale and join
-  /// an in-flight one before their native command; close disposes the
-  /// throttle before the player. A failed native seek reports
-  /// [ThrottleOutcome.failed] and does not kill the session.
+  /// unbounded chain). Pause/play/background drop only an *uncommitted*
+  /// pending seek as stale and join a committed flush (scrub end /
+  /// semantics step) before their native command, so the final
+  /// position always applies first; close disposes the throttle
+  /// before the player. A failed native seek reports
+  /// [ThrottleOutcome.failed] and does not kill the session; an
+  /// executor that finds the session closed reports disposed, never a
+  /// fake applied.
   late final LatestWinsThrottle<Duration> _seekThrottle =
       LatestWinsThrottle<Duration>(
         execute: (position) async {
           final player = _player;
-          if (_closed || player == null) return;
+          if (_closed || player == null) {
+            throw const ThrottleDisposedException();
+          }
           await player.seek(position);
         },
       );
@@ -192,14 +198,15 @@ class AttachmentAudioSession {
     if (_closed || !_allowed) {
       return Future<void>.value();
     }
-    // A pending seek from before this play intent is stale; an
-    // in-flight seek is joined inside the command before resume/replay.
+    // An uncommitted pending seek from before this play intent is
+    // stale; a committed final position is joined inside the command
+    // before resume/replay.
     _seekThrottle.cancelPending();
     final intent = playIntent ?? claimPlayIntent();
     final epoch = _epoch;
     final command = (_playTail ?? Future<void>.value()).then(
       (_) => _enqueue(() async {
-        await _seekThrottle.joinInFlight();
+        await _seekThrottle.joinCommitted();
         if (!_canPlay(epoch, intent)) return;
         final previous = _playing;
         final prevTwin = (previous == null || identical(previous, this))
@@ -281,7 +288,7 @@ class AttachmentAudioSession {
     _epoch++;
     _seekThrottle.cancelPending();
     return _enqueue(() async {
-      await _seekThrottle.joinInFlight();
+      await _seekThrottle.joinCommitted();
       await _player!.pause();
     });
   }
@@ -297,7 +304,9 @@ class AttachmentAudioSession {
       return const ThrottleResult(ThrottleOutcome.disposed);
     }
     final clamped = position < Duration.zero ? Duration.zero : position;
-    final result = _seekThrottle.submit(clamped);
+    // A flush seek is committed at submit time: no later pause/play/
+    // background intent may drop it before it applies.
+    final result = _seekThrottle.submit(clamped, committed: flush);
     if (flush) await _seekThrottle.flush();
     return result;
   }
@@ -305,7 +314,8 @@ class AttachmentAudioSession {
   /// Barrier for an already-submitted seek (scrub end).
   Future<void> flushSeek() => _seekThrottle.flush();
 
-  /// Drop a pending seek without committing it (scrub cancelled).
+  /// Drop an uncommitted pending seek (scrub cancelled). A committed
+  /// final position is never dropped here.
   void cancelPendingSeek() => _seekThrottle.cancelPending();
 
   Future<void> _enqueue(Future<void> Function() action) {
