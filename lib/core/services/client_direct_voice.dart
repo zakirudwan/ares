@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
+import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -465,7 +466,7 @@ class VoiceClientConfigStore {
     required this.fetchConfig,
     this.ttl = const Duration(seconds: 60),
     http.Client? httpClient,
-  }) : _http = httpClient ?? http.Client() {
+  }) : _http = NoGatewayRedirects(httpClient ?? http.Client()) {
     // A plain observer, not an AppLifecycleListener: the listener asserts a
     // strict state order (resumed > inactive > hidden > paused) that some
     // platforms and the app's own tests skip, and one live listener makes

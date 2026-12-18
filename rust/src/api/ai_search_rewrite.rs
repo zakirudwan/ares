@@ -19,6 +19,9 @@ pub fn ai_search_status_code(status: i32) -> i32 {
         200 => 0,
         401 | 403 => 1,
         404 | 429 => 2,
+        // Redirects are never followed (NoGatewayRedirects); a 3xx is a
+        // proxy/host misroute, so degrade to the original query like 404.
+        300..=399 => 2,
         s if s >= 500 => 2,
         _ => 3,
     }
@@ -109,6 +112,9 @@ mod tests {
         assert_eq!(ai_search_status_code(403), 1);
         assert_eq!(ai_search_status_code(404), 2);
         assert_eq!(ai_search_status_code(429), 2);
+        assert_eq!(ai_search_status_code(302), 2);
+        assert_eq!(ai_search_status_code(307), 2);
+        assert_eq!(ai_search_status_code(399), 2);
         assert_eq!(ai_search_status_code(503), 2);
         assert_eq!(ai_search_status_code(400), 3);
         assert_eq!(

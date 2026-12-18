@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../l10n/service_strings.dart';
 import '../../src/rust/api/ai_search_rewrite.dart' as rust_ai_search;
 import '../models/client_certificate.dart';
+import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import 'tls_client_factory.dart';
 
 /// Rust plan failed/malformed: fail loud, never masked as a rewrite error.
@@ -44,8 +45,9 @@ class AiSearchQueryRewriter {
        // The rewrite endpoint sits behind the same reverse proxy as chat and
        // search; an mTLS-enforcing proxy must receive the client certificate
        // here too.
-       _http =
-           httpClient ?? tlsClientFactory.createRestClient(clientCertificate);
+       _http = NoGatewayRedirects(
+         httpClient ?? tlsClientFactory.createRestClient(clientCertificate),
+       );
 
   Future<String> rewrite({
     required String query,
@@ -90,6 +92,7 @@ class AiSearchQueryRewriter {
       200 => 0,
       401 || 403 => 1,
       404 || 429 => 2,
+      >= 300 && <= 399 => 2,
       >= 500 => 2,
       _ => 3,
     };
