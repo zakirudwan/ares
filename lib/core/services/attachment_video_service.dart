@@ -31,6 +31,15 @@ bool attachmentVideoPreviewSupported({TargetPlatform? platform, bool? isWeb}) {
   };
 }
 
+/// Staging was cancelled by its owner (session close) before the
+/// source finished. The staging directory is already cleaned up;
+/// this is not a codec/format failure.
+final class StagingCancelledException implements Exception {
+  const StagingCancelledException();
+  @override
+  String toString() => 'Staging cancelled';
+}
+
 /// The one file/directory owned by a preview. Implementations must make close
 /// idempotent; a fake can provide an inert File without doing widget-test I/O.
 abstract interface class AttachmentVideoFile {
@@ -86,10 +95,18 @@ class AttachmentVideoFileStore {
   /// stream) aborts, deletes only this staging directory, and rethrows
   /// the original error. The sink is flushed and closed before the file
   /// is handed to a native player.
+  ///
+  /// [cancelled], when it completes, aborts a stuck source: the source
+  /// subscription is cancelled, only this staging directory is
+  /// deleted, and [StagingCancelledException] is thrown. Without it a
+  /// source that never emits would hold session close (which joins
+  /// opening) forever. Cancellation never deletes a file a native
+  /// reader already owns: it only acts before handover.
   Future<AttachmentVideoFile> stageStream(
     Stream<List<int>> source,
-    String extension,
-  ) async {
+    String extension, {
+    Future<void>? cancelled,
+  }) async {
     if (!acceptsExtension(extension)) {
       throw const FormatException('Unsupported video container');
     }
@@ -105,8 +122,10 @@ class AttachmentVideoFileStore {
     try {
       // addStream applies sink backpressure to the source; the counting
       // map aborts the subscription the moment the cap is exceeded.
+      // The cancel gate forwards with pause/resume so backpressure
+      // still reaches the real source.
       await sink.addStream(
-        source.map((chunk) {
+        _cancellable(source, cancelled).map((chunk) {
           total += chunk.length;
           if (total > maxAttachmentDownloadBytes) {
             throw const FormatException('Video exceeds preview bounds');
@@ -134,6 +153,53 @@ class AttachmentVideoFileStore {
       rethrow;
     }
   }
+}
+
+/// Forwards [source] until [cancelled] completes, then cancels the
+/// source subscription and errors with [StagingCancelledException].
+/// Pause/resume (sink backpressure) is forwarded to the source.
+Stream<List<int>> _cancellable(
+  Stream<List<int>> source,
+  Future<void>? cancelled,
+) {
+  if (cancelled == null) return source;
+  late StreamController<List<int>> controller;
+  StreamSubscription<List<int>>? subscription;
+  var done = false;
+  controller = StreamController<List<int>>(
+    onListen: () {
+      subscription = source.listen(
+        controller.add,
+        onError: (Object error, StackTrace stack) {
+          if (done) return;
+          done = true;
+          controller.addError(error, stack);
+          unawaited(controller.close());
+        },
+        onDone: () {
+          if (done) return;
+          done = true;
+          unawaited(controller.close());
+        },
+      );
+      unawaited(
+        cancelled.then((_) {
+          if (done) return;
+          done = true;
+          unawaited(subscription?.cancel());
+          controller.addError(const StagingCancelledException());
+          unawaited(controller.close());
+        }),
+      );
+    },
+    onPause: () => subscription?.pause(),
+    onResume: () => subscription?.resume(),
+    onCancel: () async {
+      done = true;
+      await subscription?.cancel();
+    },
+  );
+  return controller.stream;
 }
 
 class _OwnedAttachmentVideoFile implements AttachmentVideoFile {
@@ -165,6 +231,7 @@ class AttachmentVideoSession {
   Future<void>? _releasing;
   Future<void> _commands = Future<void>.value();
   final _cancelOpening = Completer<void>();
+  final _cancelStaging = Completer<void>();
   var _closed = false;
   var _ready = false;
   var _playbackAllowed = false;
@@ -223,7 +290,11 @@ class AttachmentVideoSession {
       return Future<bool>.error(StateError('Video preview is closed'));
     }
     return _opening ??= _prepare(
-      () => fileStore.stageStream(source(), extension),
+      () => fileStore.stageStream(
+        source(),
+        extension,
+        cancelled: _cancelStaging.future,
+      ),
     );
   }
 
@@ -338,9 +409,6 @@ class AttachmentVideoSession {
     return result;
   }
 
-  /// Barrier for an already-submitted seek (scrub end).
-  Future<void> flushSeek() => _seekThrottle.flush();
-
   /// Drop an uncommitted pending seek (scrub cancelled). A committed
   /// final position is never dropped here.
   void cancelPendingSeek() => _seekThrottle.cancelPending();
@@ -371,6 +439,9 @@ class AttachmentVideoSession {
     _playbackAllowed = false;
     _playbackEpoch++;
     if (!_cancelOpening.isCompleted) _cancelOpening.complete();
+    // A stuck staging source must not hold close: abort it; cleanup
+    // deletes only the staging directory, before any native reader.
+    if (!_cancelStaging.isCompleted) _cancelStaging.complete();
   }
 
   Future<void> close() {

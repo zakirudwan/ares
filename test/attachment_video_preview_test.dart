@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/render/video_playback_memory.dart';
@@ -72,6 +73,9 @@ class _Platform extends platform.VideoPlayerPlatform {
   Completer<void>? playGate;
   Object? createError;
   Object? seekError;
+  final seekErrorQueue = <Object?>[];
+  Completer<void>? seekGate;
+  var duration = const Duration(seconds: 10);
   var initializeAutomatically = true;
   var size = const Size(640, 360);
 
@@ -93,7 +97,7 @@ class _Platform extends platform.VideoPlayerPlatform {
       streams[id]!.add(
         platform.VideoEvent(
           eventType: platform.VideoEventType.initialized,
-          duration: const Duration(seconds: 10),
+          duration: duration,
           size: size,
         ),
       );
@@ -131,7 +135,11 @@ class _Platform extends platform.VideoPlayerPlatform {
   @override
   Future<void> seekTo(int playerId, Duration position) async {
     seeks.add(position);
-    if (seekError case final error?) throw error;
+    await seekGate?.future;
+    final queued = seekErrorQueue.isEmpty
+        ? seekError
+        : seekErrorQueue.removeAt(0);
+    if (queued case final error?) throw error;
     positions[playerId] = position;
   }
 
@@ -826,4 +834,138 @@ void main() {
       await _unmount(tester);
     },
   );
+
+  testWidgets(
+    'stale flush failure does not resurrect banner after newer applied seek',
+    (tester) async {
+      await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+      await _flush(tester);
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+      const banner = Key('attachment-video-seek-error');
+      final gate = native.seekGate = Completer<void>();
+      native.seekErrorQueue.addAll([StateError('native seek failed'), null]);
+      slider().onChangeStart!(0.2);
+      slider().onChangeEnd!(0.2);
+      await _flush(tester);
+      slider().onChangeStart!(0.8);
+      slider().onChanged!(0.8);
+      slider().onChangeEnd!(0.8);
+      await _flush(tester);
+      native.seekGate = null;
+      gate.complete();
+      await _flush(tester);
+      expect(native.seeks.last, const Duration(seconds: 8));
+      expect(find.byKey(banner), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _unmount(tester);
+    },
+  );
+
+  testWidgets('mirror: stale applied seek does not clear newer failed banner; '
+      'retention + displayPosition follow scrub until settle', (tester) async {
+    await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+    await _flush(tester);
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+    const banner = Key('attachment-video-seek-error');
+    final gate = native.seekGate = Completer<void>();
+    native.seekErrorQueue.addAll([null, StateError('native seek failed')]);
+    slider().onChangeStart!(0.2);
+    slider().onChangeEnd!(0.2);
+    await _flush(tester);
+    slider().onChangeStart!(0.8);
+    slider().onChanged!(0.8);
+    slider().onChangeEnd!(0.8);
+    await _flush(tester);
+    // Retained fraction + label while the committed seek is gated.
+    expect(slider().value, 0.8);
+    expect(find.text('0:08 / 0:10'), findsOneWidget);
+    native.seekGate = null;
+    gate.complete();
+    await _flush(tester);
+    expect(find.byKey(banner), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _unmount(tester);
+  });
+
+  testWidgets('short video: catch-up does not release scrub before settle', (
+    tester,
+  ) async {
+    native.duration = const Duration(seconds: 2);
+    await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+    await _flush(tester);
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+    final gate = native.seekGate = Completer<void>();
+    slider().onChangeStart!(0.1);
+    slider().onChanged!(0.1);
+    slider().onChangeEnd!(0.1);
+    await _flush(tester);
+    // Position still 0, 200 ms from target: old 250 ms catch-up
+    // released the thumb before the seek applied.
+    expect(slider().value, 0.1);
+    expect(find.text('0:00 / 0:02'), findsOneWidget);
+    native.seekGate = null;
+    gate.complete();
+    await _flush(tester);
+    expect(slider().value, 0.1);
+    expect(tester.takeException(), isNull);
+    await _unmount(tester);
+  });
+
+  testWidgets('disposed video seek outcome is banner-neutral', (tester) async {
+    await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+    await _flush(tester);
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+    const banner = Key('attachment-video-seek-error');
+    native.seekError = StateError('native seek failed');
+    slider().onChangeStart!(0.5);
+    slider().onChangeEnd!(0.5);
+    await _flush(tester);
+    expect(find.byKey(banner), findsOneWidget);
+    native.seekError = null;
+    await tester.pump(const Duration(milliseconds: 150));
+    final gate = native.seekGate = Completer<void>();
+    slider().onChangeStart!(0.7);
+    slider().onChangeEnd!(0.7);
+    await _flush(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
+    native.seekGate = null;
+    gate.complete();
+    await _flush(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('semantics increase/decrease step 10% through seek path', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+    await _flush(tester);
+    void act(SemanticsAction action) {
+      final node = tester.getSemantics(find.bySemanticsLabel('Video position'));
+      tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+        node.id,
+        action,
+      );
+    }
+
+    act(SemanticsAction.increase);
+    await _flush(tester);
+    expect(native.seeks.last, const Duration(seconds: 1));
+    expect(find.text('0:01 / 0:10'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 150));
+    act(SemanticsAction.increase);
+    await _flush(tester);
+    expect(native.seeks.last, const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 150));
+    act(SemanticsAction.decrease);
+    await _flush(tester);
+    expect(native.seeks.last, const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    handle.dispose();
+    await _unmount(tester);
+  });
 }

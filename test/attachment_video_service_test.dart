@@ -38,6 +38,28 @@ class _FileStore extends AttachmentVideoFileStore {
     staged.add(file);
     return file;
   }
+
+  @override
+  Future<AttachmentVideoFile> stageStream(
+    Stream<List<int>> source,
+    String extension, {
+    Future<void>? cancelled,
+  }) async {
+    final drain = () async {
+      await for (final _ in source) {}
+    }();
+    if (cancelled != null) {
+      await Future.any<void>([
+        drain,
+        cancelled.then((_) => throw const StagingCancelledException()),
+      ]);
+    } else {
+      await drain;
+    }
+    final file = _StagedFile(staged.length + 1, log);
+    staged.add(file);
+    return file;
+  }
 }
 
 class _Platform extends VideoPlayerPlatform {
@@ -406,6 +428,19 @@ void main() {
       },
     );
 
+    test('close cancels a stuck staging stream instead of hanging', () async {
+      final source = StreamController<List<int>>();
+      addTearDown(source.close);
+      final opening = session.openStream(() => source.stream, 'mp4');
+      await _drainMicrotasks();
+      // Source never emits: close must abort staging, not join forever.
+      await session.close().timeout(const Duration(seconds: 5));
+      await expectLater(opening, throwsA(isA<StagingCancelledException>()));
+      expect(platform.sources, isEmpty);
+      expect(store.staged, isEmpty);
+      expect(session.controller, isNull);
+    });
+
     test('close joins a held stage and never creates a late player', () async {
       final pending = store.pending = Completer<AttachmentVideoFile>();
       final file = _StagedFile(9, log);
@@ -635,6 +670,42 @@ void main() {
       },
     );
 
+    test('committed seek applies before pause and before play', () async {
+      await open();
+      await session.setPlaybackAllowed(true);
+      log.clear();
+      var gate = platform.seekGate = Completer<void>();
+      final leading = session.seekTo(const Duration(seconds: 2));
+      await _drainMicrotasks();
+      final committed = session.seekTo(const Duration(seconds: 8), flush: true);
+      await _drainMicrotasks();
+      final paused = session.pause();
+      await _drainMicrotasks();
+      expect(log.where((e) => e.startsWith('pause:')), isEmpty);
+      gate.complete();
+      platform.seekGate = null;
+      await Future.wait([leading, committed, paused]);
+      expect((await committed).outcome, ThrottleOutcome.applied);
+      expect(log.indexOf('seek:1:8000'), lessThan(log.lastIndexOf('pause:1')));
+
+      log.clear();
+      gate = platform.seekGate = Completer<void>();
+      final leading2 = session.seekTo(const Duration(seconds: 3));
+      await _drainMicrotasks();
+      final committed2 = session.seekTo(
+        const Duration(seconds: 9),
+        flush: true,
+      );
+      await _drainMicrotasks();
+      final played = session.play();
+      await _drainMicrotasks();
+      expect(log.where((e) => e.startsWith('play:')), isEmpty);
+      gate.complete();
+      platform.seekGate = null;
+      await Future.wait([leading2, committed2, played]);
+      expect(log.indexOf('seek:1:9000'), lessThan(log.indexOf('play:1')));
+    });
+
     test('seek clamps and mute does not start playback', () async {
       await open();
       await session.seekTo(const Duration(seconds: 99));
@@ -759,6 +830,30 @@ void main() {
       expect(root.listSync().length, 1);
       expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
     });
+
+    test(
+      'cancelled stuck source aborts, cleans own dir, honest error',
+      () async {
+        var sourceCancelled = false;
+        final controller = StreamController<List<int>>(
+          onCancel: () => sourceCancelled = true,
+        );
+        addTearDown(controller.close);
+        final cancel = Completer<void>();
+        final staging = store.stageStream(
+          controller.stream,
+          'mp4',
+          cancelled: cancel.future,
+        );
+        controller.add([1, 2, 3]);
+        await _drainMicrotasks();
+        cancel.complete();
+        await expectLater(staging, throwsA(isA<StagingCancelledException>()));
+        expect(sourceCancelled, isTrue);
+        expect(root.listSync().length, 1);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
 
     test(
       'empty stream and source error clean up, original error kept',

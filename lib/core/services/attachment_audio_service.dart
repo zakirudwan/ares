@@ -10,6 +10,8 @@ import '../utils/latest_wins_throttle.dart';
 export '../utils/latest_wins_throttle.dart'
     show ThrottleDisposedException, ThrottleOutcome, ThrottleResult;
 import 'attachment_video_service.dart';
+
+export 'attachment_video_service.dart' show StagingCancelledException;
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
 import '../../src/rust/api/audio_voice.dart' as rust_av;
@@ -91,6 +93,7 @@ class AttachmentAudioSession {
   bool _closed = false;
   bool _allowed = true;
   int _epoch = 0;
+  final _cancelStaging = Completer<void>();
 
   /// Seek coalescing: native seek runs directly from the throttle
   /// executor (never through [_commands], so a drag cannot queue an
@@ -143,7 +146,11 @@ class AttachmentAudioSession {
     String extension,
   ) => _opening ??= _prepare(
     extension,
-    () => fileStore.stageStream(source(), extension),
+    () => fileStore.stageStream(
+      source(),
+      extension,
+      cancelled: _cancelStaging.future,
+    ),
   );
 
   Future<bool> _prepare(
@@ -311,9 +318,6 @@ class AttachmentAudioSession {
     return result;
   }
 
-  /// Barrier for an already-submitted seek (scrub end).
-  Future<void> flushSeek() => _seekThrottle.flush();
-
   /// Drop an uncommitted pending seek (scrub cancelled). A committed
   /// final position is never dropped here.
   void cancelPendingSeek() => _seekThrottle.cancelPending();
@@ -341,6 +345,8 @@ class AttachmentAudioSession {
   Future<void> close() {
     _closed = true;
     _epoch++;
+    // Abort a stuck staging source so close cannot hang joining it.
+    if (!_cancelStaging.isCompleted) _cancelStaging.complete();
     return _closing ??= _release();
   }
 

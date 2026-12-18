@@ -37,18 +37,21 @@ final class ThrottleResult {
 /// - An execution error completes that submission as
 ///   [ThrottleOutcome.failed] and never locks the throttle: a pending
 ///   value still runs afterwards.
-/// - A submission may be *committed* ([submit] with `committed: true`,
-///   [commitPending], or [flush]): the user has settled on that value
+/// - A submission may be *committed* ([submit] with `committed: true`
+///   or [flush]): the user has settled on that value
 ///   (scrub end, semantics step, position restore). Committed pending
 ///   values are never dropped by [cancelPending] — a later pause/play/
 ///   background intent must [joinCommitted] and let the final position
 ///   apply before its own native command. Only a newer submission
 ///   (latest-wins) or [dispose] can replace a committed value.
-/// - [flush] is an explicit barrier: it commits and cancels the
-///   cooldown, runs the pending value as soon as any in-flight
-///   execution finishes, and completes only when nothing is running or
-///   pending. Flushing resets the cooldown window (the next submission
-///   may run immediately).
+/// - [flush] is an explicit barrier over a *snapshot*: it commits and
+///   cancels the cooldown, runs the pending value as soon as any
+///   in-flight execution finishes, and completes when every submission
+///   that existed at call time has settled. Submissions made after the
+///   call are a newer intent: they still run (latest-wins) but this
+///   flush never waits for them, so a gated seek cannot make an older
+///   flush caller observe a newer seek's outcome. Flushing resets the
+///   cooldown window (the next submission may run immediately).
 /// - [dispose] cancels the pending value ([ThrottleOutcome.disposed])
 ///   and the timer, then joins the in-flight execution. Submissions
 ///   after dispose complete as disposed, never throw.
@@ -75,6 +78,11 @@ class LatestWinsThrottle<T> {
   Future<void>? _inFlight;
   Future<void>? _disposing;
 
+  /// Monotonic submission sequence; barriers snapshot it so they only
+  /// wait for work that existed when they were called.
+  int _seq = 0;
+  int _runningSeq = 0;
+
   bool get isDisposed => _disposed;
   bool get isRunning => _running;
   bool get hasPending => _pending != null;
@@ -86,13 +94,14 @@ class LatestWinsThrottle<T> {
         const ThrottleResult(ThrottleOutcome.disposed),
       );
     }
+    final seq = ++_seq;
     if (!_running && _cooldown == null && _pending == null) {
       final completer = Completer<ThrottleResult>();
-      _run(value, completer, startCooldown: true);
+      _run(value, completer, seq, startCooldown: true);
       return completer.future;
     }
     final replaced = _pending;
-    final pending = _Pending<T>(value, committed: committed);
+    final pending = _Pending<T>(value, seq, committed: committed);
     _pending = pending;
     replaced?.completer.complete(
       const ThrottleResult(ThrottleOutcome.superseded),
@@ -101,8 +110,9 @@ class LatestWinsThrottle<T> {
   }
 
   /// Marks the pending value committed: it must apply (see class doc).
-  /// No-op when nothing is pending.
-  void commitPending() {
+  /// Private: production callers commit at submit time or via [flush];
+  /// a public mark-later API had no caller and only confused ownership.
+  void _commitPending() {
     _pending?.committed = true;
   }
 
@@ -132,37 +142,62 @@ class LatestWinsThrottle<T> {
   /// command so a committed final position applies first. Never
   /// errors; after [dispose] it only joins the in-flight execution.
   Future<void> joinCommitted() async {
-    while (!_disposed && (_running || hasCommittedPending)) {
-      if (!_running && _pending != null) {
+    // Snapshot: a committed seek submitted after this barrier (a newer
+    // intent than the pause/play/background command) is not chased.
+    final snapshot = _seq;
+    while (!_disposed &&
+        ((_running && _runningSeq <= snapshot) ||
+            (_pending != null &&
+                _pending!.committed &&
+                _pending!.seq <= snapshot))) {
+      if (!_running && _pending != null && _pending!.seq <= snapshot) {
         final pending = _pending!;
         _pending = null;
-        _run(pending.value, pending.completer, startCooldown: false);
+        _run(
+          pending.value,
+          pending.completer,
+          pending.seq,
+          startCooldown: false,
+        );
       }
       await joinInFlight();
     }
     if (_disposed) await joinInFlight();
   }
 
-  /// Barrier: run the pending value now (after any in-flight execution)
-  /// and complete when quiescent. Resets the cooldown window.
+  /// Snapshot barrier: run the pending value that existed at call time
+  /// now (after any in-flight execution) and complete when that work
+  /// settles. Later submissions are not awaited. Resets the window.
   Future<void> flush() async {
-    commitPending();
+    _commitPending();
     _cooldown?.cancel();
     _cooldown = null;
-    while (!_disposed && (_running || _pending != null)) {
-      if (!_running && _pending != null) {
+    final snapshot = _seq;
+    while (!_disposed &&
+        ((_running && _runningSeq <= snapshot) ||
+            (_pending != null && _pending!.seq <= snapshot))) {
+      if (!_running && _pending != null && _pending!.seq <= snapshot) {
         final pending = _pending!;
         _pending = null;
-        _run(pending.value, pending.completer, startCooldown: false);
+        _run(
+          pending.value,
+          pending.completer,
+          pending.seq,
+          startCooldown: false,
+        );
       }
       await joinInFlight();
     }
     if (_disposed) await joinInFlight();
-    // A pending value started by _afterExecution during this flush may
-    // have armed a fresh cooldown; the barrier resets the window.
     if (!_running && _pending == null) {
+      // A pending value started by _afterExecution during this flush
+      // may have armed a fresh cooldown; the barrier resets the window.
       _cooldown?.cancel();
       _cooldown = null;
+    } else if (!_running && _pending != null && _cooldown == null) {
+      // A post-snapshot pending value was left behind with the cooldown
+      // cancelled above: re-arm it so it still runs on cadence.
+      _cooldown = Timer(interval, _cooldownExpired);
     }
   }
 
@@ -180,10 +215,12 @@ class LatestWinsThrottle<T> {
 
   void _run(
     T value,
-    Completer<ThrottleResult> completer, {
+    Completer<ThrottleResult> completer,
+    int seq, {
     required bool startCooldown,
   }) {
     _running = true;
+    _runningSeq = seq;
     if (startCooldown && !_disposed) {
       _cooldown?.cancel();
       _cooldown = Timer(interval, _cooldownExpired);
@@ -235,7 +272,7 @@ class LatestWinsThrottle<T> {
     final pending = _pending;
     if (pending == null) return;
     _pending = null;
-    _run(pending.value, pending.completer, startCooldown: true);
+    _run(pending.value, pending.completer, pending.seq, startCooldown: true);
   }
 
   void _afterExecution() {
@@ -245,14 +282,15 @@ class LatestWinsThrottle<T> {
     final pending = _pending;
     if (pending == null) return;
     _pending = null;
-    _run(pending.value, pending.completer, startCooldown: true);
+    _run(pending.value, pending.completer, pending.seq, startCooldown: true);
   }
 }
 
 final class _Pending<T> {
-  _Pending(this.value, {this.committed = false});
+  _Pending(this.value, this.seq, {this.committed = false});
 
   final T value;
+  final int seq;
   bool committed;
   final Completer<ThrottleResult> completer = Completer<ThrottleResult>();
 }

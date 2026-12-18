@@ -156,6 +156,7 @@ class AttachmentDraftAudioPreview extends StatelessWidget {
           sourceIdentity: (owner, draft.id, draft.cachedPath),
           extension: extension,
           localPath: draft.cachedPath,
+          filename: draft.name,
         ),
       ],
     );
@@ -172,10 +173,14 @@ class AttachmentAudioPreview extends StatefulWidget {
     this.loadBytes,
     this.localPath,
     this.ownerValidity,
+    this.filename,
   }) : assert((loadBytes == null) != (localPath == null));
 
   final Object sourceIdentity;
   final String extension;
+
+  /// Context for play/seek semantics labels, like the video preview.
+  final String? filename;
   final Future<Uint8List?> Function()? loadBytes;
   final String? localPath;
   final ValueListenable<bool>? ownerValidity;
@@ -207,6 +212,16 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   double? _scrubFraction;
   bool _scrubbing = false;
   int _scrubEpoch = 0;
+
+  /// Latest seek submission epoch: only its outcome may change the
+  /// seek-failed banner. An older gated seek settling after a newer
+  /// seek applied/failed must not resurrect or clear the banner.
+  int _seekEpoch = 0;
+
+  /// Scrub epoch whose committed seek has settled; native catch-up may
+  /// only release the retained fraction after that, never before the
+  /// seek applies (short media: 250 ms is most of the clip).
+  int _settledScrubEpoch = -1;
 
   /// A native seek failed; the session stays alive at its old position.
   bool _seekFailed = false;
@@ -418,11 +433,17 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             final fraction = _scrubFraction;
             final duration = _duration;
             if (!_scrubbing &&
+                _settledScrubEpoch == _scrubEpoch &&
                 fraction != null &&
                 duration != null &&
                 duration.inMilliseconds > 0) {
               final target = fraction * duration.inMilliseconds;
-              if ((value.inMilliseconds - target).abs() <= 250) {
+              // Relative threshold: 5% of duration, capped at 250 ms,
+              // so a 2 s clip does not catch up from 200 ms away.
+              final threshold = duration.inMilliseconds ~/ 20 > 250
+                  ? 250
+                  : duration.inMilliseconds ~/ 20;
+              if ((value.inMilliseconds - target).abs() <= threshold) {
                 _scrubFraction = null;
               }
             }
@@ -568,6 +589,12 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     }
   }
 
+  /// Label gabungan konteks filename; null/kosong = label generik.
+  String _withFilename(String base) {
+    final filename = widget.filename;
+    return filename == null || filename.isEmpty ? base : '$base · $filename';
+  }
+
   /// Jalur seek tunggal slider visual + semantics increase/decrease.
   /// Hanya dipanggil saat seekEnabled (session + durasi positif ada);
   /// fence polos menjaga panggilan basi tidak melempar. Seek native
@@ -585,6 +612,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     // it settles; a newer scrub/semantics step bumps the epoch and
     // takes ownership, so a superseded result never clears its thumb.
     final epoch = flush ? ++_scrubEpoch : _scrubEpoch;
+    final seekEpoch = ++_seekEpoch;
     unawaited(() async {
       try {
         final result = await session.seek(
@@ -592,19 +620,27 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
           flush: flush,
         );
         if (!_currentPlain(session, generation)) return;
-        // Banner: only an applied seek clears it, only a failed seek
-        // sets it. Superseded/disposed results say nothing about the
-        // position the user finally settled on.
-        final seekFailed = switch (result.outcome) {
-          ThrottleOutcome.applied => false,
-          ThrottleOutcome.failed => true,
-          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
-        };
+        // Banner: only the LATEST seek epoch may change it — applied
+        // clears, failed sets; superseded/disposed and stale-epoch
+        // results say nothing about the final settled position.
+        final seekFailed = seekEpoch != _seekEpoch
+            ? _seekFailed
+            : switch (result.outcome) {
+                ThrottleOutcome.applied => false,
+                ThrottleOutcome.failed => true,
+                ThrottleOutcome.superseded ||
+                ThrottleOutcome.disposed => _seekFailed,
+              };
         final releaseScrub =
             flush &&
             epoch == _scrubEpoch &&
             !_scrubbing &&
             result.outcome != ThrottleOutcome.superseded;
+        if (flush &&
+            epoch == _scrubEpoch &&
+            result.outcome != ThrottleOutcome.superseded) {
+          _settledScrubEpoch = epoch;
+        }
         if (seekFailed != _seekFailed || releaseScrub) {
           setState(() {
             _seekFailed = seekFailed;
@@ -727,7 +763,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             child: Semantics(
               container: true,
               liveRegion: true,
-              label: l10n.attachment_audio_failed,
+              label: _withFilename(l10n.attachment_audio_failed),
               child: ExcludeSemantics(
                 child: Text(
                   l10n.attachment_audio_failed,
@@ -742,7 +778,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
             child: Semantics(
               container: true,
               liveRegion: true,
-              label: l10n.attachment_audio_seek_failed,
+              label: _withFilename(l10n.attachment_audio_seek_failed),
               child: ExcludeSemantics(
                 child: Text(
                   l10n.attachment_audio_seek_failed,
@@ -769,7 +805,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 container: true,
                 button: true,
                 enabled: playEnabled,
-                label: playLabel,
+                label: _withFilename(playLabel),
                 onTap: playEnabled ? () => unawaited(_toggle()) : null,
                 child: ExcludeSemantics(
                   child: IconButton(
@@ -803,7 +839,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 container: true,
                 slider: true,
                 enabled: seekEnabled,
-                label: l10n.attachment_audio_seek,
+                label: _withFilename(l10n.attachment_audio_seek),
                 value: seekValueAt(seekFraction),
                 increasedValue: seekEnabled && seekFraction < 1
                     ? seekValueAt((seekFraction + 0.1).clamp(0.0, 1.0))
@@ -841,7 +877,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
           Semantics(
             container: true,
             label:
-                '${l10n.attachment_audio_seek} · '
+                '${_withFilename(l10n.attachment_audio_seek)} · '
                 '${_time(displayPosition)} / ${_time(duration!)}',
             child: ExcludeSemantics(
               child: Text(

@@ -96,6 +96,14 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   bool _scrubbing = false;
   int _scrubEpoch = 0;
 
+  /// Latest seek submission epoch: only its outcome may change the
+  /// seek-failed banner (see audio preview for the stale-banner race).
+  int _seekEpoch = 0;
+
+  /// Scrub epoch whose committed seek settled; catch-up release only
+  /// after that, with a duration-relative threshold.
+  int _settledScrubEpoch = -1;
+
   /// A native seek failed; the session stays alive at its old position.
   var _seekFailed = false;
 
@@ -382,8 +390,10 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       // start, and a background pause cannot drop it. A failed restore
       // is shown in the seek-error live region; playback still needs
       // Play and starts from the un-restored position.
+      final seekEpoch = ++_seekEpoch;
       final result = await session.seekTo(position, flush: true);
       if (result.outcome == ThrottleOutcome.failed &&
+          seekEpoch == _seekEpoch &&
           _currentPlain(session, generation)) {
         setState(() => _seekFailed = true);
       }
@@ -468,13 +478,17 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       // thumb can follow the player again.
       final fraction = _scrubFraction;
       final duration = controller.value.duration;
+      final threshold = duration.inMilliseconds ~/ 20 > 250
+          ? 250
+          : duration.inMilliseconds ~/ 20;
       if (!_scrubbing &&
+          _settledScrubEpoch == _scrubEpoch &&
           fraction != null &&
           duration.inMilliseconds > 0 &&
           (controller.value.position.inMilliseconds -
                       fraction * duration.inMilliseconds)
                   .abs() <=
-              250) {
+              threshold) {
         _scrubFraction = null;
       }
     } on _AvpPlanError {
@@ -606,6 +620,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     // it settles; a newer scrub/semantics step bumps the epoch and
     // takes ownership, so a superseded result never clears its thumb.
     final epoch = flush ? ++_scrubEpoch : _scrubEpoch;
+    final seekEpoch = ++_seekEpoch;
     unawaited(() async {
       try {
         final result = await session.seekTo(
@@ -613,19 +628,25 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
           flush: flush,
         );
         if (!_currentPlain(session, generation) || _failed) return;
-        // Banner: only an applied seek clears it, only a failed seek
-        // sets it. Superseded/disposed results say nothing about the
-        // position the user finally settled on.
-        final seekFailed = switch (result.outcome) {
-          ThrottleOutcome.applied => false,
-          ThrottleOutcome.failed => true,
-          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
-        };
+        // Banner: only the LATEST seek epoch may change it.
+        final seekFailed = seekEpoch != _seekEpoch
+            ? _seekFailed
+            : switch (result.outcome) {
+                ThrottleOutcome.applied => false,
+                ThrottleOutcome.failed => true,
+                ThrottleOutcome.superseded ||
+                ThrottleOutcome.disposed => _seekFailed,
+              };
         final releaseScrub =
             flush &&
             epoch == _scrubEpoch &&
             !_scrubbing &&
             result.outcome != ThrottleOutcome.superseded;
+        if (flush &&
+            epoch == _scrubEpoch &&
+            result.outcome != ThrottleOutcome.superseded) {
+          _settledScrubEpoch = epoch;
+        }
         if (seekFailed != _seekFailed || releaseScrub) {
           setState(() {
             _seekFailed = seekFailed;

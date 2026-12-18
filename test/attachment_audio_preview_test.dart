@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/attachment_draft.dart';
 import 'package:hermes_android/core/services/remote_files_client.dart';
@@ -237,11 +238,11 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(fixture.players, isEmpty);
-      // Stream staging owns a file even when the local read was held;
-      // close joins opening and deletes it in both branches.
       expect(file.closes, staging ? 1 : 0);
       if (!staging) {
-        expect(fixture.store.files.single.closes, 1);
+        // Removal cancels the stuck staging stream: no staged file
+        // is ever handed over (real store deletes its staging dir).
+        expect(fixture.store.files, isEmpty);
       }
     }
   });
@@ -663,11 +664,227 @@ void main() {
     await tester.tap(find.byKey(_play)); // pause drops uncommitted 0.4
     await tester.pump();
     expect(find.byKey(banner), findsOneWidget);
-    // The gated leading seek applying clears it.
+    // The gated leading seek is a STALE epoch (0.4 was submitted
+    // after it): its applied outcome must not clear the banner.
     gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsOneWidget);
+    // A fresh applied seek (latest epoch) clears it.
+    await tester.pump(const Duration(milliseconds: 150));
+    slider().onChangeStart!(0.6);
+    slider().onChangeEnd!(0.6);
     await tester.pumpAndSettle();
     expect(find.byKey(banner), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'stale flush failure does not resurrect banner after newer applied seek',
+    (tester) async {
+      final fixture = AudioFixture();
+      await tester.pumpWidget(
+        _app(
+          fixture,
+          const AttachmentAudioPreview(
+            sourceIdentity: 'stale-banner',
+            extension: 'wav',
+            localPath: '/private/cache/clip.wav',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_play));
+      await tester.pumpAndSettle();
+      final player = fixture.players.single;
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+      const banner = Key('attachment-audio-seek-error');
+      // A: committed flush seek, gated, will fail; B will apply.
+      final gate = player.seekGate = Completer<void>();
+      player.seekErrorQueue.addAll([StateError('native seek failed'), null]);
+      slider().onChangeStart!(0.2);
+      slider().onChangeEnd!(0.2);
+      await tester.pump();
+      // B: newer scrub seek pending behind A; it will apply.
+      slider().onChangeStart!(0.8);
+      slider().onChanged!(0.8);
+      slider().onChangeEnd!(0.8);
+      await tester.pump();
+      // Release A only for its own execution: clear gate+error so B
+      // (queued behind) applies, A fails first.
+      player.seekGate = null;
+      gate.complete();
+      await tester.pumpAndSettle();
+      // Final position is B's applied seek: banner stays clean even
+      // though A's handler settled around B's.
+      expect(player.seeks.last, const Duration(seconds: 8));
+      expect(find.byKey(banner), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('mirror: stale applied seek does not clear newer failed banner', (
+    tester,
+  ) async {
+    final fixture = AudioFixture();
+    await tester.pumpWidget(
+      _app(
+        fixture,
+        const AttachmentAudioPreview(
+          sourceIdentity: 'stale-banner-mirror',
+          extension: 'wav',
+          localPath: '/private/cache/clip.wav',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_play));
+    await tester.pumpAndSettle();
+    final player = fixture.players.single;
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+    const banner = Key('attachment-audio-seek-error');
+    final gate = player.seekGate = Completer<void>();
+    player.seekErrorQueue.addAll([null, StateError('native seek failed')]);
+    slider().onChangeStart!(0.2);
+    slider().onChangeEnd!(0.2);
+    await tester.pump();
+    slider().onChangeStart!(0.8);
+    slider().onChanged!(0.8);
+    slider().onChangeEnd!(0.8);
+    await tester.pump();
+    player.seekGate = null;
+    gate.complete();
+    await tester.pumpAndSettle();
+    // B (latest) failed: banner must remain.
+    expect(find.byKey(banner), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('short media: catch-up does not release scrub before settle', (
+    tester,
+  ) async {
+    final fixture = AudioFixture();
+    fixture.makePlayer = () =>
+        AudioFixturePlayer()..duration = const Duration(seconds: 2);
+    await tester.pumpWidget(
+      _app(
+        fixture,
+        const AttachmentAudioPreview(
+          sourceIdentity: 'short',
+          extension: 'wav',
+          localPath: '/private/cache/clip.wav',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_play));
+    await tester.pumpAndSettle();
+    final player = fixture.players.single;
+    final gate = player.seekGate = Completer<void>();
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+    slider().onChangeStart!(0.1);
+    slider().onChanged!(0.1);
+    slider().onChangeEnd!(0.1);
+    await tester.pump();
+    // Native position still 0, only 200 ms from the 200 ms target:
+    // the old absolute 250 ms catch-up released the thumb here.
+    player.positions.add(Duration.zero);
+    await tester.pump();
+    expect(slider().value, 0.1);
+    expect(find.text('0:00 / 0:02'), findsOneWidget);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(slider().value, 0.1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('disposed seek outcome is banner-neutral', (tester) async {
+    final fixture = AudioFixture();
+    await tester.pumpWidget(
+      _app(
+        fixture,
+        const AttachmentAudioPreview(
+          sourceIdentity: 'disposed-banner',
+          extension: 'wav',
+          localPath: '/private/cache/clip.wav',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_play));
+    await tester.pumpAndSettle();
+    final player = fixture.players.single;
+    Slider slider() =>
+        tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+    const banner = Key('attachment-audio-seek-error');
+    player.seekError = StateError('native seek failed');
+    slider().onChangeStart!(0.5);
+    slider().onChangeEnd!(0.5);
+    await tester.pumpAndSettle();
+    expect(find.byKey(banner), findsOneWidget);
+    // Gate a committed seek, then dispose the widget: the disposed
+    // outcome must not clear (or re-set) the banner on a dead tree,
+    // and teardown must not throw.
+    player.seekError = null;
+    await tester.pump(const Duration(milliseconds: 150));
+    final gate = player.seekGate = Completer<void>();
+    slider().onChangeStart!(0.7);
+    slider().onChangeEnd!(0.7);
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('semantics increase/decrease step 10% through seek path', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    final fixture = AudioFixture();
+    await tester.pumpWidget(
+      _app(
+        fixture,
+        const AttachmentAudioPreview(
+          sourceIdentity: 'sem-step',
+          extension: 'wav',
+          localPath: '/private/cache/clip.wav',
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(_play));
+    await tester.pumpAndSettle();
+    final player = fixture.players.single;
+    player.seeks.clear();
+    void act(SemanticsAction action) {
+      final node = tester.getSemantics(find.bySemanticsLabel('Audio position'));
+      tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+        node.id,
+        action,
+      );
+    }
+
+    act(SemanticsAction.increase);
+    await tester.pumpAndSettle();
+    expect(player.seeks.last, const Duration(seconds: 1));
+    expect(find.text('0:01 / 0:10'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 150));
+    act(SemanticsAction.increase);
+    await tester.pumpAndSettle();
+    expect(player.seeks.last, const Duration(seconds: 2));
+    await tester.pump(const Duration(milliseconds: 150));
+    act(SemanticsAction.decrease);
+    await tester.pumpAndSettle();
+    expect(player.seeks.last, const Duration(seconds: 1));
+    expect(find.text('0:01 / 0:10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    handle.dispose();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   });
