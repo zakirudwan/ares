@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../services/tailnet_runtime.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -141,6 +142,9 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             clientCertificate: widget.connection.clientCertificate,
             deploymentToken: widget.connection.deploymentToken,
             customHeaders: widget.connection.customHeaders,
+            tlsClientFactory: TailnetRuntime.factoryForConnection(
+              widget.connection,
+            ),
           );
       _unavailable = switch (_client!.providerOAuthUnavailableReason) {
         OAuthTransportUnavailableReason.httpsRequired =>

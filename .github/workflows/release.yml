@@ -20,12 +20,18 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     if: github.event_name != 'workflow_dispatch' || (!inputs.automotive_only && !inputs.linux_only)
     name: Build and verify APK
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     env:
       HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
@@ -41,6 +47,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Configure test scratch directory
         run: |
@@ -145,20 +153,6 @@ jobs:
           echo "A tagged release requires the authorized release keystore."
           exit 1
 
-      - name: Set up release keystore
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-          echo "storePassword=$STORE_PASSWORD" > key.properties
-          echo "keyPassword=$KEY_PASSWORD" >> key.properties
-          echo "keyAlias=$KEY_ALIAS" >> key.properties
-          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
-
       - name: Static analysis
         run: flutter analyze --no-pub --fatal-infos
 
@@ -169,6 +163,26 @@ jobs:
 
       - name: Verify Play distribution behaviour
         run: flutter test --no-pub --dart-define=ARES_PLAY_BUILD=true test_play/play_distribution_test.dart
+
+      - name: Set up release keystore
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          umask 077
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          chmod 600 release.keystore
+          echo "storePassword=$STORE_PASSWORD" > key.properties
+          echo "keyPassword=$KEY_PASSWORD" >> key.properties
+          echo "keyAlias=$KEY_ALIAS" >> key.properties
+          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
+          chmod 600 key.properties
 
       - name: Build APK (signed release)
         if: env.HAS_RELEASE_KEYSTORE == 'true'
@@ -333,6 +347,8 @@ jobs:
 
   linux:
     name: Build Linux x86_64 tarball and AppImage
+    permissions:
+      contents: write
     needs: build
     # Tags: only after the APK job (tests included) succeeds. linux_only
     # dispatches skip the APK job and never publish (no tag).

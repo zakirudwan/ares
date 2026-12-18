@@ -233,7 +233,7 @@ Future<void> startProvider(WidgetTester tester, String name) async {
   await tester.pump();
   await settle(tester);
   // Allow the interval armed by a variable-latency real start response to fire.
-  await tester.pump(const Duration(milliseconds: 60));
+  await tester.pump(const Duration(seconds: 1));
   await settle(tester, 60);
 }
 
@@ -347,7 +347,7 @@ void main() {
       final (server, _) = await pumpScreen(tester);
       server.pollStatus = outcome;
       await startProvider(tester, 'Nous Portal');
-      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump(const Duration(seconds: 1));
       await settle(tester);
       expect(find.text('NOUS-CODE-42'), findsNothing);
       expect(find.text('Retry'), findsOneWidget);
@@ -372,7 +372,7 @@ void main() {
     final (server, _) = await pumpScreen(tester);
     server.pollHttpStatus = 503;
     await startProvider(tester, 'Nous Portal');
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(seconds: 1));
     await settle(tester);
     expect(
       find.textContaining('Could not check sign-in status'),
@@ -427,7 +427,7 @@ void main() {
     final (server, _) = await pumpScreen(tester);
     server.pollsBeforeApproval = 1000;
     await startProvider(tester, 'Nous Portal');
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(const SizedBox());
     await settle(tester);
     expect(server.cancels, 1);

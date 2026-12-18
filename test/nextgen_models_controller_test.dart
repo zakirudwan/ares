@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/nextgen/data/model_settings_controller.dart';
+import 'package:hermes_android/core/services/ws_client.dart' show StreamEvent;
 import 'package:http/http.dart' as http;
 
 import 'support/models_page_fixture.dart';
@@ -1010,5 +1011,32 @@ void main() {
       expect(c.main!.model, 'claude-haiku-4.5');
       expect(c.mainLoading, isFalse);
     });
+  });
+
+  test('model_catalog.changed coalesces reload, payload ignored', () async {
+    final fixture = ModelsFixture();
+    final events = StreamController<StreamEvent>.broadcast();
+    addTearDown(events.close);
+    final controller = NgModelSettingsController(
+      fixture.client,
+      events: events.stream,
+      catalogCoalesce: const Duration(milliseconds: 10),
+    );
+    addTearDown(controller.dispose);
+    addTearDown(fixture.client.close);
+    await controller.load();
+    final before = fixture.at('/model/options').length;
+    for (var i = 0; i < 3; i++) {
+      events.add(
+        StreamEvent(
+          type: 'model_catalog.changed',
+          data: const {'providers': [], 'api_url': 'x', 'key_env': 'y'},
+        ),
+      );
+    }
+    events.add(StreamEvent(type: 'sessions.changed', data: const {}));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(fixture.at('/model/options').length, before + 1);
+    expect(fixture.modelWrites, isEmpty);
   });
 }

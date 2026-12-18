@@ -359,13 +359,22 @@ final class TailnetNodeService {
     }
     _transitioning = true;
     try {
-      try {
-        await _backend.logout();
-      } finally {
-        _clearTransport();
+      final ownsNode = _connectionId == connectionId;
+      final ownsSuspended = _suspendedConnection?.id == connectionId;
+      if (ownsNode) {
+        try {
+          await _backend.logout();
+        } finally {
+          _clearTransport();
+          _suspendedConnection = null;
+        }
+      } else if (ownsSuspended) {
+        _suspendedConnection = null;
       }
       await _settings.clear(connectionId);
-      _status = const TailnetNodeStatus(state: 'stopped');
+      if (ownsNode) {
+        _status = const TailnetNodeStatus(state: 'stopped');
+      }
     } finally {
       _transitioning = false;
     }

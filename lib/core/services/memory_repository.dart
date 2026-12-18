@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'tailnet_runtime.dart';
 
 import '../models/memory_fact.dart';
 import 'connection_manager.dart';
@@ -74,6 +75,7 @@ class MemoryRepository {
         clientCertificate: connection.clientCertificate,
         deploymentToken: connection.deploymentToken,
         customHeaders: connection.customHeaders,
+        tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
         httpClient: httpClient,
       ),
       profile == null || profile.isEmpty ? null : profile,

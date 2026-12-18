@@ -814,6 +814,8 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                           builder: (_) => NgModelsPage(
                             connection: conn,
                             client: scope.gateway.dashboard,
+                            events: scope.gateway.events,
+                            reconnected: scope.gateway.reconnected,
                           ),
                         ),
                       ),

@@ -79,6 +79,15 @@ class NativeCiConfigurationTest(unittest.TestCase):
                             "android/gradle/wrapper/gradle-wrapper.properties", "pubspec.lock"):
             self.assertIn(build_input, cache)
 
+    def test_ci_runs_push_relay_transport_regressions(self):
+        workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
+        self.assertIn("'dnspython>=2.6,<3' 'requests>=2.32,<3'", workflow)
+        self.assertIn(
+            "python -m unittest discover -s server/ares-push-relay/tests",
+            workflow,
+        )
+        self.assertIn("-p test_transport.py", workflow)
+
     def test_ci_runs_tts_correlation_and_retains_both_native_reports(self):
         workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
         self.assertIn(

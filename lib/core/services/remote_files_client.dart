@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'tailnet_runtime.dart';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -145,6 +146,7 @@ class RemoteFilesClient
         clientCertificate: connection.clientCertificate,
         deploymentToken: connection.deploymentToken,
         customHeaders: connection.customHeaders,
+        tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
         httpClient: httpClient,
       ),
       profile: connection.gatewayProfile,

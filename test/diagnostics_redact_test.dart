@@ -49,6 +49,18 @@ void main() {
       'note: api_key: abcdefghijklmnop': 'note: api_key: [redacted]',
       'sessionId=S3cr3tValue12345': 'sessionId=[redacted]',
       'session_id=S3cr3tValue12345': 'session_id=[redacted]',
+      'password=\$$secret': 'password=[redacted]',
+      'master_key=$secret': 'master_key=[redacted]',
+      'otp=$secret': 'otp=[redacted]',
+      'Cookie: $secret': 'Cookie: [redacted]',
+      'password: correct horse battery staple': 'password: [redacted]',
+      '{"password":"correct horse battery"}': '{"password":"[redacted]"}',
+      'Bearer "$secret"': 'Bearer "[redacted]"',
+      'api_key%3D$secret': 'api_key=[redacted]',
+      'cvc: 123': 'cvc: [redacted]',
+      'card_number: 4111111111111111': 'card_number: [redacted]',
+      'note: password: correcthorse': 'note: password: [redacted]',
+      'pin=123': 'pin=[redacted]',
     };
     positives.forEach((input, expected) {
       test('redacts: $input', () {
@@ -135,6 +147,11 @@ void main() {
       );
       expect(long, contains('[truncated]'));
       expect(long.length, lessThan(20000));
+    });
+
+    test('normalization leaves non-secret text untouched', () {
+      expect(redactSecrets('hello%20world'), 'hello%20world');
+      expect(redactSecrets('a%3Db'), 'a%3Db');
     });
 
     test('redactLogText unified + card fields, no over-redact', () {

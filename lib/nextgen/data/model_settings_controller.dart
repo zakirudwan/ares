@@ -4,12 +4,16 @@
 // Every change is read back from the gateway before it counts as saved, one
 // change runs at a time, and an answer that arrives after the page has moved
 // to another gateway or closed is dropped.
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../../core/models/fallback_config.dart';
 import '../../core/services/connection_manager.dart';
 import '../../core/services/main_model_route.dart';
+import '../../core/services/ws_client.dart' show StreamEvent;
 import '../../src/rust/api/model_settings.dart' as rust_ms;
+import 'model_capabilities.dart';
 import 'model_catalog.dart';
 
 final class _MsPlanError extends StateError {
@@ -64,9 +68,23 @@ class NgModelSaveFailed extends NgModelSave {
 }
 
 class NgModelSettingsController extends ChangeNotifier {
-  NgModelSettingsController(this._client);
+  NgModelSettingsController(
+    this._client, {
+    Stream<StreamEvent>? events,
+    Stream<void>? reconnected,
+    Duration catalogCoalesce = const Duration(milliseconds: 1500),
+    // ignore: prefer_initializing_formals
+  }) : _catalogCoalesce = catalogCoalesce {
+    _eventsSub = events?.listen(_onEvent);
+    _reconnectedSub = reconnected?.listen((_) => _scheduleCatalogReload());
+  }
 
   final DashboardClient _client;
+  final Duration _catalogCoalesce;
+  StreamSubscription<StreamEvent>? _eventsSub;
+  StreamSubscription<void>? _reconnectedSub;
+  Timer? _catalogTimer;
+  bool _catalogReloadPending = false;
   int _generation = 0;
   bool _disposed = false;
 
@@ -194,10 +212,36 @@ class NgModelSettingsController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// model_catalog.changed is an invalidation hint only; payload never read.
+  void _onEvent(StreamEvent event) {
+    if (_disposed || event.type != 'model_catalog.changed') return;
+    _scheduleCatalogReload();
+  }
+
+  void _scheduleCatalogReload() {
+    if (_disposed) return;
+    _catalogTimer ??= Timer(_catalogCoalesce, _reloadCatalogChanged);
+  }
+
+  void _reloadCatalogChanged() {
+    _catalogTimer = null;
+    if (_disposed) return;
+    if (saving) {
+      _catalogReloadPending = true;
+      return;
+    }
+    unawaited(NgModelCapabilities.of(_client).invalidate());
+    unawaited(load());
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _generation++;
+    _catalogTimer?.cancel();
+    _catalogReloadPending = false;
+    _eventsSub?.cancel();
+    _reconnectedSub?.cancel();
     super.dispose();
   }
 
@@ -677,6 +721,10 @@ class NgModelSettingsController extends ChangeNotifier {
     if (!_disposed && generation == _generation) {
       saving = false;
       _notify();
+    }
+    if (_catalogReloadPending && !_disposed && generation == _generation) {
+      _catalogReloadPending = false;
+      _reloadCatalogChanged();
     }
     return result;
   }

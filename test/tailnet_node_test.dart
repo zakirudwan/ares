@@ -184,6 +184,24 @@ void main() {
     },
   );
 
+  test('forget non-owner does not logout active node', () async {
+    final credentials = _MemoryCredentials();
+    final store = TailnetSettingsStore(credentials);
+    await store.write('connection-1', settings, authKey: authKey);
+    await store.write('connection-2', settings, authKey: authKey);
+    final backend = _FakeBackend();
+    final node = TailnetNodeService(
+      backend: backend,
+      settingsStore: store,
+      stateDirectory: '/no-backup/tailscale',
+    );
+    await node.start(_connection());
+    await node.forgetNode('connection-2');
+    expect(backend.logouts, 0);
+    expect(node.activeConnectionId, 'connection-1');
+    expect((await store.read('connection-2')).hasAuthKey, isFalse);
+  });
+
   test(
     'background suspend closes and foreground resumes the same saved origin',
     () async {
@@ -324,6 +342,15 @@ void main() {
           'connection-1',
           const TailnetConnectionSettings(
             controlUrl: 'https://user:password@headscale.example',
+          ),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => store.write(
+          'connection-1',
+          const TailnetConnectionSettings(
+            controlUrl: 'http://headscale.example',
           ),
         ),
         throwsFormatException,

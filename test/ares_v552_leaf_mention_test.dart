@@ -409,7 +409,16 @@ void main() {
           callers.add(file.path);
         }
       }
-      expect(callers, isEmpty);
+      expect(callers, ['lib/core/composer/mention_mode.dart']);
+      // planMentionSend stays dormant: no lib caller outside its file.
+      final dispatchCallers = <String>[];
+      for (final file in libFiles()) {
+        if (file.path == 'lib/core/composer/mention_mode.dart') continue;
+        if (file.readAsStringSync().contains('planMentionSend(')) {
+          dispatchCallers.add(file.path);
+        }
+      }
+      expect(dispatchCallers, isEmpty);
     });
   });
 }

@@ -168,6 +168,31 @@ void main() {
       expect(result, isA<ProbeAccessBlocked>());
       expect((result as ProbeAccessBlocked).tokenSent, isTrue);
     });
+
+    test('CF token bound to origin port, legacy host only 443', () async {
+      await HermesSignInVault.instance.setAccessToken(
+        'https://hermes.example.com:443',
+        const AccessToken('id.access', 'secret'),
+      );
+      expect(
+        HermesSignInVault.instance.accessHeadersFor(
+          Uri.parse('https://hermes.example.com/x'),
+        ),
+        isNotEmpty,
+      );
+      expect(
+        HermesSignInVault.instance.accessHeadersFor(
+          Uri.parse('https://hermes.example.com:8443/x'),
+        ),
+        isEmpty,
+      );
+      expect(
+        HermesSignInVault.instance.accessHeadersFor(
+          Uri.parse('http://hermes.example.com/x'),
+        ),
+        isEmpty,
+      );
+    });
   });
 
   group('HermesSignIn.passwordSignIn', () {

@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'tailnet_runtime.dart';
 
 import '../models/session.dart';
 import 'connection_manager.dart' show DashboardClient, SavedConnection;
@@ -78,6 +79,7 @@ class ChatAssetsClient implements ChatAssetsDataSource {
         clientCertificate: connection.clientCertificate,
         deploymentToken: connection.deploymentToken,
         customHeaders: connection.customHeaders,
+        tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
         httpClient: httpClient,
       ),
       profile: connection.gatewayProfile,

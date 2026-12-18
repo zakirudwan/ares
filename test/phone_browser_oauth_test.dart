@@ -195,24 +195,16 @@ void main() {
 
   group('session and return validation', () {
     test(
-      'HTTPS and explicit loopback IdPs are accepted without weakening others',
+      'HTTPS IdPs accepted, http loopback and private rejected without weakening others',
       () {
-        expect(
-          OAuthBrowserSession.fromJson({
-            'session_id': 's',
-            'flow': 'pkce',
-            'auth_url': 'http://127.0.0.1:18181/authorize',
-            'expires_in': 30,
-            'poll_interval': 1,
-          }).authorizationUrl.host,
-          '127.0.0.1',
-        );
         expect(
           safeProviderAuthorizationUrl('https://127.0.0.1:18443/authorize'),
           isNotNull,
         );
         for (final url in [
+          'http://127.0.0.1:18181/authorize',
           'http://provider.example/authorize',
+          'https://192.168.1.10/authorize',
           'https://provider.example:444/authorize',
           'https://user:pass@provider.example/authorize',
           'javascript:alert(1)',

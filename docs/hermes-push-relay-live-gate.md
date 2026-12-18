@@ -52,10 +52,10 @@ stage 1, satu GET, nol mutasi/registrasi:
   tidak pernah dicetak. Nilai VAPID public key tidak pernah
   dicetak — hanya `present/decoded_len/uncompressed_point`.
   Body error tidak dicetak.
-- `--self-test`: stub lokal 3 kasus (ready, filtered, 404)
-  lolos 18 Des 2026, termasuk cek nilai VAPID tidak bocor
-  ke report. Itu membuktikan script-nya, **bukan** relay
-  live.
+- `--self-test`: stub lokal 8 kasus (ready, filtered, 404,
+  bool-schema, junk/padded/standard VAPID, no-modes) + cek
+  redirect tidak diikuti, ter-wire di CI pr-quality.yml.
+  Itu membuktikan script-nya, **bukan** relay live.
 
 Cara jalan lawan gateway asli (operator, kredensial di env
 shell sendiri, jangan ditempel ke chat/log):

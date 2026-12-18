@@ -107,7 +107,7 @@ class AgentMentionToken {
 Iterable<AgentMentionToken> agentMentionTokens(String text) sync* {
   final code = RegExp(r'```[\s\S]*?```|`[^`\n]*`').allMatches(text).toList();
   for (final m in RegExp(
-    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_.:-]*)',
+    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})',
   ).allMatches(text)) {
     final start = m.start + m.group(1)!.length;
     if (code.any((c) => start >= c.start && start < c.end)) continue;

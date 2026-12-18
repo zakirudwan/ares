@@ -254,7 +254,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     }
     if (accessCode == 1) {
       await HermesSignInVault.instance.setAccessToken(
-        url.host,
+        url.canonical,
         AccessToken(id, secret),
       );
       _clientId.clear();
@@ -1147,7 +1147,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final url = GatewayUrl.tryParse(_address.text);
     final saved = url == null
         ? null
-        : HermesSignInVault.instance.accessTokenFor(url.host);
+        : HermesSignInVault.instance.accessTokenFor(url.canonical);
     return NgCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1173,7 +1173,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                 TextButton(
                   onPressed: () async {
                     await HermesSignInVault.instance.setAccessToken(
-                      url!.host,
+                      url!.canonical,
                       null,
                     );
                     if (mounted) setState(() {});

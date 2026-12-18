@@ -2253,6 +2253,7 @@ class ApiClient {
     String? gatewayProfile,
     ClientCertificateConfig? clientCertificate,
     Map<String, String> customHeaders = const <String, String>{},
+    TlsClientFactory tlsClientFactory = const TlsClientFactory(),
     http.Client? httpClient,
   }) : _apiKey = apiKey,
        _customHeaders = normalizeRemoteHeaders(customHeaders),
@@ -2261,7 +2262,7 @@ class ApiClient {
            : gatewayProfile?.trim(),
        baseUrl = SavedConnection.joinBaseUrl(baseUrl, pathPrefix),
        _http = NoGatewayRedirects(
-         httpClient ?? _freshClient(clientCertificate),
+         httpClient ?? tlsClientFactory.createRestClient(clientCertificate),
        );
 
   /// The session/history client for [connection]: the API server for a
@@ -2292,17 +2293,6 @@ class ApiClient {
                 ).createRestClient(connection.clientCertificate)
               : null),
     );
-  }
-
-  /// Builds a client that does not pool keep-alive sockets.
-  ///
-  /// dart:io's pooled connections go stale silently (the server closed an
-  /// idle connection; the client only notices on the *next* request, which
-  /// then hangs). Home/tablet/LAN gateways are cheap to reconnect to, so a
-  /// fresh TCP connection per request is a fair price for never wedging the
-  /// session list on a stale socket.
-  static http.Client _freshClient(ClientCertificateConfig? clientCertificate) {
-    return const TlsClientFactory().createRestClient(clientCertificate);
   }
 
   Map<String, String> get _headers => {

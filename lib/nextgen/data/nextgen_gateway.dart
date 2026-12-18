@@ -3,6 +3,7 @@
 // attempt, exponential backoff, and terminal states for an expired sign-in or
 // a Host/Origin guard rejection.
 import 'dart:async';
+import '../../core/services/tailnet_runtime.dart';
 import 'dart:collection';
 import 'dart:convert';
 
@@ -975,6 +976,9 @@ class NextGenGateway extends ChangeNotifier {
                 profile: profile,
                 clientCertificate: connection.clientCertificate,
                 customHeaders: connection.customHeaders,
+                tlsClientFactory: TailnetRuntime.factoryForConnection(
+                  connection,
+                ),
               )
             : WsClient(
                 dashboard.baseUrl,
@@ -982,6 +986,9 @@ class NextGenGateway extends ChangeNotifier {
                 profile: profile,
                 clientCertificate: connection.clientCertificate,
                 customHeaders: connection.customHeaders,
+                tlsClientFactory: TailnetRuntime.factoryForConnection(
+                  connection,
+                ),
                 ticketInSubprotocol: true,
               );
         final closed = Completer<void>();

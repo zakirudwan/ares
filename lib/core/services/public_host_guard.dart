@@ -149,6 +149,7 @@ bool isPublicHttpsUrl(String? raw) {
       uri.scheme == 'https' &&
       uri.host.isNotEmpty &&
       uri.userInfo.isEmpty &&
+      (!uri.hasPort || uri.port == 443) &&
       !isPrivateHost(uri.host);
 }
 
@@ -174,11 +175,9 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
   }
   final addresses = await InternetAddress.lookup(uri.host);
   if (addresses.isEmpty ||
-      addresses.any(
-        (a) =>
-            isPrivateAddress(a) &&
-            !(allowLoopback && isLoopback && a.isLoopback),
-      )) {
+      (allowLoopback && isLoopback
+          ? addresses.any((a) => !a.isLoopback)
+          : addresses.any(isPrivateAddress))) {
     throw const SocketException('private address refused');
   }
   final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
@@ -225,9 +224,16 @@ bool isRelayUrlAllowed(String? raw) {
   if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
     return false;
   }
-  const loopback = {'localhost', '127.0.0.1', '::1'};
-  if (loopback.contains(uri.host.toLowerCase())) {
-    return uri.scheme == 'http' || uri.scheme == 'https';
+  // Exact pin: only legitimate loopback relay is http://127.0.0.1:8651
+  // no path/query/fragment; other loopback = SSRF to local services.
+  if (uri.host == '127.0.0.1') {
+    return uri.scheme == 'http' &&
+        uri.hasPort &&
+        uri.port == 8651 &&
+        (uri.path.isEmpty || uri.path == '/') &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
   }
+  if (uri.host == 'localhost' || uri.host == '::1') return false;
   return isPublicHttpsUrl(raw);
 }

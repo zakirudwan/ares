@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/preview/reader_document.dart';
 import 'package:hermes_android/core/services/client_direct_voice.dart';
 import 'package:hermes_android/core/services/public_host_guard.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('isPrivateHost', () {
     test('refuses private, loopback, link-local and numeric forms', () {
       for (final host in [
@@ -109,6 +112,62 @@ void main() {
     });
   });
 
+  group('direct voice wire guard (no Rust lib)', () {
+    test('insecure STT/TTS never send', () async {
+      var sends = 0;
+      final store = VoiceClientConfigStore(
+        fetchConfig: () async => null,
+        httpClient: MockClient((_) async {
+          sends++;
+          return http.Response('', 307);
+        }),
+      );
+      const stt = DirectSttConfig(
+        wire: 'openai-transcriptions',
+        provider: 'x',
+        baseUrl: 'http://192.168.1.10:8000/v1',
+        apiKey: 'k',
+        model: 'm',
+        language: null,
+        timeoutSeconds: 5,
+        hallucinationPhrases: [],
+        repeatPattern: null,
+      );
+      const tts = DirectTtsConfig(
+        wire: 'openai-speech',
+        provider: 'x',
+        baseUrl: 'http://192.168.1.10:8000/v1',
+        apiKey: 'k',
+        model: 'm',
+        voice: null,
+        speed: null,
+        extraBody: {},
+      );
+      await expectLater(
+        store.transcribe(
+          'tidak-ada.m4a',
+          fileName: 'tidak-ada.m4a',
+          mimeType: 'audio/mp4',
+          config: const VoiceClientConfig(stt: stt, tts: null),
+        ),
+        throwsA(isA<ClientDirectVoiceException>()),
+      );
+      await expectLater(
+        store.synthesize(
+          'hello',
+          config: const VoiceClientConfig(stt: null, tts: tts),
+        ),
+        throwsA(isA<ClientDirectVoiceException>()),
+      );
+      expect(sends, 0);
+      try {
+        store.dispose();
+      } on StateError {
+        // Rust lib absent locally; dispose fence throws after cleanup.
+      }
+    });
+  });
+
   group('isRelayUrlAllowed', () {
     test('server loopback and public https pass, private refused', () {
       expect(isRelayUrlAllowed('http://127.0.0.1:8651'), isTrue);
@@ -118,6 +177,15 @@ void main() {
         'https://169.254.169.254/',
         'http://relay.example.com',
         'https://10.0.0.1/',
+        'http://127.0.0.1:2375/v1.24/containers/create',
+        'http://localhost:8651',
+        'http://[::1]:8651',
+        'https://127.0.0.1:8651',
+        'http://127.0.0.1:8651/notify',
+        'http://127.0.0.1:8651?x=1',
+        'http://127.0.0.1',
+        'http://127.0.0.1:8652',
+        'https://relay.example.com:2375/',
       ]) {
         expect(isRelayUrlAllowed(url), isFalse, reason: url);
       }

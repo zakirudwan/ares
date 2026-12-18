@@ -84,7 +84,7 @@ pub fn tailnet_control_url_code(
     has_query: bool,
     has_fragment: bool,
 ) -> i32 {
-    if (scheme == "https" || scheme == "http")
+    if scheme == "https"
         && !host.is_empty()
         && user_info.is_empty()
         && !has_query
@@ -147,6 +147,16 @@ mod tests {
                 false
             ),
             1
+        );
+        assert_eq!(
+            tailnet_control_url_code(
+                "http".into(),
+                "example.com".into(),
+                String::new(),
+                false,
+                false
+            ),
+            0
         );
         assert_eq!(
             tailnet_control_url_code(

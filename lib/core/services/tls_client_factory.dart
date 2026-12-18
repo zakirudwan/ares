@@ -153,9 +153,9 @@ class TlsClientFactory {
     // connection behaviour for both plain and mutually-authenticated TLS.
     final effectiveContext = context ?? SecurityContext.defaultContext;
     final client = httpClientBuilder(effectiveContext);
+    client.findProxy = (_) => 'DIRECT';
     final dialer = tailnetDialer;
     if (dialer != null) {
-      client.findProxy = (_) => 'DIRECT';
       client.connectionFactory = (uri, proxyHost, proxyPort) =>
           dialer.connectionFactoryWithContext(
             effectiveContext,

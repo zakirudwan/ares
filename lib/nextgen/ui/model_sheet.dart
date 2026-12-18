@@ -713,6 +713,8 @@ class _ModelSheetState extends State<_ModelSheet> {
                     builder: (_) => NgModelsPage(
                       connection: scope.connection,
                       client: scope.gateway.dashboard,
+                      events: scope.gateway.events,
+                      reconnected: scope.gateway.reconnected,
                     ),
                   ),
                 );

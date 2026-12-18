@@ -229,27 +229,23 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     client.close();
   });
-  testWidgets(
-    'a host error after the credential is saved shows connected',
-    (tester) async {
-      final client = OAuthDashboard()
-        ..providerId = 'nous'
-        ..status = 'error'
-        ..loggedIn = true;
-      await start(tester, client);
-      await tester.pump(const Duration(seconds: 2));
-      await tester.pumpAndSettle();
-      expect(find.text('Connected'), findsWidgets);
-      expect(find.textContaining('could not complete'), findsNothing);
-      expect(
-        find.textContaining('Could not check sign-in status'),
-        findsNothing,
-      );
-      expect(client.cancels, 0);
-      await tester.pumpWidget(const SizedBox());
-      client.close();
-    },
-  );
+  testWidgets('a host error after the credential is saved shows connected', (
+    tester,
+  ) async {
+    final client = OAuthDashboard()
+      ..providerId = 'nous'
+      ..status = 'error'
+      ..loggedIn = true;
+    await start(tester, client);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Connected'), findsWidgets);
+    expect(find.textContaining('could not complete'), findsNothing);
+    expect(find.textContaining('Could not check sign-in status'), findsNothing);
+    expect(client.cancels, 0);
+    await tester.pumpWidget(const SizedBox());
+    client.close();
+  });
   testWidgets(
     'a dropped status poll keeps a credential the host already stored',
     (tester) async {
@@ -419,6 +415,18 @@ void main() {
       expect(
         OAuthDeviceSession.fromJson(device(interval: 2.5)).pollInterval,
         const Duration(milliseconds: 2500),
+      );
+      expect(
+        OAuthDeviceSession.fromJson(device(interval: 0.0001)).pollInterval,
+        const Duration(seconds: 1),
+      );
+      expect(
+        OAuthDeviceSession.fromJson(device(interval: 9999)).pollInterval,
+        const Duration(seconds: 30),
+      );
+      expect(
+        OAuthDeviceSession.fromJson(device(interval: 1e308)).pollInterval,
+        const Duration(seconds: 30),
       );
       for (final invalid in [0, -1, double.infinity, double.nan]) {
         expect(

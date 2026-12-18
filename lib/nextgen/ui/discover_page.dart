@@ -124,7 +124,7 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
                 onChanged: (v) => setState(() => _query = v),
               ),
             ),
-          if (catalog != null && (catalog.truncated || catalog.dropped > 0))
+          if (catalog != null && catalog.truncated && visible.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
@@ -200,7 +200,11 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
                 child: Row(
                   children: [
                     CircleAvatar(
-                      child: Text(e.name.characters.first.toUpperCase()),
+                      child: Text(
+                        e.name.isEmpty
+                            ? '?'
+                            : e.name.characters.first.toUpperCase(),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(

@@ -1,15 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpClient;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 
 import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'hermes_sign_in.dart' show NoGatewayRedirects;
-import 'public_host_guard.dart' show isPrivateHost;
+import 'public_host_guard.dart'
+    show isPrivateHost, pinnedPublicConnectionFactory;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -492,12 +495,26 @@ VoiceClientConfig? parseVoiceClientConfig(Object? body) {
 
 /// In-memory, scope-keyed config cache. Dropped on sign-out/profile mutation,
 /// connection switch and app background; it has no disk backing whatsoever.
+http.Client _pinnedDirectVoiceClient() {
+  final inner = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, proxyHost, proxyPort) =>
+        pinnedPublicConnectionFactory(
+          uri,
+          proxyHost,
+          proxyPort,
+          allowLoopback: true,
+        );
+  return IOClient(inner);
+}
+
 class VoiceClientConfigStore {
   VoiceClientConfigStore({
     required this.fetchConfig,
     this.ttl = const Duration(seconds: 60),
     http.Client? httpClient,
-  }) : _http = NoGatewayRedirects(httpClient ?? http.Client()) {
+  }) : _http = NoGatewayRedirects(httpClient ?? _pinnedDirectVoiceClient()) {
     // A plain observer, not an AppLifecycleListener: the listener asserts a
     // strict state order (resumed > inactive > hidden > paused) that some
     // platforms and the app's own tests skip, and one live listener makes
@@ -719,6 +736,13 @@ class VoiceClientConfigStore {
     String scopeKey = 'local',
   }) async {
     final ttsOrNull = config?.tts ?? (await configFor(scopeKey))?.tts;
+    if (ttsOrNull != null &&
+        text.trim().isNotEmpty &&
+        !secureDirectVoiceBaseUrl(ttsOrNull.baseUrl)) {
+      throw const ClientDirectVoiceException(
+        'Direct voice provider URL is not secure.',
+      );
+    }
     if (_cdvPlan(
           () => rust_cdv.cdvSynthesizeGate(
             hasTts: ttsOrNull != null,
@@ -730,11 +754,6 @@ class VoiceClientConfigStore {
       return null;
     }
     final tts = ttsOrNull!;
-    if (!secureDirectVoiceBaseUrl(tts.baseUrl)) {
-      throw const ClientDirectVoiceException(
-        'Direct voice provider URL is not secure.',
-      );
-    }
     final isOpenAi = tts.wire == 'openai-speech';
     final uri = isOpenAi
         ? Uri.parse('${tts.baseUrl}/audio/speech')
