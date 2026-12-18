@@ -70,6 +70,13 @@ void main() {
     );
     expect(branchBody, contains('_openDiscover()'));
     expect(branchBody, isNot(contains('_openFleet()')));
+    final paletteCase = mainPage.indexOf("case 'nav-discover':");
+    final paletteBody = mainPage.substring(
+      paletteCase,
+      mainPage.indexOf("case '", paletteCase + 10),
+    );
+    expect(paletteBody, contains('_openDiscover()'));
+    expect(paletteBody, isNot(contains('_openFleet()')));
     expect(mainPage, contains("path == '/local'"));
     // Navigation-only: the three helpers push a route and nothing else.
     for (final helper in [

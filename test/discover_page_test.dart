@@ -102,7 +102,7 @@ void main() {
     final page = File('lib/nextgen/ui/discover_page.dart').readAsStringSync();
     expect(model, isNot(contains("import '")));
     final imports = RegExp(
-      r"^import '([^']+)'",
+      r'''^(?:import|export|part)\s+['"]([^'"]+)['"]''',
       multiLine: true,
     ).allMatches(page).map((m) => m.group(1)).toSet();
     expect(imports, {
@@ -125,6 +125,8 @@ void main() {
       'telemetry',
       'installCatalogPlugin',
       'capability_admin',
+      'Process',
+      'dart:io',
     ]) {
       expect(page, isNot(contains(bad)), reason: bad);
       expect(model, isNot(contains(bad)), reason: bad);
