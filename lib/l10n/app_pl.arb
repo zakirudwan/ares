@@ -13564,5 +13564,153 @@
   "ng_h1se_inbox_mark_unread": "Oznacz jako nieprzeczytane",
   "ng_h1se_inbox_mark_read_failed": "Nie udało się zmienić stanu przeczytania",
   "ng_h1se_inbox_search_hint": "Filtruj uruchomienia w skrzynce",
-  "ng_h1se_inbox_refresh": "Odśwież skrzynkę odbiorczą"
+  "ng_h1se_inbox_refresh": "Odśwież skrzynkę odbiorczą",
+  "ng_h1se_hk_title": "Porządkowanie sesji",
+  "ng_h1se_hk_subtitle": "Statystyki, usuwanie zbiorcze, czyszczenie, eksport i import",
+  "ng_h1se_hk_stats_section": "Statystyki magazynu",
+  "ng_h1se_hk_stat_total": "Łącznie",
+  "ng_h1se_hk_stat_active": "Aktywne",
+  "ng_h1se_hk_stat_archived": "Zarchiwizowane",
+  "ng_h1se_hk_stat_messages": "Wiadomości",
+  "ng_h1se_hk_actions_section": "Konserwacja",
+  "ng_h1se_hk_delete_empty": "Usuń puste czaty ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Brak pustych czatów do usunięcia",
+  "ng_h1se_hk_delete_empty_confirm_title": "Usunąć {count} pustych czatów?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Trwale usuwa to {count} zakończonych pustych czatów. Aktywne i zarchiwizowane czaty zostają zachowane.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "Usunięto {count} pustych czatów.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Usuń stare czaty",
+  "ng_h1se_hk_prune_subtitle": "Usuń zakończone czaty starsze niż podana liczba dni",
+  "ng_h1se_hk_prune_days_label": "Starsze niż (dni)",
+  "ng_h1se_hk_prune_include_archived": "Uwzględnij zarchiwizowane czaty",
+  "ng_h1se_hk_prune_preview": "Sprawdź liczbę pasujących czatów",
+  "ng_h1se_hk_prune_invalid_days": "Wpisz co najmniej 1 dzień.",
+  "ng_h1se_hk_prune_none_matched": "Brak zakończonych czatów starszych niż podany okres.",
+  "ng_h1se_hk_prune_confirm_title": "Usunąć {count} starych czatów?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "Zakończone czaty starsze niż {days} dni zostaną trwale usunięte. Liczba czatów: {count}.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "Aktywne czaty zostaną pominięte: {skipped}.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "Usunięto {count} starych czatów.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Importuj czaty (JSON)",
+  "ng_h1se_hk_import_subtitle": "Przywróć wyeksportowane pliki JSON sesji do tego profilu",
+  "ng_h1se_hk_import_done": "Zaimportowano {imported} czatów (pominięto {skipped}).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Ten plik nie jest prawidłowym eksportem sesji JSON.",
+  "ng_h1se_hk_export_chat": "Eksportuj czat jako JSON",
+  "ng_h1se_hk_export_saved": "Wyeksportowano czat jako JSON.",
+  "ng_h1se_hk_chats_section": "Czaty",
+  "ng_h1se_hk_select_all": "Zaznacz wszystkie",
+  "ng_h1se_hk_clear_selection": "Wyczyść",
+  "ng_h1se_hk_delete_selected": "Usuń zaznaczone ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Usunąć {count} czatów?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "Zaznaczone czaty zostaną trwale usunięte. Liczba czatów: {count}.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "Usunięto {count} czatów.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "Usunięto {deleted} czatów (pominięto {skipped} aktywnych).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Porządkowanie sesji niedostępne",
+  "ng_h1se_hk_unavailable_body": "Ten serwer Hermes nie obsługuje punktów dostępu do porządkowania sesji.",
+  "ng_h1se_hk_load_failed": "Nie udało się wczytać danych porządkowania sesji"
 }

@@ -7705,5 +7705,153 @@
   "ng_h1se_inbox_mark_unread": "未読にする",
   "ng_h1se_inbox_mark_read_failed": "既読状態を更新できませんでした",
   "ng_h1se_inbox_search_hint": "受信トレイを絞り込む",
-  "ng_h1se_inbox_refresh": "受信トレイを更新"
+  "ng_h1se_inbox_refresh": "受信トレイを更新",
+  "ng_h1se_hk_title": "セッション整理",
+  "ng_h1se_hk_subtitle": "統計、一括削除、期限削除、エクスポート・インポート",
+  "ng_h1se_hk_stats_section": "ストア統計",
+  "ng_h1se_hk_stat_total": "合計",
+  "ng_h1se_hk_stat_active": "アクティブ",
+  "ng_h1se_hk_stat_archived": "アーカイブ済み",
+  "ng_h1se_hk_stat_messages": "メッセージ",
+  "ng_h1se_hk_actions_section": "メンテナンス",
+  "ng_h1se_hk_delete_empty": "空のチャットを削除 ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "削除できる空のチャットはありません",
+  "ng_h1se_hk_delete_empty_confirm_title": "空のチャット {count} 件を削除しますか？",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "終了済みの空のチャット {count} 件を完全に削除します。アクティブおよびアーカイブ済みのチャットは保持されます。",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "空のチャット {count} 件を削除しました。",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "古いチャットを削除",
+  "ng_h1se_hk_prune_subtitle": "指定日数より古い終了済みチャットを削除します",
+  "ng_h1se_hk_prune_days_label": "経過日数（日以上）",
+  "ng_h1se_hk_prune_include_archived": "アーカイブ済みを含める",
+  "ng_h1se_hk_prune_preview": "対象件数を確認",
+  "ng_h1se_hk_prune_invalid_days": "1 日以上を入力してください。",
+  "ng_h1se_hk_prune_none_matched": "条件に一致する終了済みチャットはありません。",
+  "ng_h1se_hk_prune_confirm_title": "{count} 件のチャットを削除しますか？",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{days} 日より古い終了済みチャット {count} 件を完全に削除します。",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "アクティブなチャット {skipped} 件はスキップされます。",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} 件のチャットを削除しました。",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "チャットをインポート (JSON)",
+  "ng_h1se_hk_import_subtitle": "エクスポートしたセッション JSON ファイルをこのプロファイルに復元します",
+  "ng_h1se_hk_import_done": "{imported} 件をインポートしました（{skipped} 件スキップ）。",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "有効なセッション JSON エクスポートファイルではありません。",
+  "ng_h1se_hk_export_chat": "チャットを JSON でエクスポート",
+  "ng_h1se_hk_export_saved": "チャットを JSON としてエクスポートしました。",
+  "ng_h1se_hk_chats_section": "チャット",
+  "ng_h1se_hk_select_all": "すべて選択",
+  "ng_h1se_hk_clear_selection": "クリア",
+  "ng_h1se_hk_delete_selected": "選択を削除 ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "{count} 件のチャットを削除しますか？",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "選択した {count} 件のチャットを完全に削除します。",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} 件のチャットを削除しました。",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} 件を削除しました（アクティブ {skipped} 件はスキップ）。",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "セッション整理は利用できません",
+  "ng_h1se_hk_unavailable_body": "この Hermes サーバーはセッション整理エンドポイントに対応していません。",
+  "ng_h1se_hk_load_failed": "セッション整理データを読み込めませんでした"
 }

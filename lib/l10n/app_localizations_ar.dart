@@ -16837,4 +16837,161 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'تحديث البريد الوارد';
+
+  @override
+  String get ng_h1se_hk_title => 'صيانة الجلسات';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'الإحصاءات، الحذف الجماعي، التنظيف، التصدير والاستيراد';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'إحصاءات المخزن';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'الإجمالي';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'نشطة';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'مؤرشفة';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'الرسائل';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'الصيانة';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'حذف المحادثات الفارغة ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'لا توجد محادثات فارغة للحذف';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'حذف $count محادثات فارغة؟';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'سيؤدي هذا إلى إزالة $count محادثات فارغة منتهية نهائياً. تبقى المحادثات النشطة والمؤرشفة.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'تم حذف $count محادثات فارغة.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'تنظيف المحادثات القديمة';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'إزالة المحادثات المنتهية الأقدم من عدد أيام محدد';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'أقدم من (أيام)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'تضمين المحادثات المؤرشفة';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'التحقق من العدد المطابق';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'أدخل يوماً واحداً على الأقل.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'لا توجد محادثات منتهية تطابق هذا الحد.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'تنظيف $count محادثات؟';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'سيتم حذف $count محادثات منتهية أقدم من $days يوماً نهائياً.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'سيتم تخطي $skipped محادثات نشطة.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'تم تنظيف $count محادثات.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'استيراد المحادثات (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'استعادة ملفات JSON المصدرة إلى هذا الملف الشخصي';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'تم استيراد $imported محادثات (تم تخطي $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'هذا الملف ليس تصدير JSON صالحاً للجلسات.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'تصدير المحادثة بصيغة JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'تم تصدير المحادثة بصيغة JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'المحادثات';
+
+  @override
+  String get ng_h1se_hk_select_all => 'تحديد الكل';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'مسح';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'حذف المحدد ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'حذف $count محادثات؟';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'سيتم حذف $count محادثات محددة نهائياً.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'تم حذف $count محادثات.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'تم حذف $deleted محادثات (تم تخطي $skipped نشطة).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'صيانة الجلسات غير متوفرة';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'لا يدعم خادم Hermes هذا مسارات صيانة الجلسات.';
+
+  @override
+  String get ng_h1se_hk_load_failed => 'تعذّر تحميل بيانات صيانة الجلسات';
 }

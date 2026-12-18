@@ -8651,5 +8651,153 @@
   "ng_h1se_inbox_mark_unread": "تحديد كغير مقروء",
   "ng_h1se_inbox_mark_read_failed": "تعذّر تحديث حالة القراءة",
   "ng_h1se_inbox_search_hint": "تصفية عمليات البريد الوارد",
-  "ng_h1se_inbox_refresh": "تحديث البريد الوارد"
+  "ng_h1se_inbox_refresh": "تحديث البريد الوارد",
+  "ng_h1se_hk_title": "صيانة الجلسات",
+  "ng_h1se_hk_subtitle": "الإحصاءات، الحذف الجماعي، التنظيف، التصدير والاستيراد",
+  "ng_h1se_hk_stats_section": "إحصاءات المخزن",
+  "ng_h1se_hk_stat_total": "الإجمالي",
+  "ng_h1se_hk_stat_active": "نشطة",
+  "ng_h1se_hk_stat_archived": "مؤرشفة",
+  "ng_h1se_hk_stat_messages": "الرسائل",
+  "ng_h1se_hk_actions_section": "الصيانة",
+  "ng_h1se_hk_delete_empty": "حذف المحادثات الفارغة ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "لا توجد محادثات فارغة للحذف",
+  "ng_h1se_hk_delete_empty_confirm_title": "حذف {count} محادثات فارغة؟",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "سيؤدي هذا إلى إزالة {count} محادثات فارغة منتهية نهائياً. تبقى المحادثات النشطة والمؤرشفة.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "تم حذف {count} محادثات فارغة.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "تنظيف المحادثات القديمة",
+  "ng_h1se_hk_prune_subtitle": "إزالة المحادثات المنتهية الأقدم من عدد أيام محدد",
+  "ng_h1se_hk_prune_days_label": "أقدم من (أيام)",
+  "ng_h1se_hk_prune_include_archived": "تضمين المحادثات المؤرشفة",
+  "ng_h1se_hk_prune_preview": "التحقق من العدد المطابق",
+  "ng_h1se_hk_prune_invalid_days": "أدخل يوماً واحداً على الأقل.",
+  "ng_h1se_hk_prune_none_matched": "لا توجد محادثات منتهية تطابق هذا الحد.",
+  "ng_h1se_hk_prune_confirm_title": "تنظيف {count} محادثات؟",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "سيتم حذف {count} محادثات منتهية أقدم من {days} يوماً نهائياً.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "سيتم تخطي {skipped} محادثات نشطة.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "تم تنظيف {count} محادثات.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "استيراد المحادثات (JSON)",
+  "ng_h1se_hk_import_subtitle": "استعادة ملفات JSON المصدرة إلى هذا الملف الشخصي",
+  "ng_h1se_hk_import_done": "تم استيراد {imported} محادثات (تم تخطي {skipped}).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "هذا الملف ليس تصدير JSON صالحاً للجلسات.",
+  "ng_h1se_hk_export_chat": "تصدير المحادثة بصيغة JSON",
+  "ng_h1se_hk_export_saved": "تم تصدير المحادثة بصيغة JSON.",
+  "ng_h1se_hk_chats_section": "المحادثات",
+  "ng_h1se_hk_select_all": "تحديد الكل",
+  "ng_h1se_hk_clear_selection": "مسح",
+  "ng_h1se_hk_delete_selected": "حذف المحدد ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "حذف {count} محادثات؟",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "سيتم حذف {count} محادثات محددة نهائياً.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "تم حذف {count} محادثات.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "تم حذف {deleted} محادثات (تم تخطي {skipped} نشطة).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "صيانة الجلسات غير متوفرة",
+  "ng_h1se_hk_unavailable_body": "لا يدعم خادم Hermes هذا مسارات صيانة الجلسات.",
+  "ng_h1se_hk_load_failed": "تعذّر تحميل بيانات صيانة الجلسات"
 }

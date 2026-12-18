@@ -27577,6 +27577,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Refresh inbox'**
   String get ng_h1se_inbox_refresh;
+
+  /// No description provided for @ng_h1se_hk_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Session housekeeping'**
+  String get ng_h1se_hk_title;
+
+  /// No description provided for @ng_h1se_hk_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stats, bulk delete, prune, export and import'**
+  String get ng_h1se_hk_subtitle;
+
+  /// No description provided for @ng_h1se_hk_stats_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Store stats'**
+  String get ng_h1se_hk_stats_section;
+
+  /// No description provided for @ng_h1se_hk_stat_total.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get ng_h1se_hk_stat_total;
+
+  /// No description provided for @ng_h1se_hk_stat_active.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ng_h1se_hk_stat_active;
+
+  /// No description provided for @ng_h1se_hk_stat_archived.
+  ///
+  /// In en, this message translates to:
+  /// **'Archived'**
+  String get ng_h1se_hk_stat_archived;
+
+  /// No description provided for @ng_h1se_hk_stat_messages.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages'**
+  String get ng_h1se_hk_stat_messages;
+
+  /// No description provided for @ng_h1se_hk_actions_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Maintenance'**
+  String get ng_h1se_hk_actions_section;
+
+  /// No description provided for @ng_h1se_hk_delete_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete empty chats ({count})'**
+  String ng_h1se_hk_delete_empty(int count);
+
+  /// No description provided for @ng_h1se_hk_delete_empty_none.
+  ///
+  /// In en, this message translates to:
+  /// **'No empty chats to delete'**
+  String get ng_h1se_hk_delete_empty_none;
+
+  /// No description provided for @ng_h1se_hk_delete_empty_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count} empty chats?'**
+  String ng_h1se_hk_delete_empty_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_delete_empty_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently removes {count} ended empty chats. Active and archived chats are kept.'**
+  String ng_h1se_hk_delete_empty_confirm_body(int count);
+
+  /// No description provided for @ng_h1se_hk_deleted_empty_result.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {count} empty chats.'**
+  String ng_h1se_hk_deleted_empty_result(int count);
+
+  /// No description provided for @ng_h1se_hk_prune.
+  ///
+  /// In en, this message translates to:
+  /// **'Prune old chats'**
+  String get ng_h1se_hk_prune;
+
+  /// No description provided for @ng_h1se_hk_prune_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove ended chats older than a set number of days'**
+  String get ng_h1se_hk_prune_subtitle;
+
+  /// No description provided for @ng_h1se_hk_prune_days_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Older than (days)'**
+  String get ng_h1se_hk_prune_days_label;
+
+  /// No description provided for @ng_h1se_hk_prune_include_archived.
+  ///
+  /// In en, this message translates to:
+  /// **'Include archived chats'**
+  String get ng_h1se_hk_prune_include_archived;
+
+  /// No description provided for @ng_h1se_hk_prune_preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Check how many match'**
+  String get ng_h1se_hk_prune_preview;
+
+  /// No description provided for @ng_h1se_hk_prune_invalid_days.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter at least 1 day.'**
+  String get ng_h1se_hk_prune_invalid_days;
+
+  /// No description provided for @ng_h1se_hk_prune_none_matched.
+  ///
+  /// In en, this message translates to:
+  /// **'No ended chats match that age cutoff.'**
+  String get ng_h1se_hk_prune_none_matched;
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Prune {count} chats?'**
+  String ng_h1se_hk_prune_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ended chats older than {days} days will be permanently deleted.'**
+  String ng_h1se_hk_prune_confirm_body(int count, int days);
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_skipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{skipped} active chats will be skipped.'**
+  String ng_h1se_hk_prune_confirm_skipped(int skipped);
+
+  /// No description provided for @ng_h1se_hk_prune_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Pruned {count} chats.'**
+  String ng_h1se_hk_prune_done(int count);
+
+  /// No description provided for @ng_h1se_hk_import.
+  ///
+  /// In en, this message translates to:
+  /// **'Import chats (JSON)'**
+  String get ng_h1se_hk_import;
+
+  /// No description provided for @ng_h1se_hk_import_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore exported session JSON files into this profile'**
+  String get ng_h1se_hk_import_subtitle;
+
+  /// No description provided for @ng_h1se_hk_import_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {imported} chats ({skipped} skipped).'**
+  String ng_h1se_hk_import_done(int imported, int skipped);
+
+  /// No description provided for @ng_h1se_hk_import_invalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That file is not a valid session JSON export.'**
+  String get ng_h1se_hk_import_invalid;
+
+  /// No description provided for @ng_h1se_hk_export_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Export chat as JSON'**
+  String get ng_h1se_hk_export_chat;
+
+  /// No description provided for @ng_h1se_hk_export_saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat exported as JSON.'**
+  String get ng_h1se_hk_export_saved;
+
+  /// No description provided for @ng_h1se_hk_chats_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats'**
+  String get ng_h1se_hk_chats_section;
+
+  /// No description provided for @ng_h1se_hk_select_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get ng_h1se_hk_select_all;
+
+  /// No description provided for @ng_h1se_hk_clear_selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get ng_h1se_hk_clear_selection;
+
+  /// No description provided for @ng_h1se_hk_delete_selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete selected ({count})'**
+  String ng_h1se_hk_delete_selected(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count} chats?'**
+  String ng_h1se_hk_bulk_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} selected chats will be permanently deleted.'**
+  String ng_h1se_hk_bulk_confirm_body(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {count} chats.'**
+  String ng_h1se_hk_bulk_deleted(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_deleted_with_skipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {deleted} chats ({skipped} active skipped).'**
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped);
+
+  /// No description provided for @ng_h1se_hk_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Session housekeeping unavailable'**
+  String get ng_h1se_hk_unavailable;
+
+  /// No description provided for @ng_h1se_hk_unavailable_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes server does not support session housekeeping endpoints.'**
+  String get ng_h1se_hk_unavailable_body;
+
+  /// No description provided for @ng_h1se_hk_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load session housekeeping data'**
+  String get ng_h1se_hk_load_failed;
 }
 
 class _AppLocalizationsDelegate

@@ -7821,5 +7821,153 @@
   "ng_h1se_inbox_mark_unread": "Позначити як непрочитане",
   "ng_h1se_inbox_mark_read_failed": "Не вдалося оновити стан прочитання",
   "ng_h1se_inbox_search_hint": "Фільтрувати вхідні",
-  "ng_h1se_inbox_refresh": "Оновити вхідні"
+  "ng_h1se_inbox_refresh": "Оновити вхідні",
+  "ng_h1se_hk_title": "Обслуговування сесій",
+  "ng_h1se_hk_subtitle": "Статистика, масове видалення, очищення, експорт та імпорт",
+  "ng_h1se_hk_stats_section": "Статистика сховища",
+  "ng_h1se_hk_stat_total": "Усього",
+  "ng_h1se_hk_stat_active": "Активні",
+  "ng_h1se_hk_stat_archived": "В архіві",
+  "ng_h1se_hk_stat_messages": "Повідомлення",
+  "ng_h1se_hk_actions_section": "Обслуговування",
+  "ng_h1se_hk_delete_empty": "Видалити порожні чати ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Немає порожніх чатів для видалення",
+  "ng_h1se_hk_delete_empty_confirm_title": "Видалити порожні чати ({count})?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Буде назавжди видалено завершених порожніх чатів: {count}. Активні та архівні чати залишаться.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "Видалено порожніх чатів: {count}.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Очистити старі чати",
+  "ng_h1se_hk_prune_subtitle": "Видалити завершені чати, старіші за вказану кількість днів",
+  "ng_h1se_hk_prune_days_label": "Старіші за (днів)",
+  "ng_h1se_hk_prune_include_archived": "Включати архівні чати",
+  "ng_h1se_hk_prune_preview": "Перевірити кількість",
+  "ng_h1se_hk_prune_invalid_days": "Введіть щонайменше 1 день.",
+  "ng_h1se_hk_prune_none_matched": "Немає завершених чатів, що відповідають цьому терміну.",
+  "ng_h1se_hk_prune_confirm_title": "Очистити чати ({count})?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "Завершених чатів, старіших за {days} дн., буде назавжди видалено: {count}.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "Активних чатів буде пропущено: {skipped}.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "Очищено чатів: {count}.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Імпортувати чати (JSON)",
+  "ng_h1se_hk_import_subtitle": "Відновити експортовані JSON-файли сесій у цей профіль",
+  "ng_h1se_hk_import_done": "Імпортовано чатів: {imported} (пропущено: {skipped}).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Цей файл не є коректним JSON-експортом сесії.",
+  "ng_h1se_hk_export_chat": "Експортувати чат як JSON",
+  "ng_h1se_hk_export_saved": "Чат експортовано як JSON.",
+  "ng_h1se_hk_chats_section": "Чати",
+  "ng_h1se_hk_select_all": "Вибрати всі",
+  "ng_h1se_hk_clear_selection": "Очистити",
+  "ng_h1se_hk_delete_selected": "Видалити вибрані ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Видалити чати ({count})?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "Вибраних чатів буде назавжди видалено: {count}.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "Видалено чатів: {count}.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "Видалено чатів: {deleted} (активних пропущено: {skipped}).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Обслуговування сесій недоступне",
+  "ng_h1se_hk_unavailable_body": "Цей сервер Hermes не підтримує маршрути обслуговування сесій.",
+  "ng_h1se_hk_load_failed": "Не вдалося завантажити дані обслуговування сесій"
 }

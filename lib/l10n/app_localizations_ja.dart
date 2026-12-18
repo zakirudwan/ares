@@ -16364,4 +16364,157 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => '受信トレイを更新';
+
+  @override
+  String get ng_h1se_hk_title => 'セッション整理';
+
+  @override
+  String get ng_h1se_hk_subtitle => '統計、一括削除、期限削除、エクスポート・インポート';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'ストア統計';
+
+  @override
+  String get ng_h1se_hk_stat_total => '合計';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'アクティブ';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'アーカイブ済み';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'メッセージ';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'メンテナンス';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return '空のチャットを削除 ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => '削除できる空のチャットはありません';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '空のチャット $count 件を削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return '終了済みの空のチャット $count 件を完全に削除します。アクティブおよびアーカイブ済みのチャットは保持されます。';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '空のチャット $count 件を削除しました。';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => '古いチャットを削除';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle => '指定日数より古い終了済みチャットを削除します';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => '経過日数（日以上）';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'アーカイブ済みを含める';
+
+  @override
+  String get ng_h1se_hk_prune_preview => '対象件数を確認';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => '1 日以上を入力してください。';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched => '条件に一致する終了済みチャットはありません。';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '$count 件のチャットを削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$days 日より古い終了済みチャット $count 件を完全に削除します。';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'アクティブなチャット $skipped 件はスキップされます。';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count 件のチャットを削除しました。';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'チャットをインポート (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'エクスポートしたセッション JSON ファイルをこのプロファイルに復元します';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported 件をインポートしました（$skipped 件スキップ）。';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid => '有効なセッション JSON エクスポートファイルではありません。';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'チャットを JSON でエクスポート';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'チャットを JSON としてエクスポートしました。';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'チャット';
+
+  @override
+  String get ng_h1se_hk_select_all => 'すべて選択';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'クリア';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return '選択を削除 ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '$count 件のチャットを削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '選択した $count 件のチャットを完全に削除します。';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count 件のチャットを削除しました。';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted 件を削除しました（アクティブ $skipped 件はスキップ）。';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'セッション整理は利用できません';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'この Hermes サーバーはセッション整理エンドポイントに対応していません。';
+
+  @override
+  String get ng_h1se_hk_load_failed => 'セッション整理データを読み込めませんでした';
 }

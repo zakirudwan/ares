@@ -7705,5 +7705,153 @@
   "ng_h1se_inbox_mark_unread": "标为未读",
   "ng_h1se_inbox_mark_read_failed": "无法更新已读状态",
   "ng_h1se_inbox_search_hint": "筛选收件箱运行",
-  "ng_h1se_inbox_refresh": "刷新收件箱"
+  "ng_h1se_inbox_refresh": "刷新收件箱",
+  "ng_h1se_hk_title": "会话整理",
+  "ng_h1se_hk_subtitle": "统计、批量删除、按时间清理、导出和导入",
+  "ng_h1se_hk_stats_section": "存储统计",
+  "ng_h1se_hk_stat_total": "总计",
+  "ng_h1se_hk_stat_active": "活跃",
+  "ng_h1se_hk_stat_archived": "已归档",
+  "ng_h1se_hk_stat_messages": "消息数",
+  "ng_h1se_hk_actions_section": "维护操作",
+  "ng_h1se_hk_delete_empty": "删除空聊天（{count}）",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "没有可删除的空聊天",
+  "ng_h1se_hk_delete_empty_confirm_title": "删除 {count} 个空聊天？",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "这将永久删除 {count} 个已结束的空聊天。活跃和已归档聊天会保留。",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "已删除 {count} 个空聊天。",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "清理旧聊天",
+  "ng_h1se_hk_prune_subtitle": "删除早于指定天数的已结束聊天",
+  "ng_h1se_hk_prune_days_label": "早于（天）",
+  "ng_h1se_hk_prune_include_archived": "包含已归档聊天",
+  "ng_h1se_hk_prune_preview": "查看匹配数量",
+  "ng_h1se_hk_prune_invalid_days": "请输入至少 1 天。",
+  "ng_h1se_hk_prune_none_matched": "没有符合该期限的已结束聊天。",
+  "ng_h1se_hk_prune_confirm_title": "清理 {count} 个聊天？",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "将永久删除 {count} 个早于 {days} 天的已结束聊天。",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "将跳过 {skipped} 个活跃聊天。",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "已清理 {count} 个聊天。",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "导入聊天（JSON）",
+  "ng_h1se_hk_import_subtitle": "将导出的会话 JSON 文件恢复到此配置档案",
+  "ng_h1se_hk_import_done": "已导入 {imported} 个聊天（跳过 {skipped} 个）。",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "该文件不是有效的会话 JSON 导出文件。",
+  "ng_h1se_hk_export_chat": "导出聊天为 JSON",
+  "ng_h1se_hk_export_saved": "已将聊天导出为 JSON。",
+  "ng_h1se_hk_chats_section": "聊天",
+  "ng_h1se_hk_select_all": "全选",
+  "ng_h1se_hk_clear_selection": "清除",
+  "ng_h1se_hk_delete_selected": "删除所选（{count}）",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "删除 {count} 个聊天？",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "将永久删除所选的 {count} 个聊天。",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "已删除 {count} 个聊天。",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "已删除 {deleted} 个聊天（跳过 {skipped} 个活跃聊天）。",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "会话整理不可用",
+  "ng_h1se_hk_unavailable_body": "此 Hermes 服务器不支持会话整理接口。",
+  "ng_h1se_hk_load_failed": "无法加载会话整理数据"
 }

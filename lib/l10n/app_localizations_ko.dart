@@ -16367,4 +16367,156 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => '받은편지함 새로고침';
+
+  @override
+  String get ng_h1se_hk_title => '세션 정리';
+
+  @override
+  String get ng_h1se_hk_subtitle => '통계, 일괄 삭제, 오래된 채팅 정리, 내보내기 및 가져오기';
+
+  @override
+  String get ng_h1se_hk_stats_section => '저장소 통계';
+
+  @override
+  String get ng_h1se_hk_stat_total => '전체';
+
+  @override
+  String get ng_h1se_hk_stat_active => '활성';
+
+  @override
+  String get ng_h1se_hk_stat_archived => '보관됨';
+
+  @override
+  String get ng_h1se_hk_stat_messages => '메시지';
+
+  @override
+  String get ng_h1se_hk_actions_section => '유지 관리';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return '빈 채팅 삭제 ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => '삭제할 빈 채팅이 없습니다';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '빈 채팅 $count개를 삭제할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return '종료된 빈 채팅 $count개를 영구 삭제합니다. 활성 및 보관된 채팅은 유지됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '빈 채팅 $count개를 삭제했습니다.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => '오래된 채팅 정리';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle => '지정한 일수보다 오래된 종료 채팅 제거';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => '기준 일수(일 이상)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => '보관된 채팅 포함';
+
+  @override
+  String get ng_h1se_hk_prune_preview => '대상 개수 확인';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => '1일 이상을 입력하세요.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched => '조건에 맞는 종료된 채팅이 없습니다.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '채팅 $count개를 정리할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$days일보다 오래된 종료 채팅 $count개가 영구 삭제됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '활성 채팅 $skipped개는 건너뜁니다.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '채팅 $count개를 정리했습니다.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => '채팅 가져오기 (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle => '내보낸 세션 JSON 파일을 이 프로필로 복원';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported개 가져옴($skipped개 건너뜀).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid => '올바른 세션 JSON 내보내기 파일이 아닙니다.';
+
+  @override
+  String get ng_h1se_hk_export_chat => '채팅을 JSON으로 내보내기';
+
+  @override
+  String get ng_h1se_hk_export_saved => '채팅을 JSON으로 내보냈습니다.';
+
+  @override
+  String get ng_h1se_hk_chats_section => '채팅';
+
+  @override
+  String get ng_h1se_hk_select_all => '모두 선택';
+
+  @override
+  String get ng_h1se_hk_clear_selection => '지우기';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return '선택 삭제 ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '채팅 $count개를 삭제할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '선택한 채팅 $count개가 영구 삭제됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '채팅 $count개를 삭제했습니다.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted개 삭제됨(활성 $skipped개 건너뜀).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => '세션 정리를 사용할 수 없음';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      '이 Hermes 서버는 세션 정리 엔드포인트를 지원하지 않습니다.';
+
+  @override
+  String get ng_h1se_hk_load_failed => '세션 정리 데이터를 불러오지 못했습니다';
 }

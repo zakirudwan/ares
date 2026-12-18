@@ -17072,4 +17072,163 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'Posteingang aktualisieren';
+
+  @override
+  String get ng_h1se_hk_title => 'Sitzungsverwaltung';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Statistiken, Mehrfachlöschung, Bereinigung, Export und Import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Speicherstatistik';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Gesamt';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Aktiv';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archiviert';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Nachrichten';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Wartung';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Leere Chats löschen ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Keine leeren Chats zum Löschen';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '$count leere Chats löschen?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Dadurch werden $count beendete leere Chats dauerhaft entfernt. Aktive und archivierte Chats bleiben erhalten.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '$count leere Chats gelöscht.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Alte Chats bereinigen';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Beendete Chats älter als eine bestimmte Anzahl Tage entfernen';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Älter als (Tage)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived =>
+      'Archivierte Chats einbeziehen';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Treffer prüfen';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Mindestens 1 Tag eingeben.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Keine beendeten Chats entsprechen diesem Zeitraum.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '$count Chats bereinigen?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count beendete Chats älter als $days Tage werden dauerhaft gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped aktive Chats werden übersprungen.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count Chats bereinigt.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Chats importieren (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Exportierte Sitzungs-JSON-Dateien in dieses Profil wiederherstellen';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported Chats importiert ($skipped übersprungen).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Diese Datei ist kein gültiger Sitzungs-JSON-Export.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Chat als JSON exportieren';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat als JSON exportiert.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Alle auswählen';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Leeren';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Ausgewählte löschen ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '$count Chats löschen?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count ausgewählte Chats werden dauerhaft gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count Chats gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted Chats gelöscht ($skipped aktive übersprungen).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Sitzungsverwaltung nicht verfügbar';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Dieser Hermes-Server unterstützt keine Endpunkte für die Sitzungsverwaltung.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Daten für die Sitzungsverwaltung konnten nicht geladen werden';
 }

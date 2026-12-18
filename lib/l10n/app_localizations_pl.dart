@@ -17040,4 +17040,163 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'Odśwież skrzynkę odbiorczą';
+
+  @override
+  String get ng_h1se_hk_title => 'Porządkowanie sesji';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Statystyki, usuwanie zbiorcze, czyszczenie, eksport i import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Statystyki magazynu';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Łącznie';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Aktywne';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Zarchiwizowane';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Wiadomości';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Konserwacja';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Usuń puste czaty ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Brak pustych czatów do usunięcia';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Usunąć $count pustych czatów?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Trwale usuwa to $count zakończonych pustych czatów. Aktywne i zarchiwizowane czaty zostają zachowane.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Usunięto $count pustych czatów.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Usuń stare czaty';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Usuń zakończone czaty starsze niż podana liczba dni';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Starsze niż (dni)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived =>
+      'Uwzględnij zarchiwizowane czaty';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Sprawdź liczbę pasujących czatów';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Wpisz co najmniej 1 dzień.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Brak zakończonych czatów starszych niż podany okres.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Usunąć $count starych czatów?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'Zakończone czaty starsze niż $days dni zostaną trwale usunięte. Liczba czatów: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'Aktywne czaty zostaną pominięte: $skipped.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Usunięto $count starych czatów.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Importuj czaty (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Przywróć wyeksportowane pliki JSON sesji do tego profilu';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Zaimportowano $imported czatów (pominięto $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Ten plik nie jest prawidłowym eksportem sesji JSON.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Eksportuj czat jako JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Wyeksportowano czat jako JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Czaty';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Zaznacz wszystkie';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Wyczyść';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Usuń zaznaczone ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Usunąć $count czatów?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'Zaznaczone czaty zostaną trwale usunięte. Liczba czatów: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Usunięto $count czatów.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Usunięto $deleted czatów (pominięto $skipped aktywnych).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Porządkowanie sesji niedostępne';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Ten serwer Hermes nie obsługuje punktów dostępu do porządkowania sesji.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Nie udało się wczytać danych porządkowania sesji';
 }

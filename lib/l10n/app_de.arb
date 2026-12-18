@@ -7705,5 +7705,153 @@
   "ng_h1se_inbox_mark_unread": "Als ungelesen markieren",
   "ng_h1se_inbox_mark_read_failed": "Lesestatus konnte nicht aktualisiert werden",
   "ng_h1se_inbox_search_hint": "Posteingang filtern",
-  "ng_h1se_inbox_refresh": "Posteingang aktualisieren"
+  "ng_h1se_inbox_refresh": "Posteingang aktualisieren",
+  "ng_h1se_hk_title": "Sitzungsverwaltung",
+  "ng_h1se_hk_subtitle": "Statistiken, Mehrfachlöschung, Bereinigung, Export und Import",
+  "ng_h1se_hk_stats_section": "Speicherstatistik",
+  "ng_h1se_hk_stat_total": "Gesamt",
+  "ng_h1se_hk_stat_active": "Aktiv",
+  "ng_h1se_hk_stat_archived": "Archiviert",
+  "ng_h1se_hk_stat_messages": "Nachrichten",
+  "ng_h1se_hk_actions_section": "Wartung",
+  "ng_h1se_hk_delete_empty": "Leere Chats löschen ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Keine leeren Chats zum Löschen",
+  "ng_h1se_hk_delete_empty_confirm_title": "{count} leere Chats löschen?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Dadurch werden {count} beendete leere Chats dauerhaft entfernt. Aktive und archivierte Chats bleiben erhalten.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "{count} leere Chats gelöscht.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Alte Chats bereinigen",
+  "ng_h1se_hk_prune_subtitle": "Beendete Chats älter als eine bestimmte Anzahl Tage entfernen",
+  "ng_h1se_hk_prune_days_label": "Älter als (Tage)",
+  "ng_h1se_hk_prune_include_archived": "Archivierte Chats einbeziehen",
+  "ng_h1se_hk_prune_preview": "Treffer prüfen",
+  "ng_h1se_hk_prune_invalid_days": "Mindestens 1 Tag eingeben.",
+  "ng_h1se_hk_prune_none_matched": "Keine beendeten Chats entsprechen diesem Zeitraum.",
+  "ng_h1se_hk_prune_confirm_title": "{count} Chats bereinigen?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} beendete Chats älter als {days} Tage werden dauerhaft gelöscht.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} aktive Chats werden übersprungen.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} Chats bereinigt.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Chats importieren (JSON)",
+  "ng_h1se_hk_import_subtitle": "Exportierte Sitzungs-JSON-Dateien in dieses Profil wiederherstellen",
+  "ng_h1se_hk_import_done": "{imported} Chats importiert ({skipped} übersprungen).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Diese Datei ist kein gültiger Sitzungs-JSON-Export.",
+  "ng_h1se_hk_export_chat": "Chat als JSON exportieren",
+  "ng_h1se_hk_export_saved": "Chat als JSON exportiert.",
+  "ng_h1se_hk_chats_section": "Chats",
+  "ng_h1se_hk_select_all": "Alle auswählen",
+  "ng_h1se_hk_clear_selection": "Leeren",
+  "ng_h1se_hk_delete_selected": "Ausgewählte löschen ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "{count} Chats löschen?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} ausgewählte Chats werden dauerhaft gelöscht.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} Chats gelöscht.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} Chats gelöscht ({skipped} aktive übersprungen).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Sitzungsverwaltung nicht verfügbar",
+  "ng_h1se_hk_unavailable_body": "Dieser Hermes-Server unterstützt keine Endpunkte für die Sitzungsverwaltung.",
+  "ng_h1se_hk_load_failed": "Daten für die Sitzungsverwaltung konnten nicht geladen werden"
 }

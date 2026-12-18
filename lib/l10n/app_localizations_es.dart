@@ -17095,4 +17095,163 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'Actualizar bandeja de entrada';
+
+  @override
+  String get ng_h1se_hk_title => 'Mantenimiento de sesiones';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Estadísticas, borrado múltiple, purga, exportación e importación';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Estadísticas del almacén';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Activas';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archivadas';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Mensajes';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Mantenimiento';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Eliminar chats vacíos ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'No hay chats vacíos que eliminar';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '¿Eliminar $count chats vacíos?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Esto eliminará permanentemente $count chats vacíos finalizados. Los activos y archivados se conservan.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Se eliminaron $count chats vacíos.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Purgar chats antiguos';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Eliminar chats finalizados anteriores a una cantidad de días';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Anteriores a (días)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Incluir chats archivados';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Comprobar cuántos coinciden';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Introduce al menos 1 día.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Ningún chat finalizado coincide con esa antigüedad.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '¿Purgar $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'Se eliminarán permanentemente $count chats finalizados de más de $days días.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'Se omitirán $skipped chats activos.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Se purgaron $count chats.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Importar chats (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restaurar archivos JSON de sesiones exportadas en este perfil';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Se importaron $imported chats ($skipped omitidos).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Ese archivo no es una exportación JSON de sesión válida.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Exportar chat como JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat exportado como JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Seleccionar todo';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Limpiar';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Eliminar seleccionados ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '¿Eliminar $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'Se eliminarán permanentemente $count chats seleccionados.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Se eliminaron $count chats.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Se eliminaron $deleted chats ($skipped activos omitidos).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable =>
+      'Mantenimiento de sesiones no disponible';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Este servidor Hermes no admite los endpoints de mantenimiento de sesiones.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'No se pudieron cargar los datos de mantenimiento';
 }

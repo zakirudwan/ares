@@ -7705,5 +7705,153 @@
   "ng_h1se_inbox_mark_unread": "읽지 않음으로 표시",
   "ng_h1se_inbox_mark_read_failed": "읽음 상태를 업데이트하지 못했습니다",
   "ng_h1se_inbox_search_hint": "받은편지함 필터링",
-  "ng_h1se_inbox_refresh": "받은편지함 새로고침"
+  "ng_h1se_inbox_refresh": "받은편지함 새로고침",
+  "ng_h1se_hk_title": "세션 정리",
+  "ng_h1se_hk_subtitle": "통계, 일괄 삭제, 오래된 채팅 정리, 내보내기 및 가져오기",
+  "ng_h1se_hk_stats_section": "저장소 통계",
+  "ng_h1se_hk_stat_total": "전체",
+  "ng_h1se_hk_stat_active": "활성",
+  "ng_h1se_hk_stat_archived": "보관됨",
+  "ng_h1se_hk_stat_messages": "메시지",
+  "ng_h1se_hk_actions_section": "유지 관리",
+  "ng_h1se_hk_delete_empty": "빈 채팅 삭제 ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "삭제할 빈 채팅이 없습니다",
+  "ng_h1se_hk_delete_empty_confirm_title": "빈 채팅 {count}개를 삭제할까요?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "종료된 빈 채팅 {count}개를 영구 삭제합니다. 활성 및 보관된 채팅은 유지됩니다.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "빈 채팅 {count}개를 삭제했습니다.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "오래된 채팅 정리",
+  "ng_h1se_hk_prune_subtitle": "지정한 일수보다 오래된 종료 채팅 제거",
+  "ng_h1se_hk_prune_days_label": "기준 일수(일 이상)",
+  "ng_h1se_hk_prune_include_archived": "보관된 채팅 포함",
+  "ng_h1se_hk_prune_preview": "대상 개수 확인",
+  "ng_h1se_hk_prune_invalid_days": "1일 이상을 입력하세요.",
+  "ng_h1se_hk_prune_none_matched": "조건에 맞는 종료된 채팅이 없습니다.",
+  "ng_h1se_hk_prune_confirm_title": "채팅 {count}개를 정리할까요?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{days}일보다 오래된 종료 채팅 {count}개가 영구 삭제됩니다.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "활성 채팅 {skipped}개는 건너뜁니다.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "채팅 {count}개를 정리했습니다.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "채팅 가져오기 (JSON)",
+  "ng_h1se_hk_import_subtitle": "내보낸 세션 JSON 파일을 이 프로필로 복원",
+  "ng_h1se_hk_import_done": "{imported}개 가져옴({skipped}개 건너뜀).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "올바른 세션 JSON 내보내기 파일이 아닙니다.",
+  "ng_h1se_hk_export_chat": "채팅을 JSON으로 내보내기",
+  "ng_h1se_hk_export_saved": "채팅을 JSON으로 내보냈습니다.",
+  "ng_h1se_hk_chats_section": "채팅",
+  "ng_h1se_hk_select_all": "모두 선택",
+  "ng_h1se_hk_clear_selection": "지우기",
+  "ng_h1se_hk_delete_selected": "선택 삭제 ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "채팅 {count}개를 삭제할까요?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "선택한 채팅 {count}개가 영구 삭제됩니다.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "채팅 {count}개를 삭제했습니다.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted}개 삭제됨(활성 {skipped}개 건너뜀).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "세션 정리를 사용할 수 없음",
+  "ng_h1se_hk_unavailable_body": "이 Hermes 서버는 세션 정리 엔드포인트를 지원하지 않습니다.",
+  "ng_h1se_hk_load_failed": "세션 정리 데이터를 불러오지 못했습니다"
 }

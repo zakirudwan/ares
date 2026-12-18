@@ -7705,5 +7705,153 @@
   "ng_h1se_inbox_mark_unread": "Marquer comme non lu",
   "ng_h1se_inbox_mark_read_failed": "Impossible de mettre à jour l’état de lecture",
   "ng_h1se_inbox_search_hint": "Filtrer la boîte de réception",
-  "ng_h1se_inbox_refresh": "Actualiser la boîte de réception"
+  "ng_h1se_inbox_refresh": "Actualiser la boîte de réception",
+  "ng_h1se_hk_title": "Entretien des sessions",
+  "ng_h1se_hk_subtitle": "Statistiques, suppression multiple, purge, export et import",
+  "ng_h1se_hk_stats_section": "Statistiques du stockage",
+  "ng_h1se_hk_stat_total": "Total",
+  "ng_h1se_hk_stat_active": "Actives",
+  "ng_h1se_hk_stat_archived": "Archivées",
+  "ng_h1se_hk_stat_messages": "Messages",
+  "ng_h1se_hk_actions_section": "Maintenance",
+  "ng_h1se_hk_delete_empty": "Supprimer les discussions vides ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Aucune discussion vide à supprimer",
+  "ng_h1se_hk_delete_empty_confirm_title": "Supprimer {count} discussions vides ?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Cela supprime définitivement {count} discussions vides terminées. Les discussions actives et archivées sont conservées.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "{count} discussions vides supprimées.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Purger les anciennes discussions",
+  "ng_h1se_hk_prune_subtitle": "Supprimer les discussions terminées plus anciennes qu’un nombre de jours",
+  "ng_h1se_hk_prune_days_label": "Plus anciennes que (jours)",
+  "ng_h1se_hk_prune_include_archived": "Inclure les discussions archivées",
+  "ng_h1se_hk_prune_preview": "Vérifier le nombre concerné",
+  "ng_h1se_hk_prune_invalid_days": "Saisissez au moins 1 jour.",
+  "ng_h1se_hk_prune_none_matched": "Aucune discussion terminée ne correspond à ce seuil.",
+  "ng_h1se_hk_prune_confirm_title": "Purger {count} discussions ?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} discussions terminées de plus de {days} jours seront supprimées définitivement.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} discussions actives seront ignorées.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} discussions purgées.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Importer des discussions (JSON)",
+  "ng_h1se_hk_import_subtitle": "Restaurer des fichiers JSON de sessions exportées dans ce profil",
+  "ng_h1se_hk_import_done": "{imported} discussions importées ({skipped} ignorées).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Ce fichier n’est pas un export JSON de session valide.",
+  "ng_h1se_hk_export_chat": "Exporter la discussion en JSON",
+  "ng_h1se_hk_export_saved": "Discussion exportée en JSON.",
+  "ng_h1se_hk_chats_section": "Discussions",
+  "ng_h1se_hk_select_all": "Tout sélectionner",
+  "ng_h1se_hk_clear_selection": "Effacer",
+  "ng_h1se_hk_delete_selected": "Supprimer la sélection ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Supprimer {count} discussions ?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} discussions sélectionnées seront supprimées définitivement.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} discussions supprimées.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} discussions supprimées ({skipped} actives ignorées).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Entretien des sessions indisponible",
+  "ng_h1se_hk_unavailable_body": "Ce serveur Hermes ne prend pas en charge les routes d’entretien des sessions.",
+  "ng_h1se_hk_load_failed": "Impossible de charger les données d’entretien"
 }

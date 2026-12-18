@@ -16846,4 +16846,162 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'Refresh inbox';
+
+  @override
+  String get ng_h1se_hk_title => 'Session housekeeping';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Stats, bulk delete, prune, export and import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Store stats';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Active';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archived';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Messages';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Maintenance';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Delete empty chats ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'No empty chats to delete';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Delete $count empty chats?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'This permanently removes $count ended empty chats. Active and archived chats are kept.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Deleted $count empty chats.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Prune old chats';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Remove ended chats older than a set number of days';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Older than (days)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Include archived chats';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Check how many match';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Enter at least 1 day.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'No ended chats match that age cutoff.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Prune $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count ended chats older than $days days will be permanently deleted.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped active chats will be skipped.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Pruned $count chats.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Import chats (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restore exported session JSON files into this profile';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Imported $imported chats ($skipped skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'That file is not a valid session JSON export.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Export chat as JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat exported as JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Select all';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Clear';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Delete selected ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Delete $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count selected chats will be permanently deleted.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Deleted $count chats.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Deleted $deleted chats ($skipped active skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Session housekeeping unavailable';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'This Hermes server does not support session housekeeping endpoints.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Could not load session housekeeping data';
 }

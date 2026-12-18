@@ -17054,4 +17054,162 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ng_h1se_inbox_refresh => 'Обновить входящие';
+
+  @override
+  String get ng_h1se_hk_title => 'Обслуживание сессий';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Статистика, массовое удаление, очистка, экспорт и импорт';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Статистика хранилища';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Всего';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Активные';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'В архиве';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Сообщения';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Обслуживание';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Удалить пустые чаты ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Нет пустых чатов для удаления';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Удалить пустые чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Будет безвозвратно удалено завершённых пустых чатов: $count. Активные и архивные чаты сохранятся.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Удалено пустых чатов: $count.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Очистить старые чаты';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Удалить завершённые чаты старше указанного числа дней';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Старше (дней)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Включать архивные чаты';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Проверить количество';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Укажите минимум 1 день.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Нет завершённых чатов старше указанного срока.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Очистить чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'Завершённых чатов старше $days дн. будет удалено безвозвратно: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'Активных чатов будет пропущено: $skipped.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Очищено чатов: $count.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Импорт чатов (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Восстановить экспортированные JSON-файлы сессий в этот профиль';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Импортировано чатов: $imported (пропущено: $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Этот файл не является корректным JSON-экспортом сессии.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Экспортировать чат в JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Чат экспортирован в JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Чаты';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Выбрать все';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Сбросить';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Удалить выбранные ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Удалить чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'Выбранных чатов будет удалено безвозвратно: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Удалено чатов: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Удалено чатов: $deleted (активных пропущено: $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Обслуживание сессий недоступно';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Этот сервер Hermes не поддерживает маршруты обслуживания сессий.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Не удалось загрузить данные обслуживания сессий';
 }
