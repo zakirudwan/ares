@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "Sitzungsverwaltung nicht verfügbar",
   "ng_h1se_hk_unavailable_body": "Dieser Hermes-Server unterstützt keine Endpunkte für die Sitzungsverwaltung.",
-  "ng_h1se_hk_load_failed": "Daten für die Sitzungsverwaltung konnten nicht geladen werden"
+  "ng_h1se_hk_load_failed": "Daten für die Sitzungsverwaltung konnten nicht geladen werden",
+  "ng_discover_title": "Entdecken",
+  "ng_discover_read_only_notice": "Nur ansehen. Von dieser Seite wird nichts installiert.",
+  "ng_discover_search_hint": "Skills, Plugins und Konnektoren suchen",
+  "ng_discover_empty": "Der Katalog ist derzeit leer.",
+  "ng_discover_no_results": "Nichts entspricht deiner Suche.",
+  "ng_discover_load_failed": "Entdecken konnte nicht geladen werden.",
+  "ng_discover_unavailable": "Entdecken ist noch nicht verfügbar.",
+  "ng_discover_kind_skill": "Skill",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Konnektor",
+  "ng_discover_source_label": "Quelle: {source}",
+  "ng_discover_truncated": "Ein Teil des Katalogs wird gezeigt."
 }

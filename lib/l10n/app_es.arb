@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "Mantenimiento de sesiones no disponible",
   "ng_h1se_hk_unavailable_body": "Este servidor Hermes no admite los endpoints de mantenimiento de sesiones.",
-  "ng_h1se_hk_load_failed": "No se pudieron cargar los datos de mantenimiento"
+  "ng_h1se_hk_load_failed": "No se pudieron cargar los datos de mantenimiento",
+  "ng_discover_title": "Descubrir",
+  "ng_discover_read_only_notice": "Solo para explorar. No se instala nada desde esta página.",
+  "ng_discover_search_hint": "Buscar habilidades, complementos y conectores",
+  "ng_discover_empty": "El catálogo está vacío ahora mismo.",
+  "ng_discover_no_results": "Nada coincide con tu búsqueda.",
+  "ng_discover_load_failed": "No se pudo cargar Descubrir.",
+  "ng_discover_unavailable": "Descubrir aún no está disponible.",
+  "ng_discover_kind_skill": "Habilidad",
+  "ng_discover_kind_plugin": "Complemento",
+  "ng_discover_kind_connector": "Conector",
+  "ng_discover_source_label": "Fuente: {source}",
+  "ng_discover_truncated": "Mostrando parte del catálogo."
 }

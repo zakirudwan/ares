@@ -17239,4 +17239,45 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get ng_h1se_hk_load_failed =>
       'Daten für die Sitzungsverwaltung konnten nicht geladen werden';
+
+  @override
+  String get ng_discover_title => 'Entdecken';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Nur ansehen. Von dieser Seite wird nichts installiert.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Skills, Plugins und Konnektoren suchen';
+
+  @override
+  String get ng_discover_empty => 'Der Katalog ist derzeit leer.';
+
+  @override
+  String get ng_discover_no_results => 'Nichts entspricht deiner Suche.';
+
+  @override
+  String get ng_discover_load_failed =>
+      'Entdecken konnte nicht geladen werden.';
+
+  @override
+  String get ng_discover_unavailable => 'Entdecken ist noch nicht verfügbar.';
+
+  @override
+  String get ng_discover_kind_skill => 'Skill';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Konnektor';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Quelle: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Ein Teil des Katalogs wird gezeigt.';
 }

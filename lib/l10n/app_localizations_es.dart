@@ -17262,4 +17262,44 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get ng_h1se_hk_load_failed =>
       'No se pudieron cargar los datos de mantenimiento';
+
+  @override
+  String get ng_discover_title => 'Descubrir';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Solo para explorar. No se instala nada desde esta página.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Buscar habilidades, complementos y conectores';
+
+  @override
+  String get ng_discover_empty => 'El catálogo está vacío ahora mismo.';
+
+  @override
+  String get ng_discover_no_results => 'Nada coincide con tu búsqueda.';
+
+  @override
+  String get ng_discover_load_failed => 'No se pudo cargar Descubrir.';
+
+  @override
+  String get ng_discover_unavailable => 'Descubrir aún no está disponible.';
+
+  @override
+  String get ng_discover_kind_skill => 'Habilidad';
+
+  @override
+  String get ng_discover_kind_plugin => 'Complemento';
+
+  @override
+  String get ng_discover_kind_connector => 'Conector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Fuente: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Mostrando parte del catálogo.';
 }

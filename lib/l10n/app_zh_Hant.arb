@@ -8813,5 +8813,17 @@
   },
   "ng_h1se_hk_unavailable": "工作階段整理無法使用",
   "ng_h1se_hk_unavailable_body": "此 Hermes 伺服器不支援工作階段整理端點。",
-  "ng_h1se_hk_load_failed": "無法載入工作階段整理資料"
+  "ng_h1se_hk_load_failed": "無法載入工作階段整理資料",
+  "ng_discover_title": "發現",
+  "ng_discover_read_only_notice": "僅供瀏覽。此頁面不會安裝任何內容。",
+  "ng_discover_search_hint": "搜尋技能、外掛程式和連接器",
+  "ng_discover_empty": "目錄目前為空。",
+  "ng_discover_no_results": "沒有與搜尋相符的內容。",
+  "ng_discover_load_failed": "無法載入發現。",
+  "ng_discover_unavailable": "發現尚不可用。",
+  "ng_discover_kind_skill": "技能",
+  "ng_discover_kind_plugin": "外掛程式",
+  "ng_discover_kind_connector": "連接器",
+  "ng_discover_source_label": "來源：{source}",
+  "ng_discover_truncated": "正在顯示目錄的一部分。"
 }

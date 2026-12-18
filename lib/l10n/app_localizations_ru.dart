@@ -17220,4 +17220,43 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ng_h1se_hk_load_failed =>
       'Не удалось загрузить данные обслуживания сессий';
+
+  @override
+  String get ng_discover_title => 'Обзор';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Только просмотр. С этой страницы ничего не устанавливается.';
+
+  @override
+  String get ng_discover_search_hint => 'Поиск навыков, плагинов и коннекторов';
+
+  @override
+  String get ng_discover_empty => 'Каталог сейчас пуст.';
+
+  @override
+  String get ng_discover_no_results => 'Ничего не соответствует поиску.';
+
+  @override
+  String get ng_discover_load_failed => 'Не удалось загрузить обзор.';
+
+  @override
+  String get ng_discover_unavailable => 'Обзор пока недоступен.';
+
+  @override
+  String get ng_discover_kind_skill => 'Навык';
+
+  @override
+  String get ng_discover_kind_plugin => 'Плагин';
+
+  @override
+  String get ng_discover_kind_connector => 'Коннектор';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Источник: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Показана часть каталога.';
 }

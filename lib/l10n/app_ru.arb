@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "Обслуживание сессий недоступно",
   "ng_h1se_hk_unavailable_body": "Этот сервер Hermes не поддерживает маршруты обслуживания сессий.",
-  "ng_h1se_hk_load_failed": "Не удалось загрузить данные обслуживания сессий"
+  "ng_h1se_hk_load_failed": "Не удалось загрузить данные обслуживания сессий",
+  "ng_discover_title": "Обзор",
+  "ng_discover_read_only_notice": "Только просмотр. С этой страницы ничего не устанавливается.",
+  "ng_discover_search_hint": "Поиск навыков, плагинов и коннекторов",
+  "ng_discover_empty": "Каталог сейчас пуст.",
+  "ng_discover_no_results": "Ничего не соответствует поиску.",
+  "ng_discover_load_failed": "Не удалось загрузить обзор.",
+  "ng_discover_unavailable": "Обзор пока недоступен.",
+  "ng_discover_kind_skill": "Навык",
+  "ng_discover_kind_plugin": "Плагин",
+  "ng_discover_kind_connector": "Коннектор",
+  "ng_discover_source_label": "Источник: {source}",
+  "ng_discover_truncated": "Показана часть каталога."
 }

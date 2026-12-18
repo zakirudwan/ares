@@ -17207,4 +17207,43 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get ng_h1se_hk_load_failed =>
       'Nie udało się wczytać danych porządkowania sesji';
+
+  @override
+  String get ng_discover_title => 'Discover';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Browsing only. Nothing is installed from this page.';
+
+  @override
+  String get ng_discover_search_hint => 'Search skills, plugins and connectors';
+
+  @override
+  String get ng_discover_empty => 'The catalog is empty right now.';
+
+  @override
+  String get ng_discover_no_results => 'Nothing matches your search.';
+
+  @override
+  String get ng_discover_load_failed => 'Could not load Discover.';
+
+  @override
+  String get ng_discover_unavailable => 'Discover is not available yet.';
+
+  @override
+  String get ng_discover_kind_skill => 'Skill';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Connector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Source: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Showing part of the catalog.';
 }

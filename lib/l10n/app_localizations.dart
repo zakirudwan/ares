@@ -27835,6 +27835,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not load session housekeeping data'**
   String get ng_h1se_hk_load_failed;
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover'**
+  String get ng_discover_title;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Browsing only. Nothing is installed from this page.'**
+  String get ng_discover_read_only_notice;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Search skills, plugins and connectors'**
+  String get ng_discover_search_hint;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'The catalog is empty right now.'**
+  String get ng_discover_empty;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing matches your search.'**
+  String get ng_discover_no_results;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load Discover.'**
+  String get ng_discover_load_failed;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Discover is not available yet.'**
+  String get ng_discover_unavailable;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Skill'**
+  String get ng_discover_kind_skill;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugin'**
+  String get ng_discover_kind_plugin;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Connector'**
+  String get ng_discover_kind_connector;
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Source: {source}'**
+  String ng_discover_source_label(String source);
+
+  /// Discover read-only catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing part of the catalog.'**
+  String get ng_discover_truncated;
+
 }
 
 class _AppLocalizationsDelegate

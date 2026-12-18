@@ -16196,6 +16196,44 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_h1se_hk_load_failed => '无法加载会话整理数据';
+
+  @override
+  String get ng_discover_title => '发现';
+
+  @override
+  String get ng_discover_read_only_notice => '仅供浏览。此页面不会安装任何内容。';
+
+  @override
+  String get ng_discover_search_hint => '搜索技能、插件和连接器';
+
+  @override
+  String get ng_discover_empty => '目录目前为空。';
+
+  @override
+  String get ng_discover_no_results => '没有与搜索匹配的内容。';
+
+  @override
+  String get ng_discover_load_failed => '无法加载发现。';
+
+  @override
+  String get ng_discover_unavailable => '发现尚不可用。';
+
+  @override
+  String get ng_discover_kind_skill => '技能';
+
+  @override
+  String get ng_discover_kind_plugin => '插件';
+
+  @override
+  String get ng_discover_kind_connector => '连接器';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return '来源：$source';
+  }
+
+  @override
+  String get ng_discover_truncated => '正在显示目录的一部分。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32390,6 +32428,44 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_h1se_hk_load_failed => '无法加载会话整理数据';
+
+  @override
+  String get ng_discover_title => '发现';
+
+  @override
+  String get ng_discover_read_only_notice => '仅供浏览。此页面不会安装任何内容。';
+
+  @override
+  String get ng_discover_search_hint => '搜索技能、插件和连接器';
+
+  @override
+  String get ng_discover_empty => '目录目前为空。';
+
+  @override
+  String get ng_discover_no_results => '没有与搜索匹配的内容。';
+
+  @override
+  String get ng_discover_load_failed => '无法加载发现。';
+
+  @override
+  String get ng_discover_unavailable => '发现尚不可用。';
+
+  @override
+  String get ng_discover_kind_skill => '技能';
+
+  @override
+  String get ng_discover_kind_plugin => '插件';
+
+  @override
+  String get ng_discover_kind_connector => '连接器';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return '来源：$source';
+  }
+
+  @override
+  String get ng_discover_truncated => '正在显示目录的一部分。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -48592,4 +48668,42 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_h1se_hk_load_failed => '無法載入工作階段整理資料';
+
+  @override
+  String get ng_discover_title => '發現';
+
+  @override
+  String get ng_discover_read_only_notice => '僅供瀏覽。此頁面不會安裝任何內容。';
+
+  @override
+  String get ng_discover_search_hint => '搜尋技能、外掛程式和連接器';
+
+  @override
+  String get ng_discover_empty => '目錄目前為空。';
+
+  @override
+  String get ng_discover_no_results => '沒有與搜尋相符的內容。';
+
+  @override
+  String get ng_discover_load_failed => '無法載入發現。';
+
+  @override
+  String get ng_discover_unavailable => '發現尚不可用。';
+
+  @override
+  String get ng_discover_kind_skill => '技能';
+
+  @override
+  String get ng_discover_kind_plugin => '外掛程式';
+
+  @override
+  String get ng_discover_kind_connector => '連接器';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return '來源：$source';
+  }
+
+  @override
+  String get ng_discover_truncated => '正在顯示目錄的一部分。';
 }

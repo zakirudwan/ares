@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "Entretien des sessions indisponible",
   "ng_h1se_hk_unavailable_body": "Ce serveur Hermes ne prend pas en charge les routes d’entretien des sessions.",
-  "ng_h1se_hk_load_failed": "Impossible de charger les données d’entretien"
+  "ng_h1se_hk_load_failed": "Impossible de charger les données d’entretien",
+  "ng_discover_title": "Découvrir",
+  "ng_discover_read_only_notice": "Consultation uniquement. Rien n'est installé depuis cette page.",
+  "ng_discover_search_hint": "Rechercher des compétences, plugins et connecteurs",
+  "ng_discover_empty": "Le catalogue est vide pour le moment.",
+  "ng_discover_no_results": "Rien ne correspond à votre recherche.",
+  "ng_discover_load_failed": "Impossible de charger Découvrir.",
+  "ng_discover_unavailable": "Découvrir n'est pas encore disponible.",
+  "ng_discover_kind_skill": "Compétence",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Connecteur",
+  "ng_discover_source_label": "Source : {source}",
+  "ng_discover_truncated": "Affichage d'une partie du catalogue."
 }

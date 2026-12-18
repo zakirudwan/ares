@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "セッション整理は利用できません",
   "ng_h1se_hk_unavailable_body": "この Hermes サーバーはセッション整理エンドポイントに対応していません。",
-  "ng_h1se_hk_load_failed": "セッション整理データを読み込めませんでした"
+  "ng_h1se_hk_load_failed": "セッション整理データを読み込めませんでした",
+  "ng_discover_title": "見つける",
+  "ng_discover_read_only_notice": "閲覧のみです。このページから何もインストールされません。",
+  "ng_discover_search_hint": "スキル、プラグイン、コネクタを検索",
+  "ng_discover_empty": "カタログは現在空です。",
+  "ng_discover_no_results": "検索に一致するものがありません。",
+  "ng_discover_load_failed": "見つけるを読み込めませんでした。",
+  "ng_discover_unavailable": "見つけるはまだ利用できません。",
+  "ng_discover_kind_skill": "スキル",
+  "ng_discover_kind_plugin": "プラグイン",
+  "ng_discover_kind_connector": "コネクタ",
+  "ng_discover_source_label": "ソース: {source}",
+  "ng_discover_truncated": "カタログの一部を表示しています。"
 }

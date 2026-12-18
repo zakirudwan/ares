@@ -17258,6 +17258,46 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_h1se_hk_load_failed =>
       'Não foi possível carregar os dados de limpeza';
+
+  @override
+  String get ng_discover_title => 'Descobrir';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Apenas para explorar. Nada é instalado a partir desta página.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Pesquisar habilidades, plugins e conectores';
+
+  @override
+  String get ng_discover_empty => 'O catálogo está vazio agora.';
+
+  @override
+  String get ng_discover_no_results => 'Nada corresponde à sua pesquisa.';
+
+  @override
+  String get ng_discover_load_failed => 'Não foi possível carregar Descobrir.';
+
+  @override
+  String get ng_discover_unavailable => 'Descobrir ainda não está disponível.';
+
+  @override
+  String get ng_discover_kind_skill => 'Habilidade';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Conector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Fonte: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Mostrando parte do catálogo.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -34486,4 +34526,44 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_h1se_hk_load_failed =>
       'Não foi possível carregar os dados de limpeza';
+
+  @override
+  String get ng_discover_title => 'Descobrir';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Apenas para explorar. Nada é instalado a partir desta página.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Pesquisar habilidades, plugins e conectores';
+
+  @override
+  String get ng_discover_empty => 'O catálogo está vazio agora.';
+
+  @override
+  String get ng_discover_no_results => 'Nada corresponde à sua pesquisa.';
+
+  @override
+  String get ng_discover_load_failed => 'Não foi possível carregar Descobrir.';
+
+  @override
+  String get ng_discover_unavailable => 'Descobrir ainda não está disponível.';
+
+  @override
+  String get ng_discover_kind_skill => 'Habilidade';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Conector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Fonte: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Mostrando parte do catálogo.';
 }

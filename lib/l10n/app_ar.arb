@@ -8801,5 +8801,17 @@
   },
   "ng_h1se_hk_unavailable": "صيانة الجلسات غير متوفرة",
   "ng_h1se_hk_unavailable_body": "لا يدعم خادم Hermes هذا مسارات صيانة الجلسات.",
-  "ng_h1se_hk_load_failed": "تعذّر تحميل بيانات صيانة الجلسات"
+  "ng_h1se_hk_load_failed": "تعذّر تحميل بيانات صيانة الجلسات",
+  "ng_discover_title": "اكتشف",
+  "ng_discover_read_only_notice": "للتصفح فقط. لا يتم تثبيت أي شيء من هذه الصفحة.",
+  "ng_discover_search_hint": "ابحث عن المهارات والإضافات والموصلات",
+  "ng_discover_empty": "الكتالوج فارغ حاليًا.",
+  "ng_discover_no_results": "لا شيء يطابق بحثك.",
+  "ng_discover_load_failed": "تعذر تحميل الاكتشاف.",
+  "ng_discover_unavailable": "الاكتشاف غير متاح بعد.",
+  "ng_discover_kind_skill": "مهارة",
+  "ng_discover_kind_plugin": "إضافة",
+  "ng_discover_kind_connector": "موصل",
+  "ng_discover_source_label": "المصدر: {source}",
+  "ng_discover_truncated": "يتم عرض جزء من الكتالوج."
 }

@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "会话整理不可用",
   "ng_h1se_hk_unavailable_body": "此 Hermes 服务器不支持会话整理接口。",
-  "ng_h1se_hk_load_failed": "无法加载会话整理数据"
+  "ng_h1se_hk_load_failed": "无法加载会话整理数据",
+  "ng_discover_title": "发现",
+  "ng_discover_read_only_notice": "仅供浏览。此页面不会安装任何内容。",
+  "ng_discover_search_hint": "搜索技能、插件和连接器",
+  "ng_discover_empty": "目录目前为空。",
+  "ng_discover_no_results": "没有与搜索匹配的内容。",
+  "ng_discover_load_failed": "无法加载发现。",
+  "ng_discover_unavailable": "发现尚不可用。",
+  "ng_discover_kind_skill": "技能",
+  "ng_discover_kind_plugin": "插件",
+  "ng_discover_kind_connector": "连接器",
+  "ng_discover_source_label": "来源：{source}",
+  "ng_discover_truncated": "正在显示目录的一部分。"
 }

@@ -7855,5 +7855,17 @@
   },
   "ng_h1se_hk_unavailable": "Limpeza de sessões indisponível",
   "ng_h1se_hk_unavailable_body": "Este servidor Hermes não oferece suporte aos endpoints de limpeza de sessões.",
-  "ng_h1se_hk_load_failed": "Não foi possível carregar os dados de limpeza"
+  "ng_h1se_hk_load_failed": "Não foi possível carregar os dados de limpeza",
+  "ng_discover_title": "Descobrir",
+  "ng_discover_read_only_notice": "Apenas para explorar. Nada é instalado a partir desta página.",
+  "ng_discover_search_hint": "Pesquisar habilidades, plugins e conectores",
+  "ng_discover_empty": "O catálogo está vazio agora.",
+  "ng_discover_no_results": "Nada corresponde à sua pesquisa.",
+  "ng_discover_load_failed": "Não foi possível carregar Descobrir.",
+  "ng_discover_unavailable": "Descobrir ainda não está disponível.",
+  "ng_discover_kind_skill": "Habilidade",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Conector",
+  "ng_discover_source_label": "Fonte: {source}",
+  "ng_discover_truncated": "Mostrando parte do catálogo."
 }
