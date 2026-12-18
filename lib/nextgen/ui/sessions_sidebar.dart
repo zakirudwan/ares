@@ -1299,7 +1299,10 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         for (final a in _actionItems(s))
           PopupMenuItem<String>(
             value: a.value,
-            height: 48,
+            // Mouse/keyboard menu only (touch uses the sheet,
+            // whose tiles are >=48dp); compact desktop height
+            // keeps the menu anchored under its button.
+            height: 40,
             child: Row(
               children: [
                 ExcludeSemantics(

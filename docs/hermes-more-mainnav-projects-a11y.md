@@ -83,7 +83,8 @@ Celah main nav (sidebar + brand):
 7. Gateway sheet: gateway terpilih hanya ikon radio +
    warna, tanpa selected semantics (1.4.1/4.1.2); ikon
    leading ikut semantics. Action sheet judul bukan header,
-   ikon leading ikut semantics; action menu item 40dp <48dp.
+   ikon leading ikut semantics; action menu item 40dp (mouse/keyboard only;
+   touch uses the sheet).
 8. Brand recent: InkWell telanjang tanpa button role, ikon+
    judul+ago node lepas, tinggi ~46dp <48dp. NgSecondaryButton
    ikon tidak di-exclude (NgPrimaryButton sudah).
@@ -133,7 +134,9 @@ Celah projects:
    New chat minimumSize tinggi 48; gateway sheet ListTile
    selected + ikon ExcludeSemantics + minTileHeight 48;
    action sheet judul header + ikon exclude + minTileHeight
-   48; action menu item height 48 + ikon exclude.
+   48; action menu ikon exclude (height 40 dipertahankan:
+   menu mouse/keyboard, sheet sentuh yang >=48dp; 48dp
+   membuat menu flip ke atas tombol, tes posisi gagal).
 4. brand recent: Semantics(button, label `judul · ago`,
    onTap sama) + ExcludeSemantics isi + minHeight 48.
 5. hermes_components: SectionHeader Semantics(header,
