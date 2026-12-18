@@ -61,7 +61,7 @@ jobs:
 
       - name: Verify README release window
         run: |
-          python3 -m unittest scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle
+          python3 -m unittest scripts.test_check_coverage scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle
           python3 -m unittest discover -s tools -p test_embedded_push_materials.py
           python3 scripts/check_readme_release_window.py
           python3 scripts/push_relay_live_gate.py --self-test
@@ -185,6 +185,7 @@ jobs:
                   info[k] = int(v.split()[0]) // 1024
               return f"avail={info.get('MemAvailable')}MB swapfree={info.get('SwapFree')}MB"
           failed = 0
+          os.makedirs("coverage", exist_ok=True)
           with open("test_output.txt", "w") as log:
               for start in range(0, len(files), 3):
                   chunk = files[start:start + 3]
@@ -193,6 +194,9 @@ jobs:
                       print(f"::notice::chunk {idx} {mem()} {chunk}", flush=True)
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
+                       "--coverage",
+                       "--coverage-path",
+                       f"coverage/lcov-shard{shard}-chunk{idx}.info",
                        "--exclude-tags", "perf", "--reporter=expanded", *chunk],
                       stdout=log, stderr=subprocess.STDOUT)
                   log.flush()
@@ -207,12 +211,23 @@ jobs:
               if shard == 0:
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
+                       "--coverage",
+                       "--coverage-path", f"coverage/lcov-shard{shard}-perf.info",
                        "--reporter=expanded", *sorted(perf)],
                       stdout=log, stderr=subprocess.STDOUT)
                   if proc.returncode != 0:
                       failed = proc.returncode
           sys.exit(failed)
           PYEOF
+
+      - name: Upload coverage lcov
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov-shard-${{ matrix.shard }}
+          path: coverage/*.info
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Run Play distribution tests
         if: matrix.shard == 0
@@ -308,3 +323,38 @@ jobs:
           echo "## All quality checks passed" >> $GITHUB_STEP_SUMMARY
           echo "- Static analysis: clean" >> $GITHUB_STEP_SUMMARY
           echo "- All tests: passing" >> $GITHUB_STEP_SUMMARY
+
+  # Measure phase: merges shard lcov and reports authored-code coverage.
+  # Non-blocking while floor_percent is null in
+  # scripts/coverage_baseline.json; flip continue-on-error off and set a
+  # floor to ratchet (see docs/test-gate-smoke-journal.md).
+  coverage:
+    name: Coverage (measure phase, non-blocking)
+    needs: quality
+    if: always() && needs.quality.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download shard lcov artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-lcov-shard-*
+          path: coverage
+          merge-multiple: true
+
+      - name: Merge and report coverage
+        run: |
+          ls -la coverage/
+          base_args=""
+          if [ -n "${{ github.base_ref }}" ]; then
+            git fetch --depth=1 origin "${{ github.base_ref }}" || true
+            if git show "FETCH_HEAD:scripts/coverage_baseline.json" > /tmp/base_coverage_baseline.json 2>/dev/null; then
+              base_args="--base-baseline /tmp/base_coverage_baseline.json"
+            fi
+          fi
+          python3 scripts/check_coverage.py coverage/*.info \
+            --baseline scripts/coverage_baseline.json $base_args

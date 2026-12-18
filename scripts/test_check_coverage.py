@@ -1,0 +1,157 @@
+"""Mutant fixtures for scripts/check_coverage.py (gates 2A-2D).
+
+2A gate A: pct + tolerance < floor is red; inside tolerance is green;
+   floor null (measure phase) never blocks on percentage.
+2B gate B: lowering the floor vs the base baseline is red; changing
+   the exclusion list vs base is red; raising the floor is green.
+2C fail-closed: missing, empty, record-less, or LF=0 lcov is red.
+2D merge: duplicate DA lines across shard files dedupe (hit anywhere
+   counts), and generated paths (rust bridge, gen-l10n, *.g.dart,
+   *.freezed.dart) are excluded from the denominator.
+"""
+
+import json
+import pathlib
+import tempfile
+import unittest
+
+from scripts import check_coverage
+
+EXCLUSIONS = [
+    "lib/src/rust/**",
+    "lib/l10n/app_localizations*.dart",
+    "**/*.g.dart",
+    "**/*.freezed.dart",
+]
+
+
+def lcov(path, hits):
+    lines = [f"SF:{path}"]
+    lines += [f"DA:{i + 1},{h}" for i, h in enumerate(hits)]
+    lines += [f"LF:{len(hits)}", f"LH:{sum(1 for h in hits if h > 0)}",
+              "end_of_record"]
+    return "\n".join(lines) + "\n"
+
+
+class CheckCoverageTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, text):
+        p = self.dir / name
+        p.write_text(text)
+        return str(p)
+
+    def baseline(self, name="baseline.json", floor=None, exclusions=None):
+        return self.write(name, json.dumps({
+            "floor_percent": floor,
+            "tolerance_percent": 0.10,
+            "phase": "measure" if floor is None else "ratchet",
+            "scope": "authored-lib-loaded",
+            "flutter": "3.44.0",
+            "exclusions": EXCLUSIONS if exclusions is None else exclusions,
+        }))
+
+    def run_gate(self, files, baseline, base=None):
+        argv = [*files, "--baseline", baseline]
+        if base:
+            argv += ["--base-baseline", base]
+        return check_coverage.main(argv)
+
+    # 2A -----------------------------------------------------------------
+    def test_gate_a_below_floor_minus_tolerance_is_red(self):
+        # 50% covered, floor 60: 50 + 0.10 < 60.
+        f = self.write("a.info", lcov("lib/a.dart", [1, 0]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=60.0)), 1)
+
+    def test_gate_a_inside_tolerance_is_green(self):
+        # 999/1000 = 99.90%, floor 100: 99.90 + 0.10 !< 100.
+        f = self.write("a.info", lcov("lib/a.dart", [1] * 999 + [0]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=100.0)), 0)
+
+    def test_gate_a_just_outside_tolerance_is_red(self):
+        # 998/1000 = 99.80%, floor 100: 99.80 + 0.10 < 100.
+        f = self.write("a.info", lcov("lib/a.dart", [1] * 998 + [0, 0]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=100.0)), 1)
+
+    def test_measure_phase_null_floor_never_blocks_on_pct(self):
+        f = self.write("a.info", lcov("lib/a.dart", [0, 0]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=None)), 0)
+
+    # 2B -----------------------------------------------------------------
+    def test_gate_b_floor_lowered_vs_base_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0)
+        current = self.baseline("cur.json", floor=70.0)
+        self.assertEqual(self.run_gate([f], current, base), 1)
+
+    def test_gate_b_floor_removed_vs_base_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0)
+        current = self.baseline("cur.json", floor=None)
+        self.assertEqual(self.run_gate([f], current, base), 1)
+
+    def test_gate_b_exclusions_changed_vs_base_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0)
+        current = self.baseline(
+            "cur.json", floor=80.0,
+            exclusions=EXCLUSIONS + ["lib/hard_to_test/**"],
+        )
+        self.assertEqual(self.run_gate([f], current, base), 1)
+
+    def test_gate_b_floor_raised_vs_base_is_green(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0)
+        current = self.baseline("cur.json", floor=90.0)
+        self.assertEqual(self.run_gate([f], current, base), 0)
+
+    # 2C -----------------------------------------------------------------
+    def test_missing_lcov_is_red(self):
+        self.assertEqual(
+            self.run_gate([str(self.dir / "nope.info")], self.baseline()), 1)
+
+    def test_empty_lcov_is_red(self):
+        f = self.write("empty.info", "")
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_recordless_lcov_is_red(self):
+        f = self.write("junk.info", "TN:\nend_of_record\n")
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_zero_lines_after_exclusions_is_red(self):
+        f = self.write(
+            "gen.info", lcov("lib/src/rust/frb_generated.dart", [1, 1]))
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_missing_baseline_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        self.assertEqual(
+            self.run_gate([f], str(self.dir / "nope.json")), 1)
+
+    # 2D -----------------------------------------------------------------
+    def test_merge_dedupes_da_and_excludes_generated(self):
+        shard1 = self.write("s1.info", "".join([
+            lcov("lib/a.dart", [1, 0, 0]),
+            lcov("lib/src/rust/api/foo.dart", [0, 0]),
+            lcov("lib/l10n/app_localizations.dart", [0]),
+            lcov("lib/l10n/app_localizations_de.dart", [0]),
+            lcov("lib/model.g.dart", [0]),
+            lcov("lib/model.freezed.dart", [0]),
+        ]))
+        # Same file, line 2 hit here: merged a.dart = 2/3, not 2/6.
+        shard2 = self.write("s2.info", lcov("lib/a.dart", [0, 5, 0]))
+        # Floor 66.6: passes only if dedupe + exclusions are correct
+        # (66.67% real; 33% without dedupe, far less without exclusions).
+        self.assertEqual(
+            self.run_gate([shard1, shard2], self.baseline(floor=66.6)), 0)
+        self.assertEqual(
+            self.run_gate([shard1, shard2], self.baseline(floor=66.8)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

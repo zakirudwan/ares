@@ -1,0 +1,13 @@
+{
+    "exclusions": [
+        "lib/src/rust/**",
+        "lib/l10n/app_localizations*.dart",
+        "**/*.g.dart",
+        "**/*.freezed.dart"
+    ],
+    "floor_percent": null,
+    "flutter": "3.44.0",
+    "phase": "measure",
+    "scope": "authored-lib-loaded",
+    "tolerance_percent": 0.1
+}

@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Coverage gate for authored Dart code loaded by the test shards.
+
+Phase 1 (measure): baseline floor_percent is null, so this script only
+reports the merged percentage. It still fails closed when coverage data
+is missing, empty, or covers zero lines after exclusions, so a broken
+collection step can never look like a pass.
+
+Phase 2 (ratchet): set floor_percent in scripts/coverage_baseline.json.
+Gate A fails when pct + tolerance < floor. Gate B (with --base-baseline,
+the baseline file from the PR base ref) fails when the floor was lowered
+or the exclusion list changed, so the ratchet cannot be quietly undone
+in the same PR that drops coverage.
+
+Scope is authored-lib-loaded: lines in lib/ files that the shards
+actually load. Generated code (flutter_rust_bridge, gen-l10n output,
+*.g.dart, *.freezed.dart) is excluded via the baseline list.
+"""
+
+import argparse
+import fnmatch
+import json
+import pathlib
+import sys
+
+
+class CoverageError(Exception):
+    pass
+
+
+def normalize(path):
+    path = path.strip().replace("\\", "/")
+    if "/lib/" in path:
+        path = "lib/" + path.split("/lib/", 1)[1]
+    elif path.startswith("./"):
+        path = path[2:]
+    return path
+
+
+def is_excluded(path, exclusions):
+    return any(fnmatch.fnmatch(path, pattern) for pattern in exclusions)
+
+
+def parse_lcov(text, source):
+    """Return {normalized_path: {line: max_hits}} for one lcov file."""
+    records = {}
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("SF:"):
+            current = normalize(line[3:])
+            records.setdefault(current, {})
+        elif line.startswith("DA:") and current is not None:
+            parts = line[3:].split(",")
+            if len(parts) < 2:
+                raise CoverageError(f"{source}: malformed DA record: {line!r}")
+            try:
+                lineno = int(parts[0])
+                hits = int(parts[1])
+            except ValueError:
+                raise CoverageError(f"{source}: malformed DA record: {line!r}")
+            lines = records[current]
+            # Dedupe across chunks/shards: a line hit anywhere is hit.
+            if hits > lines.get(lineno, -1):
+                lines[lineno] = hits
+        elif line == "end_of_record":
+            current = None
+    return records
+
+
+def merge(records_list):
+    merged = {}
+    for records in records_list:
+        for path, lines in records.items():
+            target = merged.setdefault(path, {})
+            for lineno, hits in lines.items():
+                if hits > target.get(lineno, -1):
+                    target[lineno] = hits
+    return merged
+
+
+def load_baseline(path, label):
+    p = pathlib.Path(path)
+    if not p.is_file():
+        raise CoverageError(f"{label} baseline missing: {path}")
+    try:
+        data = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        raise CoverageError(f"{label} baseline unreadable: {path}: {e}")
+    if not isinstance(data, dict) or "exclusions" not in data:
+        raise CoverageError(f"{label} baseline malformed: {path}")
+    return data
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("lcov", nargs="+", help="lcov .info files to merge")
+    parser.add_argument(
+        "--baseline", default="scripts/coverage_baseline.json",
+        help="coverage baseline JSON (floor + exclusions)",
+    )
+    parser.add_argument(
+        "--base-baseline", default=None,
+        help="baseline JSON from the PR base ref (gate B: no floor "
+             "lowering, no exclusion changes)",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        baseline = load_baseline(args.baseline, "current")
+        exclusions = baseline["exclusions"]
+        floor = baseline.get("floor_percent")
+        tolerance = baseline.get("tolerance_percent", 0.10)
+
+        if args.base_baseline:
+            base = load_baseline(args.base_baseline, "base")
+            if sorted(base["exclusions"]) != sorted(exclusions):
+                raise CoverageError(
+                    "gate B: exclusion list changed vs base baseline "
+                    f"(base={sorted(base['exclusions'])} "
+                    f"current={sorted(exclusions)})"
+                )
+            base_floor = base.get("floor_percent")
+            if base_floor is not None and (floor is None or floor < base_floor):
+                raise CoverageError(
+                    f"gate B: floor lowered vs base baseline "
+                    f"({base_floor} -> {floor})"
+                )
+
+        records_list = []
+        for name in args.lcov:
+            p = pathlib.Path(name)
+            if not p.is_file():
+                raise CoverageError(f"lcov file missing: {name}")
+            text = p.read_text(errors="replace")
+            if not text.strip():
+                raise CoverageError(f"lcov file empty: {name}")
+            records = parse_lcov(text, name)
+            if not records:
+                raise CoverageError(f"lcov file has no SF records: {name}")
+            records_list.append(records)
+
+        merged = merge(records_list)
+        total = 0
+        hit = 0
+        files = 0
+        for path, lines in merged.items():
+            if is_excluded(path, exclusions):
+                continue
+            files += 1
+            total += len(lines)
+            hit += sum(1 for hits in lines.values() if hits > 0)
+        if total == 0:
+            raise CoverageError(
+                "zero coverable lines after exclusions (LF=0); "
+                "refusing to report a percentage"
+            )
+        pct = hit * 100.0 / total
+        print(
+            f"coverage: {hit}/{total} lines = {pct:.2f}% "
+            f"across {files} authored files "
+            f"(scope={baseline.get('scope', 'authored-lib-loaded')}, "
+            f"flutter={baseline.get('flutter', '?')})"
+        )
+        if floor is None:
+            print("floor_percent is null: measure phase, not blocking")
+            return 0
+        print(f"floor: {floor:.2f}% (tolerance {tolerance:.2f})")
+        if pct + tolerance < floor:
+            print(
+                f"gate A FAILED: {pct:.2f}% + {tolerance:.2f} < "
+                f"floor {floor:.2f}%",
+                file=sys.stderr,
+            )
+            return 1
+        print("gate A passed")
+        return 0
+    except CoverageError as e:
+        print(f"check_coverage: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
