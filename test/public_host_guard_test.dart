@@ -1,5 +1,7 @@
 // SSRF guard: private hosts refused for embeds/reader/relay fetches,
 // direct-voice base URLs https-only (exact loopback exception).
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/preview/reader_document.dart';
 import 'package:hermes_android/core/services/client_direct_voice.dart';
@@ -105,6 +107,49 @@ void main() {
         expect(secureDirectVoiceBaseUrl(url), isFalse, reason: url);
       }
     });
+  });
 
+  group('isRelayUrlAllowed', () {
+    test('server loopback and public https pass, private refused', () {
+      expect(isRelayUrlAllowed('http://127.0.0.1:8651'), isTrue);
+      expect(isRelayUrlAllowed('https://relay.example.com'), isTrue);
+      for (final url in [
+        'http://192.168.1.10:8651',
+        'https://169.254.169.254/',
+        'http://relay.example.com',
+        'https://10.0.0.1/',
+      ]) {
+        expect(isRelayUrlAllowed(url), isFalse, reason: url);
+      }
+    });
+  });
+
+  group('pinnedPublicConnectionFactory reject paths', () {
+    test('proxy, http and private literal refused without network', () async {
+      await expectLater(
+        pinnedPublicConnectionFactory(
+          Uri.parse('https://example.com/'),
+          'proxy.example',
+          8080,
+        ),
+        throwsA(isA<SocketException>()),
+      );
+      await expectLater(
+        pinnedPublicConnectionFactory(
+          Uri.parse('http://example.com/'),
+          null,
+          null,
+        ),
+        throwsA(isA<SocketException>()),
+      );
+      await expectLater(
+        pinnedPublicConnectionFactory(
+          Uri.parse('https://192.168.1.10/'),
+          null,
+          null,
+        ),
+        throwsA(isA<SocketException>()),
+      );
+    });
   });
 }

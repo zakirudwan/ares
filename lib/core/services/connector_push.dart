@@ -308,8 +308,9 @@ class ConnectorPush {
       throw ConnectorPairingException('The relay did not report its keys.');
     }
     // SSRF fence: relay_url is server-reported and is handed to the
-    // connector, which fetches it server-side; only public https may pass.
-    if (!isPublicHttpsUrl(relayUrl)) {
+    // connector, which fetches it server-side; public https or exact
+    // server loopback (the relay binds loopback) may pass.
+    if (!isRelayUrlAllowed(relayUrl)) {
       throw ConnectorPairingException(
         'The relay reported an unsafe relay URL.',
       );

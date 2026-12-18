@@ -213,3 +213,21 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
     task.cancel();
   });
 }
+
+/// Push relay URL fence: the relay legitimately runs on the server's
+/// loopback (connector fetches it server-side), so exact loopback is
+/// allowed; anything else must be public https. Private/LAN/metadata
+/// hosts are refused either way.
+bool isRelayUrlAllowed(String? raw) {
+  if (raw == null || raw.isEmpty || raw.length > 4096) return false;
+  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
+  final uri = Uri.tryParse(raw);
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    return false;
+  }
+  const loopback = {'localhost', '127.0.0.1', '::1'};
+  if (loopback.contains(uri.host.toLowerCase())) {
+    return uri.scheme == 'http' || uri.scheme == 'https';
+  }
+  return isPublicHttpsUrl(raw);
+}
