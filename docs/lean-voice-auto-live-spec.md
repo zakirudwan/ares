@@ -15,7 +15,7 @@ nothing here claims live behavior.
   405,618; 6 font files 804,892; licence/docs 207,728). Simulated PNG
   trim (provider logos 256->128, brand 1024->512) saves ~463 KB
   uncompressed; not yet applied, needs visual check.
-- Fork lockfile 203 packages vs upstream 209; fork already dropped the
+- Fork lockfile 203 packages at basis (198 after this batch) vs upstream 209; fork already dropped the
   WebView stack. Unused deps removed in this batch: cupertino_icons
   (font 257,628 B, verify in FontManifest of a real build) and
   flutter_riverpod (lock -5 packages). go_router removal lives on the
@@ -23,9 +23,13 @@ nothing here claims live behavior.
 - Dead Dart: 63 files unreachable from main (55 test-referenced, 8
   orphans). AOT already excludes them; deleting saves ~0 APK bytes.
 - Budget gate: scripts/check_apk_size_budget.py, baseline+5 MiB per
-  variant in tool/apk_size_baseline.json (measure phase: null baselines
-  report only). Raising baseline/tolerance vs base ref fails without an
-  explicit out-of-repo flag. Sudden shrink >5 MiB also fails.
+  variant in tool/apk_size_baseline.json. Today every baseline is null
+  (measure phase: reports only, never fails on size) and only the Rust
+  arm64 lane calls it; upstream split/AAB variants are not gated yet.
+  Gate B runs on PRs against the base SHA: raising/clearing baseline or
+  tolerance, removing a variant, or adding a measured variant fails
+  without an explicit out-of-repo flag. Sudden shrink >5 MiB also fails
+  once a baseline exists. Filling measured baselines is the open step.
 
 ## Voice facts
 

@@ -200,6 +200,9 @@ class NgReadAloud extends ChangeNotifier {
                   if (identical(_liveMonitor, listening)) {
                     _setBargeInMonitor(null);
                   }
+                  // The mic may already be open; do not leave it running
+                  // behind a dead indicator until playback ends.
+                  unawaited(listening.stop().catchError((Object _) {}));
                 },
               ),
         );

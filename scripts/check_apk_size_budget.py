@@ -44,6 +44,9 @@ def parse_baseline(text: str) -> dict:
     for name, entry in data["variants"].items():
         if not isinstance(entry, dict):
             raise BudgetError(f"variant {name}: entry must be an object")
+        unknown = sorted(set(entry) - {"baseline_bytes", "tolerance_bytes"})
+        if unknown:
+            raise BudgetError(f"variant {name}: unknown field(s): {', '.join(unknown)}")
         baseline = entry.get("baseline_bytes")
         if baseline is not None and (
             not isinstance(baseline, int) or isinstance(baseline, bool) or baseline <= 0
@@ -89,13 +92,36 @@ def check_budget(sizes: dict, baseline: dict) -> list:
 
 def check_baseline_not_raised(old: dict, new: dict, allow_increase: bool) -> list:
     lines = []
+    removed = sorted(set(old["variants"]) - set(new["variants"]))
+    if removed and not allow_increase:
+        raise BudgetError(
+            f"variant(s) removed from baseline: {', '.join(removed)} "
+            "without --allow-baseline-increase"
+        )
     for name, entry in sorted(new["variants"].items()):
         old_entry = old["variants"].get(name)
         if old_entry is None:
+            # A brand-new variant must start in measure phase; a measured
+            # baseline appearing from nowhere (rename) needs the flag.
+            if entry.get("baseline_bytes") is not None and not allow_increase:
+                raise BudgetError(
+                    f"variant {name}: new measured baseline without "
+                    "--allow-baseline-increase"
+                )
             continue
         for field in ("baseline_bytes", "tolerance_bytes"):
             old_value = old_entry.get(field)
             new_value = entry.get(field)
+            if field == "tolerance_bytes":
+                old_value = DEFAULT_TOLERANCE if old_value is None else old_value
+                new_value = DEFAULT_TOLERANCE if new_value is None else new_value
+            if old_value is not None and new_value is None:
+                if not allow_increase:
+                    raise BudgetError(
+                        f"variant {name}: {field} cleared to null "
+                        "without --allow-baseline-increase"
+                    )
+                continue
             if old_value is None or new_value is None:
                 continue
             if new_value > old_value:
@@ -128,7 +154,9 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-baseline-increase", action="store_true")
     parser.add_argument("--update", action="store_true",
                         help="write measured sizes as baseline (refused in CI)")
-    parser.add_argument("artifacts", nargs="+",
+    parser.add_argument("--baseline-only", action="store_true",
+                        help="only run gate B against --base-ref, no artifacts")
+    parser.add_argument("artifacts", nargs="*",
                         help="variant=path pairs, e.g. rust-arm64-release=app.apk")
     args = parser.parse_args(argv)
     root = Path.cwd()
@@ -141,17 +169,25 @@ def main(argv=None) -> int:
             old = load_baseline_at_ref(args.base_ref, args.baseline_file, root)
             for line in check_baseline_not_raised(old, baseline, args.allow_baseline_increase):
                 print(f"baseline increase: {line}")
+        if args.baseline_only:
+            print("APK size baseline gate OK")
+            return 0
+        if not args.artifacts:
+            raise BudgetError("no artifacts given (or pass --baseline-only)")
         sizes = {}
         for spec in args.artifacts:
             if "=" not in spec:
                 raise BudgetError(f"artifact must be variant=path, got {spec}")
             variant, path = spec.split("=", 1)
+            if variant in sizes:
+                raise BudgetError(f"duplicate artifact variant: {variant}")
             artifact = Path(path)
             if not artifact.is_file():
                 raise BudgetError(f"variant {variant}: artifact missing: {path}")
             sizes[variant] = artifact.stat().st_size
-        for line in check_budget(sizes, baseline):
-            print(line)
+        if not args.update:
+            for line in check_budget(sizes, baseline):
+                print(line)
         if args.update:
             if os.environ.get("CI") == "true":
                 raise BudgetError("--update refused in CI; baseline changes need a reviewed PR")

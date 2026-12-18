@@ -74,6 +74,10 @@ class ParseBaselineTest(unittest.TestCase):
         with self.assertRaises(BudgetError):
             parse_baseline('{"variants": {"a": {"baseline_bytes": 1.5}}}')
 
+    def test_unknown_field_typo_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {"baseline_byte": 5}}}')
+
     def test_missing_variants_fails(self):
         with self.assertRaises(BudgetError):
             parse_baseline("{}")
@@ -94,6 +98,32 @@ class GateBTest(unittest.TestCase):
         lines = check_baseline_not_raised(
             baseline(a=entry()), baseline(a=entry(base=BASE + MIB)), True)
         self.assertIn("+1048576", lines[0])
+
+    def test_baseline_cleared_to_null_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a={"baseline_bytes": None}), False)
+
+    def test_variant_removed_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry(), b=entry()), baseline(a=entry()), False)
+
+    def test_tolerance_field_removed_is_effective_raise(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry(tolerance=MIB)),
+                baseline(a={"baseline_bytes": BASE}), False)
+
+    def test_new_measured_variant_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(), b=entry()), False)
+
+    def test_new_measure_variant_allowed(self):
+        check_baseline_not_raised(
+            baseline(a=entry()),
+            baseline(a=entry(), b={"baseline_bytes": None}), False)
 
     def test_ratchet_down_allowed(self):
         check_baseline_not_raised(
@@ -131,6 +161,22 @@ class CliTest(unittest.TestCase):
             script = Path(__file__).with_name("check_apk_size_budget.py")
             result = subprocess.run(
                 [sys.executable, str(script), "arm64=nope.apk"],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+
+    def test_cli_duplicate_variant_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tool").mkdir()
+            (root / "tool" / "apk_size_baseline.json").write_text(
+                json.dumps(baseline(arm64=entry())), encoding="utf-8")
+            artifact = root / "app.apk"
+            with open(artifact, "wb") as handle:
+                handle.truncate(BASE)
+            script = Path(__file__).with_name("check_apk_size_budget.py")
+            result = subprocess.run(
+                [sys.executable, str(script),
+                 f"arm64={artifact}", f"arm64={artifact}"],
                 cwd=root, capture_output=True, text=True)
             self.assertEqual(result.returncode, 1)
 

@@ -107,13 +107,17 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hermes-prime-apk-rust
-          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS
 
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          case "$TAG" in v*-rust.*) ;; *) echo "refusing non-rust tag: $TAG"; exit 1;; esac
           APK=build/app/outputs/flutter-apk/app-release.apk
           cp "$APK" "hermes-prime-${TAG}-arm64.apk"
           sha256sum "hermes-prime-${TAG}-arm64.apk" > SHA256SUMS
@@ -123,6 +127,6 @@ jobs:
           else
             gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
-              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Unsigned tanpa key.properties (tidak ada fallback debug key): belum bisa dipasang sebagai upgrade, signer rilis keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan."
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Unsigned tanpa key.properties (tidak ada fallback debug key): tidak bisa dipasang sama sekali, signer rilis keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan."
           fi
           gh release view "$TAG" --json url,assets
