@@ -23,6 +23,10 @@ class AppLocalizationsPl extends AppLocalizations {
   String get attachment_audio_seek => 'Pozycja dźwięku';
 
   @override
+  String get attachment_audio_seek_failed =>
+      'Nie udało się przewinąć tego nagrania. Odtwarzanie trwa od poprzedniej pozycji.';
+
+  @override
   String get workspace_workers => 'Aktywne workery';
 
   @override
@@ -457,6 +461,10 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Pozycja wideo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Nie udało się przewinąć tego wideo. Odtwarzanie trwa od poprzedniej pozycji.';
 
   @override
   String get attachment_close => 'Zamknij podgląd';
