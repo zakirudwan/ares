@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/main.dart';
+import 'package:hermes_android/src/rust/frb_generated.dart'
+    show RustLib;
 import 'package:integration_test/integration_test.dart';
 
 /// Tier-3 smoke scaffold (see docs/test-gate-smoke-journal.md).
@@ -15,6 +17,14 @@ import 'package:integration_test/integration_test.dart';
 /// device CI job executes it.
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    // StartupApp.build calls into the Rust core (rust_mn) and main() is
+    // the only production RustLib.init() site, so pumping StartupApp
+    // directly must init first. No catch: a failed native load is a
+    // real smoke failure, not a Dart-fallback degrade.
+    await RustLib.init();
+  });
 
   testWidgets('StartupApp draws first frame without exception', (
     tester,

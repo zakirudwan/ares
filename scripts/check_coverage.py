@@ -89,6 +89,38 @@ def load_baseline(path, label):
         raise CoverageError(f"{label} baseline unreadable: {path}: {e}")
     if not isinstance(data, dict) or "exclusions" not in data:
         raise CoverageError(f"{label} baseline malformed: {path}")
+    exclusions = data["exclusions"]
+    if (not isinstance(exclusions, list) or not exclusions
+            or not all(isinstance(e, str) and e for e in exclusions)):
+        raise CoverageError(
+            f"{label} baseline exclusions must be a non-empty list of "
+            f"non-empty strings: {path}")
+    floor = data.get("floor_percent")
+    if floor is not None and (
+            isinstance(floor, bool)
+            or not isinstance(floor, (int, float))
+            or not 0 <= floor <= 100):
+        raise CoverageError(
+            f"{label} baseline floor_percent must be null or a number "
+            f"in [0, 100], got {floor!r}: {path}")
+    tolerance = data.get("tolerance_percent", 0.10)
+    if (isinstance(tolerance, bool)
+            or not isinstance(tolerance, (int, float))
+            or not 0 <= tolerance <= 1):
+        raise CoverageError(
+            f"{label} baseline tolerance_percent must be a number in "
+            f"[0, 1], got {tolerance!r}: {path}")
+    phase = data.get("phase")
+    if phase is not None and phase not in ("measure", "ratchet"):
+        raise CoverageError(
+            f"{label} baseline phase must be measure|ratchet, "
+            f"got {phase!r}: {path}")
+    if phase == "measure" and floor is not None:
+        raise CoverageError(
+            f"{label} baseline phase=measure but floor_percent set: {path}")
+    if phase == "ratchet" and floor is None:
+        raise CoverageError(
+            f"{label} baseline phase=ratchet but floor_percent null: {path}")
     return data
 
 
@@ -103,6 +135,12 @@ def main(argv=None):
         "--base-baseline", default=None,
         help="baseline JSON from the PR base ref (gate B: no floor "
              "lowering, no exclusion changes)",
+    )
+    parser.add_argument(
+        "--require-shards", default=None, metavar="N",
+        help="require at least one lcov file per shard 0..N-1 "
+             "(filenames lcov-shard<i>-*.info); a missing shard means "
+             "the merged number is not ratchet-grade",
     )
     args = parser.parse_args(argv)
 
@@ -126,6 +164,39 @@ def main(argv=None):
                     f"gate B: floor lowered vs base baseline "
                     f"({base_floor} -> {floor})"
                 )
+            # Raising tolerance lowers the effective floor just as surely
+            # as lowering floor_percent; gate B must catch both.
+            base_tolerance = base.get("tolerance_percent", 0.10)
+            if tolerance > base_tolerance:
+                raise CoverageError(
+                    f"gate B: tolerance raised vs base baseline "
+                    f"({base_tolerance} -> {tolerance}); effective floor "
+                    f"lowered"
+                )
+            if base.get("scope") != baseline.get("scope"):
+                raise CoverageError(
+                    f"gate B: scope changed vs base baseline "
+                    f"({base.get('scope')!r} -> {baseline.get('scope')!r})"
+                )
+
+        if args.require_shards:
+            try:
+                shard_count = int(args.require_shards)
+            except ValueError:
+                raise CoverageError(
+                    f"--require-shards must be an integer, "
+                    f"got {args.require_shards!r}")
+            names = [pathlib.Path(n).name for n in args.lcov]
+            missing = [
+                i for i in range(shard_count)
+                if not any(n.startswith(f"lcov-shard{i}-") for n in names)
+            ]
+            if missing:
+                raise CoverageError(
+                    f"missing lcov artifact for shard(s) {missing} of "
+                    f"{shard_count}; merged coverage would understate "
+                    f"the denominator and is not ratchet-grade"
+                )
 
         records_list = []
         for name in args.lcov:
@@ -145,6 +216,10 @@ def main(argv=None):
         hit = 0
         files = 0
         for path, lines in merged.items():
+            # Scope is authored lib code only: test/, tool/, or any
+            # other SF root never enters the denominator.
+            if not path.startswith("lib/"):
+                continue
             if is_excluded(path, exclusions):
                 continue
             files += 1

@@ -209,10 +209,10 @@ jobs:
                       print(f"::error::chunk {idx} failed rc={proc.returncode} {chunk} {mem()}", flush=True)
                       subprocess.run("sudo dmesg | tail -20; df -h .; ps aux --sort=-%mem | head -8", shell=True)
               if shard == 0:
+                  # No --coverage here: perf tests assert wall-clock
+                  # budgets and coverage instrumentation would skew them.
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
-                       "--coverage",
-                       "--coverage-path", f"coverage/lcov-shard{shard}-perf.info",
                        "--reporter=expanded", *sorted(perf)],
                       stdout=log, stderr=subprocess.STDOUT)
                   if proc.returncode != 0:
@@ -351,10 +351,20 @@ jobs:
           ls -la coverage/
           base_args=""
           if [ -n "${{ github.base_ref }}" ]; then
-            git fetch --depth=1 origin "${{ github.base_ref }}" || true
-            if git show "FETCH_HEAD:scripts/coverage_baseline.json" > /tmp/base_coverage_baseline.json 2>/dev/null; then
+            # A failed fetch must never silently skip gate B. Baseline
+            # absent on the base ref is the only legitimate skip
+            # (bootstrap PR that introduces the baseline itself).
+            if ! git fetch --depth=1 origin "${{ github.base_ref }}"; then
+              echo "::error::fetch of base ref ${{ github.base_ref }} failed; gate B cannot run"
+              exit 1
+            fi
+            if git cat-file -e "FETCH_HEAD:scripts/coverage_baseline.json" 2>/dev/null; then
+              git show "FETCH_HEAD:scripts/coverage_baseline.json" > /tmp/base_coverage_baseline.json
               base_args="--base-baseline /tmp/base_coverage_baseline.json"
+            else
+              echo "::warning::no coverage baseline on base ref yet (bootstrap); gate B skipped this once"
             fi
           fi
           python3 scripts/check_coverage.py coverage/*.info \
-            --baseline scripts/coverage_baseline.json $base_args
+            --baseline scripts/coverage_baseline.json \
+            --require-shards 8 $base_args

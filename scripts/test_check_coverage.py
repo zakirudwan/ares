@@ -46,20 +46,23 @@ class CheckCoverageTest(unittest.TestCase):
         p.write_text(text)
         return str(p)
 
-    def baseline(self, name="baseline.json", floor=None, exclusions=None):
+    def baseline(self, name="baseline.json", floor=None, exclusions=None,
+                 tolerance=0.10, scope="authored-lib-loaded"):
         return self.write(name, json.dumps({
             "floor_percent": floor,
-            "tolerance_percent": 0.10,
+            "tolerance_percent": tolerance,
             "phase": "measure" if floor is None else "ratchet",
-            "scope": "authored-lib-loaded",
+            "scope": scope,
             "flutter": "3.44.0",
             "exclusions": EXCLUSIONS if exclusions is None else exclusions,
         }))
 
-    def run_gate(self, files, baseline, base=None):
+    def run_gate(self, files, baseline, base=None, require_shards=None):
         argv = [*files, "--baseline", baseline]
         if base:
             argv += ["--base-baseline", base]
+        if require_shards is not None:
+            argv += ["--require-shards", str(require_shards)]
         return check_coverage.main(argv)
 
     # 2A -----------------------------------------------------------------
@@ -110,6 +113,26 @@ class CheckCoverageTest(unittest.TestCase):
         current = self.baseline("cur.json", floor=90.0)
         self.assertEqual(self.run_gate([f], current, base), 0)
 
+    def test_gate_b_tolerance_raised_vs_base_is_red(self):
+        # Raising tolerance lowers the effective floor (floor - tol).
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0, tolerance=0.10)
+        current = self.baseline("cur.json", floor=80.0, tolerance=0.50)
+        self.assertEqual(self.run_gate([f], current, base), 1)
+
+    def test_gate_b_tolerance_lowered_vs_base_is_green(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0, tolerance=0.50)
+        current = self.baseline("cur.json", floor=80.0, tolerance=0.10)
+        self.assertEqual(self.run_gate([f], current, base), 0)
+
+    def test_gate_b_scope_changed_vs_base_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1, 1]))
+        base = self.baseline("base.json", floor=80.0)
+        current = self.baseline(
+            "cur.json", floor=80.0, scope="lib-plus-tests")
+        self.assertEqual(self.run_gate([f], current, base), 1)
+
     # 2C -----------------------------------------------------------------
     def test_missing_lcov_is_red(self):
         self.assertEqual(
@@ -151,6 +174,56 @@ class CheckCoverageTest(unittest.TestCase):
             self.run_gate([shard1, shard2], self.baseline(floor=66.6)), 0)
         self.assertEqual(
             self.run_gate([shard1, shard2], self.baseline(floor=66.8)), 1)
+
+
+    # 2E baseline validation + lib-only scope + shard completeness -----
+    def test_invalid_baseline_values_are_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        for label, kwargs in [
+            ("floor string", {"floor": "80"}),
+            ("floor over 100", {"floor": 101}),
+            ("floor negative", {"floor": -1}),
+            ("floor bool", {"floor": True}),
+            ("tolerance negative", {"tolerance": -0.1}),
+            ("tolerance over 1", {"tolerance": 5}),
+            ("tolerance string", {"tolerance": "0.1"}),
+            ("exclusions empty", {"exclusions": []}),
+            ("exclusions not list", {"exclusions": "lib/**"}),
+        ]:
+            with self.subTest(label=label):
+                bad = self.baseline("bad.json", **kwargs)
+                self.assertEqual(self.run_gate([f], bad), 1)
+
+    def test_non_lib_sf_never_enters_denominator(self):
+        # test/ file fully uncovered must not drag the percentage down.
+        f = self.write("a.info", "".join([
+            lcov("lib/a.dart", [1, 1]),
+            lcov("test/a_test.dart", [0, 0, 0, 0]),
+            lcov("tool/gen.dart", [0]),
+        ]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=100.0)), 0)
+
+    def test_only_non_lib_sf_is_red_lf0(self):
+        f = self.write("a.info", lcov("test/a_test.dart", [1, 1]))
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_require_shards_missing_shard_is_red(self):
+        files = [
+            self.write(f"lcov-shard{i}-chunk0.info",
+                       lcov("lib/a.dart", [1]))
+            for i in range(7)  # shard 7 missing of 8
+        ]
+        self.assertEqual(
+            self.run_gate(files, self.baseline(), require_shards=8), 1)
+
+    def test_require_shards_all_present_is_green(self):
+        files = [
+            self.write(f"lcov-shard{i}-chunk0.info",
+                       lcov("lib/a.dart", [1]))
+            for i in range(8)
+        ]
+        self.assertEqual(
+            self.run_gate(files, self.baseline(), require_shards=8), 0)
 
 
 if __name__ == "__main__":
