@@ -354,6 +354,7 @@ void main() {
         'uk',
         'zh',
         'zh-Hant',
+        'pl',
       });
     });
   });

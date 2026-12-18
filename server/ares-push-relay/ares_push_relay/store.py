@@ -17,6 +17,7 @@ import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 try:
     import fcntl
@@ -84,8 +85,27 @@ def validate_registration(device_id: str, body: dict) -> dict:
     if not isinstance(install_id, str) or not _HEX64_RE.match(install_id):
         raise StoreError("install_id")
     endpoint = body.get("endpoint")
-    if not isinstance(endpoint, str) or not endpoint.startswith("https://") or len(endpoint) > 2048:
+    # Syntactic fail-fast only (no DNS here: this module loads in the
+    # dashboard process). The authoritative SSRF gate is send-time in
+    # transport.validate_endpoint, which also covers hand-edited state.
+    parts = urlsplit(endpoint) if isinstance(endpoint, str) else None
+    if (
+        parts is None
+        or len(endpoint) > 2048
+        or parts.scheme != "https"
+        or not parts.hostname
+        or parts.username is not None
+        or parts.password is not None
+        or parts.fragment
+        or "#" in endpoint
+        or "\\" in endpoint
+        or any(ord(c) < 33 or ord(c) > 126 for c in endpoint)
+    ):
         raise StoreError("endpoint")
+    try:
+        _ = parts.port
+    except ValueError:
+        raise StoreError("endpoint") from None
     p256dh, auth = body.get("p256dh"), body.get("auth")
     for name, value, size in (("p256dh", p256dh, 65), ("auth", auth, 16)):
         if not isinstance(value, str) or not _B64URL_RE.match(value):

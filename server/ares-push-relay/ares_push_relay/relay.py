@@ -51,6 +51,15 @@ Sender = Callable[[str, str, str, bytes, int, str], int]
 def webpush_sender(vapid_pem_path: str) -> Sender:
     from pywebpush import WebPushException, webpush
 
+    # Lazy: transport needs dnspython/requests from the relay venv; the
+    # dashboard/test import of this module must not require them.
+    if __package__ in (None, ""):
+        from ares_push_relay.transport import PinnedSession, Rejected  # type: ignore
+    else:
+        from .transport import PinnedSession, Rejected
+
+    session = PinnedSession()
+
     def send(endpoint, p256dh, auth, payload, ttl, urgency):
         try:
             response = webpush(
@@ -61,12 +70,17 @@ def webpush_sender(vapid_pem_path: str) -> Sender:
                 ttl=ttl,
                 headers={"Urgency": urgency},
                 content_encoding="aes128gcm",
+                requests_session=session,
                 timeout=8,
             )
             return getattr(response, "status_code", 201)
         except WebPushException as error:
             status = getattr(getattr(error, "response", None), "status_code", None)
             return int(status) if status else 599
+        except (Rejected, OSError):
+            # Gate refusal / DNS / connection failure: failed, never prune,
+            # never crash the handler.
+            return 599
 
     return send
 

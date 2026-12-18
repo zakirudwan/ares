@@ -19,6 +19,15 @@ bool isPrivateAddress(InternetAddress address) {
         bytes[11] == 0xff) {
       bytes = bytes.sublist(12);
     }
+    // IPv4-translated ::ffff:0:a.b.c.d.
+    if (bytes.length == 16 &&
+        bytes.take(8).every((byte) => byte == 0) &&
+        bytes[8] == 0xff &&
+        bytes[9] == 0xff &&
+        bytes[10] == 0 &&
+        bytes[11] == 0) {
+      bytes = bytes.sublist(12);
+    }
     if (bytes.length == 4) {
       return bytes[0] == 0 ||
           bytes[0] == 10 ||
@@ -75,12 +84,26 @@ bool isPrivateAddress(InternetAddress address) {
             bytes[1] == 0x01 &&
             bytes[2] == 0x0d &&
             bytes[3] == 0xb8) ||
-        (bytes[0] == 0x20 && bytes[1] == 0x02);
+        (bytes[0] == 0x20 && bytes[1] == 0x02) ||
+        // Benchmarking 2001:2::/48, ORCHIDv2 2001:20::/28,
+        // documentation 3fff::/20, SRv6 SIDs 5f00::/16.
+        (bytes[0] == 0x20 &&
+            bytes[1] == 0x01 &&
+            bytes[2] == 0x00 &&
+            bytes[3] == 0x02) ||
+        (bytes[0] == 0x20 &&
+            bytes[1] == 0x01 &&
+            bytes[2] == 0x00 &&
+            (bytes[3] & 0xf0) == 0x20) ||
+        (bytes[0] == 0x3f && (bytes[1] & 0xf0) == 0xf0) ||
+        (bytes[0] == 0x5f && bytes[1] == 0x00);
   }
 
 bool isPrivateHost(String host) {
     var lower = host.toLowerCase();
-    if (lower.endsWith('.')) lower = lower.substring(0, lower.length - 1);
+    while (lower.endsWith('.')) {
+    lower = lower.substring(0, lower.length - 1);
+  }
     if (lower == 'localhost' ||
         lower.endsWith('.localhost') ||
         lower.endsWith('.local') ||
@@ -90,7 +113,9 @@ bool isPrivateHost(String host) {
     // Numeric-only host forms (2130706433, 0x7f000001, 127.1) resolve
     // platform-dependently; refuse them outright.
     if (RegExp(r'^[0-9.]+$').hasMatch(lower) ||
-        RegExp(r'^0x[0-9a-f]+$').hasMatch(lower)) {
+        RegExp(r'^0x[0-9a-f]+$').hasMatch(lower) ||
+        RegExp(r'^(0x[0-9a-f]+|[0-9]+)(\.(0x[0-9a-f]+|[0-9]+))+$')
+            .hasMatch(lower)) {
       final parsed = InternetAddress.tryParse(lower);
       return parsed == null || isPrivateAddress(parsed);
     }
