@@ -7678,5 +7678,12 @@
   "ng_h1tt_loading_full_message": "正在加载完整消息…",
   "ng_h1tt_retry": "重试",
   "ng_h1tt_viewing_earlier_history": "正在查看较早记录",
-  "ng_h1tt_jump_to_latest": "跳至最新"
+  "ng_h1tt_jump_to_latest": "跳至最新",
+  "ng_render_typeset_maths": "排版数学公式（LaTeX）",
+  "ng_render_typeset_maths_hint": "将回复中的 $…$ 和 $$…$$ 显示为排版后的公式。关闭后按原样显示源码。",
+  "ng_bubbles_reaction_thumbs_up": "赞",
+  "ng_bubbles_reaction_thumbs_down": "踩",
+  "ng_bubbles_reaction_done": "已解决",
+  "ng_bubbles_reaction_looking": "正在看",
+  "ng_bubbles_reaction_question": "疑问"
 }

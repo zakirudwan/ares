@@ -7678,5 +7678,12 @@
   "ng_h1tt_loading_full_message": "メッセージ全文を読み込み中…",
   "ng_h1tt_retry": "再試行",
   "ng_h1tt_viewing_earlier_history": "過去の履歴を表示中",
-  "ng_h1tt_jump_to_latest": "最新へ移動"
+  "ng_h1tt_jump_to_latest": "最新へ移動",
+  "ng_render_typeset_maths": "数式を組版（LaTeX）",
+  "ng_render_typeset_maths_hint": "返信内の $…$ と $$…$$ を整形された数式で表示します。オフにするとソースをそのまま表示します。",
+  "ng_bubbles_reaction_thumbs_up": "いいね",
+  "ng_bubbles_reaction_thumbs_down": "よくない",
+  "ng_bubbles_reaction_done": "解決",
+  "ng_bubbles_reaction_looking": "確認中",
+  "ng_bubbles_reaction_question": "質問"
 }

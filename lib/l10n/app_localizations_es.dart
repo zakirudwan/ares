@@ -17029,4 +17029,26 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => 'Ir al más reciente';
+
+  @override
+  String get ng_render_typeset_maths => 'Componer matemáticas (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Muestra \$…\$ y \$\$…\$\$ en las respuestas como ecuaciones con formato. Desactivado muestra el código tal cual.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Me gusta';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'No me gusta';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Resuelto';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Lo estoy mirando';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Pregunta';
 }

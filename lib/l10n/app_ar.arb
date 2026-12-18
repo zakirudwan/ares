@@ -8624,5 +8624,12 @@
   "ng_h1tt_loading_full_message": "جارٍ تحميل الرسالة الكاملة…",
   "ng_h1tt_retry": "إعادة المحاولة",
   "ng_h1tt_viewing_earlier_history": "عرض السجل السابق",
-  "ng_h1tt_jump_to_latest": "الانتقال إلى الأحدث"
+  "ng_h1tt_jump_to_latest": "الانتقال إلى الأحدث",
+  "ng_render_typeset_maths": "تنسيق المعادلات الرياضية (LaTeX)",
+  "ng_render_typeset_maths_hint": "اعرض ‎$…$‎ و‎$$…$$‎ في الردود كمعادلات منسّقة. عند الإيقاف يظهر النص المصدر كما هو.",
+  "ng_bubbles_reaction_thumbs_up": "إعجاب",
+  "ng_bubbles_reaction_thumbs_down": "عدم إعجاب",
+  "ng_bubbles_reaction_done": "تم",
+  "ng_bubbles_reaction_looking": "قيد الاطلاع",
+  "ng_bubbles_reaction_question": "سؤال"
 }

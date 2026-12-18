@@ -16773,4 +16773,26 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => 'الانتقال إلى الأحدث';
+
+  @override
+  String get ng_render_typeset_maths => 'تنسيق المعادلات الرياضية (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'اعرض ‎\$…\$‎ و‎\$\$…\$\$‎ في الردود كمعادلات منسّقة. عند الإيقاف يظهر النص المصدر كما هو.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'إعجاب';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'عدم إعجاب';
+
+  @override
+  String get ng_bubbles_reaction_done => 'تم';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'قيد الاطلاع';
+
+  @override
+  String get ng_bubbles_reaction_question => 'سؤال';
 }

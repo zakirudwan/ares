@@ -7678,5 +7678,12 @@
   "ng_h1tt_loading_full_message": "Загрузка полного сообщения…",
   "ng_h1tt_retry": "Повторить",
   "ng_h1tt_viewing_earlier_history": "Просмотр более ранней истории",
-  "ng_h1tt_jump_to_latest": "Перейти к последнему"
+  "ng_h1tt_jump_to_latest": "Перейти к последнему",
+  "ng_render_typeset_maths": "Вёрстка формул (LaTeX)",
+  "ng_render_typeset_maths_hint": "Показывает $…$ и $$…$$ в ответах как свёрстанные формулы. Если выключено, виден исходный текст.",
+  "ng_bubbles_reaction_thumbs_up": "Нравится",
+  "ng_bubbles_reaction_thumbs_down": "Не нравится",
+  "ng_bubbles_reaction_done": "Готово",
+  "ng_bubbles_reaction_looking": "Смотрю",
+  "ng_bubbles_reaction_question": "Вопрос"
 }

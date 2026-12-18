@@ -15976,6 +15976,28 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => '跳至最新';
+
+  @override
+  String get ng_render_typeset_maths => '排版数学公式（LaTeX）';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '将回复中的 \$…\$ 和 \$\$…\$\$ 显示为排版后的公式。关闭后按原样显示源码。';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => '赞';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => '踩';
+
+  @override
+  String get ng_bubbles_reaction_done => '已解决';
+
+  @override
+  String get ng_bubbles_reaction_looking => '正在看';
+
+  @override
+  String get ng_bubbles_reaction_question => '疑问';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -31950,6 +31972,28 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_h1tt_jump_to_latest => '跳至最新';
+
+  @override
+  String get ng_render_typeset_maths => '排版数学公式（LaTeX）';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '将回复中的 \$…\$ 和 \$\$…\$\$ 显示为排版后的公式。关闭后按原样显示源码。';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => '赞';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => '踩';
+
+  @override
+  String get ng_bubbles_reaction_done => '已解决';
+
+  @override
+  String get ng_bubbles_reaction_looking => '正在看';
+
+  @override
+  String get ng_bubbles_reaction_question => '疑问';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -47932,4 +47976,26 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_h1tt_jump_to_latest => '跳至最新';
+
+  @override
+  String get ng_render_typeset_maths => '排版數學公式（LaTeX）';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '將回覆中的 \$…\$ 和 \$\$…\$\$ 顯示為排版後的公式。關閉後按原樣顯示原始碼。';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => '讚';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => '倒讚';
+
+  @override
+  String get ng_bubbles_reaction_done => '已解決';
+
+  @override
+  String get ng_bubbles_reaction_looking => '正在看';
+
+  @override
+  String get ng_bubbles_reaction_question => '疑問';
 }

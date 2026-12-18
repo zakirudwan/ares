@@ -16304,4 +16304,26 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => '최신으로 이동';
+
+  @override
+  String get ng_render_typeset_maths => '수식 조판(LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '답장의 \$…\$ 및 \$\$…\$\$를 서식 있는 수식으로 표시합니다. 끄면 원본을 그대로 표시합니다.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => '좋아요';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => '싫어요';
+
+  @override
+  String get ng_bubbles_reaction_done => '해결됨';
+
+  @override
+  String get ng_bubbles_reaction_looking => '확인 중';
+
+  @override
+  String get ng_bubbles_reaction_question => '질문';
 }

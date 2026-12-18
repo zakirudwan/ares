@@ -16978,4 +16978,26 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => 'Перейти до останнього';
+
+  @override
+  String get ng_render_typeset_maths => 'Верстання формул (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Показує \$…\$ і \$\$…\$\$ у відповідях як зверстані формули. Якщо вимкнено, видно вихідний текст.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Подобається';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Не подобається';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Готово';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Переглядаю';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Питання';
 }

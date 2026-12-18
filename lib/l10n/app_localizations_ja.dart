@@ -16301,4 +16301,26 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => '最新へ移動';
+
+  @override
+  String get ng_render_typeset_maths => '数式を組版（LaTeX）';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '返信内の \$…\$ と \$\$…\$\$ を整形された数式で表示します。オフにするとソースをそのまま表示します。';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'いいね';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'よくない';
+
+  @override
+  String get ng_bubbles_reaction_done => '解決';
+
+  @override
+  String get ng_bubbles_reaction_looking => '確認中';
+
+  @override
+  String get ng_bubbles_reaction_question => '質問';
 }

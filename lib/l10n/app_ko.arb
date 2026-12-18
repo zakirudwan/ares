@@ -7678,5 +7678,12 @@
   "ng_h1tt_loading_full_message": "전체 메시지를 불러오는 중…",
   "ng_h1tt_retry": "다시 시도",
   "ng_h1tt_viewing_earlier_history": "이전 기록 보는 중",
-  "ng_h1tt_jump_to_latest": "최신으로 이동"
+  "ng_h1tt_jump_to_latest": "최신으로 이동",
+  "ng_render_typeset_maths": "수식 조판(LaTeX)",
+  "ng_render_typeset_maths_hint": "답장의 $…$ 및 $$…$$를 서식 있는 수식으로 표시합니다. 끄면 원본을 그대로 표시합니다.",
+  "ng_bubbles_reaction_thumbs_up": "좋아요",
+  "ng_bubbles_reaction_thumbs_down": "싫어요",
+  "ng_bubbles_reaction_done": "해결됨",
+  "ng_bubbles_reaction_looking": "확인 중",
+  "ng_bubbles_reaction_question": "질문"
 }

@@ -8636,5 +8636,12 @@
   "ng_h1tt_loading_full_message": "正在載入完整訊息…",
   "ng_h1tt_retry": "重試",
   "ng_h1tt_viewing_earlier_history": "正在檢視較早紀錄",
-  "ng_h1tt_jump_to_latest": "跳至最新"
+  "ng_h1tt_jump_to_latest": "跳至最新",
+  "ng_render_typeset_maths": "排版數學公式（LaTeX）",
+  "ng_render_typeset_maths_hint": "將回覆中的 $…$ 和 $$…$$ 顯示為排版後的公式。關閉後按原樣顯示原始碼。",
+  "ng_bubbles_reaction_thumbs_up": "讚",
+  "ng_bubbles_reaction_thumbs_down": "倒讚",
+  "ng_bubbles_reaction_done": "已解決",
+  "ng_bubbles_reaction_looking": "正在看",
+  "ng_bubbles_reaction_question": "疑問"
 }

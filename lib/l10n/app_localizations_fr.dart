@@ -17075,4 +17075,26 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => 'Aller au plus récent';
+
+  @override
+  String get ng_render_typeset_maths => 'Composer les maths (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Affiche \$…\$ et \$\$…\$\$ dans les réponses sous forme d’équations mises en forme. Désactivé, la source s’affiche telle quelle.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Pouce levé';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Pouce baissé';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Résolu';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Je regarde';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Question';
 }

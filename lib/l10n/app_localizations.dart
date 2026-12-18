@@ -27457,6 +27457,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Jump to latest'**
   String get ng_h1tt_jump_to_latest;
+
+  /// No description provided for @ng_render_typeset_maths.
+  ///
+  /// In en, this message translates to:
+  /// **'Typeset maths (LaTeX)'**
+  String get ng_render_typeset_maths;
+
+  /// No description provided for @ng_render_typeset_maths_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show \$…\$ and \$\$…\$\$ in replies as formatted equations. Off shows the source as written.'**
+  String get ng_render_typeset_maths_hint;
+
+  /// Name of the 👍 reaction (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Thumbs up'**
+  String get ng_bubbles_reaction_thumbs_up;
+
+  /// Name of the 👎 reaction (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Thumbs down'**
+  String get ng_bubbles_reaction_thumbs_down;
+
+  /// Name of the ✅ reaction: the reply resolved the request (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get ng_bubbles_reaction_done;
+
+  /// Name of the 👀 reaction: parked, will look at it (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Looking at it'**
+  String get ng_bubbles_reaction_looking;
+
+  /// Name of the ❓ reaction: please explain again (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Question'**
+  String get ng_bubbles_reaction_question;
 }
 
 class _AppLocalizationsDelegate

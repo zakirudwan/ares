@@ -17026,6 +17026,28 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
+
+  @override
+  String get ng_render_typeset_maths => 'Compor matemática (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Mostra \$…\$ e \$\$…\$\$ nas respostas como equações formatadas. Desligado mostra o código tal como foi escrito.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Polegar para cima';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Polegar para baixo';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Resolvido';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'A ver';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Pergunta';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -34022,4 +34044,26 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
+
+  @override
+  String get ng_render_typeset_maths => 'Formatar matemática (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Mostra \$…\$ e \$\$…\$\$ nas respostas como equações formatadas. Desativado mostra o código como foi escrito.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Joinha';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Não curti';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Resolvido';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Vou olhar';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Pergunta';
 }

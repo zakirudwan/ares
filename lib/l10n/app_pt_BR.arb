@@ -7678,5 +7678,12 @@
   "ng_h1tt_loading_full_message": "Carregando mensagem completa…",
   "ng_h1tt_retry": "Tentar novamente",
   "ng_h1tt_viewing_earlier_history": "Vendo histórico anterior",
-  "ng_h1tt_jump_to_latest": "Ir para o mais recente"
+  "ng_h1tt_jump_to_latest": "Ir para o mais recente",
+  "ng_render_typeset_maths": "Formatar matemática (LaTeX)",
+  "ng_render_typeset_maths_hint": "Mostra $…$ e $$…$$ nas respostas como equações formatadas. Desativado mostra o código como foi escrito.",
+  "ng_bubbles_reaction_thumbs_up": "Joinha",
+  "ng_bubbles_reaction_thumbs_down": "Não curti",
+  "ng_bubbles_reaction_done": "Resolvido",
+  "ng_bubbles_reaction_looking": "Vou olhar",
+  "ng_bubbles_reaction_question": "Pergunta"
 }

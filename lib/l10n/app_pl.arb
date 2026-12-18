@@ -13537,5 +13537,12 @@
   "ng_h1tt_loading_full_message": "Wczytywanie pełnej wiadomości…",
   "ng_h1tt_retry": "Spróbuj ponownie",
   "ng_h1tt_viewing_earlier_history": "Przeglądanie wcześniejszej historii",
-  "ng_h1tt_jump_to_latest": "Przejdź do najnowszych"
+  "ng_h1tt_jump_to_latest": "Przejdź do najnowszych",
+  "ng_render_typeset_maths": "Składaj wzory matematyczne (LaTeX)",
+  "ng_render_typeset_maths_hint": "Pokazuje $…$ i $$…$$ w odpowiedziach jako sformatowane wzory. Po wyłączeniu widać kod źródłowy bez zmian.",
+  "ng_bubbles_reaction_thumbs_up": "Kciuk w górę",
+  "ng_bubbles_reaction_thumbs_down": "Kciuk w dół",
+  "ng_bubbles_reaction_done": "Załatwione",
+  "ng_bubbles_reaction_looking": "Przyglądam się",
+  "ng_bubbles_reaction_question": "Pytanie"
 }
