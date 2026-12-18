@@ -1,5 +1,12 @@
 // Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
 // contributors (see upstream LICENSE).
+//
+// Wiring requirement (a11y): LatexMathView wraps the rendered maths in
+// Semantics(label: source) WITHOUT excludeSemantics, so the child text
+// nodes also reach the screen reader and the equation is announced twice
+// (raw TeX plus fragments). Before wiring this into any caller, the
+// Semantics must gain excludeSemantics: true and a semantics test must
+// prove only the source label is announced.
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';

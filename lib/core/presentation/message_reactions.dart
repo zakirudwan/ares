@@ -1,7 +1,10 @@
 // Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
 // contributors (see upstream LICENSE).
-// Note: `MessageReaction`/`ReactionScope` also exist in
-// transcript_reading.dart; importing both files needs a prefix on one.
+// Note: the Ng-prefixed names are deliberate. transcript_reading.dart
+// (already imported by chat_view.dart) has its own MessageReaction/
+// ReactionScope pair with different behaviour, so this leaf must not
+// redeclare those names: importing both files would clash. The Ng names
+// let a future caller import both without a prefix.
 // Emoji reactions on assistant replies (Settings › Appearance › Emoji
 // reactions): a React action opens a quick strip above the reply, and the
 // chosen emoji shows as a small badge on the reply's corner.
@@ -26,8 +29,8 @@ import 'reading_controls.dart';
 /// profile (kept in [preferences] across restarts, or for this run of the
 /// app without them), or an object that owns one visit to a chat that is
 /// not stored yet: those reactions last as long as that object.
-class ReactionScope extends InheritedWidget {
-  const ReactionScope({
+class NgReactionScope extends InheritedWidget {
+  const NgReactionScope({
     super.key,
     required this.chat,
     this.preferences,
@@ -37,16 +40,16 @@ class ReactionScope extends InheritedWidget {
   final Object chat;
   final SharedPreferences? preferences;
 
-  static ReactionScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ReactionScope>();
+  static NgReactionScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<NgReactionScope>();
 
   @override
-  bool updateShouldNotify(ReactionScope oldWidget) =>
+  bool updateShouldNotify(NgReactionScope oldWidget) =>
       oldWidget.chat != chat || oldWidget.preferences != preferences;
 }
 
 /// Where reactions live: [preferenceKey] for stored chats, memory otherwise.
-abstract final class MessageReactionStore {
+abstract final class NgMessageReactionStore {
   static const preferenceKey = 'message_reactions_v1';
 
   /// Most recently used stored chats; an old chat's reactions age out.
@@ -77,7 +80,7 @@ abstract final class MessageReactionStore {
                 for (final MapEntry(key: id, value: emoji) in value.entries)
                   if (id is String &&
                       emoji is String &&
-                      MessageReaction.choices.contains(emoji))
+                      NgMessageReaction.choices.contains(emoji))
                     id: emoji,
               };
             }
@@ -113,7 +116,7 @@ abstract final class MessageReactionStore {
 
   /// Sets ([emoji]) or removes (null) the reaction on message [id].
   ///
-  /// An [emoji] outside [MessageReaction.choices] is ignored entirely:
+  /// An [emoji] outside [NgMessageReaction.choices] is ignored entirely:
   /// upstream only filtered on load, so a direct write could persist an
   /// arbitrary string that then vanished on restart. The allowlist is
   /// enforced here, at the write boundary, instead.
@@ -123,7 +126,7 @@ abstract final class MessageReactionStore {
     String? emoji,
     SharedPreferences? prefs,
   ) async {
-    if (emoji != null && !MessageReaction.choices.contains(emoji)) return;
+    if (emoji != null && !NgMessageReaction.choices.contains(emoji)) return;
     final bucket = _bucket(chat, prefs, create: true)!;
     bucket.remove(id);
     if (emoji != null) bucket[id] = emoji;
@@ -141,7 +144,7 @@ abstract final class MessageReactionStore {
 }
 
 /// The fixed reaction set, in strip order, and what each is called.
-abstract final class MessageReaction {
+abstract final class NgMessageReaction {
   static const choices = <String>['👍', '👎', '✅', '👀', '❓'];
 
   static String label(AppLocalizations l, String emoji) => switch (emoji) {
@@ -173,11 +176,11 @@ abstract final class MessageReaction {
     required String id,
     required GlobalKey anchor,
   }) async {
-    final scope = ReactionScope.maybeOf(context);
+    final scope = NgReactionScope.maybeOf(context);
     final chat = scope?.chat;
     final prefs = scope?.preferences;
     if (chat == null) return;
-    final current = MessageReactionStore.read(chat, id, prefs);
+    final current = NgMessageReactionStore.read(chat, id, prefs);
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final overlayBox = overlay?.context.findRenderObject();
     final box =
@@ -201,7 +204,7 @@ abstract final class MessageReaction {
       ),
     );
     if (choice == null) return;
-    await MessageReactionStore.write(
+    await NgMessageReactionStore.write(
       chat,
       id,
       choice.isEmpty ? null : choice,
@@ -253,10 +256,10 @@ class _ReactionStrip extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final emoji in MessageReaction.choices)
+                  for (final emoji in NgMessageReaction.choices)
                     IconButton(
                       key: ValueKey('message-reaction-choice-$emoji'),
-                      tooltip: MessageReaction.label(l, emoji),
+                      tooltip: NgMessageReaction.label(l, emoji),
                       isSelected: emoji == current,
                       style: IconButton.styleFrom(
                         minimumSize: const Size(48, 48),
@@ -288,8 +291,8 @@ class _ReactionStrip extends StatelessWidget {
 
 /// [child] as the bubble of message [id]: the chosen reaction shows as a
 /// small badge on its corner, and the strip opens above it ([anchor]).
-class ReactionBubble extends StatelessWidget {
-  const ReactionBubble({
+class NgReactionBubble extends StatelessWidget {
+  const NgReactionBubble({
     super.key,
     required this.id,
     required this.anchor,
@@ -302,17 +305,17 @@ class ReactionBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scope = ReactionScope.maybeOf(context);
-    final on = MessageReaction.enabled(context) && scope != null;
+    final scope = NgReactionScope.maybeOf(context);
+    final on = NgMessageReaction.enabled(context) && scope != null;
     return KeyedSubtree(
       key: anchor,
       child: !on
           ? child
           : ValueListenableBuilder<int>(
-              valueListenable: MessageReactionStore.revision,
+              valueListenable: NgMessageReactionStore.revision,
               child: child,
               builder: (context, _, child) {
-                final emoji = MessageReactionStore.read(
+                final emoji = NgMessageReactionStore.read(
                   scope.chat,
                   id,
                   scope.preferences,
@@ -330,7 +333,10 @@ class ReactionBubble extends StatelessWidget {
                       end: 0,
                       bottom: 0,
                       child: Semantics(
-                        label: MessageReaction.label(context.sharedL10n, emoji),
+                        label: NgMessageReaction.label(
+                          context.sharedL10n,
+                          emoji,
+                        ),
                         excludeSemantics: true,
                         child: DecoratedBox(
                           key: const ValueKey('message-reaction-badge'),
