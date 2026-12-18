@@ -349,12 +349,11 @@ class RemoteFilesClient
   static http.Client _pinnedPublicClient() {
     final inner = HttpClient()
       ..findProxy = (_) => 'DIRECT'
-      ..idleTimeout = Duration.zero
-      ..autoUncompress = false
-      ..connectionFactory = pinnedPublicConnectionFactory;
+        ..idleTimeout = Duration.zero
+        ..autoUncompress = false
+        ..connectionFactory = pinnedPublicConnectionFactory;
     return IOClient(inner);
   }
-
 
   static String _urlFilename(Uri initial) =>
       initial.pathSegments.where((segment) => segment.isNotEmpty).lastOrNull ??

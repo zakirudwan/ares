@@ -9,6 +9,7 @@ import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'hermes_sign_in.dart' show NoGatewayRedirects;
+import 'public_host_guard.dart' show isPrivateHost;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -324,7 +325,6 @@ class ClientDirectVoiceException implements Exception {
   String toString() => message;
 }
 
-
 /// Direct-voice base URLs carry a provider API key: https only, except
 /// exact loopback for a local provider. LAN/private http is refused
 /// (plaintext key + client-side SSRF); such providers must relay.
@@ -344,8 +344,13 @@ bool secureDirectVoiceBaseUrl(String base) {
     return false;
   }
   const loopback = {'localhost', '127.0.0.1', '::1'};
-  return uri.scheme == 'https' ||
-      (uri.scheme == 'http' && loopback.contains(uri.host.toLowerCase()));
+  final host = uri.host.toLowerCase();
+  if (loopback.contains(host)) {
+    return uri.scheme == 'https' || uri.scheme == 'http';
+  }
+  // https to a private/LAN host still leaks the key to that host and
+  // probes the phone's network; such providers must relay.
+  return uri.scheme == 'https' && !isPrivateHost(uri.host);
 }
 
 String _trim(Object? value) => value?.toString().trim() ?? '';
@@ -379,7 +384,8 @@ DirectSttConfig? _parseStt(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
+          baseEmpty:
+              wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
         ),
         1,
       ) ==
@@ -439,7 +445,8 @@ DirectTtsConfig? _parseTts(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
+          baseEmpty:
+              wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
         ),
         1,
       ) ==

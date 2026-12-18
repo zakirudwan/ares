@@ -593,8 +593,8 @@ Future<Uint8List> fetchCappedHttps(
     ..connectionTimeout = const Duration(seconds: 10)
     ..idleTimeout = const Duration(seconds: 5)
     ..findProxy = (_) => 'DIRECT'
-    ..connectionFactory = pinnedPublicConnectionFactory
-    ..autoUncompress = true;
+      ..connectionFactory = pinnedPublicConnectionFactory
+      ..autoUncompress = true;
   try {
     var target = uri;
     for (var hop = 0; ; hop++) {

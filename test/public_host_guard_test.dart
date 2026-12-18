@@ -25,6 +25,9 @@ void main() {
         '2130706433',
         '0x7f000001',
         '127.1',
+        '0177.0.0.1',
+        '0x7f.0.0.1',
+        '::ffff:0:7f00:1',
       ]) {
         expect(isPrivateHost(host), isTrue, reason: host);
       }
@@ -90,6 +93,8 @@ void main() {
         'http://127.0.0.2/v1',
         'http://2130706433/v1',
         'http://sub.localhost/v1',
+        'https://192.168.1.10/v1',
+        'https://169.254.169.254/v1',
         'ftp://api.example.com/v1',
         '//api.example.com/v1',
         'https://user@api.example.com/v1',
