@@ -86,7 +86,18 @@ class NgPage extends StatelessWidget {
             elevation: 0,
             scrolledUnderElevation: 0,
             leading: leading,
-            title: Text(title, style: NgType.heading.copyWith(color: c.text)),
+            // Page title is a header for screen readers (WCAG 1.3.1);
+            // the visual text is excluded so it is not read twice.
+            title: Semantics(
+              header: true,
+              label: title,
+              child: ExcludeSemantics(
+                child: Text(
+                  title,
+                  style: NgType.heading.copyWith(color: c.text),
+                ),
+              ),
+            ),
             actions: actions,
           ),
           body: body,
@@ -566,7 +577,7 @@ class NgSecondaryButton extends StatelessWidget {
             if (_nguiBool(
               () => rust_ngui.nguiButtonIconShown(iconPresent: icon != null),
             )) ...[
-              Icon(icon, size: 18),
+              ExcludeSemantics(child: Icon(icon, size: 18)),
               const SizedBox(width: 8),
             ],
             Flexible(child: Text(label, textAlign: TextAlign.center)),

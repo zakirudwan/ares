@@ -495,36 +495,51 @@ class _Recent extends StatelessWidget {
                         ) ==
                         1)
                       Divider(height: 1, thickness: 1, color: c.stroke),
-                    InkWell(
-                      key: ValueKey('ng-brand-recent-${s.id}'),
+                    Semantics(
+                      button: true,
+                      label:
+                          '${ngSessionTitle(s)} · ${ngAgo(ngSessionTime(s))}',
                       onTap: () => onOpen(s),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.chat_bubble_outline,
-                              size: 17,
-                              color: c.text3,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                ngSessionTitle(s),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.label.copyWith(color: c.text),
+                      child: ExcludeSemantics(
+                        child: InkWell(
+                          key: ValueKey('ng-brand-recent-${s.id}'),
+                          onTap: () => onOpen(s),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 13,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.chat_bubble_outline,
+                                    size: 17,
+                                    color: c.text3,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      ngSessionTitle(s),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.label.copyWith(
+                                        color: c.text,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    ngAgo(ngSessionTime(s)),
+                                    style: NgType.caption.copyWith(
+                                      color: c.text3,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 10),
-                            Text(
-                              ngAgo(ngSessionTime(s)),
-                              style: NgType.caption.copyWith(color: c.text3),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),

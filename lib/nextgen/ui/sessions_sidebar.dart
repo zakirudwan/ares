@@ -1246,16 +1246,25 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                child: Text(
-                  ngSessionTitle(s),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: NgType.heading.copyWith(color: c.text),
+                child: Semantics(
+                  header: true,
+                  label: ngSessionTitle(s),
+                  child: ExcludeSemantics(
+                    child: Text(
+                      ngSessionTitle(s),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: NgType.heading.copyWith(color: c.text),
+                    ),
+                  ),
                 ),
               ),
               for (final a in _actionItems(s))
                 ListTile(
-                  leading: Icon(a.icon, color: a.danger ? c.danger : null),
+                  minTileHeight: 48,
+                  leading: ExcludeSemantics(
+                    child: Icon(a.icon, color: a.danger ? c.danger : null),
+                  ),
                   title: Text(
                     a.label,
                     style: a.danger ? TextStyle(color: c.danger) : null,
@@ -1290,10 +1299,16 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         for (final a in _actionItems(s))
           PopupMenuItem<String>(
             value: a.value,
-            height: 40,
+            height: 48,
             child: Row(
               children: [
-                Icon(a.icon, size: 18, color: a.danger ? c.danger : c.text3),
+                ExcludeSemantics(
+                  child: Icon(
+                    a.icon,
+                    size: 18,
+                    color: a.danger ? c.danger : c.text3,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Flexible(
                   child: Text(
@@ -1545,8 +1560,8 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                             icon: const Icon(Icons.clear, size: 18),
                             color: c.text3,
                             constraints: const BoxConstraints.tightFor(
-                              width: 40,
-                              height: 40,
+                              width: 48,
+                              height: 48,
                             ),
                             onPressed: () {
                               _search.clear();
@@ -1615,28 +1630,49 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                       if (listPlan & 2 != 0 && widget.model.error != null)
                         Padding(
                           padding: const EdgeInsets.all(16),
-                          child: Text(
-                            widget.model.error!,
-                            style: NgType.bodySmall.copyWith(color: c.danger),
+                          child: Semantics(
+                            liveRegion: true,
+                            label: widget.model.error!,
+                            child: ExcludeSemantics(
+                              child: Text(
+                                widget.model.error!,
+                                style: NgType.bodySmall.copyWith(
+                                  color: c.danger,
+                                ),
+                              ),
+                            ),
                           ),
                         )
                       else if (listPlan & 4 != 0)
                         Padding(
                           padding: const EdgeInsets.all(24),
-                          child: Text(
-                            switch (_filter) {
-                              _ when widget.model.query.isNotEmpty =>
-                                ngL.ng_no_chats_match,
-                              NgSidebarFilter.all => ngL.ng_no_chats_yet,
-                              NgSidebarFilter.running =>
-                                ngL.ng_nothing_is_running,
-                              NgSidebarFilter.needsYou =>
-                                ngL.ng_nothing_is_waiting_on_you,
-                              NgSidebarFilter.crons =>
-                                ngL.cron_conversations_empty,
+                          child: Builder(
+                            builder: (context) {
+                              final emptyText = switch (_filter) {
+                                _ when widget.model.query.isNotEmpty =>
+                                  ngL.ng_no_chats_match,
+                                NgSidebarFilter.all => ngL.ng_no_chats_yet,
+                                NgSidebarFilter.running =>
+                                  ngL.ng_nothing_is_running,
+                                NgSidebarFilter.needsYou =>
+                                  ngL.ng_nothing_is_waiting_on_you,
+                                NgSidebarFilter.crons =>
+                                  ngL.cron_conversations_empty,
+                              };
+                              return Semantics(
+                                liveRegion: true,
+                                label: emptyText,
+                                child: ExcludeSemantics(
+                                  child: Text(
+                                    emptyText,
+                                    textAlign: TextAlign.center,
+                                    style: NgType.bodySmall.copyWith(
+                                      color: c.text3,
+                                    ),
+                                  ),
+                                ),
+                              );
                             },
-                            textAlign: TextAlign.center,
-                            style: NgType.bodySmall.copyWith(color: c.text3),
                           ),
                         ),
                       if (listPlan & 32 != 0)
@@ -1661,6 +1697,9 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                           child: Center(
                             child: TextButton.icon(
                               key: const Key('ng-sessions-load-more'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 48),
+                              ),
                               onPressed: widget.model.loadMore,
                               icon: const Icon(Icons.expand_more, size: 18),
                               label: Text(ngL.load_more),
@@ -2104,38 +2143,58 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (canSwitchProfile) ...[
-            InkWell(
-              key: const ValueKey('ng-server-profile-button'),
-              borderRadius: BorderRadius.circular(NgRadii.md),
+            // One named button node (WCAG 1.3.1/4.1.2), >=48dp.
+            Semantics(
+              button: true,
+              label: '${ngL.server_profile_label} · $activeProfile',
               onTap: () => _pickServerProfile(scope),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                child: Row(
-                  children: [
-                    Icon(Icons.layers_outlined, size: 16, color: c.accentText),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+              child: ExcludeSemantics(
+                child: InkWell(
+                  key: const ValueKey('ng-server-profile-button'),
+                  borderRadius: BorderRadius.circular(NgRadii.md),
+                  onTap: () => _pickServerProfile(scope),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Row(
                         children: [
-                          Text(
-                            ngL.server_profile_label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NgType.caption.copyWith(color: c.text3),
+                          Icon(
+                            Icons.layers_outlined,
+                            size: 16,
+                            color: c.accentText,
                           ),
-                          Text(
-                            activeProfile,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: NgType.label.copyWith(color: c.text),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  ngL.server_profile_label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: NgType.caption.copyWith(
+                                    color: c.text3,
+                                  ),
+                                ),
+                                Text(
+                                  activeProfile,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: NgType.label.copyWith(color: c.text),
+                                ),
+                              ],
+                            ),
                           ),
+                          Icon(Icons.unfold_more, size: 18, color: c.text3),
                         ],
                       ),
                     ),
-                    Icon(Icons.unfold_more, size: 18, color: c.text3),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -2144,44 +2203,60 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           Row(
             children: [
               Expanded(
-                child: InkWell(
-                  key: const ValueKey('ng-gateway-switcher-button'),
-                  borderRadius: BorderRadius.circular(NgRadii.md),
+                // Status dot is colour-only; the label carries
+                // name + state in words (WCAG 1.4.1/4.1.2).
+                child: Semantics(
+                  button: true,
+                  label: '${scope.connection.label} · ${state.label}',
                   onTap: () => _switcher(scope),
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: tone,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  child: ExcludeSemantics(
+                    child: InkWell(
+                      key: const ValueKey('ng-gateway-switcher-button'),
+                      borderRadius: BorderRadius.circular(NgRadii.md),
+                      onTap: () => _switcher(scope),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: Row(
                             children: [
-                              Text(
-                                scope.connection.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.label.copyWith(color: c.text),
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: tone,
+                                  shape: BoxShape.circle,
+                                ),
                               ),
-                              Text(
-                                state.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.caption.copyWith(color: c.text3),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      scope.connection.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.label.copyWith(
+                                        color: c.text,
+                                      ),
+                                    ),
+                                    Text(
+                                      state.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
+                              Icon(Icons.unfold_more, size: 18, color: c.text3),
                             ],
                           ),
                         ),
-                        Icon(Icons.unfold_more, size: 18, color: c.text3),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -2194,6 +2269,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                     backgroundColor: c.accent,
                     foregroundColor: c.onAccent,
                     shape: const StadiumBorder(),
+                    minimumSize: const Size(0, 48),
                   ),
                   onPressed: widget.onNewChat,
                   icon: const Icon(Icons.edit_square, size: 18),
@@ -2272,19 +2348,32 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    ngL.ng_gateways,
-                    style: NgType.title.copyWith(color: c.text),
+                  child: Semantics(
+                    header: true,
+                    label: ngL.ng_gateways,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        ngL.ng_gateways,
+                        style: NgType.title.copyWith(color: c.text),
+                      ),
+                    ),
                   ),
                 ),
               ),
               for (final conn in scope.connections)
                 ListTile(
-                  leading: Icon(
-                    conn.id == scope.connection.id
-                        ? Icons.radio_button_checked
-                        : Icons.radio_button_off,
-                    color: conn.id == scope.connection.id ? c.accent : c.text3,
+                  minTileHeight: 48,
+                  // Selected in semantics, not radio+colour only.
+                  selected: conn.id == scope.connection.id,
+                  leading: ExcludeSemantics(
+                    child: Icon(
+                      conn.id == scope.connection.id
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      color: conn.id == scope.connection.id
+                          ? c.accent
+                          : c.text3,
+                    ),
                   ),
                   title: Text(conn.label),
                   subtitle: Text(
@@ -2297,7 +2386,8 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                   onTap: () => Navigator.pop(context, conn.id),
                 ),
               ListTile(
-                leading: const Icon(Icons.add),
+                minTileHeight: 48,
+                leading: const ExcludeSemantics(child: Icon(Icons.add)),
                 title: Text(ngL.ng_add_a_gateway),
                 onTap: () => Navigator.pop(context, '+'),
               ),

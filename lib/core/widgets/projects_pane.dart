@@ -251,7 +251,8 @@ class _ProjectsPaneState extends State<ProjectsPane>
   Widget _discovery(RemoteWorkspaceOwner owner) {
     final route = owner.route();
     return ListTile(
-      leading: const Icon(Icons.travel_explore),
+      minTileHeight: 48,
+      leading: const ExcludeSemantics(child: Icon(Icons.travel_explore)),
       title: Text(
         context.sharedL10n.release_core_projects_pane_discover_repositories,
       ),
@@ -379,10 +380,12 @@ class _ProjectsPaneState extends State<ProjectsPane>
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: () => Navigator.pop(dialogContext, false),
             child: Text(context.l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: Text(context.l10n.archive),
           ),
@@ -444,12 +447,18 @@ class _ProjectsPaneState extends State<ProjectsPane>
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        FloatingActionButton.small(
-          key: const Key('adopt-existing-folder'),
-          heroTag: 'adopt-existing-folder',
-          onPressed: () => unawaited(_adoptFolder()),
-          tooltip: context.l10n.adopt_folder_action,
-          child: const Icon(Icons.drive_folder_upload_outlined),
+        // Small FAB is 40dp; the 48dp box gives a full touch
+        // target (WCAG 2.5.5) without growing the glyph.
+        SizedBox(
+          width: 48,
+          height: 48,
+          child: FloatingActionButton.small(
+            key: const Key('adopt-existing-folder'),
+            heroTag: 'adopt-existing-folder',
+            onPressed: () => unawaited(_adoptFolder()),
+            tooltip: context.l10n.adopt_folder_action,
+            child: const Icon(Icons.drive_folder_upload_outlined),
+          ),
         ),
         const SizedBox(height: HermesSpacing.sm),
         createProject,
@@ -573,7 +582,9 @@ class _ProjectsPaneState extends State<ProjectsPane>
                   child: _ProjectCard(
                     project: project,
                     isActive: false,
-                    onTap: () {},
+                    // No fake button: archived cards open via
+                    // restore in the menu, not a no-op tap.
+                    onTap: null,
                     onRestore: () => _restoreProject(project),
                   ),
                 ),
@@ -624,20 +635,26 @@ class _CompatibilityMode extends StatelessWidget {
             child: HermesCard(
               status: HermesStatus.idle,
               padding: const EdgeInsets.all(HermesSpacing.md),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.info_outline, size: 18, color: tokens.muted),
-                  const SizedBox(width: HermesSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      context.sharedL10n.release_core_projects_local_only,
-                      style: tokens.typography.body.copyWith(
-                        color: tokens.muted,
+              child: Semantics(
+                liveRegion: true,
+                label: context.sharedL10n.release_core_projects_local_only,
+                child: ExcludeSemantics(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline, size: 18, color: tokens.muted),
+                      const SizedBox(width: HermesSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          context.sharedL10n.release_core_projects_local_only,
+                          style: tokens.typography.body.copyWith(
+                            color: tokens.muted,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -688,44 +705,51 @@ class _LocalSpaceCard extends StatelessWidget {
     final chats = context.l10n.chats_count(sessionCount);
 
     return HermesCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: tokens.muted.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(HermesRadius.sm),
-            ),
-            child: Icon(
-              Icons.phone_android_rounded,
-              size: 20,
-              color: tokens.muted,
-            ),
-          ),
-          const SizedBox(width: HermesSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  space.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.typography.section.copyWith(
-                    color: tokens.onSurface,
-                  ),
+      child: Semantics(
+        label: '${space.name} · ${context.l10n.on_this_device_only(chats)}',
+        child: ExcludeSemantics(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: tokens.muted.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(HermesRadius.sm),
                 ),
-                const SizedBox(height: HermesSpacing.xs),
-                Text(
-                  context.l10n.on_this_device_only(chats),
-                  style: tokens.typography.body.copyWith(color: tokens.muted),
+                child: Icon(
+                  Icons.phone_android_rounded,
+                  size: 20,
+                  color: tokens.muted,
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: HermesSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      space.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.section.copyWith(
+                        color: tokens.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: HermesSpacing.xs),
+                    Text(
+                      context.l10n.on_this_device_only(chats),
+                      style: tokens.typography.body.copyWith(
+                        color: tokens.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -750,17 +774,25 @@ class _OfflineBanner extends StatelessWidget {
       child: HermesCard(
         status: HermesStatus.idle,
         padding: const EdgeInsets.all(HermesSpacing.md),
-        child: Row(
-          children: [
-            Icon(Icons.cloud_off_outlined, size: 18, color: tokens.muted),
-            const SizedBox(width: HermesSpacing.sm),
-            Expanded(
-              child: Text(
-                context.l10n.offline_showing_the_last_known_projects,
-                style: tokens.typography.label.copyWith(color: tokens.muted),
-              ),
+        child: Semantics(
+          liveRegion: true,
+          label: context.l10n.offline_showing_the_last_known_projects,
+          child: ExcludeSemantics(
+            child: Row(
+              children: [
+                Icon(Icons.cloud_off_outlined, size: 18, color: tokens.muted),
+                const SizedBox(width: HermesSpacing.sm),
+                Expanded(
+                  child: Text(
+                    context.l10n.offline_showing_the_last_known_projects,
+                    style: tokens.typography.label.copyWith(
+                      color: tokens.muted,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -770,7 +802,9 @@ class _OfflineBanner extends StatelessWidget {
 class _ProjectCard extends StatelessWidget {
   final HermesProject project;
   final bool isActive;
-  final VoidCallback onTap;
+
+  /// Null for archived cards: no fake no-op button.
+  final VoidCallback? onTap;
   final ProjectOverviewNode? overview;
   final VoidCallback? onRename;
   final VoidCallback? onArchive;
@@ -790,78 +824,110 @@ class _ProjectCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = HermesTokens.of(context);
     final path = project.workingDirectory;
+    // One named node per card (WCAG 1.3.1/4.1.2): button when it
+    // opens, selected when it is the active project (not chip
+    // colour only, 1.4.1). The actions menu stays outside the
+    // node with its own name.
+    final label = [
+      project.name,
+      if (overview != null) context.l10n.chats_count(overview!.sessionCount),
+      ?project.description,
+      ?path,
+      if (isActive) context.l10n.active,
+    ].join(' · ');
 
     return HermesCard(
       onTap: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: tokens.accentContainer,
-              borderRadius: BorderRadius.circular(HermesRadius.sm),
-            ),
-            child: Icon(
-              projectGlyph(project.icon),
-              size: 20,
-              color: projectSwatch(project.color) ?? tokens.onAccentContainer,
-            ),
-          ),
-          const SizedBox(width: HermesSpacing.md),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  project.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.typography.section.copyWith(
-                    color: tokens.onSurface,
-                  ),
-                ),
-                if (overview != null) ...[
-                  const SizedBox(height: HermesSpacing.xs),
-                  Text(
-                    context.l10n.chats_count(overview!.sessionCount),
-                    style: tokens.typography.label.copyWith(
-                      color: tokens.muted,
+            child: Semantics(
+              button: onTap != null,
+              selected: isActive,
+              label: label,
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: tokens.accentContainer,
+                        borderRadius: BorderRadius.circular(HermesRadius.sm),
+                      ),
+                      child: Icon(
+                        projectGlyph(project.icon),
+                        size: 20,
+                        color:
+                            projectSwatch(project.color) ??
+                            tokens.onAccentContainer,
+                      ),
                     ),
-                  ),
-                ],
-                if (project.description != null) ...[
-                  const SizedBox(height: HermesSpacing.xs),
-                  Text(
-                    project.description!,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.body.copyWith(color: tokens.muted),
-                  ),
-                ],
-                if (path != null) ...[
-                  const SizedBox(height: HermesSpacing.xs),
-                  Text(
-                    path,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: tokens.typography.mono.copyWith(color: tokens.muted),
-                  ),
-                ],
-              ],
+                    const SizedBox(width: HermesSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            project.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.typography.section.copyWith(
+                              color: tokens.onSurface,
+                            ),
+                          ),
+                          if (overview != null) ...[
+                            const SizedBox(height: HermesSpacing.xs),
+                            Text(
+                              context.l10n.chats_count(overview!.sessionCount),
+                              style: tokens.typography.label.copyWith(
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ],
+                          if (project.description != null) ...[
+                            const SizedBox(height: HermesSpacing.xs),
+                            Text(
+                              project.description!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.typography.body.copyWith(
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ],
+                          if (path != null) ...[
+                            const SizedBox(height: HermesSpacing.xs),
+                            Text(
+                              path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: tokens.typography.mono.copyWith(
+                                color: tokens.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: HermesSpacing.sm),
+                      StatusChip(
+                        status: HermesStatus.running,
+                        label: context.l10n.active,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
-          if (isActive) ...[
-            const SizedBox(width: HermesSpacing.sm),
-            StatusChip(
-              status: HermesStatus.running,
-              label: context.l10n.active,
-            ),
-          ],
           PopupMenuButton<String>(
             key: Key('project-actions-${project.id}'),
-            tooltip: context.l10n.project_actions,
+            tooltip: '${context.l10n.project_actions} · ${project.name}',
             onSelected: (action) {
               switch (action) {
                 case 'rename':
@@ -937,10 +1003,15 @@ class _RenameProjectDialogState extends State<_RenameProjectDialog> {
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed: () => Navigator.pop(context),
           child: Text(context.l10n.cancel),
         ),
-        FilledButton(onPressed: _submit, child: Text(context.l10n.rename)),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: _submit,
+          child: Text(context.l10n.rename),
+        ),
       ],
     );
   }
@@ -1006,10 +1077,15 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed: () => Navigator.pop(context),
           child: Text(context.l10n.cancel),
         ),
-        FilledButton(onPressed: _submit, child: Text(context.l10n.create)),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: _submit,
+          child: Text(context.l10n.create),
+        ),
       ],
     );
   }

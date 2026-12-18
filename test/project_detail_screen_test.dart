@@ -473,7 +473,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Project actions'));
+    await tester.tap(find.byTooltip('Project actions · Hermes Android'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename project'));
     await tester.pumpAndSettle();
@@ -486,7 +486,7 @@ void main() {
     expect(renamed, ['Mobile']);
     expect(find.text('Mobile'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Project actions'));
+    await tester.tap(find.byTooltip('Project actions · Mobile'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Archive project'));
     await tester.pumpAndSettle();
@@ -512,7 +512,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Project actions'));
+    await tester.tap(find.byTooltip('Project actions · Hermes Android'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete project'));
     await tester.pumpAndSettle();
@@ -525,7 +525,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(deletions, 0);
 
-    await tester.tap(find.byTooltip('Project actions'));
+    await tester.tap(find.byTooltip('Project actions · Hermes Android'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete project'));
     await tester.pumpAndSettle();
@@ -549,7 +549,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Project actions'));
+    await tester.tap(find.byTooltip('Project actions · Hermes Android'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete project'));
     await tester.pumpAndSettle();

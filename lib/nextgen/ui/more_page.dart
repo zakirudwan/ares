@@ -616,9 +616,12 @@ class _NgArchivedPageState extends State<NgArchivedPage> {
               icon: Icons.cloud_off,
               title: ngL.ng_couldn_t_load_archived_chats,
               body: _error,
+              liveRegion: true,
             )
           : rows == null
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+            )
           : rows.isEmpty
           ? NgEmpty(
               icon: Icons.archive_outlined,
@@ -633,11 +636,23 @@ class _NgArchivedPageState extends State<NgArchivedPage> {
                   icon: Icons.chat_bubble_outline,
                   title: ngSessionTitle(s),
                   subtitle: ngWhen(ngSessionTime(s)),
-                  trailing: TextButton(
-                    onPressed: () => _restore(s),
-                    child: Text(
-                      ngL.ng_restore,
-                      style: TextStyle(color: c.accentText),
+                  // Named for the chat it restores, >=48dp
+                  // (WCAG 4.1.2/2.5.5); same handler as visual.
+                  trailing: Semantics(
+                    button: true,
+                    label: '${ngL.ng_restore} · ${ngSessionTitle(s)}',
+                    onTap: () => _restore(s),
+                    child: ExcludeSemantics(
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 48),
+                        ),
+                        onPressed: () => _restore(s),
+                        child: Text(
+                          ngL.ng_restore,
+                          style: TextStyle(color: c.accentText),
+                        ),
+                      ),
                     ),
                   ),
                   onTap: () {
@@ -743,6 +758,7 @@ class _NgConfigPageState extends State<NgConfigPage> {
       title: ngL.ng_config_file,
       actions: [
         TextButton(
+          style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
           onPressed:
               _morBool(
                 () => rust_mor.morSaveEnabled(
@@ -768,12 +784,15 @@ class _NgConfigPageState extends State<NgConfigPage> {
                 ),
               ) ==
               1
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+            )
           : _error != null
           ? NgEmpty(
               icon: Icons.code_off,
               title: ngL.ng_couldn_t_load,
               body: _error,
+              liveRegion: true,
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,9 +823,12 @@ class _NgConfigPageState extends State<NgConfigPage> {
                       enableSuggestions: false,
                       keyboardType: TextInputType.multiline,
                       style: NgType.code.copyWith(color: c.text),
-                      decoration: const InputDecoration(
+                      // hintText names the field for screen readers
+                      // (WCAG 4.1.2/3.3.2); visible only when empty.
+                      decoration: InputDecoration(
                         border: InputBorder.none,
-                        contentPadding: EdgeInsets.all(12),
+                        contentPadding: const EdgeInsets.all(12),
+                        hintText: ngL.ng_config_file,
                       ),
                     ),
                   ),

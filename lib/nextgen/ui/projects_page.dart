@@ -244,7 +244,11 @@ class _ProjectsBrowserState extends State<_ProjectsBrowser> {
           builder: (_) => Scaffold(
             appBar: AppBar(
               leading: BackButton(onPressed: widget.onBack),
-              title: Text(context.l10n.projects),
+              title: Semantics(
+                header: true,
+                label: context.l10n.projects,
+                child: ExcludeSemantics(child: Text(context.l10n.projects)),
+              ),
             ),
             body: ProjectsPane(
               workspace: widget.gateway.workspace,

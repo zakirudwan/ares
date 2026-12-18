@@ -554,7 +554,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(title),
+        title: Semantics(
+          header: true,
+          label: title,
+          child: ExcludeSemantics(child: Text(title)),
+        ),
         actions: [
           if (widget.workspace case final owner?)
             IconButton(
@@ -593,16 +597,19 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
             if (_pdBool(
               () => rust_pd.pdBusy(deleting: _deleting, managing: _managing),
             ))
-              const Padding(
-                padding: EdgeInsets.all(HermesSpacing.md),
+              Padding(
+                padding: const EdgeInsets.all(HermesSpacing.md),
                 child: SizedBox.square(
                   dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: context.l10n.loading,
+                  ),
                 ),
               )
             else
               PopupMenuButton<String>(
-                tooltip: context.l10n.project_actions,
+                tooltip: '${context.l10n.project_actions} · $title',
                 onSelected: (action) {
                   switch (action) {
                     case 'rename':
@@ -629,9 +636,11 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                       value: 'delete',
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.delete_outline,
-                            color: Theme.of(context).colorScheme.error,
+                          ExcludeSemantics(
+                            child: Icon(
+                              Icons.delete_outline,
+                              color: Theme.of(context).colorScheme.error,
+                            ),
                           ),
                           const SizedBox(width: HermesSpacing.sm),
                           Text(
@@ -862,26 +871,33 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
             child: HermesCard(
-              child: Row(
-                children: [
-                  Icon(Icons.forum_outlined, color: tokens.muted, size: 20),
-                  const SizedBox(width: HermesSpacing.md),
-                  Expanded(
-                    child: Text(
-                      context.l10n.conversations_in_this_project,
-                      style: tokens.typography.body.copyWith(
-                        color: tokens.onSurface,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    // The server's count, not the rows we happen to hold.
+              child: Semantics(
+                label:
+                    '${context.l10n.conversations_in_this_project} · '
                     '${_pdCode(() => rust_pd.pdCountSource(treePresent: tree != null), 1) == 0 ? tree!.sessionCount : view.sessions.length}',
-                    style: tokens.typography.title.copyWith(
-                      color: tokens.accent,
-                    ),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      Icon(Icons.forum_outlined, color: tokens.muted, size: 20),
+                      const SizedBox(width: HermesSpacing.md),
+                      Expanded(
+                        child: Text(
+                          context.l10n.conversations_in_this_project,
+                          style: tokens.typography.body.copyWith(
+                            color: tokens.onSurface,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        // The server's count, not the rows we happen to hold.
+                        '${_pdCode(() => rust_pd.pdCountSource(treePresent: tree != null), 1) == 0 ? tree!.sessionCount : view.sessions.length}',
+                        style: tokens.typography.title.copyWith(
+                          color: tokens.accent,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
@@ -1073,24 +1089,38 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                           createFiles!(),
                           directory: path,
                         ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.folder_outlined,
-                        size: 18,
-                        color: tokens.muted,
-                      ),
-                      const SizedBox(width: HermesSpacing.md),
-                      Expanded(
-                        child: Text(
-                          path,
-                          style: tokens.typography.mono.copyWith(
-                            color: tokens.onSurface,
+                  child: Semantics(
+                    button: filesMask & 2 != 0,
+                    label: path,
+                    onTap: filesMask & 2 == 0
+                        ? null
+                        : () => FilesScreen.open(
+                            context,
+                            createFiles!(),
+                            directory: path,
                           ),
-                        ),
+                    child: ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.folder_outlined,
+                            size: 18,
+                            color: tokens.muted,
+                          ),
+                          const SizedBox(width: HermesSpacing.md),
+                          Expanded(
+                            child: Text(
+                              path,
+                              style: tokens.typography.mono.copyWith(
+                                color: tokens.onSurface,
+                              ),
+                            ),
+                          ),
+                          if (filesMask & 2 != 0)
+                            const Icon(Icons.chevron_right),
+                        ],
                       ),
-                      if (filesMask & 2 != 0) const Icon(Icons.chevron_right),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1169,69 +1199,86 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
                 ),
                 child: HermesCard(
                   onTap: () => widget.onOpenSession?.call(session),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _pdCode(
-                                            () => rust_pd.pdActivityMask(
-                                              sessionsEmpty: false,
-                                              titleTrimEmpty: session.title
-                                                  .trim()
-                                                  .isEmpty,
-                                              active: false,
-                                            ),
-                                            7,
-                                          ) &
-                                          2 !=
-                                      0
-                                  ? context.l10n.untitled_chat
-                                  : session.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                  child: Semantics(
+                    button: widget.onOpenSession != null,
+                    label: [
+                      session.title.trim().isEmpty
+                          ? context.l10n.untitled_chat
+                          : session.title,
+                      formatRelativeTime(now, session.lastActive),
+                      session.isActive
+                          ? context.sharedL10n.status_running
+                          : context.sharedL10n.status_done,
+                    ].join(' · '),
+                    onTap: widget.onOpenSession == null
+                        ? null
+                        : () => widget.onOpenSession!(session),
+                    child: ExcludeSemantics(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _pdCode(
+                                                () => rust_pd.pdActivityMask(
+                                                  sessionsEmpty: false,
+                                                  titleTrimEmpty: session.title
+                                                      .trim()
+                                                      .isEmpty,
+                                                  active: false,
+                                                ),
+                                                7,
+                                              ) &
+                                              2 !=
+                                          0
+                                      ? context.l10n.untitled_chat
+                                      : session.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: HermesSpacing.xs),
+                                Text(
+                                  formatRelativeTime(now, session.lastActive),
+                                  style: tokens.typography.label.copyWith(
+                                    color: tokens.muted,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: HermesSpacing.xs),
-                            Text(
-                              formatRelativeTime(now, session.lastActive),
-                              style: tokens.typography.label.copyWith(
-                                color: tokens.muted,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                          StatusChip(
+                            status:
+                                _pdCode(
+                                          () => rust_pd.pdActivityMask(
+                                            sessionsEmpty: false,
+                                            titleTrimEmpty: false,
+                                            active: session.isActive,
+                                          ),
+                                          7,
+                                        ) &
+                                        4 !=
+                                    0
+                                ? HermesStatus.running
+                                : HermesStatus.completed,
+                            label:
+                                _pdCode(
+                                          () => rust_pd.pdActivityMask(
+                                            sessionsEmpty: false,
+                                            titleTrimEmpty: false,
+                                            active: session.isActive,
+                                          ),
+                                          7,
+                                        ) &
+                                        4 !=
+                                    0
+                                ? context.sharedL10n.status_running
+                                : context.sharedL10n.status_done,
+                          ),
+                        ],
                       ),
-                      StatusChip(
-                        status:
-                            _pdCode(
-                                      () => rust_pd.pdActivityMask(
-                                        sessionsEmpty: false,
-                                        titleTrimEmpty: false,
-                                        active: session.isActive,
-                                      ),
-                                      7,
-                                    ) &
-                                    4 !=
-                                0
-                            ? HermesStatus.running
-                            : HermesStatus.completed,
-                        label:
-                            _pdCode(
-                                      () => rust_pd.pdActivityMask(
-                                        sessionsEmpty: false,
-                                        titleTrimEmpty: false,
-                                        active: session.isActive,
-                                      ),
-                                      7,
-                                    ) &
-                                    4 !=
-                                0
-                            ? context.sharedL10n.status_running
-                            : context.sharedL10n.status_done,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1256,17 +1303,25 @@ class _OfflineNotice extends StatelessWidget {
         HermesSpacing.lg,
         0,
       ),
-      child: Row(
-        children: [
-          Icon(Icons.cloud_off_outlined, size: 16, color: tokens.warning),
-          const SizedBox(width: HermesSpacing.sm),
-          Expanded(
-            child: Text(
-              context.l10n.offline_showing_the_last_known_chats,
-              style: tokens.typography.label.copyWith(color: tokens.warning),
-            ),
+      child: Semantics(
+        liveRegion: true,
+        label: context.l10n.offline_showing_the_last_known_chats,
+        child: ExcludeSemantics(
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 16, color: tokens.warning),
+              const SizedBox(width: HermesSpacing.sm),
+              Expanded(
+                child: Text(
+                  context.l10n.offline_showing_the_last_known_chats,
+                  style: tokens.typography.label.copyWith(
+                    color: tokens.warning,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1297,48 +1352,72 @@ class _SessionCard extends StatelessWidget {
       ),
       7,
     );
+    // One named node per chat (WCAG 1.3.1/4.1.2); the move
+    // action stays outside it, named for this chat.
+    final label = [
+      session.title,
+      if (cardMask & 1 != 0) context.sharedL10n.status_running,
+      if (cardMask & 4 != 0) session.preview,
+    ].join(' · ');
 
     return HermesCard(
       onTap: onTap,
       status: cardMask & 1 != 0 ? HermesStatus.running : null,
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  session.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.typography.body.copyWith(
-                    color: tokens.onSurface,
-                    fontWeight: FontWeight.w600,
-                  ),
+          Expanded(
+            child: Semantics(
+              button: onTap != null,
+              label: label,
+              onTap: onTap,
+              child: ExcludeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tokens.typography.body.copyWith(
+                              color: tokens.onSurface,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (cardMask & 1 != 0) ...[
+                          const SizedBox(width: HermesSpacing.sm),
+                          const StatusChip(status: HermesStatus.running),
+                        ],
+                      ],
+                    ),
+                    if (cardMask & 4 != 0) ...[
+                      const SizedBox(height: HermesSpacing.xs),
+                      Text(
+                        session.preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: tokens.typography.label.copyWith(
+                          color: tokens.muted,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (cardMask & 1 != 0) ...[
-                const SizedBox(width: HermesSpacing.sm),
-                const StatusChip(status: HermesStatus.running),
-              ],
-              if (cardMask & 2 != 0) ...[
-                const SizedBox(width: HermesSpacing.xs),
-                IconButton(
-                  key: Key('move-session-${session.id}'),
-                  tooltip: context.l10n.move_conversation,
-                  onPressed: onMove,
-                  icon: const Icon(Icons.drive_file_move_outline, size: 20),
-                ),
-              ],
-            ],
+            ),
           ),
-          if (cardMask & 4 != 0) ...[
-            const SizedBox(height: HermesSpacing.xs),
-            Text(
-              session.preview,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: tokens.typography.label.copyWith(color: tokens.muted),
+          if (cardMask & 2 != 0) ...[
+            const SizedBox(width: HermesSpacing.xs),
+            IconButton(
+              key: Key('move-session-${session.id}'),
+              tooltip: '${context.l10n.move_conversation} · ${session.title}',
+              constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+              onPressed: onMove,
+              icon: const Icon(Icons.drive_file_move_outline, size: 20),
             ),
           ],
         ],
@@ -1383,25 +1462,33 @@ class _RepoCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.folder_outlined, size: 18, color: tokens.muted),
-              const SizedBox(width: HermesSpacing.sm),
-              Expanded(
-                child: Text(
-                  repo.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: tokens.typography.body.copyWith(
-                    color: tokens.onSurface,
+          Semantics(
+            header: true,
+            label: '${repo.label} · ${repo.sessionCount}',
+            child: ExcludeSemantics(
+              child: Row(
+                children: [
+                  Icon(Icons.folder_outlined, size: 18, color: tokens.muted),
+                  const SizedBox(width: HermesSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      repo.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: tokens.typography.body.copyWith(
+                        color: tokens.onSurface,
+                      ),
+                    ),
                   ),
-                ),
+                  Text(
+                    '${repo.sessionCount}',
+                    style: tokens.typography.label.copyWith(
+                      color: tokens.muted,
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                '${repo.sessionCount}',
-                style: tokens.typography.label.copyWith(color: tokens.muted),
-              ),
-            ],
+            ),
           ),
           if (lanes.isNotEmpty) ...[
             const SizedBox(height: HermesSpacing.sm),
@@ -1418,7 +1505,10 @@ class _RepoCard extends StatelessWidget {
                   children: [
                     if (_laneMask(lane) & 4 != 0)
                       ListTile(
-                        leading: const Icon(Icons.add_comment_outlined),
+                        minTileHeight: 48,
+                        leading: const ExcludeSemantics(
+                          child: Icon(Icons.add_comment_outlined),
+                        ),
                         title: Text(
                           context
                               .sharedL10n
@@ -1428,8 +1518,11 @@ class _RepoCard extends StatelessWidget {
                       ),
                     if (_laneMask(lane) & 8 != 0)
                       ListTile(
+                        minTileHeight: 48,
                         key: Key('review-git-${lane.id}'),
-                        leading: const Icon(Icons.difference_outlined),
+                        leading: const ExcludeSemantics(
+                          child: Icon(Icons.difference_outlined),
+                        ),
                         title: Text(
                           context
                               .sharedL10n
@@ -1439,6 +1532,7 @@ class _RepoCard extends StatelessWidget {
                       ),
                     for (final session in lane.sessions)
                       ListTile(
+                        minTileHeight: 48,
                         title: Text(
                           _laneMask(lane, titleEmpty: session.title.isEmpty) &
                                       32 !=

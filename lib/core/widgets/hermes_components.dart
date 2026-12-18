@@ -198,42 +198,62 @@ class SectionHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
+          // Header node carries title + count (WCAG 1.3.1);
+          // the count badge is not a loose node.
           Flexible(
-            child: Text(
-              title,
-              style: tokens.typography.section.copyWith(
-                color: tokens.onSurface,
+            child: Semantics(
+              header: true,
+              label: count == null ? title : '$title · $count',
+              child: ExcludeSemantics(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: tokens.typography.section.copyWith(
+                          color: tokens.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (_hcmpCode(
+                          () => rust_hcmp.hcmpSectionShowCount(
+                            hasCount: count != null,
+                          ),
+                          1,
+                        ) ==
+                        1) ...[
+                      const SizedBox(width: HermesSpacing.sm),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: HermesSpacing.sm,
+                          vertical: _hcmpExact(
+                            () =>
+                                rust_hcmp.hcmpSectionCountVerticalPaddingCode(),
+                            2,
+                          ).toDouble(),
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.raised,
+                          borderRadius: BorderRadius.circular(HermesRadius.sm),
+                          border: Border.all(color: tokens.border),
+                        ),
+                        child: Text(
+                          '$count',
+                          style: tokens.typography.label.copyWith(
+                            color: tokens.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
-          if (_hcmpCode(
-                () => rust_hcmp.hcmpSectionShowCount(hasCount: count != null),
-                1,
-              ) ==
-              1) ...[
-            const SizedBox(width: HermesSpacing.sm),
-            Container(
-              padding: EdgeInsets.symmetric(
-                horizontal: HermesSpacing.sm,
-                vertical: _hcmpExact(
-                  () => rust_hcmp.hcmpSectionCountVerticalPaddingCode(),
-                  2,
-                ).toDouble(),
-              ),
-              decoration: BoxDecoration(
-                color: tokens.raised,
-                borderRadius: BorderRadius.circular(HermesRadius.sm),
-                border: Border.all(color: tokens.border),
-              ),
-              child: Text(
-                '$count',
-                style: tokens.typography.label.copyWith(color: tokens.muted),
-              ),
-            ),
-          ],
-          const Spacer(),
           if (showAction)
             TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: onAction,
               child: Text(
                 actionLabel!,
@@ -348,12 +368,17 @@ class EmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
 
+  /// Announce title+message as a status message (WCAG 4.1.3)
+  /// when the empty state is the result of an action/filter.
+  final bool liveRegion;
+
   const EmptyState({
     required this.icon,
     required this.title,
     required this.message,
     this.actionLabel,
     this.onAction,
+    this.liveRegion = false,
     super.key,
   });
 
@@ -375,29 +400,48 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            icon,
-            size: _hcmpExact(
-              () => rust_hcmp.hcmpStateIconSizeCode(),
-              40,
-            ).toDouble(),
-            color: tokens.muted,
+          ExcludeSemantics(
+            child: Icon(
+              icon,
+              size: _hcmpExact(
+                () => rust_hcmp.hcmpStateIconSizeCode(),
+                40,
+              ).toDouble(),
+              color: tokens.muted,
+            ),
           ),
           const SizedBox(height: HermesSpacing.lg),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: tokens.typography.section.copyWith(color: tokens.onSurface),
-          ),
-          const SizedBox(height: HermesSpacing.sm),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: tokens.typography.body.copyWith(color: tokens.muted),
+          Semantics(
+            liveRegion: liveRegion,
+            label: '$title · $message',
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: tokens.typography.section.copyWith(
+                      color: tokens.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: HermesSpacing.sm),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: tokens.typography.body.copyWith(color: tokens.muted),
+                  ),
+                ],
+              ),
+            ),
           ),
           if (showAction) ...[
             const SizedBox(height: HermesSpacing.xl),
-            FilledButton(onPressed: onAction, child: Text(actionLabel!)),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+              onPressed: onAction,
+              child: Text(actionLabel!),
+            ),
           ],
         ],
       ),
@@ -445,25 +489,42 @@ class ErrorState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            informational ? Icons.info_outline : Icons.error_outline_rounded,
-            size: _hcmpExact(
-              () => rust_hcmp.hcmpStateIconSizeCode(),
-              40,
-            ).toDouble(),
-            color: color,
+          ExcludeSemantics(
+            child: Icon(
+              informational ? Icons.info_outline : Icons.error_outline_rounded,
+              size: _hcmpExact(
+                () => rust_hcmp.hcmpStateIconSizeCode(),
+                40,
+              ).toDouble(),
+              color: color,
+            ),
           ),
           const SizedBox(height: HermesSpacing.lg),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: tokens.typography.section.copyWith(color: tokens.onSurface),
-          ),
-          const SizedBox(height: HermesSpacing.sm),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: tokens.typography.body.copyWith(color: tokens.muted),
+          // Status message announced when it appears (4.1.3);
+          // retry keeps its own node below.
+          Semantics(
+            liveRegion: true,
+            label: '$title · $message',
+            child: ExcludeSemantics(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: tokens.typography.section.copyWith(
+                      color: tokens.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: HermesSpacing.sm),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: tokens.typography.body.copyWith(color: tokens.muted),
+                  ),
+                ],
+              ),
+            ),
           ),
           if (_hcmpCode(
                 () => rust_hcmp.hcmpErrorShowRetry(hasOnRetry: onRetry != null),
@@ -472,6 +533,7 @@ class ErrorState extends StatelessWidget {
               1) ...[
             const SizedBox(height: HermesSpacing.xl),
             FilledButton.tonal(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: onRetry,
               child: Text(context.l10n.retry),
             ),
