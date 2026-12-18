@@ -16996,4 +16996,48 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Pytanie';
+
+  @override
+  String get ng_h1se_inbox_title => 'Skrzynka odbiorcza';
+
+  @override
+  String get ng_h1se_inbox_running => 'W toku';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Nieprzeczytane';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return 'Nieprzeczytane: $count';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Podgląd niedostępny';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Skrzynka odbiorcza jest pusta';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Tutaj pojawią się zaplanowane zadania ustawione na dostarczanie do skrzynki odbiorczej.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Nie udało się wczytać skrzynki odbiorczej';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Oznacz jako przeczytane';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Oznacz jako nieprzeczytane';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Nie udało się zmienić stanu przeczytania';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtruj uruchomienia w skrzynce';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Odśwież skrzynkę odbiorczą';
 }

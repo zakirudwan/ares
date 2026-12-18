@@ -16326,4 +16326,45 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => '질문';
+
+  @override
+  String get ng_h1se_inbox_title => '받은편지함';
+
+  @override
+  String get ng_h1se_inbox_running => '실행 중';
+
+  @override
+  String get ng_h1se_inbox_unread => '읽지 않음';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '읽지 않음 $count개';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => '미리 보기가 없습니다';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '받은편지함이 비어 있습니다';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '받은편지함으로 전달되도록 설정된 예약 작업이 여기에 표시됩니다.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '받은편지함을 불러오지 못했습니다';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '읽음으로 표시';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '읽지 않음으로 표시';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '읽음 상태를 업데이트하지 못했습니다';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '받은편지함 필터링';
+
+  @override
+  String get ng_h1se_inbox_refresh => '받은편지함 새로고침';
 }

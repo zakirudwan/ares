@@ -27499,6 +27499,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Question'**
   String get ng_bubbles_reaction_question;
+
+  /// No description provided for @ng_h1se_inbox_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get ng_h1se_inbox_title;
+
+  /// No description provided for @ng_h1se_inbox_running.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get ng_h1se_inbox_running;
+
+  /// No description provided for @ng_h1se_inbox_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Unread'**
+  String get ng_h1se_inbox_unread;
+
+  /// No description provided for @ng_h1se_inbox_unread_count.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unread'**
+  String ng_h1se_inbox_unread_count(int count);
+
+  /// No description provided for @ng_h1se_inbox_no_preview.
+  ///
+  /// In en, this message translates to:
+  /// **'No preview available'**
+  String get ng_h1se_inbox_no_preview;
+
+  /// No description provided for @ng_h1se_inbox_empty_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox is empty'**
+  String get ng_h1se_inbox_empty_title;
+
+  /// No description provided for @ng_h1se_inbox_empty_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled jobs set to deliver to your Inbox will appear here.'**
+  String get ng_h1se_inbox_empty_body;
+
+  /// No description provided for @ng_h1se_inbox_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load Inbox'**
+  String get ng_h1se_inbox_load_failed;
+
+  /// No description provided for @ng_h1se_inbox_mark_read.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as read'**
+  String get ng_h1se_inbox_mark_read;
+
+  /// No description provided for @ng_h1se_inbox_mark_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as unread'**
+  String get ng_h1se_inbox_mark_unread;
+
+  /// No description provided for @ng_h1se_inbox_mark_read_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update read state'**
+  String get ng_h1se_inbox_mark_read_failed;
+
+  /// No description provided for @ng_h1se_inbox_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter inbox runs'**
+  String get ng_h1se_inbox_search_hint;
+
+  /// No description provided for @ng_h1se_inbox_refresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh inbox'**
+  String get ng_h1se_inbox_refresh;
 }
 
 class _AppLocalizationsDelegate

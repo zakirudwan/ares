@@ -17097,4 +17097,48 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Question';
+
+  @override
+  String get ng_h1se_inbox_title => 'Boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_running => 'En cours';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Non lu';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count non lus';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Aucun aperçu disponible';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'La boîte de réception est vide';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Les tâches planifiées configurées pour la boîte de réception apparaîtront ici.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Impossible de charger la boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marquer comme lu';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marquer comme non lu';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Impossible de mettre à jour l’état de lecture';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrer la boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Actualiser la boîte de réception';
 }

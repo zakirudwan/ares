@@ -8643,5 +8643,25 @@
   "ng_bubbles_reaction_thumbs_down": "倒讚",
   "ng_bubbles_reaction_done": "已解決",
   "ng_bubbles_reaction_looking": "正在看",
-  "ng_bubbles_reaction_question": "疑問"
+  "ng_bubbles_reaction_question": "疑問",
+  "ng_h1se_inbox_title": "收件匣",
+  "ng_h1se_inbox_running": "執行中",
+  "ng_h1se_inbox_unread": "未讀",
+  "ng_h1se_inbox_unread_count": "{count} 則未讀",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "尚無預覽",
+  "ng_h1se_inbox_empty_title": "收件匣是空的",
+  "ng_h1se_inbox_empty_body": "設定為傳送至收件匣的排程工作執行結果會顯示在這裡。",
+  "ng_h1se_inbox_load_failed": "無法載入收件匣",
+  "ng_h1se_inbox_mark_read": "標示為已讀",
+  "ng_h1se_inbox_mark_unread": "標示為未讀",
+  "ng_h1se_inbox_mark_read_failed": "無法更新已讀狀態",
+  "ng_h1se_inbox_search_hint": "篩選收件匣執行",
+  "ng_h1se_inbox_refresh": "重新整理收件匣"
 }

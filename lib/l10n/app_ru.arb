@@ -7685,5 +7685,25 @@
   "ng_bubbles_reaction_thumbs_down": "Не нравится",
   "ng_bubbles_reaction_done": "Готово",
   "ng_bubbles_reaction_looking": "Смотрю",
-  "ng_bubbles_reaction_question": "Вопрос"
+  "ng_bubbles_reaction_question": "Вопрос",
+  "ng_h1se_inbox_title": "Входящие",
+  "ng_h1se_inbox_running": "Выполняется",
+  "ng_h1se_inbox_unread": "Непрочитано",
+  "ng_h1se_inbox_unread_count": "Непрочитано: {count}",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Предпросмотр недоступен",
+  "ng_h1se_inbox_empty_title": "Входящие пусты",
+  "ng_h1se_inbox_empty_body": "Здесь появятся запланированные задачи с доставкой во входящие.",
+  "ng_h1se_inbox_load_failed": "Не удалось загрузить входящие",
+  "ng_h1se_inbox_mark_read": "Отметить как прочитанное",
+  "ng_h1se_inbox_mark_unread": "Отметить как непрочитанное",
+  "ng_h1se_inbox_mark_read_failed": "Не удалось обновить статус прочтения",
+  "ng_h1se_inbox_search_hint": "Фильтр входящих",
+  "ng_h1se_inbox_refresh": "Обновить входящие"
 }

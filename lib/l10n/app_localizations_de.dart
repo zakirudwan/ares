@@ -17028,4 +17028,48 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Frage';
+
+  @override
+  String get ng_h1se_inbox_title => 'Posteingang';
+
+  @override
+  String get ng_h1se_inbox_running => 'Läuft';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Ungelesen';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count ungelesen';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Keine Vorschau verfügbar';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Posteingang ist leer';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Geplante Aufgaben mit Zustellung in den Posteingang erscheinen hier.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Posteingang konnte nicht geladen werden';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Als gelesen markieren';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Als ungelesen markieren';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Lesestatus konnte nicht aktualisiert werden';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Posteingang filtern';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Posteingang aktualisieren';
 }

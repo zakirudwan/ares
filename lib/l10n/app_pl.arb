@@ -13544,5 +13544,25 @@
   "ng_bubbles_reaction_thumbs_down": "Kciuk w dół",
   "ng_bubbles_reaction_done": "Załatwione",
   "ng_bubbles_reaction_looking": "Przyglądam się",
-  "ng_bubbles_reaction_question": "Pytanie"
+  "ng_bubbles_reaction_question": "Pytanie",
+  "ng_h1se_inbox_title": "Skrzynka odbiorcza",
+  "ng_h1se_inbox_running": "W toku",
+  "ng_h1se_inbox_unread": "Nieprzeczytane",
+  "ng_h1se_inbox_unread_count": "Nieprzeczytane: {count}",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Podgląd niedostępny",
+  "ng_h1se_inbox_empty_title": "Skrzynka odbiorcza jest pusta",
+  "ng_h1se_inbox_empty_body": "Tutaj pojawią się zaplanowane zadania ustawione na dostarczanie do skrzynki odbiorczej.",
+  "ng_h1se_inbox_load_failed": "Nie udało się wczytać skrzynki odbiorczej",
+  "ng_h1se_inbox_mark_read": "Oznacz jako przeczytane",
+  "ng_h1se_inbox_mark_unread": "Oznacz jako nieprzeczytane",
+  "ng_h1se_inbox_mark_read_failed": "Nie udało się zmienić stanu przeczytania",
+  "ng_h1se_inbox_search_hint": "Filtruj uruchomienia w skrzynce",
+  "ng_h1se_inbox_refresh": "Odśwież skrzynkę odbiorczą"
 }

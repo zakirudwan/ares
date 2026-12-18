@@ -7685,5 +7685,25 @@
   "ng_bubbles_reaction_thumbs_down": "踩",
   "ng_bubbles_reaction_done": "已解决",
   "ng_bubbles_reaction_looking": "正在看",
-  "ng_bubbles_reaction_question": "疑问"
+  "ng_bubbles_reaction_question": "疑问",
+  "ng_h1se_inbox_title": "收件箱",
+  "ng_h1se_inbox_running": "运行中",
+  "ng_h1se_inbox_unread": "未读",
+  "ng_h1se_inbox_unread_count": "{count} 条未读",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "暂无预览",
+  "ng_h1se_inbox_empty_title": "收件箱为空",
+  "ng_h1se_inbox_empty_body": "设置为投递到收件箱的定时任务运行结果将显示在这里。",
+  "ng_h1se_inbox_load_failed": "无法加载收件箱",
+  "ng_h1se_inbox_mark_read": "标为已读",
+  "ng_h1se_inbox_mark_unread": "标为未读",
+  "ng_h1se_inbox_mark_read_failed": "无法更新已读状态",
+  "ng_h1se_inbox_search_hint": "筛选收件箱运行",
+  "ng_h1se_inbox_refresh": "刷新收件箱"
 }

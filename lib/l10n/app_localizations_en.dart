@@ -16804,4 +16804,46 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Question';
+
+  @override
+  String get ng_h1se_inbox_title => 'Inbox';
+
+  @override
+  String get ng_h1se_inbox_running => 'Running';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Unread';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count unread';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'No preview available';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Inbox is empty';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Scheduled jobs set to deliver to your Inbox will appear here.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => 'Could not load Inbox';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Mark as read';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Mark as unread';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => 'Could not update read state';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filter inbox runs';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Refresh inbox';
 }

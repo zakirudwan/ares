@@ -16323,4 +16323,45 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => '質問';
+
+  @override
+  String get ng_h1se_inbox_title => '受信トレイ';
+
+  @override
+  String get ng_h1se_inbox_running => '実行中';
+
+  @override
+  String get ng_h1se_inbox_unread => '未読';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '未読 $count 件';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'プレビューはありません';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '受信トレイは空です';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '受信トレイに配信するスケジュールジョブがここに表示されます。';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '受信トレイを読み込めませんでした';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '既読にする';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '未読にする';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '既読状態を更新できませんでした';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '受信トレイを絞り込む';
+
+  @override
+  String get ng_h1se_inbox_refresh => '受信トレイを更新';
 }

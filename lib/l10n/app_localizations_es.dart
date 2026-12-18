@@ -17051,4 +17051,48 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Pregunta';
+
+  @override
+  String get ng_h1se_inbox_title => 'Bandeja de entrada';
+
+  @override
+  String get ng_h1se_inbox_running => 'En ejecución';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Sin leer';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count sin leer';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Sin vista previa disponible';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'La bandeja de entrada está vacía';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Las tareas programadas configuradas para entregarse aquí aparecerán en esta bandeja.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'No se pudo cargar la bandeja de entrada';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marcar como leído';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marcar como no leído';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'No se pudo actualizar el estado de lectura';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrar ejecuciones';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Actualizar bandeja de entrada';
 }

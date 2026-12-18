@@ -15998,6 +15998,47 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => '疑问';
+
+  @override
+  String get ng_h1se_inbox_title => '收件箱';
+
+  @override
+  String get ng_h1se_inbox_running => '运行中';
+
+  @override
+  String get ng_h1se_inbox_unread => '未读';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count 条未读';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => '暂无预览';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '收件箱为空';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '设置为投递到收件箱的定时任务运行结果将显示在这里。';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '无法加载收件箱';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '标为已读';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '标为未读';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '无法更新已读状态';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '筛选收件箱运行';
+
+  @override
+  String get ng_h1se_inbox_refresh => '刷新收件箱';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -31994,6 +32035,47 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_reaction_question => '疑问';
+
+  @override
+  String get ng_h1se_inbox_title => '收件箱';
+
+  @override
+  String get ng_h1se_inbox_running => '运行中';
+
+  @override
+  String get ng_h1se_inbox_unread => '未读';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count 条未读';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => '暂无预览';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '收件箱为空';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '设置为投递到收件箱的定时任务运行结果将显示在这里。';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '无法加载收件箱';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '标为已读';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '标为未读';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '无法更新已读状态';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '筛选收件箱运行';
+
+  @override
+  String get ng_h1se_inbox_refresh => '刷新收件箱';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -47998,4 +48080,45 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_reaction_question => '疑問';
+
+  @override
+  String get ng_h1se_inbox_title => '收件匣';
+
+  @override
+  String get ng_h1se_inbox_running => '執行中';
+
+  @override
+  String get ng_h1se_inbox_unread => '未讀';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count 則未讀';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => '尚無預覽';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '收件匣是空的';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '設定為傳送至收件匣的排程工作執行結果會顯示在這裡。';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '無法載入收件匣';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '標示為已讀';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '標示為未讀';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '無法更新已讀狀態';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '篩選收件匣執行';
+
+  @override
+  String get ng_h1se_inbox_refresh => '重新整理收件匣';
 }

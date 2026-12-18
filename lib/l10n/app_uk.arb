@@ -7801,5 +7801,25 @@
   "ng_bubbles_reaction_thumbs_down": "Не подобається",
   "ng_bubbles_reaction_done": "Готово",
   "ng_bubbles_reaction_looking": "Переглядаю",
-  "ng_bubbles_reaction_question": "Питання"
+  "ng_bubbles_reaction_question": "Питання",
+  "ng_h1se_inbox_title": "Вхідні",
+  "ng_h1se_inbox_running": "Виконується",
+  "ng_h1se_inbox_unread": "Непрочитано",
+  "ng_h1se_inbox_unread_count": "Непрочитано: {count}",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Попередній перегляд недоступний",
+  "ng_h1se_inbox_empty_title": "Вхідні порожні",
+  "ng_h1se_inbox_empty_body": "Тут з’являться заплановані завдання з доставкою у вхідні.",
+  "ng_h1se_inbox_load_failed": "Не вдалося завантажити вхідні",
+  "ng_h1se_inbox_mark_read": "Позначити як прочитане",
+  "ng_h1se_inbox_mark_unread": "Позначити як непрочитане",
+  "ng_h1se_inbox_mark_read_failed": "Не вдалося оновити стан прочитання",
+  "ng_h1se_inbox_search_hint": "Фільтрувати вхідні",
+  "ng_h1se_inbox_refresh": "Оновити вхідні"
 }

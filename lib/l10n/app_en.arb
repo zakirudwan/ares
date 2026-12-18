@@ -13383,5 +13383,25 @@
   "ng_bubbles_reaction_looking": "Looking at it",
   "@ng_bubbles_reaction_looking": {"description": "Name of the 👀 reaction: parked, will look at it (tooltip and screen-reader label)."},
   "ng_bubbles_reaction_question": "Question",
-  "@ng_bubbles_reaction_question": {"description": "Name of the ❓ reaction: please explain again (tooltip and screen-reader label)."}
+  "@ng_bubbles_reaction_question": {"description": "Name of the ❓ reaction: please explain again (tooltip and screen-reader label)."},
+  "ng_h1se_inbox_title": "Inbox",
+  "ng_h1se_inbox_running": "Running",
+  "ng_h1se_inbox_unread": "Unread",
+  "ng_h1se_inbox_unread_count": "{count} unread",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "No preview available",
+  "ng_h1se_inbox_empty_title": "Inbox is empty",
+  "ng_h1se_inbox_empty_body": "Scheduled jobs set to deliver to your Inbox will appear here.",
+  "ng_h1se_inbox_load_failed": "Could not load Inbox",
+  "ng_h1se_inbox_mark_read": "Mark as read",
+  "ng_h1se_inbox_mark_unread": "Mark as unread",
+  "ng_h1se_inbox_mark_read_failed": "Could not update read state",
+  "ng_h1se_inbox_search_hint": "Filter inbox runs",
+  "ng_h1se_inbox_refresh": "Refresh inbox"
 }

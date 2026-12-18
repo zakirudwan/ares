@@ -17011,4 +17011,47 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Вопрос';
+
+  @override
+  String get ng_h1se_inbox_title => 'Входящие';
+
+  @override
+  String get ng_h1se_inbox_running => 'Выполняется';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Непрочитано';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return 'Непрочитано: $count';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Предпросмотр недоступен';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Входящие пусты';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Здесь появятся запланированные задачи с доставкой во входящие.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => 'Не удалось загрузить входящие';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Отметить как прочитанное';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Отметить как непрочитанное';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Не удалось обновить статус прочтения';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Фильтр входящих';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Обновить входящие';
 }

@@ -8631,5 +8631,25 @@
   "ng_bubbles_reaction_thumbs_down": "عدم إعجاب",
   "ng_bubbles_reaction_done": "تم",
   "ng_bubbles_reaction_looking": "قيد الاطلاع",
-  "ng_bubbles_reaction_question": "سؤال"
+  "ng_bubbles_reaction_question": "سؤال",
+  "ng_h1se_inbox_title": "البريد الوارد",
+  "ng_h1se_inbox_running": "قيد التشغيل",
+  "ng_h1se_inbox_unread": "غير مقروء",
+  "ng_h1se_inbox_unread_count": "{count} غير مقروء",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "لا توجد معاينة متاحة",
+  "ng_h1se_inbox_empty_title": "البريد الوارد فارغ",
+  "ng_h1se_inbox_empty_body": "ستظهر هنا المهام المجدولة المضبوطة للتسليم إلى البريد الوارد.",
+  "ng_h1se_inbox_load_failed": "تعذّر تحميل البريد الوارد",
+  "ng_h1se_inbox_mark_read": "تحديد كمقروء",
+  "ng_h1se_inbox_mark_unread": "تحديد كغير مقروء",
+  "ng_h1se_inbox_mark_read_failed": "تعذّر تحديث حالة القراءة",
+  "ng_h1se_inbox_search_hint": "تصفية عمليات البريد الوارد",
+  "ng_h1se_inbox_refresh": "تحديث البريد الوارد"
 }

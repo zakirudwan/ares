@@ -7685,5 +7685,25 @@
   "ng_bubbles_reaction_thumbs_down": "Daumen runter",
   "ng_bubbles_reaction_done": "Erledigt",
   "ng_bubbles_reaction_looking": "Schaue ich mir an",
-  "ng_bubbles_reaction_question": "Frage"
+  "ng_bubbles_reaction_question": "Frage",
+  "ng_h1se_inbox_title": "Posteingang",
+  "ng_h1se_inbox_running": "Läuft",
+  "ng_h1se_inbox_unread": "Ungelesen",
+  "ng_h1se_inbox_unread_count": "{count} ungelesen",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Keine Vorschau verfügbar",
+  "ng_h1se_inbox_empty_title": "Posteingang ist leer",
+  "ng_h1se_inbox_empty_body": "Geplante Aufgaben mit Zustellung in den Posteingang erscheinen hier.",
+  "ng_h1se_inbox_load_failed": "Posteingang konnte nicht geladen werden",
+  "ng_h1se_inbox_mark_read": "Als gelesen markieren",
+  "ng_h1se_inbox_mark_unread": "Als ungelesen markieren",
+  "ng_h1se_inbox_mark_read_failed": "Lesestatus konnte nicht aktualisiert werden",
+  "ng_h1se_inbox_search_hint": "Posteingang filtern",
+  "ng_h1se_inbox_refresh": "Posteingang aktualisieren"
 }

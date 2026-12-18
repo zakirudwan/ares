@@ -7685,5 +7685,25 @@
   "ng_bubbles_reaction_thumbs_down": "Polegar para baixo",
   "ng_bubbles_reaction_done": "Resolvido",
   "ng_bubbles_reaction_looking": "A ver",
-  "ng_bubbles_reaction_question": "Pergunta"
+  "ng_bubbles_reaction_question": "Pergunta",
+  "ng_h1se_inbox_title": "Caixa de entrada",
+  "ng_h1se_inbox_running": "Em execução",
+  "ng_h1se_inbox_unread": "Não lido",
+  "ng_h1se_inbox_unread_count": "{count} por ler",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Sem pré-visualização disponível",
+  "ng_h1se_inbox_empty_title": "A caixa de entrada está vazia",
+  "ng_h1se_inbox_empty_body": "As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.",
+  "ng_h1se_inbox_load_failed": "Não foi possível carregar a caixa de entrada",
+  "ng_h1se_inbox_mark_read": "Marcar como lido",
+  "ng_h1se_inbox_mark_unread": "Marcar como não lido",
+  "ng_h1se_inbox_mark_read_failed": "Não foi possível atualizar o estado de leitura",
+  "ng_h1se_inbox_search_hint": "Filtrar caixa de entrada",
+  "ng_h1se_inbox_refresh": "Atualizar caixa de entrada"
 }

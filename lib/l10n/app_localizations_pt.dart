@@ -17048,6 +17048,50 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_bubbles_reaction_question => 'Pergunta';
+
+  @override
+  String get ng_h1se_inbox_title => 'Caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_running => 'Em execução';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Não lido';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count por ler';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Sem pré-visualização disponível';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'A caixa de entrada está vazia';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Não foi possível carregar a caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marcar como lido';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marcar como não lido';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Não foi possível atualizar o estado de leitura';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrar caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Atualizar caixa de entrada';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -34066,4 +34110,48 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_bubbles_reaction_question => 'Pergunta';
+
+  @override
+  String get ng_h1se_inbox_title => 'Caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_running => 'Em execução';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Não lido';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count não lidos';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Nenhuma prévia disponível';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'A caixa de entrada está vazia';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Não foi possível carregar a caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marcar como lido';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marcar como não lido';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Não foi possível atualizar o estado de leitura';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrar execuções';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Atualizar caixa de entrada';
 }
