@@ -2,9 +2,9 @@ name: Build APK (Rust)
 
 # Builds the Android APK with the Rust ports (transcript redaction and
 # attachment-image sanitizing) compiled in via flutter_rust_bridge +
-# cargokit, and proves the native library is inside the APK. Signing
-# falls back to the debug key when no key.properties is supplied
-# (installable on a phone, not Play-ready).
+# cargokit, and proves the native library is inside the APK. Unsigned
+# when no key.properties is supplied (no debug-key fallback; signer is
+# the owner's decision, not installable as an upgrade).
 #
 # Push a tag like v1.0.0-rust.1 to also publish the APK to a GitHub
 # Release on this fork. Branch pushes only upload a workflow artifact.
@@ -113,9 +113,14 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
+          python3 scripts/check_apk_size_budget.py "rust-arm64-release=$APK"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ares-apk-rust
-          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS

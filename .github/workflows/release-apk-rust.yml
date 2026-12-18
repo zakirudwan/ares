@@ -100,7 +100,8 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
-          sha256sum "$APK"
+          python3 scripts/check_apk_size_budget.py "rust-arm64-release=$APK"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -115,11 +116,13 @@ jobs:
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
           cp "$APK" "hermes-prime-${TAG}-arm64.apk"
+          sha256sum "hermes-prime-${TAG}-arm64.apk" > SHA256SUMS
+          sha256sum -c SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" --clobber
+            gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS --clobber
           else
-            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" \
+            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
-              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Signing debug key: bisa dipasang di HP, belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Unsigned tanpa key.properties (tidak ada fallback debug key): belum bisa dipasang sebagai upgrade, signer rilis keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan."
           fi
           gh release view "$TAG" --json url,assets
