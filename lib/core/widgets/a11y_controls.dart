@@ -72,7 +72,9 @@ class A11yCheckboxTile extends StatelessWidget {
       checked: value,
       mixed: child.tristate && child.value == null,
       label: label.isEmpty ? null : label,
-      onTap: onChanged == null ? null : () => onChanged(next),
+      onTap: (onChanged == null || !(child.enabled ?? true))
+          ? null
+          : () => onChanged(next),
       child: ExcludeSemantics(child: child),
     );
   }

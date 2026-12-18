@@ -45,6 +45,10 @@ void main() {
           'aws_secret_access_key=[redacted]',
       'note: api_key: S3cr3tValue12345': 'note: api_key: [redacted]',
       'basic dXNlcjpwYXNzd29yZDE': 'basic [redacted]',
+      'Authorization: Custom abc123XYZ9': 'Authorization: Custom [redacted]',
+      'note: api_key: abcdefghijklmnop': 'note: api_key: [redacted]',
+      'sessionId=S3cr3tValue12345': 'sessionId=[redacted]',
+      'session_id=S3cr3tValue12345': 'session_id=[redacted]',
     };
     positives.forEach((input, expected) {
       test('redacts: $input', () {

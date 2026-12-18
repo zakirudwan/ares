@@ -109,7 +109,7 @@ final _authorizationUnknown = RegExp(
   r'(authorization\s*:\s*)'
   r'((?!(?:bearer|basic|token|apikey|api-key|digest)\s)'
   r'[A-Za-z][A-Za-z0-9_-]*\s+)'
-  r'([A-Za-z0-9._~+/-]{16,}={0,2})',
+  r'([A-Za-z0-9._~+/-]{4,}={0,2})',
   caseSensitive: false,
 );
 
@@ -129,7 +129,7 @@ const _secretNames =
     r'aws_secret_access_key|'
     r'[a-z]+(?:Secret|Token|Password|Passphrase)|'
     r'(?:private|signing|encryption|access|api)Key|'
-    r'auth|session|jwt|'
+    r'auth|session|jwt|session[_-]?id|sessionId|'
     r'(?:[a-z0-9]+[_-])*'
     r'(?:api[_-]?key|token|secret|password|passwd|credentials?))';
 
@@ -170,7 +170,7 @@ final _urlPassword = RegExp(r'(://[^/\s:@]+:)([^@\s/]+)(@)');
 /// A credential in a URL query (the gateway's `_SENSITIVE_QUERY_PARAMS`).
 final _queryParam = RegExp(
   r'([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|'
-  r'api-key|access-token|refresh-token|id-token|auth|session|jwt|'
+  r'api-key|access-token|refresh-token|id-token|auth|session|jwt|session[_-]?id|sessionId|'
   r'client_secret|password|secret|signature|sig)=)([^&\s#]+)',
   caseSensitive: false,
 );
@@ -221,7 +221,7 @@ bool _isSecretValue(String value) =>
 /// keeps ordinary prose (and megabytes of it) off the slower rules.
 final _candidate = RegExp(
   r'key|token|secret|passw|credential|authorization|bearer|basic|cookie|'
-  r'x-api|pwd|auth|session|jwt|sig|code|passphrase|://|PRIVATE KEY|sk-|sk_|gh[pousr]_|github_pat_|xox|xapp-|AIza|'
+  r'x-api|pwd|auth|session|jwt|session[_-]?id|sessionId|sig|code|passphrase|://|PRIVATE KEY|sk-|sk_|gh[pousr]_|github_pat_|xox|xapp-|AIza|'
   r'AKIA|ASIA|ya29\.|GOCSPX-|hf_|npm_|pypi-|gl[a-z]+-|glsa_|gAAAA|SG\.|'
   r'AQ\.|1//0|pplx-|fal_|fc-|bb_live_|rk_live_|r8_|do[op]_v1_|tvly-|'
   r'exa_|gsk_|syt_|xai-|ntn_|eyj|whsec_|sbp_',
@@ -318,7 +318,7 @@ String redactSecrets(String input) {
   });
   out = out.replaceAllMapped(_authorizationUnknown, (match) {
     final value = match[3]!;
-    final tokenLike = value.contains(RegExp(r'[0-9=]')) || value.length >= 16;
+    final tokenLike = value.length >= 4;
     return tokenLike && _isSecretValue(value)
         ? '${match[1]}${match[2]}$redactedMark'
         : match[0]!;
@@ -383,7 +383,11 @@ String redactSecrets(String input) {
   });
   out = out.replaceAllMapped(_keyedMidLine, (match) {
     final value = match[4]!;
-    final tokenLike = value.contains(RegExp(r'[0-9]'));
+    final strongKey = RegExp(
+      r'api[_-]?key|private|signing|encryption|access[_-]?key',
+      caseSensitive: false,
+    ).hasMatch(match[1]!);
+    final tokenLike = strongKey || value.contains(RegExp(r'[0-9]'));
     return tokenLike && _isSecretValue(value)
         ? '${match[1]}${match[2]}${match[3]}$redactedMark'
         : match[0]!;

@@ -102,4 +102,55 @@ void main() {
     expect(value, isTrue);
     handle.dispose();
   });
+
+  testWidgets('tristate mixed + cycle, disabled checkbox no tap', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    bool? value;
+    var disabledTaps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              StatefulBuilder(
+                builder: (context, setState) => A11yCheckboxTile(
+                  child: CheckboxListTile(
+                    title: const Text('Tri'),
+                    tristate: true,
+                    value: value,
+                    onChanged: (v) => setState(() => value = v),
+                  ),
+                ),
+              ),
+              A11yCheckboxTile(
+                child: CheckboxListTile(
+                  title: const Text('Off'),
+                  value: false,
+                  enabled: false,
+                  onChanged: (_) => disabledTaps++,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    var node = tester.getSemantics(find.bySemanticsLabel('Tri'));
+    expect(node.flagsCollection.isChecked.name, 'mixed');
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(value, isFalse);
+    node = tester.getSemantics(find.bySemanticsLabel('Tri'));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(value, isTrue);
+    final off = tester.getSemantics(find.bySemanticsLabel('Off'));
+    expect(off.flagsCollection.isEnabled.name, 'isFalse');
+    off.owner!.performAction(off.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(disabledTaps, 0);
+    handle.dispose();
+  });
 }
