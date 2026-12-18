@@ -87,10 +87,13 @@ String normalizeSessionMentionProfile(String? profile) {
 /// Collects [SessionMentionCandidate]s from the current sidebar sessions and
 /// any cross-agent sessions the caller has already loaded.
 ///
-/// Dormant: this module has no caller yet, and the fork keeps
-/// `include_sessions` false on every profiles request, so no cross-agent
-/// sessions are fetched for mentions. Never dials the gateway: reads only
-/// data the caller already holds.
+/// Dormant: this module has no caller yet, and the mention path makes no
+/// profiles request of its own, so it never asks for `include_sessions`
+/// for mentions and no cross-agent sessions are fetched for them. That is
+/// scoped to mentions only: the bots roster screen still fetches sessions
+/// for itself (`botRoster(includeSessions: true)` in `bots_screen.dart`,
+/// pre-existing). Never dials the gateway: reads only data the caller
+/// already holds.
 List<SessionMentionCandidate> collectSessionMentionCandidates({
   required Iterable<Session> currentSessions,
   String? currentProfile,
