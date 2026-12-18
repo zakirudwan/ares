@@ -1,6 +1,8 @@
 /// Ordinary-chat mention tokenisation and exact local roster resolution.
-/// New sends use explicit client-owned bot turns; the legacy annotation helper
-/// remains for decoding and regression coverage of previously saved prompts.
+/// Dormant dispatch: the @-picker is insert-only and the resolver below has
+/// no send-path caller; wiring mentions to bot turns waits on the user's
+/// dispatch-mode decision. The legacy annotation helper remains for decoding
+/// and regression coverage of previously saved prompts.
 library;
 
 class AgentMentionResolutionException implements Exception {

@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Не вдалося відтворити аудіо. Можливо, формат або кодек не підтримується чи перевищено розмір попереднього перегляду. Спробуйте ще раз, збережіть оригінальний файл або поділіться ним.",
+  "ng_shell_scale_icons": "Масштабувати значки разом із текстом",
+  "ng_shell_scale_icons_hint": "Більший текст також збільшує значки та області дотику, до 1,3 раза.",
   "attachment_audio_seek": "Позиція аудіо",
   "attachment_audio_seek_failed": "Не вдалося перемотати це аудіо. Відтворення триває з попередньої позиції.",
   "@@locale": "uk",
@@ -2335,6 +2337,10 @@
   "voice_direct_stt_error": "Помилка STT {provider} (HTTP {status})",
   "voice_direct_tts_failed": "Запит TTS до {provider} не виконано",
   "voice_direct_tts_error": "Помилка TTS {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Починати говорити раніше",
+  "ng_voice_stream_segments_subtitle": "Читати довгі відповіді частинами, щоб відтворення починалося, поки готується решта",
+  "ng_voice_highlight_title": "Виділяти речення, що читається",
+  "ng_voice_highlight_subtitle": "Під час читання довгої відповіді показувати під нею частину, що читається",
   "ng_wake_status_listening": "Слухає («{phrase}»)",
   "ng_wake_status_off": "Вимкнено («{phrase}»)",
   "ng_wire_setting_unavailable": "Зміна параметра {setting} поки недоступна на спільному шлюзі",
@@ -2447,6 +2453,10 @@
   "ng_kanban_block_insecure": "Для Kanban потрібен HTTPS або локальне підключення, тому стан карток не оновлюється наживо, а дошку відкрити не можна.",
   "ng_kanban_block_unreachable": "Не вдалося зв’язатися з Kanban на цьому шлюзі. Стан карток може бути застарілим.",
   "ng_kanban_block_stale": "Підключення змінилося. Відкрийте цей чат знову, щоб бачити стан карток наживо.",
+  "ng_cards_kanban_notice_setting_title": "Попереджати, коли Kanban недоступний",
+  "ng_cards_kanban_notice_setting_subtitle": "Показувати в чатах рядок із поясненням, чому статус карток Kanban не оновлюється в реальному часі.",
+  "ng_sidebar_attention_first_title": "Спочатку чати, які чекають на вас",
+  "ng_sidebar_attention_first_subtitle": "На бічній панелі спочатку показує чати, що чекають на підтвердження або відповідь, і зазначає, що потрібно кожному.",
   "ng_bots_tab_roster": "Склад",
   "ng_bots_tab_rooms": "Кімнати",
   "ng_bots_tab_screen": "Екран",
@@ -7779,5 +7789,187 @@
   "ng_phone_use_desc_show_alarms": "Показати будильники",
   "ng_phone_use_desc_set_alarm": "Встановити будильник на {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, one{Скопіювати {count} символ у буфер обміну} few{Скопіювати {count} символи у буфер обміну} many{Скопіювати {count} символів у буфер обміну} other{Скопіювати {count} символів у буфер обміну}}",
-  "ng_phone_use_desc_generic": "Виконати {tool}"
+  "ng_phone_use_desc_generic": "Виконати {tool}",
+  "ng_h1tt_show_all": "Показати все",
+  "ng_h1tt_show_all_with_size": "Показати все ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Завантаження повного повідомлення…",
+  "ng_h1tt_retry": "Повторити",
+  "ng_h1tt_viewing_earlier_history": "Перегляд давнішої історії",
+  "ng_h1tt_jump_to_latest": "Перейти до останнього",
+  "ng_render_typeset_maths": "Верстання формул (LaTeX)",
+  "ng_render_typeset_maths_hint": "Показує $…$ і $$…$$ у відповідях як зверстані формули. Якщо вимкнено, видно вихідний текст.",
+  "ng_bubbles_reaction_thumbs_up": "Подобається",
+  "ng_bubbles_reaction_thumbs_down": "Не подобається",
+  "ng_bubbles_reaction_done": "Готово",
+  "ng_bubbles_reaction_looking": "Переглядаю",
+  "ng_bubbles_reaction_question": "Питання",
+  "ng_h1se_inbox_title": "Вхідні",
+  "ng_h1se_inbox_running": "Виконується",
+  "ng_h1se_inbox_unread": "Непрочитано",
+  "ng_h1se_inbox_unread_count": "Непрочитано: {count}",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Попередній перегляд недоступний",
+  "ng_h1se_inbox_empty_title": "Вхідні порожні",
+  "ng_h1se_inbox_empty_body": "Тут з’являться заплановані завдання з доставкою у вхідні.",
+  "ng_h1se_inbox_load_failed": "Не вдалося завантажити вхідні",
+  "ng_h1se_inbox_mark_read": "Позначити як прочитане",
+  "ng_h1se_inbox_mark_unread": "Позначити як непрочитане",
+  "ng_h1se_inbox_mark_read_failed": "Не вдалося оновити стан прочитання",
+  "ng_h1se_inbox_search_hint": "Фільтрувати вхідні",
+  "ng_h1se_inbox_refresh": "Оновити вхідні",
+  "ng_h1se_hk_title": "Обслуговування сесій",
+  "ng_h1se_hk_subtitle": "Статистика, масове видалення, очищення, експорт та імпорт",
+  "ng_h1se_hk_stats_section": "Статистика сховища",
+  "ng_h1se_hk_stat_total": "Усього",
+  "ng_h1se_hk_stat_active": "Активні",
+  "ng_h1se_hk_stat_archived": "В архіві",
+  "ng_h1se_hk_stat_messages": "Повідомлення",
+  "ng_h1se_hk_actions_section": "Обслуговування",
+  "ng_h1se_hk_delete_empty": "Видалити порожні чати ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Немає порожніх чатів для видалення",
+  "ng_h1se_hk_delete_empty_confirm_title": "Видалити порожні чати ({count})?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Буде назавжди видалено завершених порожніх чатів: {count}. Активні та архівні чати залишаться.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "Видалено порожніх чатів: {count}.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Очистити старі чати",
+  "ng_h1se_hk_prune_subtitle": "Видалити завершені чати, старіші за вказану кількість днів",
+  "ng_h1se_hk_prune_days_label": "Старіші за (днів)",
+  "ng_h1se_hk_prune_include_archived": "Включати архівні чати",
+  "ng_h1se_hk_prune_preview": "Перевірити кількість",
+  "ng_h1se_hk_prune_invalid_days": "Введіть щонайменше 1 день.",
+  "ng_h1se_hk_prune_none_matched": "Немає завершених чатів, що відповідають цьому терміну.",
+  "ng_h1se_hk_prune_confirm_title": "Очистити чати ({count})?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "Завершених чатів, старіших за {days} дн., буде назавжди видалено: {count}.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "Активних чатів буде пропущено: {skipped}.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "Очищено чатів: {count}.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Імпортувати чати (JSON)",
+  "ng_h1se_hk_import_subtitle": "Відновити експортовані JSON-файли сесій у цей профіль",
+  "ng_h1se_hk_import_done": "Імпортовано чатів: {imported} (пропущено: {skipped}).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Цей файл не є коректним JSON-експортом сесії.",
+  "ng_h1se_hk_export_chat": "Експортувати чат як JSON",
+  "ng_h1se_hk_export_saved": "Чат експортовано як JSON.",
+  "ng_h1se_hk_chats_section": "Чати",
+  "ng_h1se_hk_select_all": "Вибрати всі",
+  "ng_h1se_hk_clear_selection": "Очистити",
+  "ng_h1se_hk_delete_selected": "Видалити вибрані ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Видалити чати ({count})?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "Вибраних чатів буде назавжди видалено: {count}.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "Видалено чатів: {count}.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "Видалено чатів: {deleted} (активних пропущено: {skipped}).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Обслуговування сесій недоступне",
+  "ng_h1se_hk_unavailable_body": "Цей сервер Hermes не підтримує маршрути обслуговування сесій.",
+  "ng_h1se_hk_load_failed": "Не вдалося завантажити дані обслуговування сесій"
 }

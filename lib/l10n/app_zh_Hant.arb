@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "無法播放此音訊。格式或編解碼器可能不受支援，或超出了預覽大小限制。請重試，或儲存、分享原始檔案。",
+  "ng_shell_scale_icons": "圖示隨文字大小縮放",
+  "ng_shell_scale_icons_hint": "文字變大時，圖示及其點按區域也會隨之變大，最多 1.3 倍。",
   "attachment_audio_seek": "音訊位置",
   "attachment_audio_seek_failed": "無法在此音訊中定位。播放將從之前的位置繼續。",
   "@@locale": "zh_Hant",
@@ -3156,6 +3158,10 @@
   "voice_direct_stt_error": "{provider} 語音轉文字錯誤（HTTP {status}）",
   "voice_direct_tts_failed": "{provider} 文字轉語音要求失敗",
   "voice_direct_tts_error": "{provider} 文字轉語音錯誤（HTTP {status}）",
+  "ng_voice_stream_segments_title": "更快開始朗讀",
+  "ng_voice_stream_segments_subtitle": "分段朗讀較長的回覆，在準備其餘內容時就開始播放",
+  "ng_voice_highlight_title": "醒目標示正在朗讀的句子",
+  "ng_voice_highlight_subtitle": "朗讀較長的回覆時，在其下方顯示正在朗讀的部分",
   "ng_wake_status_listening": "正在聆聽（「{phrase}」）",
   "ng_wake_status_off": "已關閉（「{phrase}」）",
   "ng_wire_setting_unavailable": "共用閘道尚不支援變更 {setting}",
@@ -3289,6 +3295,10 @@
   "ng_kanban_block_insecure": "看板需要 HTTPS 或本機連線，因此卡片狀態不會即時更新，也無法開啟看板。",
   "ng_kanban_block_unreachable": "無法連線到此閘道上的看板。卡片狀態可能已過期。",
   "ng_kanban_block_stale": "連線已變更。請重新開啟此聊天，以查看卡片的即時狀態。",
+  "ng_cards_kanban_notice_setting_title": "Kanban 無法使用時提醒",
+  "ng_cards_kanban_notice_setting_subtitle": "在聊天中顯示一行說明，解釋 Kanban 卡片狀態為何不是即時的。",
+  "ng_sidebar_attention_first_title": "優先顯示需要你處理的聊天",
+  "ng_sidebar_attention_first_subtitle": "在側邊欄中，將等待核准或回答的聊天排在最前，並說明各自需要什麼。",
   "ng_bots_tab_roster": "名單",
   "ng_bots_tab_rooms": "群組",
   "ng_bots_tab_screen": "螢幕",
@@ -8621,5 +8631,187 @@
   "ng_phone_use_desc_show_alarms": "顯示鬧鐘",
   "ng_phone_use_desc_set_alarm": "設定 {time} 的鬧鐘",
   "ng_phone_use_desc_clipboard_write": "{count, plural, other{複製 {count} 個字元到剪貼簿}}",
-  "ng_phone_use_desc_generic": "執行 {tool}"
+  "ng_phone_use_desc_generic": "執行 {tool}",
+  "ng_h1tt_show_all": "顯示全部",
+  "ng_h1tt_show_all_with_size": "顯示全部 ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "正在載入完整訊息…",
+  "ng_h1tt_retry": "重試",
+  "ng_h1tt_viewing_earlier_history": "正在檢視較早紀錄",
+  "ng_h1tt_jump_to_latest": "跳至最新",
+  "ng_render_typeset_maths": "排版數學公式（LaTeX）",
+  "ng_render_typeset_maths_hint": "將回覆中的 $…$ 和 $$…$$ 顯示為排版後的公式。關閉後按原樣顯示原始碼。",
+  "ng_bubbles_reaction_thumbs_up": "讚",
+  "ng_bubbles_reaction_thumbs_down": "倒讚",
+  "ng_bubbles_reaction_done": "已解決",
+  "ng_bubbles_reaction_looking": "正在看",
+  "ng_bubbles_reaction_question": "疑問",
+  "ng_h1se_inbox_title": "收件匣",
+  "ng_h1se_inbox_running": "執行中",
+  "ng_h1se_inbox_unread": "未讀",
+  "ng_h1se_inbox_unread_count": "{count} 則未讀",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "尚無預覽",
+  "ng_h1se_inbox_empty_title": "收件匣是空的",
+  "ng_h1se_inbox_empty_body": "設定為傳送至收件匣的排程工作執行結果會顯示在這裡。",
+  "ng_h1se_inbox_load_failed": "無法載入收件匣",
+  "ng_h1se_inbox_mark_read": "標示為已讀",
+  "ng_h1se_inbox_mark_unread": "標示為未讀",
+  "ng_h1se_inbox_mark_read_failed": "無法更新已讀狀態",
+  "ng_h1se_inbox_search_hint": "篩選收件匣執行",
+  "ng_h1se_inbox_refresh": "重新整理收件匣",
+  "ng_h1se_hk_title": "工作階段整理",
+  "ng_h1se_hk_subtitle": "統計、批次刪除、依時間清理、匯出與匯入",
+  "ng_h1se_hk_stats_section": "儲存統計",
+  "ng_h1se_hk_stat_total": "總計",
+  "ng_h1se_hk_stat_active": "作用中",
+  "ng_h1se_hk_stat_archived": "已封存",
+  "ng_h1se_hk_stat_messages": "訊息數",
+  "ng_h1se_hk_actions_section": "維護作業",
+  "ng_h1se_hk_delete_empty": "刪除空白聊天（{count}）",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "沒有可刪除的空白聊天",
+  "ng_h1se_hk_delete_empty_confirm_title": "刪除 {count} 個空白聊天？",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "這將永久移除 {count} 個已結束的空白聊天。作用中與已封存的聊天會保留。",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "已刪除 {count} 個空白聊天。",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "清理舊聊天",
+  "ng_h1se_hk_prune_subtitle": "移除早於指定天數的已結束聊天",
+  "ng_h1se_hk_prune_days_label": "早於（天）",
+  "ng_h1se_hk_prune_include_archived": "包含已封存聊天",
+  "ng_h1se_hk_prune_preview": "查看符合數量",
+  "ng_h1se_hk_prune_invalid_days": "請輸入至少 1 天。",
+  "ng_h1se_hk_prune_none_matched": "沒有符合該期限的已結束聊天。",
+  "ng_h1se_hk_prune_confirm_title": "清理 {count} 個聊天？",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "將永久刪除 {count} 個早於 {days} 天的已結束聊天。",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "將略過 {skipped} 個作用中聊天。",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "已清理 {count} 個聊天。",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "匯入聊天（JSON）",
+  "ng_h1se_hk_import_subtitle": "將匯出的工作階段 JSON 檔案還原至此設定檔",
+  "ng_h1se_hk_import_done": "已匯入 {imported} 個聊天（略過 {skipped} 個）。",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "該檔案不是有效的工作階段 JSON 匯出檔。",
+  "ng_h1se_hk_export_chat": "將聊天匯出為 JSON",
+  "ng_h1se_hk_export_saved": "已將聊天匯出為 JSON。",
+  "ng_h1se_hk_chats_section": "聊天",
+  "ng_h1se_hk_select_all": "全選",
+  "ng_h1se_hk_clear_selection": "清除",
+  "ng_h1se_hk_delete_selected": "刪除所選（{count}）",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "刪除 {count} 個聊天？",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "將永久刪除所選的 {count} 個聊天。",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "已刪除 {count} 個聊天。",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "已刪除 {deleted} 個聊天（略過 {skipped} 個作用中聊天）。",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "工作階段整理無法使用",
+  "ng_h1se_hk_unavailable_body": "此 Hermes 伺服器不支援工作階段整理端點。",
+  "ng_h1se_hk_load_failed": "無法載入工作階段整理資料"
 }

@@ -12,6 +12,7 @@ import 'app_localizations_es.dart';
 import 'app_localizations_fr.dart';
 import 'app_localizations_ja.dart';
 import 'app_localizations_ko.dart';
+import 'app_localizations_pl.dart';
 import 'app_localizations_pt.dart';
 import 'app_localizations_ru.dart';
 import 'app_localizations_uk.dart';
@@ -110,6 +111,7 @@ abstract class AppLocalizations {
     Locale('fr'),
     Locale('ja'),
     Locale('ko'),
+    Locale('pl'),
     Locale('pt'),
     Locale('pt', 'BR'),
     Locale('ru'),
@@ -124,6 +126,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.'**
   String get attachment_audio_failed;
+
+  /// Settings > Appearance switch: icons (and their touch targets) grow with the text size setting, up to 1.3x.
+  ///
+  /// In en, this message translates to:
+  /// **'Scale icons with text size'**
+  String get ng_shell_scale_icons;
+
+  /// Subtitle for the 'Scale icons with text size' switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Larger text also makes icons and their tap areas bigger, up to 1.3 times.'**
+  String get ng_shell_scale_icons_hint;
 
   /// No description provided for @attachment_audio_seek.
   ///
@@ -12915,6 +12929,30 @@ abstract class AppLocalizations {
   /// **'{provider} TTS error (HTTP {status})'**
   String voice_direct_tts_error(String provider, String status);
 
+  /// No description provided for @ng_voice_stream_segments_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Start speaking sooner'**
+  String get ng_voice_stream_segments_title;
+
+  /// No description provided for @ng_voice_stream_segments_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Read long replies in segments, so playback starts while the rest is still being prepared'**
+  String get ng_voice_stream_segments_subtitle;
+
+  /// No description provided for @ng_voice_highlight_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlight the sentence being read'**
+  String get ng_voice_highlight_title;
+
+  /// No description provided for @ng_voice_highlight_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'While a long reply is read aloud, show the part being read under it'**
+  String get ng_voice_highlight_subtitle;
+
   /// No description provided for @ng_wake_status_listening.
   ///
   /// In en, this message translates to:
@@ -13586,6 +13624,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The connection changed. Reopen this chat to see live card status.'**
   String get ng_kanban_block_stale;
+
+  /// Settings switch title: show a line in chats when Kanban card status cannot be read.
+  ///
+  /// In en, this message translates to:
+  /// **'Warn when Kanban is unavailable'**
+  String get ng_cards_kanban_notice_setting_title;
+
+  /// Settings switch subtitle for ng_cards_kanban_notice_setting_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Show a line in chats explaining why Kanban card status is not live.'**
+  String get ng_cards_kanban_notice_setting_subtitle;
+
+  /// Settings switch title: list chats waiting for the user first in the sessions sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'Show chats that need you first'**
+  String get ng_sidebar_attention_first_title;
+
+  /// Settings switch subtitle for ng_sidebar_attention_first_title.
+  ///
+  /// In en, this message translates to:
+  /// **'In the sidebar, list chats waiting for an approval or an answer first and say what each one needs.'**
+  String get ng_sidebar_attention_first_subtitle;
 
   /// No description provided for @ng_bots_tab_roster.
   ///
@@ -27371,6 +27433,408 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Run {tool}'**
   String ng_phone_use_desc_generic(String tool);
+
+  /// No description provided for @ng_h1tt_show_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all'**
+  String get ng_h1tt_show_all;
+
+  /// No description provided for @ng_h1tt_show_all_with_size.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all ({size})'**
+  String ng_h1tt_show_all_with_size(String size);
+
+  /// No description provided for @ng_h1tt_loading_full_message.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading full message…'**
+  String get ng_h1tt_loading_full_message;
+
+  /// No description provided for @ng_h1tt_retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get ng_h1tt_retry;
+
+  /// No description provided for @ng_h1tt_viewing_earlier_history.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing earlier history'**
+  String get ng_h1tt_viewing_earlier_history;
+
+  /// No description provided for @ng_h1tt_jump_to_latest.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to latest'**
+  String get ng_h1tt_jump_to_latest;
+
+  /// No description provided for @ng_render_typeset_maths.
+  ///
+  /// In en, this message translates to:
+  /// **'Typeset maths (LaTeX)'**
+  String get ng_render_typeset_maths;
+
+  /// No description provided for @ng_render_typeset_maths_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show \$…\$ and \$\$…\$\$ in replies as formatted equations. Off shows the source as written.'**
+  String get ng_render_typeset_maths_hint;
+
+  /// Name of the 👍 reaction (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Thumbs up'**
+  String get ng_bubbles_reaction_thumbs_up;
+
+  /// Name of the 👎 reaction (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Thumbs down'**
+  String get ng_bubbles_reaction_thumbs_down;
+
+  /// Name of the ✅ reaction: the reply resolved the request (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get ng_bubbles_reaction_done;
+
+  /// Name of the 👀 reaction: parked, will look at it (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Looking at it'**
+  String get ng_bubbles_reaction_looking;
+
+  /// Name of the ❓ reaction: please explain again (tooltip and screen-reader label).
+  ///
+  /// In en, this message translates to:
+  /// **'Question'**
+  String get ng_bubbles_reaction_question;
+
+  /// No description provided for @ng_h1se_inbox_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get ng_h1se_inbox_title;
+
+  /// No description provided for @ng_h1se_inbox_running.
+  ///
+  /// In en, this message translates to:
+  /// **'Running'**
+  String get ng_h1se_inbox_running;
+
+  /// No description provided for @ng_h1se_inbox_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Unread'**
+  String get ng_h1se_inbox_unread;
+
+  /// No description provided for @ng_h1se_inbox_unread_count.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} unread'**
+  String ng_h1se_inbox_unread_count(int count);
+
+  /// No description provided for @ng_h1se_inbox_no_preview.
+  ///
+  /// In en, this message translates to:
+  /// **'No preview available'**
+  String get ng_h1se_inbox_no_preview;
+
+  /// No description provided for @ng_h1se_inbox_empty_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox is empty'**
+  String get ng_h1se_inbox_empty_title;
+
+  /// No description provided for @ng_h1se_inbox_empty_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Scheduled jobs set to deliver to your Inbox will appear here.'**
+  String get ng_h1se_inbox_empty_body;
+
+  /// No description provided for @ng_h1se_inbox_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load Inbox'**
+  String get ng_h1se_inbox_load_failed;
+
+  /// No description provided for @ng_h1se_inbox_mark_read.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as read'**
+  String get ng_h1se_inbox_mark_read;
+
+  /// No description provided for @ng_h1se_inbox_mark_unread.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as unread'**
+  String get ng_h1se_inbox_mark_unread;
+
+  /// No description provided for @ng_h1se_inbox_mark_read_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update read state'**
+  String get ng_h1se_inbox_mark_read_failed;
+
+  /// No description provided for @ng_h1se_inbox_search_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter inbox runs'**
+  String get ng_h1se_inbox_search_hint;
+
+  /// No description provided for @ng_h1se_inbox_refresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh inbox'**
+  String get ng_h1se_inbox_refresh;
+
+  /// No description provided for @ng_h1se_hk_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Session housekeeping'**
+  String get ng_h1se_hk_title;
+
+  /// No description provided for @ng_h1se_hk_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stats, bulk delete, prune, export and import'**
+  String get ng_h1se_hk_subtitle;
+
+  /// No description provided for @ng_h1se_hk_stats_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Store stats'**
+  String get ng_h1se_hk_stats_section;
+
+  /// No description provided for @ng_h1se_hk_stat_total.
+  ///
+  /// In en, this message translates to:
+  /// **'Total'**
+  String get ng_h1se_hk_stat_total;
+
+  /// No description provided for @ng_h1se_hk_stat_active.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ng_h1se_hk_stat_active;
+
+  /// No description provided for @ng_h1se_hk_stat_archived.
+  ///
+  /// In en, this message translates to:
+  /// **'Archived'**
+  String get ng_h1se_hk_stat_archived;
+
+  /// No description provided for @ng_h1se_hk_stat_messages.
+  ///
+  /// In en, this message translates to:
+  /// **'Messages'**
+  String get ng_h1se_hk_stat_messages;
+
+  /// No description provided for @ng_h1se_hk_actions_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Maintenance'**
+  String get ng_h1se_hk_actions_section;
+
+  /// No description provided for @ng_h1se_hk_delete_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete empty chats ({count})'**
+  String ng_h1se_hk_delete_empty(int count);
+
+  /// No description provided for @ng_h1se_hk_delete_empty_none.
+  ///
+  /// In en, this message translates to:
+  /// **'No empty chats to delete'**
+  String get ng_h1se_hk_delete_empty_none;
+
+  /// No description provided for @ng_h1se_hk_delete_empty_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count} empty chats?'**
+  String ng_h1se_hk_delete_empty_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_delete_empty_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently removes {count} ended empty chats. Active and archived chats are kept.'**
+  String ng_h1se_hk_delete_empty_confirm_body(int count);
+
+  /// No description provided for @ng_h1se_hk_deleted_empty_result.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {count} empty chats.'**
+  String ng_h1se_hk_deleted_empty_result(int count);
+
+  /// No description provided for @ng_h1se_hk_prune.
+  ///
+  /// In en, this message translates to:
+  /// **'Prune old chats'**
+  String get ng_h1se_hk_prune;
+
+  /// No description provided for @ng_h1se_hk_prune_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove ended chats older than a set number of days'**
+  String get ng_h1se_hk_prune_subtitle;
+
+  /// No description provided for @ng_h1se_hk_prune_days_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Older than (days)'**
+  String get ng_h1se_hk_prune_days_label;
+
+  /// No description provided for @ng_h1se_hk_prune_include_archived.
+  ///
+  /// In en, this message translates to:
+  /// **'Include archived chats'**
+  String get ng_h1se_hk_prune_include_archived;
+
+  /// No description provided for @ng_h1se_hk_prune_preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Check how many match'**
+  String get ng_h1se_hk_prune_preview;
+
+  /// No description provided for @ng_h1se_hk_prune_invalid_days.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter at least 1 day.'**
+  String get ng_h1se_hk_prune_invalid_days;
+
+  /// No description provided for @ng_h1se_hk_prune_none_matched.
+  ///
+  /// In en, this message translates to:
+  /// **'No ended chats match that age cutoff.'**
+  String get ng_h1se_hk_prune_none_matched;
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Prune {count} chats?'**
+  String ng_h1se_hk_prune_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} ended chats older than {days} days will be permanently deleted.'**
+  String ng_h1se_hk_prune_confirm_body(int count, int days);
+
+  /// No description provided for @ng_h1se_hk_prune_confirm_skipped.
+  ///
+  /// In en, this message translates to:
+  /// **'{skipped} active chats will be skipped.'**
+  String ng_h1se_hk_prune_confirm_skipped(int skipped);
+
+  /// No description provided for @ng_h1se_hk_prune_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Pruned {count} chats.'**
+  String ng_h1se_hk_prune_done(int count);
+
+  /// No description provided for @ng_h1se_hk_import.
+  ///
+  /// In en, this message translates to:
+  /// **'Import chats (JSON)'**
+  String get ng_h1se_hk_import;
+
+  /// No description provided for @ng_h1se_hk_import_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore exported session JSON files into this profile'**
+  String get ng_h1se_hk_import_subtitle;
+
+  /// No description provided for @ng_h1se_hk_import_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {imported} chats ({skipped} skipped).'**
+  String ng_h1se_hk_import_done(int imported, int skipped);
+
+  /// No description provided for @ng_h1se_hk_import_invalid.
+  ///
+  /// In en, this message translates to:
+  /// **'That file is not a valid session JSON export.'**
+  String get ng_h1se_hk_import_invalid;
+
+  /// No description provided for @ng_h1se_hk_export_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Export chat as JSON'**
+  String get ng_h1se_hk_export_chat;
+
+  /// No description provided for @ng_h1se_hk_export_saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat exported as JSON.'**
+  String get ng_h1se_hk_export_saved;
+
+  /// No description provided for @ng_h1se_hk_chats_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats'**
+  String get ng_h1se_hk_chats_section;
+
+  /// No description provided for @ng_h1se_hk_select_all.
+  ///
+  /// In en, this message translates to:
+  /// **'Select all'**
+  String get ng_h1se_hk_select_all;
+
+  /// No description provided for @ng_h1se_hk_clear_selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get ng_h1se_hk_clear_selection;
+
+  /// No description provided for @ng_h1se_hk_delete_selected.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete selected ({count})'**
+  String ng_h1se_hk_delete_selected(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {count} chats?'**
+  String ng_h1se_hk_bulk_confirm_title(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} selected chats will be permanently deleted.'**
+  String ng_h1se_hk_bulk_confirm_body(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_deleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {count} chats.'**
+  String ng_h1se_hk_bulk_deleted(int count);
+
+  /// No description provided for @ng_h1se_hk_bulk_deleted_with_skipped.
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted {deleted} chats ({skipped} active skipped).'**
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped);
+
+  /// No description provided for @ng_h1se_hk_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Session housekeeping unavailable'**
+  String get ng_h1se_hk_unavailable;
+
+  /// No description provided for @ng_h1se_hk_unavailable_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes server does not support session housekeeping endpoints.'**
+  String get ng_h1se_hk_unavailable_body;
+
+  /// No description provided for @ng_h1se_hk_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load session housekeeping data'**
+  String get ng_h1se_hk_load_failed;
 }
 
 class _AppLocalizationsDelegate
@@ -27391,6 +27855,7 @@ class _AppLocalizationsDelegate
     'fr',
     'ja',
     'ko',
+    'pl',
     'pt',
     'ru',
     'uk',
@@ -27444,6 +27909,8 @@ AppLocalizations lookupAppLocalizations(Locale locale) {
       return AppLocalizationsJa();
     case 'ko':
       return AppLocalizationsKo();
+    case 'pl':
+      return AppLocalizationsPl();
     case 'pt':
       return AppLocalizationsPt();
     case 'ru':

@@ -83,6 +83,15 @@ jobs:
         run: flutter pub get --enforce-lockfile
         id: pub_get
 
+      - name: Verify l10n generated files are up to date
+        if: matrix.shard == 0
+        id: l10n_gate
+        continue-on-error: true
+        run: |
+          flutter gen-l10n
+          git diff --exit-code -- lib/l10n
+          test -z "$(git status --porcelain -- lib/l10n)"
+
       # Rust-only decision modules have no Dart fallback; unit tests load
       # the native core via test/flutter_test_config.dart.
       - name: Cache Rust build
@@ -243,7 +252,7 @@ jobs:
 
       # ── Step 3: Summary & failure report ─────────────────
       - name: Failure summary
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
         run: |
           echo "## Quality checks failed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -270,6 +279,12 @@ jobs:
             echo "All tests: passing" >> $GITHUB_STEP_SUMMARY
           fi
 
+          if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.l10n_gate.outcome }}" != "success" ]; then
+            echo "### l10n generated files are stale" >> $GITHUB_STEP_SUMMARY
+            echo 'Run flutter gen-l10n and commit the lib/l10n changes.' >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+
           if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.play_test.outcome }}" != "success" ]; then
             echo "### Play distribution tests failed" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
@@ -281,7 +296,7 @@ jobs:
           fi
 
       - name: Upload quality logs
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
         uses: actions/upload-artifact@v4
         with:
           name: quality-logs-${{ github.sha }}-shard-${{ matrix.shard }}
@@ -294,7 +309,7 @@ jobs:
 
       # ── Step 4: Pass/fail enforcement ────────────────────
       - name: Enforce checks
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
         run: |
           echo "──────────────────────────────────────────────"
           echo "Quality gate blocked - see summary above."
@@ -309,6 +324,11 @@ jobs:
           else
             echo "✅ Tests: PASSED" >> $GITHUB_STEP_SUMMARY
           fi
+          if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.l10n_gate.outcome }}" != "success" ]; then
+            echo "   FAILED: l10n generated files up to date"
+          else
+            echo "   PASSED: l10n generated files up to date"
+          fi
           if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.play_test.outcome }}" != "success" ]; then
             echo "   FAILED: Play distribution tests"
           else
@@ -318,7 +338,7 @@ jobs:
           exit 1
 
       - name: All checks passed
-        if: always() && steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success'))
+        if: always() && steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success' && steps.l10n_gate.outcome == 'success'))
         run: |
           echo "## All quality checks passed" >> $GITHUB_STEP_SUMMARY
           echo "- Static analysis: clean" >> $GITHUB_STEP_SUMMARY

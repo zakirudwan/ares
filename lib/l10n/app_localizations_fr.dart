@@ -13,6 +13,13 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible de lire cet audio. Le format ou le codec peut être incompatible, ou la taille limite de l’aperçu a été dépassée. Réessayez, enregistrez ou partagez le fichier original.';
 
   @override
+  String get ng_shell_scale_icons => 'Adapter les icônes à la taille du texte';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Un texte plus grand agrandit aussi les icônes et leurs zones tactiles, jusqu\'à 1,3 fois.';
+
+  @override
   String get attachment_audio_seek => 'Position audio';
 
   @override
@@ -7753,6 +7760,21 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Commencer à parler plus tôt';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Lire les longues réponses par segments, pour que la lecture commence pendant que la suite se prépare';
+
+  @override
+  String get ng_voice_highlight_title =>
+      'Surligner la phrase en cours de lecture';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Pendant la lecture à voix haute d’une longue réponse, afficher en dessous la partie en cours';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'À l’écoute (« $phrase »)';
   }
@@ -8178,6 +8200,22 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'La connexion a changé. Rouvrez cette discussion pour voir l’état en direct des cartes.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avertir quand Kanban est indisponible';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Affiche une ligne dans les conversations expliquant pourquoi le statut des cartes Kanban n\'est pas en direct.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Afficher d’abord les discussions qui vous attendent';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Dans la barre latérale, affiche d’abord les discussions en attente d’une approbation ou d’une réponse et indique ce dont chacune a besoin.';
 
   @override
   String get ng_bots_tab_roster => 'Équipe';
@@ -17024,4 +17062,251 @@ class AppLocalizationsFr extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Exécuter $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Tout afficher';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Tout afficher ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Chargement du message complet…';
+
+  @override
+  String get ng_h1tt_retry => 'Réessayer';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history =>
+      'Affichage de l\'historique antérieur';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Aller au plus récent';
+
+  @override
+  String get ng_render_typeset_maths => 'Composer les maths (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Affiche \$…\$ et \$\$…\$\$ dans les réponses sous forme d’équations mises en forme. Désactivé, la source s’affiche telle quelle.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Pouce levé';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Pouce baissé';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Résolu';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Je regarde';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Question';
+
+  @override
+  String get ng_h1se_inbox_title => 'Boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_running => 'En cours';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Non lu';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count non lus';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Aucun aperçu disponible';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'La boîte de réception est vide';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Les tâches planifiées configurées pour la boîte de réception apparaîtront ici.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Impossible de charger la boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marquer comme lu';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marquer comme non lu';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Impossible de mettre à jour l’état de lecture';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrer la boîte de réception';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Actualiser la boîte de réception';
+
+  @override
+  String get ng_h1se_hk_title => 'Entretien des sessions';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Statistiques, suppression multiple, purge, export et import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Statistiques du stockage';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Actives';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archivées';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Messages';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Maintenance';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Supprimer les discussions vides ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none =>
+      'Aucune discussion vide à supprimer';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Supprimer $count discussions vides ?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Cela supprime définitivement $count discussions vides terminées. Les discussions actives et archivées sont conservées.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '$count discussions vides supprimées.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Purger les anciennes discussions';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Supprimer les discussions terminées plus anciennes qu’un nombre de jours';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Plus anciennes que (jours)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived =>
+      'Inclure les discussions archivées';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Vérifier le nombre concerné';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Saisissez au moins 1 jour.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Aucune discussion terminée ne correspond à ce seuil.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Purger $count discussions ?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count discussions terminées de plus de $days jours seront supprimées définitivement.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped discussions actives seront ignorées.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count discussions purgées.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Importer des discussions (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restaurer des fichiers JSON de sessions exportées dans ce profil';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported discussions importées ($skipped ignorées).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Ce fichier n’est pas un export JSON de session valide.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Exporter la discussion en JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Discussion exportée en JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Discussions';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Tout sélectionner';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Effacer';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Supprimer la sélection ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Supprimer $count discussions ?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count discussions sélectionnées seront supprimées définitivement.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count discussions supprimées.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted discussions supprimées ($skipped actives ignorées).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Entretien des sessions indisponible';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Ce serveur Hermes ne prend pas en charge les routes d’entretien des sessions.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Impossible de charger les données d’entretien';
 }

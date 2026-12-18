@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Impossible de lire cet audio. Le format ou le codec peut être incompatible, ou la taille limite de l’aperçu a été dépassée. Réessayez, enregistrez ou partagez le fichier original.",
+  "ng_shell_scale_icons": "Adapter les icônes à la taille du texte",
+  "ng_shell_scale_icons_hint": "Un texte plus grand agrandit aussi les icônes et leurs zones tactiles, jusqu'à 1,3 fois.",
   "attachment_audio_seek": "Position audio",
   "attachment_audio_seek_failed": "Impossible de chercher dans cet audio. La lecture continue depuis la position précédente.",
   "@@locale": "fr",
@@ -2219,6 +2221,10 @@
   "voice_direct_stt_error": "Erreur STT de {provider} (HTTP {status})",
   "voice_direct_tts_failed": "La requête TTS à {provider} a échoué",
   "voice_direct_tts_error": "Erreur TTS de {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Commencer à parler plus tôt",
+  "ng_voice_stream_segments_subtitle": "Lire les longues réponses par segments, pour que la lecture commence pendant que la suite se prépare",
+  "ng_voice_highlight_title": "Surligner la phrase en cours de lecture",
+  "ng_voice_highlight_subtitle": "Pendant la lecture à voix haute d’une longue réponse, afficher en dessous la partie en cours",
   "ng_wake_status_listening": "À l’écoute (« {phrase} »)",
   "ng_wake_status_off": "Désactivé (« {phrase} »)",
   "ng_wire_setting_unavailable": "La modification de {setting} n’est pas encore disponible sur la passerelle partagée",
@@ -2331,6 +2337,10 @@
   "ng_kanban_block_insecure": "Kanban nécessite HTTPS ou une connexion locale : l’état des cartes n’est pas en direct et le tableau ne peut pas s’ouvrir.",
   "ng_kanban_block_unreachable": "Impossible de joindre Kanban sur cette passerelle. L’état des cartes n’est peut-être plus à jour.",
   "ng_kanban_block_stale": "La connexion a changé. Rouvrez cette discussion pour voir l’état en direct des cartes.",
+  "ng_cards_kanban_notice_setting_title": "Avertir quand Kanban est indisponible",
+  "ng_cards_kanban_notice_setting_subtitle": "Affiche une ligne dans les conversations expliquant pourquoi le statut des cartes Kanban n'est pas en direct.",
+  "ng_sidebar_attention_first_title": "Afficher d’abord les discussions qui vous attendent",
+  "ng_sidebar_attention_first_subtitle": "Dans la barre latérale, affiche d’abord les discussions en attente d’une approbation ou d’une réponse et indique ce dont chacune a besoin.",
   "ng_bots_tab_roster": "Équipe",
   "ng_bots_tab_rooms": "Salons",
   "ng_bots_tab_screen": "Écran",
@@ -7663,5 +7673,187 @@
   "ng_phone_use_desc_show_alarms": "Afficher les alarmes",
   "ng_phone_use_desc_set_alarm": "Régler une alarme pour {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{Copier {count} caractère dans le presse-papiers} other{Copier {count} caractères dans le presse-papiers}}",
-  "ng_phone_use_desc_generic": "Exécuter {tool}"
+  "ng_phone_use_desc_generic": "Exécuter {tool}",
+  "ng_h1tt_show_all": "Tout afficher",
+  "ng_h1tt_show_all_with_size": "Tout afficher ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Chargement du message complet…",
+  "ng_h1tt_retry": "Réessayer",
+  "ng_h1tt_viewing_earlier_history": "Affichage de l'historique antérieur",
+  "ng_h1tt_jump_to_latest": "Aller au plus récent",
+  "ng_render_typeset_maths": "Composer les maths (LaTeX)",
+  "ng_render_typeset_maths_hint": "Affiche $…$ et $$…$$ dans les réponses sous forme d’équations mises en forme. Désactivé, la source s’affiche telle quelle.",
+  "ng_bubbles_reaction_thumbs_up": "Pouce levé",
+  "ng_bubbles_reaction_thumbs_down": "Pouce baissé",
+  "ng_bubbles_reaction_done": "Résolu",
+  "ng_bubbles_reaction_looking": "Je regarde",
+  "ng_bubbles_reaction_question": "Question",
+  "ng_h1se_inbox_title": "Boîte de réception",
+  "ng_h1se_inbox_running": "En cours",
+  "ng_h1se_inbox_unread": "Non lu",
+  "ng_h1se_inbox_unread_count": "{count} non lus",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Aucun aperçu disponible",
+  "ng_h1se_inbox_empty_title": "La boîte de réception est vide",
+  "ng_h1se_inbox_empty_body": "Les tâches planifiées configurées pour la boîte de réception apparaîtront ici.",
+  "ng_h1se_inbox_load_failed": "Impossible de charger la boîte de réception",
+  "ng_h1se_inbox_mark_read": "Marquer comme lu",
+  "ng_h1se_inbox_mark_unread": "Marquer comme non lu",
+  "ng_h1se_inbox_mark_read_failed": "Impossible de mettre à jour l’état de lecture",
+  "ng_h1se_inbox_search_hint": "Filtrer la boîte de réception",
+  "ng_h1se_inbox_refresh": "Actualiser la boîte de réception",
+  "ng_h1se_hk_title": "Entretien des sessions",
+  "ng_h1se_hk_subtitle": "Statistiques, suppression multiple, purge, export et import",
+  "ng_h1se_hk_stats_section": "Statistiques du stockage",
+  "ng_h1se_hk_stat_total": "Total",
+  "ng_h1se_hk_stat_active": "Actives",
+  "ng_h1se_hk_stat_archived": "Archivées",
+  "ng_h1se_hk_stat_messages": "Messages",
+  "ng_h1se_hk_actions_section": "Maintenance",
+  "ng_h1se_hk_delete_empty": "Supprimer les discussions vides ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Aucune discussion vide à supprimer",
+  "ng_h1se_hk_delete_empty_confirm_title": "Supprimer {count} discussions vides ?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Cela supprime définitivement {count} discussions vides terminées. Les discussions actives et archivées sont conservées.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "{count} discussions vides supprimées.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Purger les anciennes discussions",
+  "ng_h1se_hk_prune_subtitle": "Supprimer les discussions terminées plus anciennes qu’un nombre de jours",
+  "ng_h1se_hk_prune_days_label": "Plus anciennes que (jours)",
+  "ng_h1se_hk_prune_include_archived": "Inclure les discussions archivées",
+  "ng_h1se_hk_prune_preview": "Vérifier le nombre concerné",
+  "ng_h1se_hk_prune_invalid_days": "Saisissez au moins 1 jour.",
+  "ng_h1se_hk_prune_none_matched": "Aucune discussion terminée ne correspond à ce seuil.",
+  "ng_h1se_hk_prune_confirm_title": "Purger {count} discussions ?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} discussions terminées de plus de {days} jours seront supprimées définitivement.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} discussions actives seront ignorées.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} discussions purgées.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Importer des discussions (JSON)",
+  "ng_h1se_hk_import_subtitle": "Restaurer des fichiers JSON de sessions exportées dans ce profil",
+  "ng_h1se_hk_import_done": "{imported} discussions importées ({skipped} ignorées).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Ce fichier n’est pas un export JSON de session valide.",
+  "ng_h1se_hk_export_chat": "Exporter la discussion en JSON",
+  "ng_h1se_hk_export_saved": "Discussion exportée en JSON.",
+  "ng_h1se_hk_chats_section": "Discussions",
+  "ng_h1se_hk_select_all": "Tout sélectionner",
+  "ng_h1se_hk_clear_selection": "Effacer",
+  "ng_h1se_hk_delete_selected": "Supprimer la sélection ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Supprimer {count} discussions ?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} discussions sélectionnées seront supprimées définitivement.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} discussions supprimées.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} discussions supprimées ({skipped} actives ignorées).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Entretien des sessions indisponible",
+  "ng_h1se_hk_unavailable_body": "Ce serveur Hermes ne prend pas en charge les routes d’entretien des sessions.",
+  "ng_h1se_hk_load_failed": "Impossible de charger les données d’entretien"
 }

@@ -13,6 +13,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Dieses Audio konnte nicht abgespielt werden. Format oder Codec werden möglicherweise nicht unterstützt oder die Vorschau ist zu groß. Erneut versuchen oder die Originaldatei speichern oder teilen.';
 
   @override
+  String get ng_shell_scale_icons => 'Symbole mit der Textgröße skalieren';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Größerer Text vergrößert auch Symbole und ihre Tippflächen, bis zum 1,3-Fachen.';
+
+  @override
   String get attachment_audio_seek => 'Audioposition';
 
   @override
@@ -7740,6 +7747,21 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title =>
+      'Früher mit dem Sprechen beginnen';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Lange Antworten in Abschnitten vorlesen, damit die Wiedergabe beginnt, während der Rest noch vorbereitet wird';
+
+  @override
+  String get ng_voice_highlight_title => 'Den vorgelesenen Satz hervorheben';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Beim Vorlesen einer langen Antwort den gerade gelesenen Teil darunter anzeigen';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Hört zu („$phrase“)';
   }
@@ -8165,6 +8187,22 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'Die Verbindung hat sich geändert. Öffne diesen Chat erneut, um den Live-Status der Karten zu sehen.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Warnen, wenn Kanban nicht verfügbar ist';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Zeigt in Chats eine Zeile, die erklärt, warum der Kanban-Kartenstatus nicht live ist.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Chats, die dich brauchen, zuerst anzeigen';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Zeigt in der Seitenleiste zuerst Chats, die auf eine Genehmigung oder Antwort warten, und nennt, was jeder braucht.';
 
   @override
   String get ng_bots_tab_roster => 'Team';
@@ -16954,4 +16992,251 @@ class AppLocalizationsDe extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return '$tool ausführen';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Alles anzeigen';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Alles anzeigen ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message =>
+      'Vollständige Nachricht wird geladen…';
+
+  @override
+  String get ng_h1tt_retry => 'Erneut versuchen';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history =>
+      'Älterer Verlauf wird angezeigt';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Zum Neuesten springen';
+
+  @override
+  String get ng_render_typeset_maths => 'Mathematik setzen (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Zeigt \$…\$ und \$\$…\$\$ in Antworten als gesetzte Formeln. Aus zeigt den Quelltext unverändert.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Daumen hoch';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Daumen runter';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Erledigt';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Schaue ich mir an';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Frage';
+
+  @override
+  String get ng_h1se_inbox_title => 'Posteingang';
+
+  @override
+  String get ng_h1se_inbox_running => 'Läuft';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Ungelesen';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count ungelesen';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Keine Vorschau verfügbar';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Posteingang ist leer';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Geplante Aufgaben mit Zustellung in den Posteingang erscheinen hier.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Posteingang konnte nicht geladen werden';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Als gelesen markieren';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Als ungelesen markieren';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Lesestatus konnte nicht aktualisiert werden';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Posteingang filtern';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Posteingang aktualisieren';
+
+  @override
+  String get ng_h1se_hk_title => 'Sitzungsverwaltung';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Statistiken, Mehrfachlöschung, Bereinigung, Export und Import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Speicherstatistik';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Gesamt';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Aktiv';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archiviert';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Nachrichten';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Wartung';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Leere Chats löschen ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Keine leeren Chats zum Löschen';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '$count leere Chats löschen?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Dadurch werden $count beendete leere Chats dauerhaft entfernt. Aktive und archivierte Chats bleiben erhalten.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '$count leere Chats gelöscht.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Alte Chats bereinigen';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Beendete Chats älter als eine bestimmte Anzahl Tage entfernen';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Älter als (Tage)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived =>
+      'Archivierte Chats einbeziehen';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Treffer prüfen';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Mindestens 1 Tag eingeben.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Keine beendeten Chats entsprechen diesem Zeitraum.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '$count Chats bereinigen?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count beendete Chats älter als $days Tage werden dauerhaft gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped aktive Chats werden übersprungen.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count Chats bereinigt.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Chats importieren (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Exportierte Sitzungs-JSON-Dateien in dieses Profil wiederherstellen';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported Chats importiert ($skipped übersprungen).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Diese Datei ist kein gültiger Sitzungs-JSON-Export.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Chat als JSON exportieren';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat als JSON exportiert.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Alle auswählen';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Leeren';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Ausgewählte löschen ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '$count Chats löschen?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count ausgewählte Chats werden dauerhaft gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count Chats gelöscht.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted Chats gelöscht ($skipped aktive übersprungen).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Sitzungsverwaltung nicht verfügbar';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Dieser Hermes-Server unterstützt keine Endpunkte für die Sitzungsverwaltung.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Daten für die Sitzungsverwaltung konnten nicht geladen werden';
 }

@@ -80,6 +80,7 @@ class LocalePreference {
         '中文',
         '中文（简体）',
         '中文（繁體）',
+        'Polski',
       ];
       if (code >= names.length) {
         throw LocalePreferencePlanError('locale name plan out-of-range: $code');

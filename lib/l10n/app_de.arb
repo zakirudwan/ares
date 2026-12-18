@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Dieses Audio konnte nicht abgespielt werden. Format oder Codec werden möglicherweise nicht unterstützt oder die Vorschau ist zu groß. Erneut versuchen oder die Originaldatei speichern oder teilen.",
+  "ng_shell_scale_icons": "Symbole mit der Textgröße skalieren",
+  "ng_shell_scale_icons_hint": "Größerer Text vergrößert auch Symbole und ihre Tippflächen, bis zum 1,3-Fachen.",
   "attachment_audio_seek": "Audioposition",
   "attachment_audio_seek_failed": "Spulen in diesem Audio fehlgeschlagen. Die Wiedergabe läuft ab der vorherigen Position weiter.",
   "@@locale": "de",
@@ -2219,6 +2221,10 @@
   "voice_direct_stt_error": "STT-Fehler von {provider} (HTTP {status})",
   "voice_direct_tts_failed": "TTS-Anfrage an {provider} fehlgeschlagen",
   "voice_direct_tts_error": "TTS-Fehler von {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Früher mit dem Sprechen beginnen",
+  "ng_voice_stream_segments_subtitle": "Lange Antworten in Abschnitten vorlesen, damit die Wiedergabe beginnt, während der Rest noch vorbereitet wird",
+  "ng_voice_highlight_title": "Den vorgelesenen Satz hervorheben",
+  "ng_voice_highlight_subtitle": "Beim Vorlesen einer langen Antwort den gerade gelesenen Teil darunter anzeigen",
   "ng_wake_status_listening": "Hört zu („{phrase}“)",
   "ng_wake_status_off": "Aus („{phrase}“)",
   "ng_wire_setting_unavailable": "{setting} lässt sich über das gemeinsame Gateway noch nicht ändern",
@@ -2331,6 +2337,10 @@
   "ng_kanban_block_insecure": "Kanban benötigt HTTPS oder eine lokale Verbindung. Der Kartenstatus ist daher nicht live, und das Board lässt sich nicht öffnen.",
   "ng_kanban_block_unreachable": "Kanban ist auf diesem Gateway nicht erreichbar. Der Kartenstatus ist möglicherweise veraltet.",
   "ng_kanban_block_stale": "Die Verbindung hat sich geändert. Öffne diesen Chat erneut, um den Live-Status der Karten zu sehen.",
+  "ng_cards_kanban_notice_setting_title": "Warnen, wenn Kanban nicht verfügbar ist",
+  "ng_cards_kanban_notice_setting_subtitle": "Zeigt in Chats eine Zeile, die erklärt, warum der Kanban-Kartenstatus nicht live ist.",
+  "ng_sidebar_attention_first_title": "Chats, die dich brauchen, zuerst anzeigen",
+  "ng_sidebar_attention_first_subtitle": "Zeigt in der Seitenleiste zuerst Chats, die auf eine Genehmigung oder Antwort warten, und nennt, was jeder braucht.",
   "ng_bots_tab_roster": "Team",
   "ng_bots_tab_rooms": "Räume",
   "ng_bots_tab_screen": "Bildschirm",
@@ -7663,5 +7673,187 @@
   "ng_phone_use_desc_show_alarms": "Wecker anzeigen",
   "ng_phone_use_desc_set_alarm": "Wecker für {time} stellen",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{{count} Zeichen in die Zwischenablage kopieren} other{{count} Zeichen in die Zwischenablage kopieren}}",
-  "ng_phone_use_desc_generic": "{tool} ausführen"
+  "ng_phone_use_desc_generic": "{tool} ausführen",
+  "ng_h1tt_show_all": "Alles anzeigen",
+  "ng_h1tt_show_all_with_size": "Alles anzeigen ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Vollständige Nachricht wird geladen…",
+  "ng_h1tt_retry": "Erneut versuchen",
+  "ng_h1tt_viewing_earlier_history": "Älterer Verlauf wird angezeigt",
+  "ng_h1tt_jump_to_latest": "Zum Neuesten springen",
+  "ng_render_typeset_maths": "Mathematik setzen (LaTeX)",
+  "ng_render_typeset_maths_hint": "Zeigt $…$ und $$…$$ in Antworten als gesetzte Formeln. Aus zeigt den Quelltext unverändert.",
+  "ng_bubbles_reaction_thumbs_up": "Daumen hoch",
+  "ng_bubbles_reaction_thumbs_down": "Daumen runter",
+  "ng_bubbles_reaction_done": "Erledigt",
+  "ng_bubbles_reaction_looking": "Schaue ich mir an",
+  "ng_bubbles_reaction_question": "Frage",
+  "ng_h1se_inbox_title": "Posteingang",
+  "ng_h1se_inbox_running": "Läuft",
+  "ng_h1se_inbox_unread": "Ungelesen",
+  "ng_h1se_inbox_unread_count": "{count} ungelesen",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Keine Vorschau verfügbar",
+  "ng_h1se_inbox_empty_title": "Posteingang ist leer",
+  "ng_h1se_inbox_empty_body": "Geplante Aufgaben mit Zustellung in den Posteingang erscheinen hier.",
+  "ng_h1se_inbox_load_failed": "Posteingang konnte nicht geladen werden",
+  "ng_h1se_inbox_mark_read": "Als gelesen markieren",
+  "ng_h1se_inbox_mark_unread": "Als ungelesen markieren",
+  "ng_h1se_inbox_mark_read_failed": "Lesestatus konnte nicht aktualisiert werden",
+  "ng_h1se_inbox_search_hint": "Posteingang filtern",
+  "ng_h1se_inbox_refresh": "Posteingang aktualisieren",
+  "ng_h1se_hk_title": "Sitzungsverwaltung",
+  "ng_h1se_hk_subtitle": "Statistiken, Mehrfachlöschung, Bereinigung, Export und Import",
+  "ng_h1se_hk_stats_section": "Speicherstatistik",
+  "ng_h1se_hk_stat_total": "Gesamt",
+  "ng_h1se_hk_stat_active": "Aktiv",
+  "ng_h1se_hk_stat_archived": "Archiviert",
+  "ng_h1se_hk_stat_messages": "Nachrichten",
+  "ng_h1se_hk_actions_section": "Wartung",
+  "ng_h1se_hk_delete_empty": "Leere Chats löschen ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Keine leeren Chats zum Löschen",
+  "ng_h1se_hk_delete_empty_confirm_title": "{count} leere Chats löschen?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Dadurch werden {count} beendete leere Chats dauerhaft entfernt. Aktive und archivierte Chats bleiben erhalten.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "{count} leere Chats gelöscht.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Alte Chats bereinigen",
+  "ng_h1se_hk_prune_subtitle": "Beendete Chats älter als eine bestimmte Anzahl Tage entfernen",
+  "ng_h1se_hk_prune_days_label": "Älter als (Tage)",
+  "ng_h1se_hk_prune_include_archived": "Archivierte Chats einbeziehen",
+  "ng_h1se_hk_prune_preview": "Treffer prüfen",
+  "ng_h1se_hk_prune_invalid_days": "Mindestens 1 Tag eingeben.",
+  "ng_h1se_hk_prune_none_matched": "Keine beendeten Chats entsprechen diesem Zeitraum.",
+  "ng_h1se_hk_prune_confirm_title": "{count} Chats bereinigen?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} beendete Chats älter als {days} Tage werden dauerhaft gelöscht.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} aktive Chats werden übersprungen.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} Chats bereinigt.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Chats importieren (JSON)",
+  "ng_h1se_hk_import_subtitle": "Exportierte Sitzungs-JSON-Dateien in dieses Profil wiederherstellen",
+  "ng_h1se_hk_import_done": "{imported} Chats importiert ({skipped} übersprungen).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Diese Datei ist kein gültiger Sitzungs-JSON-Export.",
+  "ng_h1se_hk_export_chat": "Chat als JSON exportieren",
+  "ng_h1se_hk_export_saved": "Chat als JSON exportiert.",
+  "ng_h1se_hk_chats_section": "Chats",
+  "ng_h1se_hk_select_all": "Alle auswählen",
+  "ng_h1se_hk_clear_selection": "Leeren",
+  "ng_h1se_hk_delete_selected": "Ausgewählte löschen ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "{count} Chats löschen?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} ausgewählte Chats werden dauerhaft gelöscht.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} Chats gelöscht.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} Chats gelöscht ({skipped} aktive übersprungen).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Sitzungsverwaltung nicht verfügbar",
+  "ng_h1se_hk_unavailable_body": "Dieser Hermes-Server unterstützt keine Endpunkte für die Sitzungsverwaltung.",
+  "ng_h1se_hk_load_failed": "Daten für die Sitzungsverwaltung konnten nicht geladen werden"
 }

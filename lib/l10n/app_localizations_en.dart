@@ -13,6 +13,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.';
 
   @override
+  String get ng_shell_scale_icons => 'Scale icons with text size';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Larger text also makes icons and their tap areas bigger, up to 1.3 times.';
+
+  @override
   String get attachment_audio_seek => 'Audio position';
 
   @override
@@ -7670,6 +7677,20 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Start speaking sooner';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Read long replies in segments, so playback starts while the rest is still being prepared';
+
+  @override
+  String get ng_voice_highlight_title => 'Highlight the sentence being read';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'While a long reply is read aloud, show the part being read under it';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Listening (\"$phrase\")';
   }
@@ -8091,6 +8112,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'The connection changed. Reopen this chat to see live card status.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Warn when Kanban is unavailable';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Show a line in chats explaining why Kanban card status is not live.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Show chats that need you first';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'In the sidebar, list chats waiting for an approval or an answer first and say what each one needs.';
 
   @override
   String get ng_bots_tab_roster => 'Roster';
@@ -16733,4 +16770,246 @@ class AppLocalizationsEn extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Run $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Show all';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Show all ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Loading full message…';
+
+  @override
+  String get ng_h1tt_retry => 'Retry';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Viewing earlier history';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Jump to latest';
+
+  @override
+  String get ng_render_typeset_maths => 'Typeset maths (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Show \$…\$ and \$\$…\$\$ in replies as formatted equations. Off shows the source as written.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Thumbs up';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Thumbs down';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Done';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Looking at it';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Question';
+
+  @override
+  String get ng_h1se_inbox_title => 'Inbox';
+
+  @override
+  String get ng_h1se_inbox_running => 'Running';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Unread';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count unread';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'No preview available';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Inbox is empty';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Scheduled jobs set to deliver to your Inbox will appear here.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => 'Could not load Inbox';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Mark as read';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Mark as unread';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => 'Could not update read state';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filter inbox runs';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Refresh inbox';
+
+  @override
+  String get ng_h1se_hk_title => 'Session housekeeping';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Stats, bulk delete, prune, export and import';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Store stats';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Active';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Archived';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Messages';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Maintenance';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Delete empty chats ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'No empty chats to delete';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Delete $count empty chats?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'This permanently removes $count ended empty chats. Active and archived chats are kept.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Deleted $count empty chats.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Prune old chats';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Remove ended chats older than a set number of days';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Older than (days)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Include archived chats';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Check how many match';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Enter at least 1 day.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'No ended chats match that age cutoff.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Prune $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count ended chats older than $days days will be permanently deleted.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped active chats will be skipped.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Pruned $count chats.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Import chats (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restore exported session JSON files into this profile';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Imported $imported chats ($skipped skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'That file is not a valid session JSON export.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Export chat as JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat exported as JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Select all';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Clear';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Delete selected ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Delete $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count selected chats will be permanently deleted.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Deleted $count chats.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Deleted $deleted chats ($skipped active skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Session housekeeping unavailable';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'This Hermes server does not support session housekeeping endpoints.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Could not load session housekeeping data';
 }
