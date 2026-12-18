@@ -27,10 +27,23 @@ failures from batch regressions.
   (`TMPDIR` pointed at a gitignored `build/` dir in each worktree because
   the shared `/tmp` tmpfs filled during multi-file runs and killed test
   compilation with ENOSPC; this does not change test semantics).
+- The subset is exactly these five files, no others:
+  `isolated_preview_test`, `chat_received_recovery_projection_test`,
+  `markdown_file_preview_limits_test`, `session_search_redirect_test`,
+  `completion_channel_scope_test`. Counting method: each file was run
+  once per condition and contributes its own flutter `+passed −failed`
+  count; the totals below are the plain sum of the five per-file
+  counts, so every test is counted exactly once per condition and no
+  file appears in two rows. Numbers in this document are only ever
+  that sum over this named subset, never a whole-suite count.
 - Logs were kept in `/tmp/red-{head,baseline,baseline-headso}-<file>.log`
   on the VM; sha256 of each log is recorded below. Log hashes include
   timestamps/paths, so they identify the exact run, not a reproducible
-  artifact.
+  artifact. `/tmp` is not durable: the logs may already be gone when
+  this is read, and nothing in the repository can re-verify them. The
+  hashes only let a reader who still has a log confirm it is the one
+  measured here; the conclusions below rest on the recorded counts
+  and error text, not on re-readable logs.
 
 ## Results
 
@@ -64,10 +77,28 @@ failures from batch regressions.
   - `choosing a sound on android prunes channels and the hint states what it does not cover`
   - `choosing a sound on linux prunes channels and the hint states what it does not cover`
 
-Every baseline failure above is the same root cause, verbatim in the logs:
-`Bad state: flutter_rust_bridge has not been initialized` (wrapped as
-`preview plan native failure`, `chat_display plan native failure`,
-`desktop_gateway plan native failure`, `_McbPlanError`, etc.).
+Every baseline failure above traces to the same root cause, but the
+error text is not verbatim-identical across files, and this document
+should not claim it is:
+
+- isolated_preview, session_search and completion_channel logs carry
+  the inner message in full:
+  `Bad state: flutter_rust_bridge has not been initialized...`,
+  wrapped per call site (`preview plan native failure`,
+  `desktop_gateway plan native failure`, `_cpCode plan failed`,
+  `_csndCode plan failed`).
+- chat_received_recovery logs do **not** contain that inner message:
+  the chat wrapper replaces it, showing only
+  `Bad state: chat_display plan native failure: native failure`
+  (and `chat_display keep plan ...`). The missing-native cause there
+  is inferred from the wrapper, the stack frames in
+  `chat_display_items.dart`, and the supplementary run below going
+  green once a cdylib exists — not read verbatim from the log.
+- markdown_file_preview logs show the message line-wrapped inside a
+  widget error dump (`...flutter_rust_bridge has not been` /
+  `initialized...` across lines, under `_McbPlanError`), so a plain
+  text search for the full sentence misses it there.
+
 `test/flutter_test_config.dart` loads `rust/target/{release,debug}/libares_rust.so`
 when present and otherwise lets Rust-only tests fail loudly. A fresh
 baseline worktree has no built cdylib; the head worktree has
@@ -83,15 +114,42 @@ build, not a baseline build, so this proves the baseline Dart/test code
 passes against a compatible native core; it is not a byte-exact baseline
 native build. The hardlink was removed with the baseline worktree.
 
+Two checks strengthen that reading (verified with `git diff` between
+baseline `79ec9db1` and head `1f1d2d51`):
+
+- None of the five test files changed between baseline and head
+  (`git diff --name-only 79ec9db1..1f1d2d51 -- <the five files>` is
+  empty), so the baseline-red / head-green difference cannot be a
+  test edit.
+- The only Rust change in the range is
+  `rust/src/api/ai_search_rewrite.rs` (+6 lines: 3xx maps to the
+  degrade code in `ai_search_status_code`, plus its unit asserts).
+  None of the five files exercises AI-search rewriting — their native
+  plans are preview, chat_display, markdown_code_block,
+  desktop_gateway and completion-channel — so the head cdylib
+  differing from a baseline cdylib by that one change does not
+  explain the supplementary run going green; the presence of any
+  compatible cdylib does.
+
 ## Conclusion
 
 - At head, all five files are green: 17/17, exit 0 each. No batch
   regression in these files.
 - The baseline reds in a fresh worktree are an environment artifact
   (missing Rust cdylib), not pre-existing code failures, and the batch did
-  not "fix" them. Earlier notes calling these counts (2/4/2/1/3)
-  pre-existing reds were measuring the same missing-native effect; this
-  run measured 2/5/2/1/3 without the native lib and 0 with it.
+  not "fix" them. This run measured 2/5/2/1/3 (in the file order of
+  the table above) without the native lib and 0 with it.
+- Earlier notes reported 2/4/2/1/3 as pre-existing reds. Four of the
+  five counts match this run exactly, which is consistent with those
+  notes measuring the same missing-native effect. The chat count
+  does not match (4 earlier vs 5 here), and nothing available proves
+  the earlier 4 and this run's 5 are the same failures: the earlier
+  run's log, worktree state and counting method are not recorded, and
+  the chat wrapper hides the inner error text (see above), so even
+  the cause of the earlier 4 cannot be read back. Treat the chat
+  discrepancy as unexplained — possibly a different subset, a
+  partial run, or one test not yet failing then — not as evidence
+  for or against the missing-native explanation of this run's 5.
 - Any future baseline comparison must build or supply the cdylib first,
   or the comparison measures the environment, not the code.
 
