@@ -593,6 +593,48 @@ void main() {
       expect(dialog.bytes, isNull, reason: 'unpinned LRU eviction resumes');
     },
   );
+  test(
+    'pinned-full retention: unpinned arrival bypasses, bytes kept',
+    () async {
+      RemoteFilesDataSource factory() => _SizedFiles();
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final a = make('/a.bin');
+      final b = make('/b.bin');
+      final c = make('/c.bin');
+      addTearDown(() {
+        a.dispose();
+        b.dispose();
+        c.dispose();
+      });
+      // Two pinned 25 MiB entries hold 50 of the 64 MiB budget.
+      a.pinBytes();
+      await a.ensureBytes();
+      b.pinBytes();
+      await b.ensureBytes();
+      final aBytes = a.bytes;
+      // Unpinned 25 MiB arrival cannot fit: bypasses retention but the
+      // controller keeps its bytes for the action; pinned entries and
+      // the unpinned-over-cap invariant both hold.
+      await c.ensureBytes();
+      await pumpEventQueue();
+      expect(c.bytes, isNotNull, reason: 'unretained, not evicted');
+      expect(identical(a.bytes, aBytes), isTrue);
+      expect(b.bytes, isNotNull);
+      // Disposing the bypassed controller does not disturb pins.
+      c.dispose();
+      final d = make('/d.bin');
+      addTearDown(d.dispose);
+      await d.ensureBytes();
+      await pumpEventQueue();
+      expect(identical(a.bytes, aBytes), isTrue);
+      expect(b.bytes, isNotNull);
+      a.unpinBytes();
+      b.unpinBytes();
+    },
+  );
 }
 
 class _SizedFiles implements RemoteFilesDataSource {
