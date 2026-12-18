@@ -637,6 +637,100 @@ const _droppedTags = {
   'template',
 };
 
+bool _isForeign(dom.Element element) =>
+    element.namespaceUri != null &&
+    element.namespaceUri != 'http://www.w3.org/1999/xhtml';
+
+/// Same active-attribute predicate the main sandbox walk strips on:
+/// event handlers, javascript: URLs and remote src.
+bool _hasActiveAttr(dom.Element element) {
+  for (final entry in element.attributes.entries) {
+    final key = entry.key.toString().toLowerCase();
+    final value = entry.value.trim().toLowerCase();
+    if (key.startsWith('on') ||
+        value.startsWith('javascript:') ||
+        (key == 'src' && value.contains('://')) ||
+        (key == 'href' && value.startsWith('javascript:'))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// One children-iterator frame. The sandbox walks push frames, never
+/// individual children: stack size is then bounded by nesting depth,
+/// and a parent with a million children costs one frame plus the
+/// visited cap, not a million stack entries.
+class _WalkFrame {
+  _WalkFrame(this.children, this.depth, this.foreignAncestor);
+
+  final List<dom.Node> children;
+
+  /// Depth of the children in this frame.
+  final int depth;
+  final bool foreignAncestor;
+  int index = 0;
+}
+
+/// Builds a control label by walking the control's subtree under the
+/// same gates as the document walk. `element.text` must never be used
+/// here: it concatenates script/style/template and foreign-content
+/// text straight past the gate, so a button could display (and the
+/// dropped flag would hide) exactly the content the sandbox removed.
+/// Iterative with iterator frames and visited/depth budgets; anything
+/// discarded or truncated inside the control reports [dropped] so the
+/// removal notice still shows.
+({String label, bool dropped}) _controlLabel(dom.Element root, int rootDepth) {
+  const maxLabelChars = 200;
+  const maxLabelVisited = 4096;
+  const maxDepth = 512;
+  final buf = StringBuffer();
+  var dropped = false;
+  var visited = 0;
+  final stack = <_WalkFrame>[_WalkFrame(root.nodes, rootDepth + 1, false)];
+  while (stack.isNotEmpty) {
+    final frame = stack.last;
+    if (frame.index >= frame.children.length) {
+      stack.removeLast();
+      continue;
+    }
+    final node = frame.children[frame.index++];
+    final depth = frame.depth;
+    if (++visited > maxLabelVisited) {
+      dropped = true;
+      break;
+    }
+    if (depth > maxDepth) {
+      dropped = true;
+      continue;
+    }
+    if (node is dom.Text) {
+      final room = maxLabelChars - buf.length;
+      if (node.text.length > room) {
+        if (room > 0) buf.write(node.text.substring(0, room));
+        dropped = true;
+        break;
+      }
+      buf.write(node.text);
+      continue;
+    }
+    if (node is! dom.Element) continue;
+    final name = node.localName?.toLowerCase() ?? '';
+    // Dropped tags and every foreign subtree (SVG/MathML, including
+    // HTML integration points inside them) contribute no label text.
+    if (_droppedTags.contains(name) || _isForeign(node)) {
+      dropped = true;
+      continue;
+    }
+    if (_hasActiveAttr(node) ||
+        node.attributes.containsKey('data-hermes-send')) {
+      dropped = true;
+    }
+    stack.add(_WalkFrame(node.nodes, depth + 1, false));
+  }
+  return (label: buf.toString().trim(), dropped: dropped);
+}
+
 /// Reads agent HTML as a document. No script, handler or external frame runs.
 SandboxDocument? parseSandboxedHtml(String source) {
   if (!RegExp(r'<[a-z]', caseSensitive: false).hasMatch(source)) return null;
@@ -651,27 +745,66 @@ SandboxDocument? parseSandboxedHtml(String source) {
   // caps truncate instead of throwing.
   const maxDepth = 512;
   const maxVisited = 50000;
+  // Controls are tappable prompts; a document minting thousands is
+  // hostile or broken. Cap in the tens and report the excess dropped.
+  const maxControls = 64;
+  // A prompt longer than this is refused, never truncated: sending a
+  // silently shortened prompt would change what the user approved.
+  const maxPromptChars = 2000;
   var visited = 0;
-  // (node, depth, writeNewlineAfter, foreignAncestor) — a null node is
-  // the newline marker. foreignAncestor tracks SVG/MathML ancestry so an
-  // HTML integration point inside foreign content cannot mint a control.
-  final stack = <(dom.Node?, int, bool, bool)>[];
+  // Stack entries are _WalkFrame children iterators, the body node
+  // itself, or a null newline marker. Frames (not per-child pushes)
+  // keep stack size bounded by depth however wide a parent is; the
+  // visited cap then bounds total iterator work. foreignAncestor
+  // tracks SVG/MathML ancestry so an HTML integration point inside
+  // foreign content cannot mint a control.
+  final stack = <Object?>[];
   final bodyNode = document.body;
-  if (bodyNode != null) stack.add((bodyNode, 0, false, false));
+  if (bodyNode != null) stack.add(bodyNode);
   while (stack.isNotEmpty) {
-    final (node, depth, newlineAfter, foreignAncestor) = stack.removeLast();
-    if (node == null) {
-      if (newlineAfter) text.write('\n');
+    final dom.Node node;
+    final int depth;
+    final bool foreignAncestor;
+    final top = stack.last;
+    if (top == null) {
+      stack.removeLast();
+      text.write('\n');
       continue;
+    } else if (top is _WalkFrame) {
+      if (top.index >= top.children.length) {
+        stack.removeLast();
+        continue;
+      }
+      node = top.children[top.index++];
+      depth = top.depth;
+      foreignAncestor = top.foreignAncestor;
+    } else {
+      node = stack.removeLast() as dom.Node;
+      depth = 0;
+      foreignAncestor = false;
     }
-    if (++visited > maxVisited || depth > maxDepth) {
+    if (++visited > maxVisited) {
+      // Nothing past the cap projects anyway; stop iterating instead
+      // of walking a hostile wide tail node by node.
+      dropped = true;
+      break;
+    }
+    if (depth > maxDepth) {
       dropped = true;
       continue;
     }
     final element = node is dom.Element ? node : null;
     final isElement = element != null;
     final name = isElement ? (element.localName?.toLowerCase() ?? '') : '';
-    final droppedTag = isElement && _droppedTags.contains(name);
+    // Foreign <title>/<desc> are metadata, not prose: an SVG title
+    // must not project as document text (svg <text> stays inert
+    // prose). foreignAncestor covers HTML integration points, whose
+    // title is HTML-namespaced but still inside foreign content.
+    final droppedTag =
+        isElement &&
+        (_droppedTags.contains(name) ||
+            ((foreignAncestor || _isForeign(element)) &&
+                (name == 'title' || name == 'desc')));
     String? send;
     if (isElement && !droppedTag) {
       final attrs = element.attributes;
@@ -720,19 +853,20 @@ SandboxDocument? parseSandboxedHtml(String source) {
       continue;
     }
     if (plan == 1) {
-      controls.add(SandboxControl(send!.trim(), element!.text.trim()));
+      final prompt = send!.trim();
+      if (controls.length >= maxControls || prompt.length > maxPromptChars) {
+        dropped = true;
+        continue;
+      }
+      final built = _controlLabel(element!, depth);
+      if (built.dropped) dropped = true;
+      controls.add(SandboxControl(prompt, built.label));
       continue;
     }
     if (plan == 2 || plan == 3) {
-      if (plan == 2) stack.add((null, depth, true, foreignAncestor));
-      final childForeign =
-          foreignAncestor ||
-          (element!.namespaceUri != null &&
-              element.namespaceUri != 'http://www.w3.org/1999/xhtml');
-      final children = element!.nodes;
-      for (var i = children.length - 1; i >= 0; i--) {
-        stack.add((children[i], depth + 1, false, childForeign));
-      }
+      if (plan == 2) stack.add(null);
+      final childForeign = foreignAncestor || _isForeign(element!);
+      stack.add(_WalkFrame(element!.nodes, depth + 1, childForeign));
       continue;
     }
     if (plan == 4) {

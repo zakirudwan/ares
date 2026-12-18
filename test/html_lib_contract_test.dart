@@ -119,12 +119,17 @@ void main() {
     });
 
     test('breakout formatting element cannot smuggle a block', () {
-      // <p> inside svg is a breakout element in HTML parsing; whatever
-      // tree the parser builds, only ordinary body text may project.
-      final text = _readerText(
+      // <p> inside svg is a breakout element in HTML parsing: the
+      // parser pops the svg and the <p> becomes an ordinary body
+      // paragraph. Pin the exact projection: both paragraphs project
+      // as inert p blocks, nothing from inside the svg does.
+      final doc = _read(
         '<body><svg><p>breakout</p><circle/></svg><p>real</p></body>',
       );
-      expect(text, contains('real'));
+      expect(doc.blocks.map((b) => '${b.tag}:${b.text}').toList(), [
+        'p:breakout',
+        'p:real',
+      ]);
     });
   });
 
@@ -224,10 +229,14 @@ void main() {
       expect(shallow.text, contains('shallowtext'));
 
       final deep = parseSandboxedHtml(
-        '<p>top</p>${'<div>' * 5000}buried${'</div>' * 5000}',
+        '<p>top</p>${'<div>' * 5000}buried${'</div>' * 5000}'
+        '<p>after-deep</p>',
       )!;
       expect(deep.text, contains('top'));
       expect(deep.text, isNot(contains('buried')));
+      // A sibling after the deep subtree still projects: truncating
+      // the deep branch must not swallow the rest of the document.
+      expect(deep.text, contains('after-deep'));
       expect(deep.droppedActiveContent, isTrue);
     });
 
@@ -240,14 +249,87 @@ void main() {
       expect(doc.text.indexOf('row 0'), lessThan(doc.text.indexOf('row 1999')));
     });
 
+    test('wide markup above the visited budget truncates the tail', () {
+      // 60000 wide siblings exceed the 50000 visited budget: the
+      // iterator-frame walk projects the head in order, drops and
+      // reports the tail, and completes with stack bounded by depth
+      // instead of enqueueing every sibling.
+      final doc = parseSandboxedHtml(
+        List.generate(60000, (i) => '<p>row $i</p>').join(),
+      )!;
+      expect(doc.text, contains('row 0'));
+      expect(doc.text, isNot(contains('row 59999')));
+      expect(doc.droppedActiveContent, isTrue);
+    });
+
+    test('controls are capped in the tens, excess dropped', () {
+      final doc = parseSandboxedHtml(
+        List.generate(
+          200,
+          (i) => '<button data-hermes-send="prompt $i">Go $i</button>',
+        ).join(),
+      )!;
+      expect(doc.controls.length, 64);
+      expect(doc.controls.first.prompt, 'prompt 0');
+      expect(doc.controls.last.prompt, 'prompt 63');
+      expect(doc.droppedActiveContent, isTrue);
+    });
+
+    test('control label never bypasses the gate via nested content', () {
+      // element.text would concatenate script/style/template/SVG text
+      // into the label; the label walk must apply the same gates as
+      // the document walk and report what it discarded.
+      final doc = parseSandboxedHtml(
+        '<button data-hermes-send="go">Run'
+        '<script>alert(1)</script><style>.x{color:red}</style>'
+        '<template>tmpltext</template>'
+        '<svg><text>svglabel</text><title>svgtitle</title></svg>'
+        '<span onclick="alert(2)"> now</span></button>',
+      )!;
+      expect(doc.controls.single.prompt, 'go');
+      expect(doc.controls.single.label, 'Run now');
+      expect(doc.droppedActiveContent, isTrue);
+    });
+
+    test('control label is capped, over-long prompt is refused', () {
+      final longLabel = parseSandboxedHtml(
+        '<button data-hermes-send="go">${'a' * 500}</button>',
+      )!;
+      expect(longLabel.controls.single.label.length, 200);
+      expect(longLabel.droppedActiveContent, isTrue);
+
+      final longPrompt = parseSandboxedHtml(
+        '<button data-hermes-send="${'p' * 2001}">Go</button>',
+      )!;
+      expect(longPrompt.controls, isEmpty);
+      expect(longPrompt.droppedActiveContent, isTrue);
+    });
+
     test('svg/math text is inert prose, never a control or script', () {
       final doc = parseSandboxedHtml(
         '<p>hi</p><svg><script>alert(1)</script>'
         '<text onload="alert(2)">svgtext</text></svg>',
       )!;
       expect(doc.text, contains('hi'));
+      // Explicit pin: svg <text> is allowed inert prose.
+      expect(doc.text, contains('svgtext'));
       expect(doc.text, isNot(contains('alert')));
       expect(doc.controls, isEmpty);
+      expect(doc.droppedActiveContent, isTrue);
+    });
+
+    test('foreign title/desc metadata never projects as prose', () {
+      final doc = parseSandboxedHtml(
+        '<p>hi</p><svg><title>svgtitle</title><desc>svgdesc</desc>'
+        '<text>svgtext</text></svg>'
+        '<math><annotation-xml encoding="text/html">'
+        '<title>mathtitle</title></annotation-xml></math>',
+      )!;
+      expect(doc.text, contains('hi'));
+      expect(doc.text, contains('svgtext'));
+      expect(doc.text, isNot(contains('svgtitle')));
+      expect(doc.text, isNot(contains('svgdesc')));
+      expect(doc.text, isNot(contains('mathtitle')));
       expect(doc.droppedActiveContent, isTrue);
     });
   });

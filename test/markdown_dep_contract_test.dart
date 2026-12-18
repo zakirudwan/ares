@@ -127,6 +127,43 @@ void main() {
     expect(_text([quote]), contains('hi'));
   });
 
+  test('raw HTML stays literal text in the AST, never an element', () {
+    // markdown is a parser, not a sanitizer. With encodeHtml: false
+    // the raw markup survives verbatim as a Text node: it renders as
+    // visible text downstream, and no script/img element exists for
+    // a renderer to execute or load. If a future bump (or a switch
+    // to HTML rendering) turns this into elements, this pin fails
+    // first and the downstream gate must be re-audited.
+    final nodes = _parse(
+      'hi <script>alert(1)</script> and '
+      '<img src=x onerror=alert(2)> end',
+    );
+    expect(_text(nodes), contains('<script>alert(1)</script>'));
+    expect(_text(nodes), contains('onerror=alert(2)'));
+    expect(
+      _elements(nodes).where((e) => e.tag == 'script' || e.tag == 'img'),
+      isEmpty,
+    );
+    final block = _parse('<div onclick="x()">rawblock</div>');
+    expect(_text(block), '<div onclick="x()">rawblock</div>');
+    expect(_elements(block), isEmpty);
+  });
+
+  test('javascript: href survives in the AST; downstream must gate', () {
+    // The AST keeps the href exactly as written — markdown does no
+    // scheme filtering. Safety therefore lives downstream: link and
+    // embed handling (https-only embed fetch in inline_embeds,
+    // PreviewPolicy for preview navigation) must refuse non-https
+    // schemes. This pin records that the AST alone is not the gate.
+    final links = _elements(
+      _parse('[click](javascript:alert(1)) and [ok](https://example.com)'),
+    ).where((e) => e.tag == 'a').toList();
+    expect(links.map((e) => e.attributes['href']), [
+      'javascript:alert(1)',
+      'https://example.com',
+    ]);
+  });
+
   test('streaming partial markdown does not crash and stays literal', () {
     for (final src in [
       '# ',
