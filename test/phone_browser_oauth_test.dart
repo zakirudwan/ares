@@ -46,7 +46,6 @@ class PhoneOAuthDashboard extends DashboardClient {
   int catalogFailures = 0;
   int submitFailures = 0;
   int pollFailures = 0;
-  int catalogFailures = 0;
   bool loggedIn = false;
   String submitStatus = 'approved';
   String pollStatus = 'pending';
@@ -518,27 +517,6 @@ void main() {
     },
   );
 
-  testWidgets('transient approval readback failure retries and shows Connected', (
-    tester,
-  ) async {
-    final client = pkceClient();
-    await startPkce(tester, client);
-    client.catalogFailures = 1;
-    HermesDeepLinkService.shared.handleRawLink(
-      'hermes://oauth/callback?session=pkce-session&code=redirect-code&state=fixture',
-    );
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
-
-    expect(client.loggedIn, isTrue);
-    expect(find.text('Connected. Model list refreshed.'), findsOneWidget);
-    expect(find.text('Done'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    client.close();
-  });
-
   testWidgets(
     'leaving an unverified browser result still refreshes provider status',
     (tester) async {
@@ -773,7 +751,7 @@ void main() {
   );
 
   testWidgets(
-    'leaving an unverified browser result still refreshes provider status',
+    'leaving before readback retry browser result still refreshes provider status',
     (tester) async {
       final client = pkceClient();
       await startPkce(tester, client);

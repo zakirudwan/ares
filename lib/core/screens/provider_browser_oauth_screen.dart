@@ -716,12 +716,15 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     }
     _consumeReturn();
     final generation = _generation;
-    if (_pobBool(
-      () => rust_pob.pobResumeReadback(
-        approved: _approved,
-        readingBack: _readingBack,
-      ),
-    )) {
+    // Once connected, resume must not re-read (no sequential loop, and a
+    // transient catalog failure must not overwrite the Connected notice).
+    if (!_connected &&
+        _pobBool(
+          () => rust_pob.pobResumeReadback(
+            approved: _approved,
+            readingBack: _readingBack,
+          ),
+        )) {
       // A readback that raced the browser return must recover on resume too.
       unawaited(_readback(generation));
       return;

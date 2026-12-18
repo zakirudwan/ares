@@ -24,6 +24,8 @@
 // and JSON import over the existing [DashboardClient].
 import 'dart:async';
 
+import '../../core/widgets/a11y_controls.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -830,15 +832,17 @@ class _PruneConfigSheetState extends State<_PruneConfigSheet> {
               },
             ),
             const SizedBox(height: 8),
-            SwitchListTile.adaptive(
-              key: const ValueKey('ng-hk-prune-archived'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                ngL.ng_h1se_hk_prune_include_archived,
-                style: NgType.bodySmall.copyWith(color: c.text),
+            A11ySwitchTile(
+              child: SwitchListTile.adaptive(
+                key: const ValueKey('ng-hk-prune-archived'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(
+                  ngL.ng_h1se_hk_prune_include_archived,
+                  style: NgType.bodySmall.copyWith(color: c.text),
+                ),
+                value: _includeArchived,
+                onChanged: (v) => setState(() => _includeArchived = v),
               ),
-              value: _includeArchived,
-              onChanged: (v) => setState(() => _includeArchived = v),
             ),
             const SizedBox(height: 12),
             FilledButton(

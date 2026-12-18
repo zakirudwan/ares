@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
 import '../services/read_aloud_preference.dart';
+import 'a11y_controls.dart';
 
 class ReadAloudSettingsCard extends StatelessWidget {
   const ReadAloudSettingsCard({super.key});
@@ -26,23 +27,27 @@ class ReadAloudSettingsCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SwitchListTile(
-              key: segmentsSwitchKey,
-              secondary: const Icon(Icons.graphic_eq_rounded),
-              title: Text(l.ng_voice_stream_segments_title),
-              subtitle: Text(l.ng_voice_stream_segments_subtitle),
-              value: readAloudSegmentsEnabled.value,
-              onChanged: (on) =>
-                  unawaited(ReadAloudPreferenceStore.setSegmentsEnabled(on)),
+            A11ySwitchTile(
+              child: SwitchListTile(
+                key: segmentsSwitchKey,
+                secondary: const Icon(Icons.graphic_eq_rounded),
+                title: Text(l.ng_voice_stream_segments_title),
+                subtitle: Text(l.ng_voice_stream_segments_subtitle),
+                value: readAloudSegmentsEnabled.value,
+                onChanged: (on) =>
+                    unawaited(ReadAloudPreferenceStore.setSegmentsEnabled(on)),
+              ),
             ),
-            SwitchListTile(
-              key: highlightSwitchKey,
-              secondary: const Icon(Icons.format_color_text_rounded),
-              title: Text(l.ng_voice_highlight_title),
-              subtitle: Text(l.ng_voice_highlight_subtitle),
-              value: readAloudHighlightEnabled.value,
-              onChanged: (on) =>
-                  unawaited(ReadAloudPreferenceStore.setHighlightEnabled(on)),
+            A11ySwitchTile(
+              child: SwitchListTile(
+                key: highlightSwitchKey,
+                secondary: const Icon(Icons.format_color_text_rounded),
+                title: Text(l.ng_voice_highlight_title),
+                subtitle: Text(l.ng_voice_highlight_subtitle),
+                value: readAloudHighlightEnabled.value,
+                onChanged: (on) =>
+                    unawaited(ReadAloudPreferenceStore.setHighlightEnabled(on)),
+              ),
             ),
           ],
         ),
