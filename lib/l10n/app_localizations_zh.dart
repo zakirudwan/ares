@@ -6391,6 +6391,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return '来自 $host 的图片。点按打开。';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => '无法预览';
 
   @override
@@ -22620,6 +22625,11 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String appearance_embed_image_failed(String host) {
     return '无法从 $host 加载图片。轻触即可打开。';
+  }
+
+  @override
+  String appearance_embed_image_link(String host) {
+    return '来自 $host 的图片。点按打开。';
   }
 
   @override
@@ -38854,6 +38864,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String appearance_embed_image_failed(String host) {
     return '無法從 $host 載入圖片。輕觸即可開啟。';
+  }
+
+  @override
+  String appearance_embed_image_link(String host) {
+    return '來自 $host 的圖片。點按開啟。';
   }
 
   @override

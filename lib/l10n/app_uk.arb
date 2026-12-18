@@ -2053,6 +2053,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Зображення з {host}. Торкніться, щоб відкрити.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Попередній перегляд недоступний",
   "appearance_emoji_reactions": "Реакції емодзі",
   "appearance_celebration_hearts": "Святкові сердечка",

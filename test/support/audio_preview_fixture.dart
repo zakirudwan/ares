@@ -40,11 +40,23 @@ class AudioFixtureStore extends AttachmentAudioFileStore {
   @override
   Future<AttachmentVideoFile> stageStream(
     Stream<List<int>> source,
-    String extension,
-  ) async {
+    String extension, {
+    Future<void>? cancelled,
+  }) async {
     if (error case final error?) throw error;
-    // Drain like the real store: a held local read holds staging.
-    await for (final _ in source) {}
+    // Drain like the real store: a held local read holds staging;
+    // cancellation aborts the drain like the real store.
+    final drain = () async {
+      await for (final _ in source) {}
+    }();
+    if (cancelled != null) {
+      await Future.any<void>([
+        drain,
+        cancelled.then((_) => throw const StagingCancelledException()),
+      ]);
+    } else {
+      await drain;
+    }
     if (stageGate case final gate?) return gate.future;
     final file = AudioFixtureFile();
     files.add(file);
@@ -83,7 +95,18 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
   Object? disposeError;
   Object? pauseError;
   Object? seekError;
+
+  /// Real players may not emit the new position before (or at all
+  /// after) a seek returns, especially while paused. Tests for
+  /// post-settle catch-up set this false and emit positions manually;
+  /// the default emit-before-return hid the flicker it masked.
+  bool emitPositionOnSeek = true;
+
+  /// Per-seek outcomes in call order (null = apply); takes precedence
+  /// over [seekError] so gated A/B races can fail independently.
+  final seekErrorQueue = <Object?>[];
   Completer<Duration?>? durationGate;
+  Duration duration = const Duration(seconds: 10);
   @override
   Stream<PlayerState> get onPlayerStateChanged => states.stream;
   @override
@@ -102,8 +125,7 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
   }
 
   @override
-  Future<Duration?> getDuration() async =>
-      durationGate?.future ?? const Duration(seconds: 10);
+  Future<Duration?> getDuration() async => durationGate?.future ?? duration;
   @override
   Future<void> resume() async {
     calls.add('resume');
@@ -126,8 +148,11 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
     calls.add('seek:${position.inMilliseconds}');
     seeks.add(position);
     await seekGate?.future;
-    if (seekError case final error?) throw error;
-    positions.add(position);
+    final queued = seekErrorQueue.isEmpty
+        ? seekError
+        : seekErrorQueue.removeAt(0);
+    if (queued case final error?) throw error;
+    if (emitPositionOnSeek) positions.add(position);
   }
 
   @override

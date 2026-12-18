@@ -1937,6 +1937,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Изображение с {host}. Нажмите, чтобы открыть.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Превью недоступно",
   "appearance_emoji_reactions": "Реакции эмодзи",
   "appearance_celebration_hearts": "Праздничные сердечки",

@@ -13535,7 +13535,13 @@
   },
   "ng_h1tt_show_all": "Pokaż wszystko",
   "ng_h1tt_show_all_with_size": "Pokaż wszystko ({size})",
-  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "@ng_h1tt_show_all_with_size": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "ng_h1tt_loading_full_message": "Wczytywanie pełnej wiadomości…",
   "ng_h1tt_retry": "Spróbuj ponownie",
   "ng_h1tt_viewing_earlier_history": "Przeglądanie wcześniejszej historii",
@@ -13715,16 +13721,24 @@
   "ng_h1se_hk_unavailable": "Porządkowanie sesji niedostępne",
   "ng_h1se_hk_unavailable_body": "Ten serwer Hermes nie obsługuje punktów dostępu do porządkowania sesji.",
   "ng_h1se_hk_load_failed": "Nie udało się wczytać danych porządkowania sesji",
-  "ng_discover_title": "Discover",
-  "ng_discover_read_only_notice": "Browsing only. Nothing is installed from this page.",
-  "ng_discover_search_hint": "Search skills, plugins and connectors",
-  "ng_discover_empty": "The catalog is empty right now.",
-  "ng_discover_no_results": "Nothing matches your search.",
-  "ng_discover_load_failed": "Could not load Discover.",
-  "ng_discover_unavailable": "Discover is not available yet.",
-  "ng_discover_kind_skill": "Skill",
-  "ng_discover_kind_plugin": "Plugin",
-  "ng_discover_kind_connector": "Connector",
-  "ng_discover_source_label": "Source: {source}",
-  "ng_discover_truncated": "Showing part of the catalog."
+  "ng_discover_title": "Odkrywaj",
+  "ng_discover_read_only_notice": "Tylko do przeglądania. Z tej strony nic nie jest instalowane.",
+  "ng_discover_search_hint": "Szukaj umiejętności, wtyczek i konektorów",
+  "ng_discover_empty": "Katalog jest teraz pusty.",
+  "ng_discover_no_results": "Nic nie pasuje do twojego wyszukiwania.",
+  "ng_discover_load_failed": "Nie udało się wczytać sekcji Odkrywaj.",
+  "ng_discover_unavailable": "Sekcja Odkrywaj nie jest jeszcze dostępna.",
+  "ng_discover_kind_skill": "Umiejętność",
+  "ng_discover_kind_plugin": "Wtyczka",
+  "ng_discover_kind_connector": "Konektor",
+  "ng_discover_source_label": "Źródło: {source}",
+  "ng_discover_truncated": "Wyświetlana jest część katalogu.",
+  "appearance_embed_image_link": "Obraz z {host}. Stuknij, aby go otworzyć.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  }
 }

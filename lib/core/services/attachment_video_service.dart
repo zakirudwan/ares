@@ -31,6 +31,15 @@ bool attachmentVideoPreviewSupported({TargetPlatform? platform, bool? isWeb}) {
   };
 }
 
+/// Staging was cancelled by its owner (session close) before the
+/// source finished. The staging directory is already cleaned up;
+/// this is not a codec/format failure.
+final class StagingCancelledException implements Exception {
+  const StagingCancelledException();
+  @override
+  String toString() => 'Staging cancelled';
+}
+
 /// The one file/directory owned by a preview. Implementations must make close
 /// idempotent; a fake can provide an inert File without doing widget-test I/O.
 abstract interface class AttachmentVideoFile {
@@ -86,16 +95,44 @@ class AttachmentVideoFileStore {
   /// stream) aborts, deletes only this staging directory, and rethrows
   /// the original error. The sink is flushed and closed before the file
   /// is handed to a native player.
+  ///
+  /// [cancelled], when it completes, aborts staging at every stage:
+  /// while resolving/sweeping/creating the staging directory (a hung
+  /// provider or filesystem step must not hold session close, which
+  /// joins opening, forever) and while draining a stuck source (the
+  /// source subscription is cancelled). Only this staging directory
+  /// is deleted and [StagingCancelledException] is thrown; a
+  /// [cancelled] future that itself errors propagates that error
+  /// honestly instead of becoming an unhandled async error. A
+  /// directory created after cancellation won the race is closed
+  /// before any native reader exists, so cancellation never deletes
+  /// a file a native reader already owns: it only acts before
+  /// handover. The source is not listened to until the staging
+  /// directory is ready.
   Future<AttachmentVideoFile> stageStream(
     Stream<List<int>> source,
-    String extension,
-  ) async {
+    String extension, {
+    Future<void>? cancelled,
+  }) async {
     if (!acceptsExtension(extension)) {
       throw const FormatException('Unsupported video container');
     }
-    final root = await temporaryDirectoryProvider();
-    await AttachmentVideoDirectoryOwner.sweep(root);
-    final owner = await AttachmentVideoDirectoryOwner.create(root);
+    final root = await _awaitCancellable(
+      temporaryDirectoryProvider(),
+      cancelled,
+    );
+    await _awaitCancellable(
+      AttachmentVideoDirectoryOwner.sweep(root),
+      cancelled,
+    );
+    final owner = await _awaitCancellable(
+      AttachmentVideoDirectoryOwner.create(root),
+      cancelled,
+      // Created after cancellation won: no reader was handed the
+      // file, so closing our own owner directory is safe.
+      onAbandoned: (owner) =>
+          unawaited(owner.close().catchError((Object _) {})),
+    );
     final owned = _OwnedAttachmentVideoFile(
       owner,
       File('${owner.directory.path}/attachment.${extension.toLowerCase()}'),
@@ -105,8 +142,10 @@ class AttachmentVideoFileStore {
     try {
       // addStream applies sink backpressure to the source; the counting
       // map aborts the subscription the moment the cap is exceeded.
+      // The cancel gate forwards with pause/resume so backpressure
+      // still reaches the real source.
       await sink.addStream(
-        source.map((chunk) {
+        _cancellable(source, cancelled).map((chunk) {
           total += chunk.length;
           if (total > maxAttachmentDownloadBytes) {
             throw const FormatException('Video exceeds preview bounds');
@@ -134,6 +173,109 @@ class AttachmentVideoFileStore {
       rethrow;
     }
   }
+}
+
+/// Races [future] against [cancelled]: cancellation (or its error)
+/// wins honestly, and a late value is handed to [onAbandoned] for
+/// cleanup instead of leaking; a late error is swallowed only
+/// because cancellation already reported the outcome.
+Future<T> _awaitCancellable<T>(
+  Future<T> future,
+  Future<void>? cancelled, {
+  void Function(T value)? onAbandoned,
+}) {
+  if (cancelled == null) return future;
+  final completer = Completer<T>();
+  var done = false;
+  unawaited(
+    future.then<void>(
+      (value) {
+        if (done) {
+          onAbandoned?.call(value);
+          return;
+        }
+        done = true;
+        completer.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (done) return;
+        done = true;
+        completer.completeError(error, stack);
+      },
+    ),
+  );
+  unawaited(
+    cancelled.then<void>(
+      (_) {
+        if (done) return;
+        done = true;
+        completer.completeError(const StagingCancelledException());
+      },
+      onError: (Object error, StackTrace stack) {
+        if (done) return;
+        done = true;
+        completer.completeError(error, stack);
+      },
+    ),
+  );
+  return completer.future;
+}
+
+/// Forwards [source] until [cancelled] completes, then cancels the
+/// source subscription and errors with [StagingCancelledException]
+/// (or with [cancelled]'s own error, propagated honestly).
+/// Pause/resume (sink backpressure) is forwarded to the source.
+Stream<List<int>> _cancellable(
+  Stream<List<int>> source,
+  Future<void>? cancelled,
+) {
+  if (cancelled == null) return source;
+  late StreamController<List<int>> controller;
+  StreamSubscription<List<int>>? subscription;
+  var done = false;
+  controller = StreamController<List<int>>(
+    onListen: () {
+      subscription = source.listen(
+        controller.add,
+        onError: (Object error, StackTrace stack) {
+          if (done) return;
+          done = true;
+          controller.addError(error, stack);
+          unawaited(controller.close());
+        },
+        onDone: () {
+          if (done) return;
+          done = true;
+          unawaited(controller.close());
+        },
+      );
+      unawaited(
+        cancelled.then<void>(
+          (_) {
+            if (done) return;
+            done = true;
+            unawaited(subscription?.cancel());
+            controller.addError(const StagingCancelledException());
+            unawaited(controller.close());
+          },
+          onError: (Object error, StackTrace stack) {
+            if (done) return;
+            done = true;
+            unawaited(subscription?.cancel());
+            controller.addError(error, stack);
+            unawaited(controller.close());
+          },
+        ),
+      );
+    },
+    onPause: () => subscription?.pause(),
+    onResume: () => subscription?.resume(),
+    onCancel: () async {
+      done = true;
+      await subscription?.cancel();
+    },
+  );
+  return controller.stream;
 }
 
 class _OwnedAttachmentVideoFile implements AttachmentVideoFile {
@@ -165,6 +307,7 @@ class AttachmentVideoSession {
   Future<void>? _releasing;
   Future<void> _commands = Future<void>.value();
   final _cancelOpening = Completer<void>();
+  final _cancelStaging = Completer<void>();
   var _closed = false;
   var _ready = false;
   var _playbackAllowed = false;
@@ -223,7 +366,11 @@ class AttachmentVideoSession {
       return Future<bool>.error(StateError('Video preview is closed'));
     }
     return _opening ??= _prepare(
-      () => fileStore.stageStream(source(), extension),
+      () => fileStore.stageStream(
+        source(),
+        extension,
+        cancelled: _cancelStaging.future,
+      ),
     );
   }
 
@@ -338,9 +485,6 @@ class AttachmentVideoSession {
     return result;
   }
 
-  /// Barrier for an already-submitted seek (scrub end).
-  Future<void> flushSeek() => _seekThrottle.flush();
-
   /// Drop an uncommitted pending seek (scrub cancelled). A committed
   /// final position is never dropped here.
   void cancelPendingSeek() => _seekThrottle.cancelPending();
@@ -371,6 +515,9 @@ class AttachmentVideoSession {
     _playbackAllowed = false;
     _playbackEpoch++;
     if (!_cancelOpening.isCompleted) _cancelOpening.complete();
+    // A stuck staging source must not hold close: abort it; cleanup
+    // deletes only the staging directory, before any native reader.
+    if (!_cancelStaging.isCompleted) _cancelStaging.complete();
   }
 
   Future<void> close() {

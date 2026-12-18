@@ -10,6 +10,7 @@ import '../services/attachment_video_file_ownership.dart'
     show VideoOwnerPlanError;
 import '../services/attachment_video_service.dart';
 import '../utils/attachment_types.dart' show AttachmentTypesPlanError;
+import '../utils/seek_catch_up.dart';
 
 import '../../src/rust/api/attachment_video_preview.dart' as rust_avp;
 
@@ -90,11 +91,24 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   /// Local scrub fraction (thumb/label/semantics follow the finger;
   /// native seek is throttled latest-wins in the session). Retained
   /// after scrub end / semantics step until the committed seek
-  /// applies (or fails, or the native position catches up) so the
-  /// thumb never flickers back while the flush is in flight.
+  /// fails/is disposed, or the native position direction-aware
+  /// catches up after it applies — applied alone never clears it,
+  /// so the thumb never flickers back to the pre-seek position.
   double? _scrubFraction;
+
+  /// Native position fraction when the committed seek was submitted;
+  /// the catch-up direction (forward/backward) is judged from it.
+  double? _scrubOriginFraction;
   bool _scrubbing = false;
   int _scrubEpoch = 0;
+
+  /// Latest seek submission epoch: only its outcome may change the
+  /// seek-failed banner (see audio preview for the stale-banner race).
+  int _seekEpoch = 0;
+
+  /// Scrub epoch whose committed seek settled; catch-up release only
+  /// after that, with a duration-relative threshold.
+  int _settledScrubEpoch = -1;
 
   /// A native seek failed; the session stays alive at its old position.
   var _seekFailed = false;
@@ -382,8 +396,10 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       // start, and a background pause cannot drop it. A failed restore
       // is shown in the seek-error live region; playback still needs
       // Play and starts from the un-restored position.
+      final seekEpoch = ++_seekEpoch;
       final result = await session.seekTo(position, flush: true);
       if (result.outcome == ThrottleOutcome.failed &&
+          seekEpoch == _seekEpoch &&
           _currentPlain(session, generation)) {
         setState(() => _seekFailed = true);
       }
@@ -464,18 +480,26 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         return;
       }
       _rememberPlayback(controller);
-      // Native position caught up with the retained scrub target: the
-      // thumb can follow the player again.
+      // Native position caught up with the retained scrub target
+      // (direction-aware, only for the settled epoch — a newer scrub
+      // is never released by this listener): the thumb can follow
+      // the player again.
       final fraction = _scrubFraction;
       final duration = controller.value.duration;
       if (!_scrubbing &&
+          _settledScrubEpoch == _scrubEpoch &&
           fraction != null &&
-          duration.inMilliseconds > 0 &&
-          (controller.value.position.inMilliseconds -
-                      fraction * duration.inMilliseconds)
-                  .abs() <=
-              250) {
+          seekCatchUpReached(
+            positionMs: controller.value.position.inMilliseconds,
+            targetMs: (fraction * duration.inMilliseconds).round(),
+            originMs:
+                ((_scrubOriginFraction ?? fraction) * duration.inMilliseconds)
+                    .round(),
+            durationMs: duration.inMilliseconds,
+            playing: controller.value.isPlaying,
+          )) {
         _scrubFraction = null;
+        _scrubOriginFraction = null;
       }
     } on _AvpPlanError {
       _fail(session, _generation);
@@ -547,6 +571,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     // seek belongs to the retiring session and reports disposed on
     // close; it is never carried into the replacement.
     _scrubFraction = null;
+    _scrubOriginFraction = null;
     _scrubbing = false;
     _scrubEpoch++;
     _seekFailed = false;
@@ -603,9 +628,16 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     final clamped = fraction.clamp(0.0, 1.0);
     final generation = _generation;
     // A committed (flush) seek owns the retained scrub fraction until
-    // it settles; a newer scrub/semantics step bumps the epoch and
-    // takes ownership, so a superseded result never clears its thumb.
+    // native catch-up releases it; a newer scrub/semantics step bumps
+    // the epoch and takes ownership, so a superseded result never
+    // clears its thumb.
     final epoch = flush ? ++_scrubEpoch : _scrubEpoch;
+    if (flush) {
+      _scrubOriginFraction =
+          controller.value.position.inMilliseconds / duration.inMilliseconds;
+    }
+    final originFraction = _scrubOriginFraction ?? clamped;
+    final seekEpoch = ++_seekEpoch;
     unawaited(() async {
       try {
         final result = await session.seekTo(
@@ -613,23 +645,48 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
           flush: flush,
         );
         if (!_currentPlain(session, generation) || _failed) return;
-        // Banner: only an applied seek clears it, only a failed seek
-        // sets it. Superseded/disposed results say nothing about the
-        // position the user finally settled on.
-        final seekFailed = switch (result.outcome) {
-          ThrottleOutcome.applied => false,
-          ThrottleOutcome.failed => true,
-          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
-        };
+        // Banner: only the LATEST seek epoch may change it.
+        final seekFailed = seekEpoch != _seekEpoch
+            ? _seekFailed
+            : switch (result.outcome) {
+                ThrottleOutcome.applied => false,
+                ThrottleOutcome.failed => true,
+                ThrottleOutcome.superseded ||
+                ThrottleOutcome.disposed => _seekFailed,
+              };
+        // Applied only marks the epoch settled: the retained
+        // fraction is released by native catch-up (the controller
+        // listener, or right here when the known position already
+        // is the target — paused with no further emit must not
+        // stick). Failed/disposed clear it.
+        final ownsScrub = flush && epoch == _scrubEpoch && !_scrubbing;
+        if (ownsScrub && result.outcome != ThrottleOutcome.superseded) {
+          _settledScrubEpoch = epoch;
+        }
+        final liveController = _session?.controller;
         final releaseScrub =
-            flush &&
-            epoch == _scrubEpoch &&
-            !_scrubbing &&
-            result.outcome != ThrottleOutcome.superseded;
+            ownsScrub &&
+            switch (result.outcome) {
+              ThrottleOutcome.applied =>
+                liveController != null &&
+                    seekCatchUpReached(
+                      positionMs: liveController.value.position.inMilliseconds,
+                      targetMs: (clamped * duration.inMilliseconds).round(),
+                      originMs: (originFraction * duration.inMilliseconds)
+                          .round(),
+                      durationMs: duration.inMilliseconds,
+                      playing: liveController.value.isPlaying,
+                    ),
+              ThrottleOutcome.failed || ThrottleOutcome.disposed => true,
+              ThrottleOutcome.superseded => false,
+            };
         if (seekFailed != _seekFailed || releaseScrub) {
           setState(() {
             _seekFailed = seekFailed;
-            if (releaseScrub) _scrubFraction = null;
+            if (releaseScrub) {
+              _scrubFraction = null;
+              _scrubOriginFraction = null;
+            }
           });
         }
       } on _AvpPlanError {
@@ -646,6 +703,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
     if (!value.isFinite) return;
     _scrubbing = true;
     _scrubEpoch++;
+    _scrubOriginFraction = null;
     setState(() => _scrubFraction = value.clamp(0.0, 1.0));
   }
 
@@ -659,13 +717,14 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   void _scrubEnd(double value) {
     _scrubbing = false;
     if (!value.isFinite) {
+      _scrubOriginFraction = null;
       setState(() => _scrubFraction = null);
       return;
     }
     final fraction = value.clamp(0.0, 1.0);
-    // Retain the fraction until the committed flush settles: clearing
-    // it here would flicker the thumb back to the old position while
-    // an in-flight seek is still gated.
+    // Retain the fraction until native catch-up after the committed
+    // flush applies: clearing it here (or on applied alone) would
+    // flicker the thumb back to the old position.
     setState(() => _scrubFraction = fraction);
     _seekFraction(fraction, flush: true);
   }
@@ -714,9 +773,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       ),
     )) {
       return Center(
+        // Name the file and announce loading as a live region, like
+        // the audio preview, instead of an anonymous spinner.
         child: Semantics(
-          label: l10n.attachment_loading,
-          child: const CircularProgressIndicator(),
+          container: true,
+          liveRegion: true,
+          label: _withFilename(l10n.attachment_loading),
+          child: const ExcludeSemantics(child: CircularProgressIndicator()),
         ),
       );
     }

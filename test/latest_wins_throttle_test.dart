@@ -297,7 +297,7 @@ void main() {
     },
   );
 
-  test('commitPending marks the pending value; newer submit still wins', () {
+  test('flush commits the pending value; newer submit still wins', () {
     fakeAsync((async) {
       final executed = <int>[];
       final gate = Completer<void>();
@@ -310,7 +310,10 @@ void main() {
       unawaited(throttle.submit(0));
       ThrottleResult? first;
       unawaited(throttle.submit(1).then((r) => first = r));
-      throttle.commitPending();
+      // flush() is the only mark-committed path (no public
+      // commitPending): it commits the snapshot pending value.
+      var flushed = false;
+      unawaited(throttle.flush().then((_) => flushed = true));
       expect(throttle.hasCommittedPending, isTrue);
       // Latest-wins: a newer scrub value replaces even a committed one;
       // the replacement is uncommitted until its own scrub end.
@@ -325,6 +328,81 @@ void main() {
       gate.complete();
       async.flushMicrotasks();
       expect(executed, [0]);
+      expect(flushed, isTrue);
+      unawaited(throttle.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('flush snapshot: later gated submit is not awaited or chased', () {
+    fakeAsync((async) {
+      final executed = <int>[];
+      final gates = <int, Completer<void>>{};
+      final throttle = LatestWinsThrottle<int>(
+        execute: (value) async {
+          executed.add(value);
+          await gates[value]?.future;
+        },
+      );
+      gates[0] = Completer<void>();
+      gates[2] = Completer<void>();
+      ThrottleResult? first;
+      unawaited(throttle.submit(0).then((r) => first = r));
+      ThrottleResult? committed;
+      unawaited(throttle.submit(1, committed: true).then((r) => committed = r));
+      var flushed = false;
+      unawaited(throttle.flush().then((_) => flushed = true));
+      // Newer intent submitted after the flush call, gated forever
+      // until released: the older flush must not wait for it.
+      ThrottleResult? later;
+      unawaited(throttle.submit(2).then((r) => later = r));
+      async.flushMicrotasks();
+      expect(executed, [0]);
+      gates[0]!.complete();
+      async.flushMicrotasks();
+      // 1 was superseded by 2 (latest wins); flush snapshot settled
+      // even though 2 is still gated in flight.
+      expect(first?.outcome, ThrottleOutcome.applied);
+      expect(committed?.outcome, ThrottleOutcome.superseded);
+      expect(executed, [0, 2]);
+      expect(flushed, isTrue);
+      expect(later, isNull);
+      gates[2]!.complete();
+      async.flushMicrotasks();
+      expect(later?.outcome, ThrottleOutcome.applied);
+      unawaited(throttle.dispose());
+      async.flushMicrotasks();
+    });
+  });
+
+  test('joinCommitted snapshot: committed submit after barrier not chased', () {
+    fakeAsync((async) {
+      final executed = <int>[];
+      final gate = Completer<void>();
+      final throttle = LatestWinsThrottle<int>(
+        execute: (value) async {
+          executed.add(value);
+          if (value == 0) await gate.future;
+        },
+      );
+      unawaited(throttle.submit(0));
+      var joined = false;
+      unawaited(throttle.joinCommitted().then((_) => joined = true));
+      // Committed seek submitted after the pause barrier started: the
+      // barrier joins only the in-flight snapshot work.
+      ThrottleResult? later;
+      unawaited(throttle.submit(5, committed: true).then((r) => later = r));
+      async.flushMicrotasks();
+      expect(joined, isFalse);
+      gate.complete();
+      async.flushMicrotasks();
+      expect(joined, isTrue);
+      expect(executed, [0]);
+      // The later committed value still applies on its own cadence.
+      async.elapse(const Duration(milliseconds: 100));
+      async.flushMicrotasks();
+      expect(executed, [0, 5]);
+      expect(later?.outcome, ThrottleOutcome.applied);
       unawaited(throttle.dispose());
       async.flushMicrotasks();
     });

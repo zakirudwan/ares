@@ -593,6 +593,136 @@ void main() {
       expect(dialog.bytes, isNull, reason: 'unpinned LRU eviction resumes');
     },
   );
+  test(
+    'pinned-full retention: unpinned arrival bypasses, bytes kept',
+    () async {
+      RemoteFilesDataSource factory() => _SizedFiles();
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final a = make('/a.bin');
+      final b = make('/b.bin');
+      final c = make('/c.bin');
+      addTearDown(() {
+        a.dispose();
+        b.dispose();
+        c.dispose();
+      });
+      // Two pinned 25 MiB entries hold 50 of the 64 MiB budget.
+      a.pinBytes();
+      await a.ensureBytes();
+      b.pinBytes();
+      await b.ensureBytes();
+      final aBytes = a.bytes;
+      // Unpinned 25 MiB arrival cannot fit: bypasses retention but the
+      // controller keeps its bytes for the action; pinned entries and
+      // the unpinned-over-cap invariant both hold.
+      await c.ensureBytes();
+      await pumpEventQueue();
+      expect(c.bytes, isNotNull, reason: 'unretained, not evicted');
+      expect(identical(a.bytes, aBytes), isTrue);
+      expect(b.bytes, isNotNull);
+      // Disposing the bypassed controller does not disturb pins.
+      c.dispose();
+      final d = make('/d.bin');
+      addTearDown(d.dispose);
+      await d.ensureBytes();
+      await pumpEventQueue();
+      expect(identical(a.bytes, aBytes), isTrue);
+      expect(b.bytes, isNotNull);
+      a.unpinBytes();
+      b.unpinBytes();
+    },
+  );
+
+  test(
+    'same-path larger fetch bypasses atomically beside pinned budget',
+    () async {
+      // Round 3: pinned neighbours hold 50 of 64 MiB, the same-path
+      // predecessor holds the remaining 14 MiB unpinned. A larger
+      // same-path fetch (25 MiB) cannot fit beside the pinned bytes:
+      // it must bypass without orphaning the predecessor (its bytes
+      // stay retained, nobody is evicted/notified) while the new
+      // caller keeps its bytes unretained.
+      const mib = 1024 * 1024;
+      final sizes = <String, int>{
+        '/p1.bin': 25 * mib,
+        '/p2.bin': 25 * mib,
+        '/same.bin': 14 * mib,
+      };
+      RemoteFilesDataSource factory() => _VariableSizedFiles(sizes);
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final p1 = make('/p1.bin');
+      final p2 = make('/p2.bin');
+      final dialog = make('/same.bin');
+      addTearDown(() {
+        p1.dispose();
+        p2.dispose();
+        dialog.dispose();
+      });
+      p1.pinBytes();
+      await p1.ensureBytes();
+      p2.pinBytes();
+      await p2.ensureBytes();
+      await dialog.ensureBytes();
+      final dialogBytes = dialog.bytes;
+      expect(dialogBytes, isNotNull);
+      expect(dialogBytes!.length, 14 * mib);
+
+      sizes['/same.bin'] = 25 * mib;
+      final peer = make('/same.bin');
+      await peer.ensureBytes();
+      await pumpEventQueue();
+      expect(
+        identical(dialog.bytes, dialogBytes),
+        isTrue,
+        reason: 'predecessor retained, not orphaned by the bypass',
+      );
+      expect(peer.bytes, isNotNull, reason: 'caller keeps unretained bytes');
+      expect(peer.bytes!.length, 25 * mib);
+      expect(p1.bytes, isNotNull, reason: 'no onEvict from a bypass');
+      expect(p2.bytes, isNotNull, reason: 'no onEvict from a bypass');
+      peer.dispose();
+      await pumpEventQueue();
+      expect(identical(dialog.bytes, dialogBytes), isTrue);
+
+      // Unpin the neighbours: the same fetch now lands, retires the
+      // predecessor it replaced, and LRU eviction resumes.
+      p1.unpinBytes();
+      p2.unpinBytes();
+      final peer2 = make('/same.bin');
+      addTearDown(peer2.dispose);
+      await peer2.ensureBytes();
+      await pumpEventQueue();
+      expect(peer2.bytes, isNotNull);
+      expect(dialog.bytes, isNull, reason: 'replaced predecessor retired');
+      expect(p1.bytes, isNull, reason: 'oldest unpinned evicted');
+      expect(p2.bytes, isNotNull);
+    },
+  );
+}
+
+class _VariableSizedFiles implements RemoteFilesDataSource {
+  _VariableSizedFiles(this.sizes);
+  final Map<String, int> sizes;
+  @override
+  Future<RemoteFileDownload> download(String path) async =>
+      RemoteFileDownload(
+        filename: path.split('/').last,
+        bytes: Uint8List(sizes[path]!),
+      );
+
+  @override
+  Future<RemoteDirectory> defaultDirectory() => throw UnimplementedError();
+  @override
+  Future<List<RemoteFileEntry>> listDirectory(String path) =>
+      throw UnimplementedError();
+  @override
+  Future<RemoteTextPreview> readText(String path) => throw UnimplementedError();
 }
 
 class _SizedFiles implements RemoteFilesDataSource {

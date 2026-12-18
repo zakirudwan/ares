@@ -19,13 +19,17 @@ const maxLargeAttachmentBytes = 1024 * 1024 * 1024;
 /// A data source that can write a gateway file straight to disk.
 abstract class RemoteFileStreamingSource {
   /// Streams [path] into [target]; returns the server's filename, or null
-  /// when this source can't stream that path. Public https URLs stream
-  /// under the pinned redirect/private-host rules.
+  /// when this source can't stream that path (e.g. an external URL).
+  /// Public https URLs stream under the pinned redirect/private-host
+  /// rules. [maxBytes] caps the stream (default
+  /// [maxLargeAttachmentBytes]); iOS save passes the 25 MiB preview
+  /// budget so an over-cap file is refused during the download.
   Future<String?> downloadToFile(
     String path,
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   });
 }
 
@@ -248,6 +252,7 @@ class RemoteFilesClient
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   }) async {
     if (_closed) throw StateError('Remote files client is closed');
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(path)) {
@@ -256,13 +261,14 @@ class RemoteFilesClient
         target,
         onProgress: onProgress,
         isCancelled: isCancelled,
+        maxBytes: maxBytes,
       );
     }
     final headers = await dashboard.apiDownloadToFile(
       'fs/download',
       target,
       queryParameters: _scopedQuery({'path': path}, includeSession: true),
-      maxBytes: maxLargeAttachmentBytes,
+      maxBytes: maxBytes ?? maxLargeAttachmentBytes,
       onProgress: onProgress,
       isCancelled: () => _closed || (isCancelled?.call() ?? false),
     );
@@ -391,10 +397,12 @@ class RemoteFilesClient
     File target, {
     void Function(int received, int? total)? onProgress,
     bool Function()? isCancelled,
+    int? maxBytes,
   }) async {
+    final limit = maxBytes ?? maxLargeAttachmentBytes;
     final response = await _openPublicUrl(initial, isCancelled: isCancelled);
     final total = response.contentLength;
-    if ((total ?? 0) > maxLargeAttachmentBytes) {
+    if ((total ?? 0) > limit) {
       await response.stream.listen((_) {}).cancel();
       throw const DownloadSizeLimitException();
     }
@@ -411,7 +419,7 @@ class RemoteFilesClient
         }
         received += chunk.length;
         sinceFlush += chunk.length;
-        if (received > maxLargeAttachmentBytes) {
+        if (received > limit) {
           throw const DownloadSizeLimitException();
         }
         sink.add(chunk);

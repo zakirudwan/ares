@@ -1937,6 +1937,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Imagem de {host}. Toque para abrir.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Pré-visualização indisponível",
   "appearance_emoji_reactions": "Reações com emojis",
   "appearance_celebration_hearts": "Corações de celebração",

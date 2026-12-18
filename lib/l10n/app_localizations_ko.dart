@@ -6506,6 +6506,11 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return '$host의 이미지입니다. 탭하여 엽니다.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => '미리보기를 사용할 수 없음';
 
   @override

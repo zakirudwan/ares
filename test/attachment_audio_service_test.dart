@@ -204,23 +204,29 @@ void main() {
     // Leading seek only; the rest collapse into one pending slot.
     await pumpEventQueue();
     expect(player.seeks, [Duration.zero]);
-    await session.flushSeek();
+    // A committed flush seek of the same final value is the barrier
+    // (no public flushSeek): it replaces the pending slot.
+    final flushed = await session.seek(
+      const Duration(seconds: 19),
+      flush: true,
+    );
+    expect(flushed.outcome, ThrottleOutcome.applied);
     final outcomes = await Future.wait(results);
     expect(player.seeks, [Duration.zero, const Duration(seconds: 19)]);
     expect(
       outcomes.where((r) => r.outcome == ThrottleOutcome.applied).length,
-      2,
+      1,
     );
     expect(
       outcomes.where((r) => r.outcome == ThrottleOutcome.superseded).length,
-      18,
+      19,
     );
     // A pending seek is stale once pause is pressed: never applied.
     unawaited(session.seek(const Duration(seconds: 3)));
     final stale = session.seek(const Duration(seconds: 4));
     await session.pause();
     expect((await stale).outcome, ThrottleOutcome.superseded);
-    await session.flushSeek();
+    await pumpEventQueue();
     expect(player.seeks, [
       Duration.zero,
       const Duration(seconds: 19),
@@ -294,6 +300,57 @@ void main() {
       expect(player.seeks, [const Duration(seconds: 2)]);
     },
   );
+
+  test(
+    'committed seek applies before play and before setAllowed(false)',
+    () async {
+      final fixture = AudioFixture();
+      final session = fixture.create();
+      await session.open(() async => Uint8List.fromList([1]), 'wav');
+      final player = fixture.players.single;
+      var gate = player.seekGate = Completer<void>();
+      final leading = session.seek(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final committed = session.seek(const Duration(seconds: 8), flush: true);
+      await pumpEventQueue();
+      final played = session.play();
+      await pumpEventQueue();
+      expect(player.calls, ['seek:2000']);
+      gate.complete();
+      player.seekGate = null;
+      await Future.wait([leading, committed, played]);
+      expect(player.calls, ['seek:2000', 'seek:8000', 'resume']);
+      expect((await committed).outcome, ThrottleOutcome.applied);
+
+      // Backgrounding (setAllowed false) joins committed seek first too.
+      player.calls.clear();
+      await session.setAllowed(true);
+      gate = player.seekGate = Completer<void>();
+      final leading2 = session.seek(const Duration(seconds: 3));
+      await pumpEventQueue();
+      final committed2 = session.seek(const Duration(seconds: 9), flush: true);
+      await pumpEventQueue();
+      final backgrounded = session.setAllowed(false);
+      await pumpEventQueue();
+      expect(player.calls, ['seek:3000']);
+      gate.complete();
+      player.seekGate = null;
+      await Future.wait([leading2, committed2, backgrounded]);
+      expect(player.calls, ['seek:3000', 'seek:9000', 'pause']);
+      await session.close();
+    },
+  );
+  test('close cancels a stuck staging stream instead of hanging', () async {
+    final fixture = AudioFixture();
+    final session = fixture.create();
+    final source = StreamController<List<int>>();
+    addTearDown(source.close);
+    final opening = session.openStream(() => source.stream, 'wav');
+    await pumpEventQueue();
+    await session.close().timeout(const Duration(seconds: 5));
+    await expectLater(opening, throwsA(isA<StagingCancelledException>()));
+    expect(fixture.players, isEmpty);
+  });
 }
 
 class _SeekFailingPlayer extends AudioFixturePlayer {

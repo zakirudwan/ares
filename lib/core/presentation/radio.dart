@@ -716,14 +716,30 @@ class AresRadioBar extends StatelessWidget {
           Flexible(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 148),
-              child: Tooltip(
-                message: context.sharedL10n.appearance_choose_a_station,
-                child: TextButton(
-                  onPressed: () => showAresRadioSheet(context, radio),
-                  child: Text(
-                    radio.station.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              child: Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                // Action + current station in ONE node: the visible
+                // station name alone never said what tapping does.
+                label:
+                    '${context.sharedL10n.appearance_choose_a_station} · '
+                    '${radio.station.label}',
+                onTap: () => showAresRadioSheet(context, radio),
+                child: ExcludeSemantics(
+                  child: Tooltip(
+                    message: context.sharedL10n.appearance_choose_a_station,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => showAresRadioSheet(context, radio),
+                      child: Text(
+                        radio.station.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -892,9 +908,15 @@ class _RadioSheetState extends State<_RadioSheet> {
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        radio.station.label,
-                        style: Theme.of(context).textTheme.titleLarge,
+                      // The station name is announced once, in the
+                      // live-region status label below; the visual
+                      // title is excluded so traversal does not read
+                      // the same station twice in a row.
+                      ExcludeSemantics(
+                        child: Text(
+                          radio.station.label,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
@@ -906,8 +928,16 @@ class _RadioSheetState extends State<_RadioSheet> {
                     ],
                   ),
                   Semantics(
+                    container: true,
                     liveRegion: true,
-                    child: Text('$status · ${radio.station.provider}'),
+                    // Station name included: switching station with
+                    // the same provider/status must still announce.
+                    label:
+                        '${radio.station.label} · $status · '
+                        '${radio.station.provider}',
+                    child: ExcludeSemantics(
+                      child: Text('$status · ${radio.station.provider}'),
+                    ),
                   ),
                   if (credit != null)
                     Text(context.sharedL10n.appearance_now_playing(credit)),

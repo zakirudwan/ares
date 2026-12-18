@@ -6723,6 +6723,11 @@ class AppLocalizationsPl extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Obraz z $host. Stuknij, aby go otworzyć.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Podgląd niedostępny';
 
   @override
@@ -17209,41 +17214,45 @@ class AppLocalizationsPl extends AppLocalizations {
       'Nie udało się wczytać danych porządkowania sesji';
 
   @override
-  String get ng_discover_title => 'Discover';
+  String get ng_discover_title => 'Odkrywaj';
 
   @override
   String get ng_discover_read_only_notice =>
-      'Browsing only. Nothing is installed from this page.';
+      'Tylko do przeglądania. Z tej strony nic nie jest instalowane.';
 
   @override
-  String get ng_discover_search_hint => 'Search skills, plugins and connectors';
+  String get ng_discover_search_hint =>
+      'Szukaj umiejętności, wtyczek i konektorów';
 
   @override
-  String get ng_discover_empty => 'The catalog is empty right now.';
+  String get ng_discover_empty => 'Katalog jest teraz pusty.';
 
   @override
-  String get ng_discover_no_results => 'Nothing matches your search.';
+  String get ng_discover_no_results =>
+      'Nic nie pasuje do twojego wyszukiwania.';
 
   @override
-  String get ng_discover_load_failed => 'Could not load Discover.';
+  String get ng_discover_load_failed =>
+      'Nie udało się wczytać sekcji Odkrywaj.';
 
   @override
-  String get ng_discover_unavailable => 'Discover is not available yet.';
+  String get ng_discover_unavailable =>
+      'Sekcja Odkrywaj nie jest jeszcze dostępna.';
 
   @override
-  String get ng_discover_kind_skill => 'Skill';
+  String get ng_discover_kind_skill => 'Umiejętność';
 
   @override
-  String get ng_discover_kind_plugin => 'Plugin';
+  String get ng_discover_kind_plugin => 'Wtyczka';
 
   @override
-  String get ng_discover_kind_connector => 'Connector';
+  String get ng_discover_kind_connector => 'Konektor';
 
   @override
   String ng_discover_source_label(String source) {
-    return 'Source: $source';
+    return 'Źródło: $source';
   }
 
   @override
-  String get ng_discover_truncated => 'Showing part of the catalog.';
+  String get ng_discover_truncated => 'Wyświetlana jest część katalogu.';
 }

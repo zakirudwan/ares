@@ -2846,6 +2846,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "來自 {host} 的圖片。點按開啟。",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "無法預覽",
   "appearance_emoji_reactions": "表情回應",
   "appearance_celebration_hearts": "慶祝愛心",
