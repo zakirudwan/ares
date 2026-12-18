@@ -3,6 +3,9 @@ name: Release APK (Rust)
 # Tag pushes (e.g. v1.0.0-rust.1) build the arm64 APK with the Rust
 # ports compiled in and publish it to a GitHub Release on this fork.
 # Branch builds live in build-apk-rust.yml and only upload artifacts.
+# There is NO debug-key fallback: without key.properties the release
+# APK is unsigned and cannot be installed, so the apksigner gate below
+# fails the run before any artifact upload or release publish.
 
 on:
   push:
@@ -102,6 +105,17 @@ jobs:
           ls -lh "$APK"
           sha256sum "$APK"
 
+
+      - name: Verify APK signature (fail if unsigned)
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "apksigner not found under $ANDROID_HOME/build-tools; refusing to publish an unverified APK"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -120,6 +134,6 @@ jobs:
           else
             gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
-              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Signing debug key: bisa dipasang di HP, belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
           fi
           gh release view "$TAG" --json url,assets

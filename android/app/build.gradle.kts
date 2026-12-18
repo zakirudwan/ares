@@ -84,6 +84,17 @@ if (parkedPlay) {
 
 if (keystorePath.exists() && !parkedPreview) {
    keystoreProperties.load(FileInputStream(keystorePath))
+   // Fail fast with the missing key named: a partial key.properties must
+   // never degrade into an empty signingConfig or a cast NPE.
+   for (required in listOf("storeFile", "storePassword", "keyAlias", "keyPassword")) {
+       require(!keystoreProperties.getProperty(required).isNullOrBlank()) {
+           "key.properties is missing a non-empty '$required'"
+       }
+   }
+   val storeFilePath = keystoreProperties.getProperty("storeFile")
+   require(file(storeFilePath).isFile || rootProject.projectDir.parentFile.resolve(storeFilePath).isFile) {
+       "key.properties storeFile does not exist: $storeFilePath"
+   }
 }
 
 android {
@@ -164,7 +175,7 @@ android {
            // the private distribution keystore. Never fall back to the debug
            // key: leave the APK explicitly unsigned until the real
            // key.properties file is supplied.
-           if (keystorePath.exists()) {
+           if (keystorePath.exists() && !parkedPreview) {
                signingConfig = signingConfigs.getByName("release")
            } else if (localRuntime && !githubUpgrade) {
                // Pre-store test APK only. It stays on the side-by-side id and
