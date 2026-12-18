@@ -132,6 +132,11 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       _debounce?.cancel();
       _pathCache.clear();
       _slashCache.clear();
+      _references = const [];
+      _emoji = const [];
+      _arguments = ArgumentCompletion.empty;
+      _argumentLine = '';
+      _argumentShift = 0;
       if (oldWidget.controller != widget.controller) {
         oldWidget.controller.removeListener(_refresh);
         widget.controller.addListener(_refresh);
@@ -143,12 +148,19 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
       _debounce?.cancel();
       _pathCache.clear();
       _slashCache.clear();
+      // Rows from the old scope must not stay tappable under the new
+      // one (storedId null->id, gateway swap): clear and recollect.
+      _references = const [];
+      _emoji = const [];
+      _arguments = ArgumentCompletion.empty;
+      _argumentLine = '';
+      _argumentShift = 0;
     }
     if (controllerChanged) {
       oldWidget.controller.removeListener(_refresh);
       widget.controller.addListener(_refresh);
       _refresh();
-    } else if (oldWidget.mentionNames != widget.mentionNames) {
+    } else if (scopeChanged || oldWidget.mentionNames != widget.mentionNames) {
       _refresh();
     }
   }
@@ -337,10 +349,12 @@ class _ComposerReferenceAssistState extends State<ComposerReferenceAssist> {
             });
           },
           onError: (Object error) {
-            if (error is ReferencePlanError) throw error;
+            // Dispose/scope fence first: a plan error landing after
+            // dispose must not become an unhandled async throw.
             if (!(mounted && generation == _generation)) {
               return;
             }
+            if (error is ReferencePlanError) throw error;
             final errorCode = _craInt(() => rust_cra.craPathErrorCode(), 0);
             setState(
               () => _references = errorCode == 0

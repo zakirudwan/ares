@@ -166,7 +166,9 @@ final _asksReader = RegExp(
   "|bisa (?:tolong $_verb|$_passiveVerb|$_activeVerb)"
   "|bisa(?:kah)? (?:nanti|sekarang|besok|dulu) "
   "(?:tolong $_verb|$_passiveVerb|$_activeVerb)"
-  "|menurutmu|punyamu|milikmu|maumu"
+  "|menurutmu|punyamu|milikmu|maumu|untukmu"
+  "|bagaimana kalau (?:kita )?(?:lanjut|pakai|pilih|ganti)"
+  "|apa yang (?:harus|perlu|boleh) (?:saya|aku|gue)"
   "|$_decisionMu)\\b",
   caseSensitive: false,
 );
@@ -212,7 +214,8 @@ final _needsReader = RegExp(
   "|oleh\\s+(?!mu\\b|kamu\\b|anda\\b|lo\\b|lu\\b)"
   "|$_otherPossessor\\b))"
   r"|giliran (?:kamu|anda|lo|lu)"
-  r"|pilih salah satu"
+  r"|pilih salah satu(?:nya)?"
+  "|(?:silakan|silahkan) (?:$_verb|tentukan(?:lah|nya)?)"
   // Tier A: polite imperative to the reader, and -mu decision nouns.
   // Specific stems only: ilmu/tamu/bertemu must not match.
   "|(?:tolong|mohon) $_verb"
@@ -276,7 +279,7 @@ final _yourCall = RegExp(
 /// Bare anchored asks: the whole sentence is just the ask. Unanchored
 /// setuju/lanjut would also match third-person status ("Dia setuju?").
 final _anchoredAsk = RegExp(
-  r'^(?:setuju|lanjut|mau lanjut)(?:\s+(?:ya|kan))?\s*\?+$',
+  r'^(?:(?:setuju|lanjut|mau lanjut)(?:\s+(?:ya|kan))?\s*\?+|pilih (?:opsi \S+(?: atau \S+)?|[A-Za-z] atau [A-Za-z])\.?)$',
   caseSensitive: false,
 );
 
@@ -284,6 +287,22 @@ final _anchoredAsk = RegExp(
 /// settled. Stripped before matching so a real ask elsewhere in the same
 /// sentence still counts ("Bukan keputusanmu, tolong konfirmasi.").
 final _guardedPhrases = <RegExp>[
+  // Third-person status, not a reader ask: "Sudah dipilih yang mana
+  // oleh tim?", "Yang mana yang dipilih Budi?", "Tim sudah lanjutkan?"
+  RegExp(
+    r'\b(?:sudah )?(?:dipilih|ditentukan) yang mana\b(?:(?!\b(?:dan|tapi|tetapi|namun|tolong|mohon|apakah)\b)[^?,])*',
+    caseSensitive: false,
+  ),
+  RegExp(
+    r'\byang mana yang (?:dipilih|ditentukan)\b(?:(?!\b(?:dan|tapi|tetapi|namun|tolong|mohon|apakah)\b)[^?,])*',
+    caseSensitive: false,
+  ),
+  // Past statement dressed as imperative: "Tolong konfirmasinya sudah
+  // masuk." / "Tolong jawabannya sudah ada."
+  RegExp(
+    r'\b(?:tolong|mohon) \w+nya sudah (?:masuk|ada|diterima|terbit)\b',
+    caseSensitive: false,
+  ),
   // Explicit non-reader subject after apakah + modal / -kah (+ optional
   // comma), consuming the verb so "apakah bisa sistem lanjutkan?" does
   // not leave a bare "lanjutkan?" behind: "apakah harus server restart?",
