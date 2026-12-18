@@ -208,8 +208,7 @@ void main() {
               key: const Key('locked-sw'),
               title: const Text('Locked counted'),
               value: true,
-              enabled: false,
-              onChanged: (_) => calls++,
+              onChanged: null, // Flutter 3.44: disabled == onChanged null
             ),
           ),
         ),

@@ -19,7 +19,7 @@ SettingsItem ngKanbanBlockNoticeSettingsItem(SharedPreferences prefs) =>
       builder: (_) => ValueListenableBuilder<bool>(
         valueListenable: nextGenKanbanBlockNotice,
         builder: (context, enabled, _) => Card(
-          A11ySwitchTile(
+          child: A11ySwitchTile(
             child: SwitchListTile(
               key: const ValueKey('ng-kanban-block-notice-setting'),
               title: Text(ngL.ng_cards_kanban_notice_setting_title),

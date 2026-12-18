@@ -31,7 +31,9 @@ class A11ySwitchTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = _tileLabel(child.title, child.subtitle, semanticSubtitle);
     final onChanged = child.onChanged;
-    final enabled = onChanged != null && (child.enabled ?? true);
+    final enabled =
+        onChanged !=
+        null; // SwitchListTile: enabled == onChanged != null (Flutter 3.44)
     return Semantics(
       container: true,
       enabled: enabled,

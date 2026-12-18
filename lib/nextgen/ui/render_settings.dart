@@ -20,7 +20,7 @@ class NgTypesetMathsSetting extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: latexMathTypesetting,
     builder: (context, enabled, _) => Card(
-      A11ySwitchTile(
+      child: A11ySwitchTile(
         child: SwitchListTile(
           key: const ValueKey('ng-typeset-maths-setting'),
           title: Text(ngL.ng_render_typeset_maths),
