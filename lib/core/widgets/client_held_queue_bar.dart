@@ -48,11 +48,14 @@ class ClientHeldQueueBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = context.sharedL10n;
     final label = clientHeldQueueLabel(
       count: count,
       parked: parked,
-      strings: context.sharedL10n,
+      strings: l10n,
     );
+    final uncertain =
+        l10n.release_core_client_held_queue_bar_delivery_uncertain;
     return Padding(
       key: const ValueKey('client-held-queue'),
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
@@ -62,19 +65,39 @@ class ClientHeldQueueBar extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  label,
-                  key: const ValueKey('client-held-queue-label'),
-                  style: theme.textTheme.bodyMedium,
+                child: Semantics(
+                  container: true,
+                  header: true,
+                  liveRegion: true,
+                  label: label,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      label,
+                      key: const ValueKey('client-held-queue-label'),
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
                 ),
               ),
               if (parked)
-                TextButton(
-                  onPressed: onResume,
-                  child: Text(
-                    context
-                        .sharedL10n
-                        .release_core_client_held_queue_bar_resume,
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label:
+                      '${l10n.release_core_client_held_queue_bar_resume}'
+                      ' · $label',
+                  onTap: onResume,
+                  child: ExcludeSemantics(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: onResume,
+                      child: Text(
+                        l10n.release_core_client_held_queue_bar_resume,
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -83,64 +106,108 @@ class ClientHeldQueueBar extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        row.text,
-                        key: ValueKey('client-held-queue-text-${row.id}'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
+                  child: Semantics(
+                    container: true,
+                    label: row.deliveryUncertain
+                        ? '${row.text} · $uncertain'
+                        : row.text,
+                    child: ExcludeSemantics(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            row.text,
+                            key: ValueKey('client-held-queue-text-${row.id}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          if (row.deliveryUncertain)
+                            Text(
+                              uncertain,
+                              key: ValueKey(
+                                'client-held-queue-uncertain-${row.id}',
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
                       ),
-                      if (row.deliveryUncertain)
-                        Text(
-                          context
-                              .sharedL10n
-                              .release_core_client_held_queue_bar_delivery_uncertain,
-                          key: ValueKey(
-                            'client-held-queue-uncertain-${row.id}',
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: row.deliveryUncertain
-                      ? context
-                            .sharedL10n
-                            .release_core_client_held_queue_bar_delivery_uncertain
-                      : context
-                            .sharedL10n
-                            .release_core_client_held_queue_bar_send_queued_prompt,
-                  icon: Icon(
-                    row.deliveryUncertain ? Icons.help_outline : Icons.send,
-                    size: 16,
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label: row.deliveryUncertain
+                      ? '${l10n.release_core_client_held_queue_bar_send_queued_prompt}'
+                            ' · $uncertain · ${row.text}'
+                      : '${l10n.release_core_client_held_queue_bar_send_queued_prompt}'
+                            ' · ${row.text}',
+                  onTap: () => onSend(row.id),
+                  child: ExcludeSemantics(
+                    child: IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      tooltip: row.deliveryUncertain
+                          ? uncertain
+                          : l10n.release_core_client_held_queue_bar_send_queued_prompt,
+                      icon: Icon(
+                        row.deliveryUncertain ? Icons.help_outline : Icons.send,
+                        size: 16,
+                      ),
+                      onPressed: () => onSend(row.id),
+                    ),
                   ),
-                  onPressed: () => onSend(row.id),
                 ),
                 if (onEdit != null)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: context
-                        .sharedL10n
-                        .release_core_client_held_queue_bar_edit_unsent_prompt,
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                    onPressed: row.canEdit ? () => onEdit!(row.id) : null,
+                  Semantics(
+                    container: true,
+                    button: true,
+                    enabled: row.canEdit,
+                    label:
+                        '${l10n.release_core_client_held_queue_bar_edit_unsent_prompt}'
+                        ' · ${row.text}',
+                    onTap: row.canEdit ? () => onEdit!(row.id) : null,
+                    child: ExcludeSemantics(
+                      child: IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        tooltip: l10n
+                            .release_core_client_held_queue_bar_edit_unsent_prompt,
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        onPressed: row.canEdit ? () => onEdit!(row.id) : null,
+                      ),
+                    ),
                   ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: context
-                      .sharedL10n
-                      .release_core_client_held_queue_bar_remove_unsent_prompt,
-                  icon: const Icon(Icons.close, size: 16),
-                  onPressed: () => onRemove(row.id),
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label:
+                      '${l10n.release_core_client_held_queue_bar_remove_unsent_prompt}'
+                      ' · ${row.text}',
+                  onTap: () => onRemove(row.id),
+                  child: ExcludeSemantics(
+                    child: IconButton(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      tooltip: l10n
+                          .release_core_client_held_queue_bar_remove_unsent_prompt,
+                      icon: const Icon(Icons.close, size: 16),
+                      onPressed: () => onRemove(row.id),
+                    ),
+                  ),
                 ),
               ],
             ),

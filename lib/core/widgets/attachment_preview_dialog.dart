@@ -207,17 +207,35 @@ class AttachmentActions extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            key: Key('media-card-download-${controller.ref.path}'),
-            tooltip: l10n.download,
-            icon: const Icon(Icons.download_outlined),
-            onPressed: enabled ? save : null,
+          Semantics(
+            container: true,
+            button: true,
+            enabled: enabled,
+            label: '${l10n.download} · ${controller.ref.filename}',
+            onTap: enabled ? save : null,
+            child: ExcludeSemantics(
+              child: IconButton(
+                key: Key('media-card-download-${controller.ref.path}'),
+                tooltip: l10n.download,
+                icon: const Icon(Icons.download_outlined),
+                onPressed: enabled ? save : null,
+              ),
+            ),
           ),
-          IconButton(
-            key: Key('media-card-share-${controller.ref.path}'),
-            tooltip: l10n.attachment_share,
-            icon: const Icon(Icons.share_outlined),
-            onPressed: enabled ? share : null,
+          Semantics(
+            container: true,
+            button: true,
+            enabled: enabled,
+            label: '${l10n.attachment_share} · ${controller.ref.filename}',
+            onTap: enabled ? share : null,
+            child: ExcludeSemantics(
+              child: IconButton(
+                key: Key('media-card-share-${controller.ref.path}'),
+                tooltip: l10n.attachment_share,
+                icon: const Icon(Icons.share_outlined),
+                onPressed: enabled ? share : null,
+              ),
+            ),
           ),
         ],
       );
@@ -229,12 +247,14 @@ class AttachmentActions extends StatelessWidget {
       children: [
         OutlinedButton.icon(
           key: const Key('attachment-preview-share'),
+          style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: enabled ? share : null,
           icon: const Icon(Icons.share_outlined),
           label: Text(l10n.attachment_share),
         ),
         FilledButton.icon(
           key: const Key('attachment-preview-save'),
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: enabled ? save : null,
           icon: _apdCode(() => rust_apd.apdSaveIconCode(acting: acting), 1) == 1
               ? const SizedBox(

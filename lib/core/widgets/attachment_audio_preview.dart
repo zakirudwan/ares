@@ -530,6 +530,15 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final duration = _duration;
+    final playLabel = switch (_aapInt(
+      () => rust_aap.aapTooltipCode(failed: _failed, playing: _playing),
+      2,
+    )) {
+      0 => l10n.attachment_retry,
+      1 => l10n.attachment_video_pause,
+      _ => l10n.attachment_video_play,
+    };
+    final playEnabled = _aapValidity(widget.ownerValidity);
     return Column(
       key: const Key('attachment-audio-preview'),
       mainAxisSize: MainAxisSize.min,
@@ -537,9 +546,16 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         if (_aapBool(() => rust_aap.aapFailedVisible(failed: _failed)))
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(
-              l10n.attachment_audio_failed,
-              key: const Key('attachment-audio-error'),
+            child: Semantics(
+              container: true,
+              liveRegion: true,
+              label: l10n.attachment_audio_failed,
+              child: ExcludeSemantics(
+                child: Text(
+                  l10n.attachment_audio_failed,
+                  key: const Key('attachment-audio-error'),
+                ),
+              ),
             ),
           ),
         Row(
@@ -556,31 +572,30 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 ),
               )
             else
-              IconButton(
-                key: const Key('attachment-audio-play-pause'),
-                tooltip: switch (_aapInt(
-                  () => rust_aap.aapTooltipCode(
-                    failed: _failed,
-                    playing: _playing,
+              Semantics(
+                container: true,
+                button: true,
+                enabled: playEnabled,
+                label: playLabel,
+                onTap: playEnabled ? () => unawaited(_toggle()) : null,
+                child: ExcludeSemantics(
+                  child: IconButton(
+                    key: const Key('attachment-audio-play-pause'),
+                    tooltip: playLabel,
+                    onPressed: playEnabled ? () => unawaited(_toggle()) : null,
+                    icon: Icon(switch (_aapInt(
+                      () => rust_aap.aapIconCode(
+                        failed: _failed,
+                        playing: _playing,
+                      ),
+                      2,
+                    )) {
+                      0 => Icons.refresh,
+                      1 => Icons.pause,
+                      _ => Icons.play_arrow,
+                    }),
                   ),
-                  2,
-                )) {
-                  0 => l10n.attachment_retry,
-                  1 => l10n.attachment_video_pause,
-                  _ => l10n.attachment_video_play,
-                },
-                onPressed: _aapValidity(widget.ownerValidity)
-                    ? () => unawaited(_toggle())
-                    : null,
-                icon: Icon(switch (_aapInt(
-                  () =>
-                      rust_aap.aapIconCode(failed: _failed, playing: _playing),
-                  2,
-                )) {
-                  0 => Icons.refresh,
-                  1 => Icons.pause,
-                  _ => Icons.play_arrow,
-                }),
+                ),
               ),
             Expanded(
               child: Semantics(

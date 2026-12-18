@@ -116,6 +116,11 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
       ),
       2,
     );
+    final omittedText = omittedCode == 0
+        ? null
+        : omittedCode == 1
+        ? l10n.composer_failure_account_only
+        : l10n.composer_failure_account;
     return Material(
       color: scheme.errorContainer,
       borderRadius: BorderRadius.circular(12),
@@ -126,7 +131,17 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
           children: [
             Row(
               children: [
-                Expanded(child: Text(widget.message)),
+                Expanded(
+                  child: Semantics(
+                    container: true,
+                    header: true,
+                    liveRegion: true,
+                    label: omittedText == null
+                        ? widget.message
+                        : '${widget.message} · $omittedText',
+                    child: ExcludeSemantics(child: Text(widget.message)),
+                  ),
+                ),
                 if (_frcCode(
                       () => rust_frc.frcDismissCode(
                         hasDismiss: widget.onDismiss != null,
@@ -134,19 +149,23 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                       1,
                     ) ==
                     0)
-                  IconButton(
-                    tooltip: l10n.dismiss,
-                    onPressed: widget.onDismiss,
-                    icon: const Icon(Icons.close, size: 18),
+                  Semantics(
+                    container: true,
+                    button: true,
+                    enabled: true,
+                    label: '${l10n.dismiss} · ${widget.message}',
+                    onTap: widget.onDismiss,
+                    child: ExcludeSemantics(
+                      child: IconButton(
+                        tooltip: l10n.dismiss,
+                        onPressed: widget.onDismiss,
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                    ),
                   ),
               ],
             ),
-            if (omittedCode != 0)
-              Text(
-                omittedCode == 1
-                    ? l10n.composer_failure_account_only
-                    : l10n.composer_failure_account,
-              ),
+            if (omittedText != null) ExcludeSemantics(child: Text(omittedText)),
             Wrap(
               spacing: 8,
               children: [
@@ -156,13 +175,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                       1,
                     ) ==
                     0)
-                  TextButton(
-                    onPressed: () {
-                      _retry?.cancel();
-                      setState(() => _firesAt = null);
-                    },
-                    child: Text(l10n.cancel),
-                  )
+                  _scheduledCancel(l10n)
                 else ...[
                   ?_button(widget.recovery.primary, primary: true),
                   ?_button(widget.recovery.secondary, primary: false),
@@ -172,42 +185,105 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
             if (_switchOnly)
               Padding(
                 padding: const EdgeInsets.only(right: 8, bottom: 4),
-                child: Text(
-                  l10n.composer_failure_switch_no_retry,
-                  key: const ValueKey('failure-card-switch-no-retry'),
-                  style: Theme.of(context).textTheme.bodySmall,
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  label: l10n.composer_failure_switch_no_retry,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      l10n.composer_failure_switch_no_retry,
+                      key: const ValueKey('failure-card-switch-no-retry'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
                 ),
               ),
             if (diagCode != 0)
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: () => setState(
-                    () => _details =
-                        _frcCode(
-                          () =>
-                              rust_frc.frcDetailsToggleCode(details: _details),
-                          1,
-                        ) ==
-                        1,
-                  ),
-                  child: Text(
-                    diagCode == 2
-                        ? l10n.composer_failure_hide_details
-                        : l10n.composer_failure_details,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  expanded: _details,
+                  label: diagCode == 2
+                      ? l10n.composer_failure_hide_details
+                      : l10n.composer_failure_details,
+                  onTap: _toggleDetails,
+                  child: ExcludeSemantics(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: _toggleDetails,
+                      child: Text(
+                        diagCode == 2
+                            ? l10n.composer_failure_hide_details
+                            : l10n.composer_failure_details,
+                      ),
+                    ),
                   ),
                 ),
               ),
             if (diagCode == 2) ...[
               SelectableText(widget.diagnosticsText),
-              TextButton(
-                onPressed: () => Clipboard.setData(
-                  ClipboardData(text: widget.diagnosticsText),
+              Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                label: '${l10n.composer_failure_copy} · ${widget.message}',
+                onTap: _copyDiagnostics,
+                child: ExcludeSemantics(
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: _copyDiagnostics,
+                    child: Text(l10n.composer_failure_copy),
+                  ),
                 ),
-                child: Text(l10n.composer_failure_copy),
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+
+  void _toggleDetails() => setState(
+    () => _details =
+        _frcCode(() => rust_frc.frcDetailsToggleCode(details: _details), 1) ==
+        1,
+  );
+
+  void _copyDiagnostics() =>
+      Clipboard.setData(ClipboardData(text: widget.diagnosticsText));
+
+  Widget _scheduledCancel(AppLocalizations l10n) {
+    final retryAt = l10n.composer_failure_retry_at(
+      formatResetClock(_firesAt! ~/ 1000),
+    );
+    void cancel() {
+      _retry?.cancel();
+      setState(() => _firesAt = null);
+    }
+
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: retryAt,
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: true,
+        label: '${l10n.cancel} · $retryAt',
+        onTap: cancel,
+        child: ExcludeSemantics(
+          child: TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: cancel,
+            child: Text(l10n.cancel),
+          ),
         ),
       ),
     );
@@ -250,8 +326,16 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
     );
     if (buttonCode == 0) return null;
     return buttonCode == 1
-        ? FilledButton(onPressed: onPressed, child: Text(label!))
-        : TextButton(onPressed: onPressed, child: Text(label!));
+        ? FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: onPressed,
+            child: Text(label!),
+          )
+        : TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: onPressed,
+            child: Text(label!),
+          );
   }
 
   String? _label(AppLocalizations l10n, RecoveryAction action) {
@@ -319,10 +403,12 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         content: Text(l10n.composer_failure_confirm_compress),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(context, false),
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(context, true),
             child: Text(l10n.composer_failure_compress),
           ),
@@ -377,10 +463,12 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         ),
         actions: [
           TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(context, false),
             child: Text(l10n.cancel),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: () => Navigator.pop(context, true),
             child: Text(l10n.composer_failure_switch_model),
           ),

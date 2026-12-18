@@ -497,6 +497,10 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
     final controller = _controller;
     final bytes = controller.bytes;
     final feedback = attachmentFeedbackText(context, controller.feedback);
+    final tapEnabled = _macBool(
+      () => rust_mac.macTapEnabled(opening: _openingPreview),
+    );
+    final subtitle = _subtitleText(context, feedback, bytes != null);
     return Material(
       type: MaterialType.transparency,
       child: Container(
@@ -517,16 +521,22 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                 bytesPresent: bytes != null,
               ),
             ))
-              InkWell(
-                onTap:
-                    _macBool(
-                      () => rust_mac.macTapEnabled(opening: _openingPreview),
-                    )
-                    ? () => unawaited(_openPreview())
-                    : null,
-                child: SizedBox(
-                  height: 208,
-                  child: attachmentImage(context, bytes!, thumbnail: true),
+              Semantics(
+                container: true,
+                button: true,
+                enabled: tapEnabled,
+                label:
+                    '${widget.ref.filename} · '
+                    '${context.l10n.attachment_tap_to_preview}',
+                onTap: tapEnabled ? () => unawaited(_openPreview()) : null,
+                child: ExcludeSemantics(
+                  child: InkWell(
+                    onTap: tapEnabled ? () => unawaited(_openPreview()) : null,
+                    child: SizedBox(
+                      height: 208,
+                      child: attachmentImage(context, bytes!, thumbnail: true),
+                    ),
+                  ),
                 ),
               ),
             if (_macBool(
@@ -559,26 +569,48 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           value: controller.largeProgress,
+                          semanticsLabel: context.l10n.loading,
                         ),
                       )
-                    : Icon(_icon, color: theme.colorScheme.primary),
-                title: Text(
-                  widget.ref.filename,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                    : ExcludeSemantics(
+                        child: Icon(_icon, color: theme.colorScheme.primary),
+                      ),
+                title: Semantics(
+                  container: true,
+                  button: true,
+                  enabled: tapEnabled,
+                  label: '${widget.ref.filename} · $subtitle',
+                  onTap: tapEnabled ? () => unawaited(_openPreview()) : null,
+                  child: ExcludeSemantics(
+                    child: Text(
+                      widget.ref.filename,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
-                subtitle: Text(
-                  _subtitleText(context, feedback, bytes != null),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                subtitle: feedback == null
+                    ? ExcludeSemantics(
+                        child: Text(
+                          subtitle,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    : Semantics(
+                        container: true,
+                        liveRegion: true,
+                        label: feedback,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            subtitle,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
                 trailing: AttachmentActions(controller: controller, card: true),
-                onTap:
-                    _macBool(
-                      () => rust_mac.macTapEnabled(opening: _openingPreview),
-                    )
-                    ? () => unawaited(_openPreview())
-                    : null,
+                onTap: tapEnabled ? () => unawaited(_openPreview()) : null,
               ),
             ),
           ],
