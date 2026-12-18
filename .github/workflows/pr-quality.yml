@@ -52,7 +52,7 @@ jobs:
           restore-keys: flutter-${{ runner.os }}-
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
         id: pub_get
 
       # Rust-only decision modules have no Dart fallback; unit tests load

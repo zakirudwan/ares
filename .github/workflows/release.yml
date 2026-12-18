@@ -73,7 +73,7 @@ jobs:
           restore-keys: flutter-${{ runner.os }}-
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Make jni native build reproducible (deterministic build-id)
         run: |
