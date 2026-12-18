@@ -938,6 +938,53 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'applied seek retains fraction until catch-up; banner epoch intact',
+    (tester) async {
+      await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
+      await _flush(tester);
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
+      const banner = Key('attachment-video-seek-error');
+      // Forward applied seek: thumb/label stay at the target after
+      // settle (the controller position is the target, so catch-up
+      // releases without flicker).
+      slider().onChangeStart!(0.8);
+      slider().onChangeEnd!(0.8);
+      await _flush(tester);
+      expect(native.seeks.last, const Duration(seconds: 8));
+      expect(slider().value, 0.8);
+      expect(find.text('0:08 / 0:10'), findsOneWidget);
+      expect(find.byKey(banner), findsNothing);
+      // Backward applied seek likewise.
+      await tester.pump(const Duration(milliseconds: 150));
+      slider().onChangeStart!(0.2);
+      slider().onChangeEnd!(0.2);
+      await _flush(tester);
+      expect(native.seeks.last, const Duration(seconds: 2));
+      expect(slider().value, 0.2);
+      expect(find.text('0:02 / 0:10'), findsOneWidget);
+      // Failed seek clears the retained fraction back to the kept
+      // position and sets the banner; a later applied seek clears it.
+      native.seekError = StateError('native seek failed');
+      await tester.pump(const Duration(milliseconds: 150));
+      slider().onChangeStart!(0.6);
+      slider().onChangeEnd!(0.6);
+      await _flush(tester);
+      expect(find.byKey(banner), findsOneWidget);
+      expect(slider().value, closeTo(0.2, 0.001));
+      native.seekError = null;
+      await tester.pump(const Duration(milliseconds: 150));
+      slider().onChangeStart!(0.6);
+      slider().onChangeEnd!(0.6);
+      await _flush(tester);
+      expect(find.byKey(banner), findsNothing);
+      expect(slider().value, 0.6);
+      expect(tester.takeException(), isNull);
+      await _unmount(tester);
+    },
+  );
+
   testWidgets('semantics increase/decrease step 10% through seek path', (
     tester,
   ) async {

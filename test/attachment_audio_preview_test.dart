@@ -843,6 +843,90 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'applied seek without position emit retains fraction until catch-up',
+    (tester) async {
+      final fixture = AudioFixture();
+      await tester.pumpWidget(
+        _app(
+          fixture,
+          const AttachmentAudioPreview(
+            sourceIdentity: 'catch-up',
+            extension: 'wav',
+            localPath: '/private/cache/clip.wav',
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_play));
+      await tester.pumpAndSettle();
+      final player = fixture.players.single;
+      // The fake emits NO position on seek: applied alone must not
+      // flicker the thumb back to the old position.
+      player.emitPositionOnSeek = false;
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-audio-seek')));
+      Future<void> scrubTo(double value) async {
+        await tester.pump(const Duration(milliseconds: 150));
+        slider().onChangeStart!(value);
+        slider().onChangeEnd!(value);
+        await tester.pumpAndSettle();
+      }
+
+      // Forward: settle applied, no emit, fraction retained.
+      await scrubTo(0.8);
+      expect(slider().value, 0.8);
+      expect(find.text('0:08 / 0:10'), findsOneWidget);
+      // Stale pre-seek emit does not release it.
+      player.positions.add(Duration.zero);
+      await tester.pump();
+      expect(slider().value, 0.8);
+      // Position approaching the target releases to the player.
+      player.positions.add(const Duration(milliseconds: 7900));
+      await tester.pump();
+      expect(slider().value, closeTo(0.79, 0.001));
+
+      // Backward: stale origin emit holds, approach releases.
+      await scrubTo(0.2);
+      expect(slider().value, 0.2);
+      player.positions.add(const Duration(milliseconds: 7900));
+      await tester.pump();
+      expect(slider().value, 0.2);
+      player.positions.add(const Duration(milliseconds: 2100));
+      await tester.pump();
+      expect(slider().value, closeTo(0.21, 0.001));
+
+      // Playing overshoot past a forward target never sticks.
+      await scrubTo(0.5);
+      expect(slider().value, 0.5);
+      player.positions.add(const Duration(seconds: 6));
+      await tester.pump();
+      expect(slider().value, closeTo(0.6, 0.001));
+
+      // Backward seek, sparse playing emit past the target releases.
+      await scrubTo(0.3);
+      expect(slider().value, 0.3);
+      player.positions.add(const Duration(seconds: 4));
+      await tester.pump();
+      expect(slider().value, closeTo(0.4, 0.001));
+
+      // Paused, no emit: retained target displays; the position
+      // arriving at the target releases and playback then moves on.
+      await tester.tap(find.byKey(_play)); // pause
+      await tester.pumpAndSettle();
+      await scrubTo(0.8);
+      expect(slider().value, 0.8);
+      expect(find.text('0:08 / 0:10'), findsOneWidget);
+      player.positions.add(const Duration(seconds: 8));
+      await tester.pump();
+      player.positions.add(const Duration(milliseconds: 8500));
+      await tester.pump();
+      expect(slider().value, closeTo(0.85, 0.001));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('semantics increase/decrease step 10% through seek path', (
     tester,
   ) async {

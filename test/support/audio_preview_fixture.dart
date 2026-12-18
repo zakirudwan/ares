@@ -96,6 +96,12 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
   Object? pauseError;
   Object? seekError;
 
+  /// Real players may not emit the new position before (or at all
+  /// after) a seek returns, especially while paused. Tests for
+  /// post-settle catch-up set this false and emit positions manually;
+  /// the default emit-before-return hid the flicker it masked.
+  bool emitPositionOnSeek = true;
+
   /// Per-seek outcomes in call order (null = apply); takes precedence
   /// over [seekError] so gated A/B races can fail independently.
   final seekErrorQueue = <Object?>[];
@@ -146,7 +152,7 @@ class AudioFixturePlayer extends Fake implements AudioPlayer {
         ? seekError
         : seekErrorQueue.removeAt(0);
     if (queued case final error?) throw error;
-    positions.add(position);
+    if (emitPositionOnSeek) positions.add(position);
   }
 
   @override

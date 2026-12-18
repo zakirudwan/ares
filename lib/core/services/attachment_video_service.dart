@@ -96,12 +96,19 @@ class AttachmentVideoFileStore {
   /// the original error. The sink is flushed and closed before the file
   /// is handed to a native player.
   ///
-  /// [cancelled], when it completes, aborts a stuck source: the source
-  /// subscription is cancelled, only this staging directory is
-  /// deleted, and [StagingCancelledException] is thrown. Without it a
-  /// source that never emits would hold session close (which joins
-  /// opening) forever. Cancellation never deletes a file a native
-  /// reader already owns: it only acts before handover.
+  /// [cancelled], when it completes, aborts staging at every stage:
+  /// while resolving/sweeping/creating the staging directory (a hung
+  /// provider or filesystem step must not hold session close, which
+  /// joins opening, forever) and while draining a stuck source (the
+  /// source subscription is cancelled). Only this staging directory
+  /// is deleted and [StagingCancelledException] is thrown; a
+  /// [cancelled] future that itself errors propagates that error
+  /// honestly instead of becoming an unhandled async error. A
+  /// directory created after cancellation won the race is closed
+  /// before any native reader exists, so cancellation never deletes
+  /// a file a native reader already owns: it only acts before
+  /// handover. The source is not listened to until the staging
+  /// directory is ready.
   Future<AttachmentVideoFile> stageStream(
     Stream<List<int>> source,
     String extension, {
@@ -110,9 +117,22 @@ class AttachmentVideoFileStore {
     if (!acceptsExtension(extension)) {
       throw const FormatException('Unsupported video container');
     }
-    final root = await temporaryDirectoryProvider();
-    await AttachmentVideoDirectoryOwner.sweep(root);
-    final owner = await AttachmentVideoDirectoryOwner.create(root);
+    final root = await _awaitCancellable(
+      temporaryDirectoryProvider(),
+      cancelled,
+    );
+    await _awaitCancellable(
+      AttachmentVideoDirectoryOwner.sweep(root),
+      cancelled,
+    );
+    final owner = await _awaitCancellable(
+      AttachmentVideoDirectoryOwner.create(root),
+      cancelled,
+      // Created after cancellation won: no reader was handed the
+      // file, so closing our own owner directory is safe.
+      onAbandoned: (owner) =>
+          unawaited(owner.close().catchError((Object _) {})),
+    );
     final owned = _OwnedAttachmentVideoFile(
       owner,
       File('${owner.directory.path}/attachment.${extension.toLowerCase()}'),
@@ -155,8 +175,55 @@ class AttachmentVideoFileStore {
   }
 }
 
+/// Races [future] against [cancelled]: cancellation (or its error)
+/// wins honestly, and a late value is handed to [onAbandoned] for
+/// cleanup instead of leaking; a late error is swallowed only
+/// because cancellation already reported the outcome.
+Future<T> _awaitCancellable<T>(
+  Future<T> future,
+  Future<void>? cancelled, {
+  void Function(T value)? onAbandoned,
+}) {
+  if (cancelled == null) return future;
+  final completer = Completer<T>();
+  var done = false;
+  unawaited(
+    future.then<void>(
+      (value) {
+        if (done) {
+          onAbandoned?.call(value);
+          return;
+        }
+        done = true;
+        completer.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (done) return;
+        done = true;
+        completer.completeError(error, stack);
+      },
+    ),
+  );
+  unawaited(
+    cancelled.then<void>(
+      (_) {
+        if (done) return;
+        done = true;
+        completer.completeError(const StagingCancelledException());
+      },
+      onError: (Object error, StackTrace stack) {
+        if (done) return;
+        done = true;
+        completer.completeError(error, stack);
+      },
+    ),
+  );
+  return completer.future;
+}
+
 /// Forwards [source] until [cancelled] completes, then cancels the
-/// source subscription and errors with [StagingCancelledException].
+/// source subscription and errors with [StagingCancelledException]
+/// (or with [cancelled]'s own error, propagated honestly).
 /// Pause/resume (sink backpressure) is forwarded to the source.
 Stream<List<int>> _cancellable(
   Stream<List<int>> source,
@@ -183,13 +250,22 @@ Stream<List<int>> _cancellable(
         },
       );
       unawaited(
-        cancelled.then((_) {
-          if (done) return;
-          done = true;
-          unawaited(subscription?.cancel());
-          controller.addError(const StagingCancelledException());
-          unawaited(controller.close());
-        }),
+        cancelled.then<void>(
+          (_) {
+            if (done) return;
+            done = true;
+            unawaited(subscription?.cancel());
+            controller.addError(const StagingCancelledException());
+            unawaited(controller.close());
+          },
+          onError: (Object error, StackTrace stack) {
+            if (done) return;
+            done = true;
+            unawaited(subscription?.cancel());
+            controller.addError(error, stack);
+            unawaited(controller.close());
+          },
+        ),
       );
     },
     onPause: () => subscription?.pause(),

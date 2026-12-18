@@ -835,7 +835,9 @@ void main() {
       'cancelled stuck source aborts, cleans own dir, honest error',
       () async {
         var sourceCancelled = false;
+        var listened = false;
         final controller = StreamController<List<int>>(
+          onListen: () => listened = true,
           onCancel: () => sourceCancelled = true,
         );
         addTearDown(controller.close);
@@ -846,7 +848,11 @@ void main() {
           cancelled: cancel.future,
         );
         controller.add([1, 2, 3]);
-        await _drainMicrotasks();
+        // Cancel during the drain, not during directory setup (real
+        // IO): wait until the source is actually listened to.
+        while (!listened) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
         cancel.complete();
         await expectLater(staging, throwsA(isA<StagingCancelledException>()));
         expect(sourceCancelled, isTrue);
@@ -854,6 +860,65 @@ void main() {
         expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
       },
     );
+
+    test(
+      'cancelled future error propagates honestly, no unhandled error',
+      () async {
+        var sourceCancelled = false;
+        var listened = false;
+        final controller = StreamController<List<int>>(
+          onListen: () => listened = true,
+          onCancel: () => sourceCancelled = true,
+        );
+        addTearDown(controller.close);
+        final cancel = Completer<void>();
+        final staging = store.stageStream(
+          controller.stream,
+          'mp4',
+          cancelled: cancel.future,
+        );
+        controller.add([1, 2, 3]);
+        while (!listened) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        final boom = StateError('cancel channel died');
+        cancel.completeError(boom);
+        await expectLater(staging, throwsA(same(boom)));
+        expect(sourceCancelled, isTrue);
+        expect(root.listSync().length, 1);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
+
+    test('cancel wins while temporaryDirectoryProvider is hung', () async {
+      final gate = Completer<Directory>();
+      final hungStore = AttachmentVideoFileStore(
+        temporaryDirectoryProvider: () => gate.future,
+      );
+      var listened = false;
+      final controller = StreamController<List<int>>(
+        onListen: () => listened = true,
+      );
+      // Never listened to: close()'s future would never complete.
+      addTearDown(() => unawaited(controller.close()));
+      final cancel = Completer<void>();
+      final staging = hungStore.stageStream(
+        controller.stream,
+        'mp4',
+        cancelled: cancel.future,
+      );
+      await _drainMicrotasks();
+      cancel.complete();
+      // Session close joins opening: it must not wait for the
+      // hung provider.
+      await expectLater(staging, throwsA(isA<StagingCancelledException>()));
+      expect(listened, isFalse, reason: 'source untouched before staging');
+      // The provider eventually answers: nothing was created.
+      gate.complete(root);
+      await _drainMicrotasks();
+      expect(root.listSync().length, 1);
+      expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+    });
 
     test(
       'empty stream and source error clean up, original error kept',
