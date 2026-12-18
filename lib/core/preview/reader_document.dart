@@ -301,14 +301,14 @@ class ReaderLoad {
     final client = _active =
         HttpClient(context: SecurityContext(withTrustedRoots: true))
           ..connectionTimeout = const Duration(seconds: 8)
-          ..findProxy = (_) => 'DIRECT'
-            ..connectionFactory = (uri, proxyHost, proxyPort) =>
-                pinnedPublicConnectionFactory(
-                  uri,
-                  proxyHost,
-                  proxyPort,
-                  allowLoopback: true,
-                );
+          ..findProxy = ((_) => 'DIRECT')
+          ..connectionFactory = (uri, proxyHost, proxyPort) =>
+              pinnedPublicConnectionFactory(
+                uri,
+                proxyHost,
+                proxyPort,
+                allowLoopback: true,
+              );
     final deadline = Timer(
       const Duration(seconds: 12),
       () => client.close(force: true),

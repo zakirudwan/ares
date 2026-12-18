@@ -348,10 +348,10 @@ class RemoteFilesClient
   /// Injected test clients bypass this (they never open sockets).
   static http.Client _pinnedPublicClient() {
     final inner = HttpClient()
-      ..findProxy = (_) => 'DIRECT'
-        ..idleTimeout = Duration.zero
-        ..autoUncompress = false
-        ..connectionFactory = pinnedPublicConnectionFactory;
+      ..findProxy = ((_) => 'DIRECT')
+      ..idleTimeout = Duration.zero
+      ..autoUncompress = false
+      ..connectionFactory = pinnedPublicConnectionFactory;
     return IOClient(inner);
   }
 
