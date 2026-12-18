@@ -543,6 +543,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
     }
     if (code == 7) {
       return _AttachmentPdfPreview(
+        key: ObjectKey(controller),
         bytes: bytes,
         filename: controller.ref.filename,
       );
@@ -648,7 +649,7 @@ class _AttachmentInfo extends StatelessWidget {
 }
 
 class _AttachmentPdfPreview extends StatefulWidget {
-  const _AttachmentPdfPreview({required this.bytes, this.filename});
+  const _AttachmentPdfPreview({super.key, required this.bytes, this.filename});
   final Uint8List bytes;
 
   /// Display name for semantics labels only.

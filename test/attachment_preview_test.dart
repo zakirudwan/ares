@@ -12,6 +12,7 @@ import 'package:flutter/services.dart' show MethodCall, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/chat_asset.dart';
 import 'package:hermes_android/core/models/session.dart';
+import 'package:hermes_android/core/services/attachment_controller.dart';
 import 'package:hermes_android/core/services/attachment_pdf_service.dart';
 import 'package:hermes_android/core/services/remote_files_client.dart';
 import 'package:hermes_android/core/utils/media_tags.dart';
@@ -559,6 +560,78 @@ void main() {
     });
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'PDF controller swap with same filename reopens, closes old once, '
+    'same controller does not reopen',
+    (tester) async {
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        AttachmentPdfDocument.channel,
+        (call) async {
+          calls.add(call);
+          return switch (call.method) {
+            'open' => {
+              'id': utf8.decode(
+                (call.arguments['bytes'] as List).cast<int>(),
+              ).contains('pdf-b')
+                  ? 'pdf-b'
+                  : 'pdf-a',
+              'pageCount': 1,
+            },
+            'render' => {
+              'bytes': Uint8List.fromList(png),
+              'width': 2,
+              'height': 2,
+            },
+            _ => null,
+          };
+        },
+      );
+      AttachmentController controllerFor(String marker) =>
+          AttachmentController(
+            ref: const MediaTagRef(path: '/gateway/report.pdf'),
+            filesClient: () => _Files(utf8.encode('%PDF-$marker')),
+          );
+      final controllerA = controllerFor('pdf-a');
+      final controllerB = controllerFor('pdf-b');
+      addTearDown(controllerA.dispose);
+      addTearDown(controllerB.dispose);
+      await controllerA.ensureBytes();
+      await controllerB.ensureBytes();
+
+      Widget host(AttachmentController controller) => MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AttachmentPreviewDialog(controller: controller),
+      );
+
+      await tester.pumpWidget(host(controllerA));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1 of 1'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'open').length, 1);
+
+      // Same filename, different bytes/controller: the preview state must
+      // not be reused (stale document), so B opens and A closes once.
+      await tester.pumpWidget(host(controllerB));
+      await tester.pumpAndSettle();
+      expect(find.text('Page 1 of 1'), findsOneWidget);
+      expect(calls.where((c) => c.method == 'open').length, 2);
+      expect(
+        calls
+            .where((c) => c.method == 'close')
+            .map((c) => c.arguments['id']),
+        ['pdf-a'],
+      );
+
+      // Guard: rebuilding with the same controller must not reopen.
+      await tester.pumpWidget(host(controllerB));
+      await tester.pumpAndSettle();
+      expect(calls.where((c) => c.method == 'open').length, 2);
+      expect(calls.where((c) => c.method == 'close').length, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('ref replacement dismisses only its old popup', (tester) async {
     final files = _Files([65]);

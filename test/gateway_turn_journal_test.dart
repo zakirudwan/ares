@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/gateway_turn_contract.dart';
 import 'package:hermes_android/core/services/gateway_turn_journal.dart';
@@ -1054,6 +1055,80 @@ void main() {
       );
       expect(store.value, original);
     });
+
+    test(
+      'secure-store readback corruption after write throws and rolls back '
+      'to the original value',
+      () async {
+        // Production store over a stateful mock flutter_secure_storage
+        // channel. Only the first read AFTER a write is corrupted, which
+        // targets the readback verification in _writeData specifically:
+        // removing that verification makes this test red (no throw, and
+        // the new value stays on disk instead of the rollback).
+        TestWidgetsFlutterBinding.ensureInitialized();
+        const channel = MethodChannel(
+          'plugins.it_nomads.com/flutter_secure_storage',
+        );
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final secrets = <String, String>{};
+        final writes = <String>[];
+        var corruptReadAfterNextWrite = false;
+        var corruptNextRead = false;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          final args = Map<String, dynamic>.from(call.arguments as Map);
+          final key = args['key'] as String;
+          switch (call.method) {
+            case 'write':
+              final value = args['value'] as String;
+              secrets[key] = value;
+              writes.add(value);
+              if (corruptReadAfterNextWrite) {
+                corruptReadAfterNextWrite = false;
+                corruptNextRead = true;
+              }
+              return null;
+            case 'read':
+              final value = secrets[key];
+              if (corruptNextRead) {
+                corruptNextRead = false;
+                return '${value ?? ''}corrupt';
+              }
+              return value;
+            case 'delete':
+              secrets.remove(key);
+              return null;
+            case 'containsKey':
+              return secrets.containsKey(key);
+            default:
+              throw StateError(call.method);
+          }
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final journal = GatewayTurnJournal(
+          store: FlutterSecureGatewayTurnJournalStore(),
+        );
+        await _seedBinding(journal);
+        final original = secrets['gateway_turn_journal_v2'];
+        expect(original, isNotNull);
+        final writesBefore = writes.length;
+
+        corruptReadAfterNextWrite = true;
+        await expectLater(
+          journal.upsert(
+            _entry(clientTurnId: _uuidFor(7), updatedAtEpochMs: _baseMs + 7),
+          ),
+          throwsA(isA<GatewayTurnJournalException>()),
+        );
+        // The new value was written, verification read it back corrupted,
+        // and the rollback wrote the original value again.
+        expect(writes.length, writesBefore + 2);
+        expect(writes[writesBefore], isNot(original));
+        expect(writes.last, original);
+        expect(secrets['gateway_turn_journal_v2'], original);
+      },
+    );
 
     test('serializes writes and refuses a sixty-fifth active turn', () async {
       final store = _MemoryJournalStore()
