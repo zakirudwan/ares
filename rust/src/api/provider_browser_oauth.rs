@@ -91,6 +91,28 @@ pub fn pob_retry_code(approved: bool) -> i64 { if approved { 0 } else { 1 } }
 /// Retry button visible.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pob_retry_visible(is_connected_notice: bool) -> bool { !is_connected_notice }
+/// Readback entry allowed: current generation, none already in flight.
+#[flutter_rust_bridge::frb(sync)]
+pub fn pob_readback_entry(current: bool, reading_back: bool) -> bool {
+    current && !reading_back
+}
+/// Retry the durable account read exactly once after the first attempt
+/// (attempt 0) fails to confirm; returning from a Custom Tab can race the
+/// local runtime's resume.
+#[flutter_rust_bridge::frb(sync)]
+pub fn pob_readback_retry(attempt: i64, confirmed: bool) -> bool {
+    !confirmed && attempt == 0
+}
+/// On resume, an approved-but-unconfirmed sign-in reads back again.
+#[flutter_rust_bridge::frb(sync)]
+pub fn pob_resume_readback(approved: bool, reading_back: bool) -> bool {
+    approved && !reading_back
+}
+/// Browser launch mode code: 0 external system browser (desktop runners
+/// have no in-app browser view), 1 in-app Custom Tab (mobile return stays
+/// in the app's task).
+#[flutter_rust_bridge::frb(sync)]
+pub fn pob_launch_mode_code(desktop: bool) -> i64 { if desktop { 0 } else { 1 } }
 /// Anthropic instruction visible; id equality in Dart.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pob_anthropic_instruction(is_anthropic: bool) -> bool { is_anthropic }
@@ -119,5 +141,16 @@ mod tests {
         assert_eq!(pob_submit_code(4, false), 4);
         assert!(pob_resume_rotate(true, false, true));
         assert!(!pob_resume_rotate(false, true, true));
+        assert!(pob_readback_entry(true, false));
+        assert!(!pob_readback_entry(true, true));
+        assert!(!pob_readback_entry(false, false));
+        assert!(pob_readback_retry(0, false));
+        assert!(!pob_readback_retry(0, true));
+        assert!(!pob_readback_retry(1, false));
+        assert!(pob_resume_readback(true, false));
+        assert!(!pob_resume_readback(true, true));
+        assert!(!pob_resume_readback(false, false));
+        assert_eq!(pob_launch_mode_code(true), 0);
+        assert_eq!(pob_launch_mode_code(false), 1);
     }
 }
