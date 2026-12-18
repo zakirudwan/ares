@@ -82,7 +82,6 @@ class _Files implements RemoteFilesDataSource {
   Future<RemoteTextPreview> readText(String path) => throw UnimplementedError();
 }
 
-
 final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
 );
@@ -413,9 +412,7 @@ void main() {
       const ValueKey('embed-link-https://images.example.org/p.png'),
     );
     expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
-    await tester.tapAt(
-      tester.getBottomLeft(link) + const Offset(4, -4),
-    );
+    await tester.tapAt(tester.getBottomLeft(link) + const Offset(4, -4));
     await tester.pumpAndSettle();
     expect(opened, hasLength(2));
     expect(tester.takeException(), isNull);

@@ -299,14 +299,13 @@ class _FilesScreenState extends State<FilesScreen> {
     Navigator.maybePop(context);
   }
 
-  bool _downloadStale(int generation, ModalRoute<dynamic>? route) =>
-      _fscrBool(
-        () => rust_fscr.fscrDownloadStale(
-          mounted: mounted,
-          generationEqual: generation == _generation,
-          routeInactive: route?.isActive == false,
-        ),
-      );
+  bool _downloadStale(int generation, ModalRoute<dynamic>? route) => _fscrBool(
+    () => rust_fscr.fscrDownloadStale(
+      mounted: mounted,
+      generationEqual: generation == _generation,
+      routeInactive: route?.isActive == false,
+    ),
+  );
 
   static String _safeBasename(String name) {
     final base = name.split('/').last.split('\\').last.trim();
@@ -360,9 +359,9 @@ class _FilesScreenState extends State<FilesScreen> {
         return;
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(context.l10n.downloaded(filename))));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.downloaded(filename))),
+      );
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
         if (mounted && generation == _generation) {
@@ -408,7 +407,10 @@ class _FilesScreenState extends State<FilesScreen> {
     if (_downloadStale(generation, route)) return null;
     if (!mounted) return null;
     final saver = widget.onSaveDownload;
-    if (_fscrCode(() => rust_fscr.fscrSaverCode(saverPresent: saver != null), 1) ==
+    if (_fscrCode(
+          () => rust_fscr.fscrSaverCode(saverPresent: saver != null),
+          1,
+        ) ==
         1) {
       await saver!(download);
     } else {
@@ -444,9 +446,7 @@ class _FilesScreenState extends State<FilesScreen> {
     final root = await getTemporaryDirectory();
     final directory = await root.createTemp('hermes-files-download-');
     try {
-      final target = File(
-        '${directory.path}/${_safeBasename(selected.name)}',
-      );
+      final target = File('${directory.path}/${_safeBasename(selected.name)}');
       var lastShown = -1;
       final serverName = await source.downloadToFile(
         selected.path,
@@ -773,8 +773,10 @@ class _FilesScreenState extends State<FilesScreen> {
               liveRegion: true,
               label: _downloadTotal != null && _downloadTotal! > 0
                   ? context.l10n.attachment_downloading_percent(
-                      (_downloadReceived! * 100 ~/ _downloadTotal!)
-                          .clamp(0, 100),
+                      (_downloadReceived! * 100 ~/ _downloadTotal!).clamp(
+                        0,
+                        100,
+                      ),
                     )
                   : context.l10n.attachment_downloading_mb(
                       _downloadReceived! ~/ (1024 * 1024),

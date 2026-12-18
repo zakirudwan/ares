@@ -762,9 +762,8 @@ void main() {
     (tester) async {
       await tester.pumpWidget(_host(Uint8List.fromList([1]), store));
       await _flush(tester);
-      Slider slider() => tester.widget<Slider>(
-        find.byKey(const Key('attachment-video-seek')),
-      );
+      Slider slider() =>
+          tester.widget<Slider>(find.byKey(const Key('attachment-video-seek')));
       const banner = Key('attachment-video-seek-error');
       native.seekError = StateError('native seek failed');
       slider().onChangeStart!(0.5);

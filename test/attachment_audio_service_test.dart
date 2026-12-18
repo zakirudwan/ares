@@ -274,24 +274,26 @@ void main() {
     },
   );
 
-  test('committed seek pending at close reports disposed, not applied',
-      () async {
-    final fixture = AudioFixture();
-    final session = fixture.create();
-    await session.open(() async => Uint8List.fromList([1]), 'wav');
-    final player = fixture.players.single;
-    final gate = player.seekGate = Completer<void>();
-    final leading = session.seek(const Duration(seconds: 2));
-    await pumpEventQueue();
-    final committed = session.seek(const Duration(seconds: 8), flush: true);
-    await pumpEventQueue();
-    final closing = session.close();
-    gate.complete();
-    await closing;
-    expect((await leading).outcome, ThrottleOutcome.applied);
-    expect((await committed).outcome, ThrottleOutcome.disposed);
-    expect(player.seeks, [const Duration(seconds: 2)]);
-  });
+  test(
+    'committed seek pending at close reports disposed, not applied',
+    () async {
+      final fixture = AudioFixture();
+      final session = fixture.create();
+      await session.open(() async => Uint8List.fromList([1]), 'wav');
+      final player = fixture.players.single;
+      final gate = player.seekGate = Completer<void>();
+      final leading = session.seek(const Duration(seconds: 2));
+      await pumpEventQueue();
+      final committed = session.seek(const Duration(seconds: 8), flush: true);
+      await pumpEventQueue();
+      final closing = session.close();
+      gate.complete();
+      await closing;
+      expect((await leading).outcome, ThrottleOutcome.applied);
+      expect((await committed).outcome, ThrottleOutcome.disposed);
+      expect(player.seeks, [const Duration(seconds: 2)]);
+    },
+  );
 }
 
 class _SeekFailingPlayer extends AudioFixturePlayer {

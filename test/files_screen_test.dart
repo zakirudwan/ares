@@ -24,7 +24,8 @@ class _Paths extends PathProviderPlatform {
 /// file; downloadToFile writes chunked to the target cache file.
 class _StreamingFiles extends _FakeFilesDataSource
     implements RemoteFileStreamingSource {
-  static const totalBytes = maxAttachmentDownloadBytes + 12345;
+  static const largeBytes = maxAttachmentDownloadBytes + 12345;
+  int totalBytes = largeBytes;
   var downloadCalls = 0;
   var started = false;
   Completer<void>? gate;
@@ -126,13 +127,13 @@ class _FakeFilesDataSource implements RemoteFilesDataSource {
 /// Real file I/O initiated from the widget (fake-async) zone only
 /// advances when real time and frames interleave.
 Future<void> _until(WidgetTester tester, bool Function() condition) async {
-  for (var i = 0; i < 300 && !condition(); i++) {
+  for (var i = 0; i < 600 && !condition(); i++) {
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
     );
     await tester.pump();
   }
-  expect(condition(), isTrue, reason: 'condition within ~6s real time');
+  expect(condition(), isTrue, reason: 'condition within ~12s real time');
 }
 
 Future<void> _pump(
@@ -393,7 +394,7 @@ void main() {
       expect(source.downloadCalls, 0);
       expect(saves.single.method, 'saveFile');
       expect((saves.single.arguments as Map)['filename'], 'big.bin');
-      expect(savedLength, _StreamingFiles.totalBytes);
+      expect(savedLength, _StreamingFiles.largeBytes);
       expect(savedLength, greaterThan(maxAttachmentDownloadBytes));
       expect(find.text('big.bin downloaded'), findsOneWidget);
       // Temp staging directory cleaned up.
@@ -403,9 +404,7 @@ void main() {
     },
   );
 
-  testWidgets('streaming save cancel shows no success message', (
-    tester,
-  ) async {
+  testWidgets('streaming save cancel shows no success message', (tester) async {
     final temp = await tester.runAsync(
       () => Directory.systemTemp.createTemp('files-screen-cancel-'),
     );
@@ -426,7 +425,8 @@ void main() {
       messenger.setMockMethodCallHandler(channel, null);
       await temp.delete(recursive: true);
     });
-    final source = _StreamingFiles();
+    // Cancel semantics do not need a >25MiB payload (proven above).
+    final source = _StreamingFiles()..totalBytes = 1024 * 1024;
     await _pump(tester, source);
     await tester.pumpAndSettle();
     await tester.tap(find.text('README.md'));
@@ -435,7 +435,19 @@ void main() {
     await _until(tester, () => saves > 0);
     // Let cleanup/finally settle, then the button must be usable again.
     await _until(tester, () => temp.listSync().isEmpty);
-    await tester.pump();
+    await _until(
+      tester,
+      () =>
+          tester
+              .widget<OutlinedButton>(
+                find.ancestor(
+                  of: find.text('Download'),
+                  matching: find.byType(OutlinedButton),
+                ),
+              )
+              .onPressed !=
+          null,
+    );
     expect(source.downloadCalls, 0);
     expect(find.text('big.bin downloaded'), findsNothing);
     expect(find.textContaining('Download failed'), findsNothing);

@@ -259,41 +259,43 @@ void main() {
     });
   });
 
-  test('committed pending survives cancelPending; joinCommitted applies it',
-      () {
-    fakeAsync((async) {
-      final executed = <int>[];
-      final gate = Completer<void>();
-      final throttle = LatestWinsThrottle<int>(
-        execute: (value) async {
-          executed.add(value);
-          if (value == 0) await gate.future;
-        },
-      );
-      unawaited(throttle.submit(0));
-      ThrottleResult? committed;
-      unawaited(
-        throttle.submit(7, committed: true).then((r) => committed = r),
-      );
-      async.flushMicrotasks();
-      expect(throttle.hasCommittedPending, isTrue);
-      // Pause/play/background intent: must not drop the committed value.
-      throttle.cancelPending();
-      var joined = false;
-      unawaited(throttle.joinCommitted().then((_) => joined = true));
-      async.flushMicrotasks();
-      expect(executed, [0]);
-      expect(joined, isFalse);
-      gate.complete();
-      async.flushMicrotasks();
-      // Final value applied (cooldown bypassed) before the join returns.
-      expect(executed, [0, 7]);
-      expect(committed?.outcome, ThrottleOutcome.applied);
-      expect(joined, isTrue);
-      unawaited(throttle.dispose());
-      async.flushMicrotasks();
-    });
-  });
+  test(
+    'committed pending survives cancelPending; joinCommitted applies it',
+    () {
+      fakeAsync((async) {
+        final executed = <int>[];
+        final gate = Completer<void>();
+        final throttle = LatestWinsThrottle<int>(
+          execute: (value) async {
+            executed.add(value);
+            if (value == 0) await gate.future;
+          },
+        );
+        unawaited(throttle.submit(0));
+        ThrottleResult? committed;
+        unawaited(
+          throttle.submit(7, committed: true).then((r) => committed = r),
+        );
+        async.flushMicrotasks();
+        expect(throttle.hasCommittedPending, isTrue);
+        // Pause/play/background intent: must not drop the committed value.
+        throttle.cancelPending();
+        var joined = false;
+        unawaited(throttle.joinCommitted().then((_) => joined = true));
+        async.flushMicrotasks();
+        expect(executed, [0]);
+        expect(joined, isFalse);
+        gate.complete();
+        async.flushMicrotasks();
+        // Final value applied (cooldown bypassed) before the join returns.
+        expect(executed, [0, 7]);
+        expect(committed?.outcome, ThrottleOutcome.applied);
+        expect(joined, isTrue);
+        unawaited(throttle.dispose());
+        async.flushMicrotasks();
+      });
+    },
+  );
 
   test('commitPending marks the pending value; newer submit still wins', () {
     fakeAsync((async) {

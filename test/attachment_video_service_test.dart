@@ -657,10 +657,7 @@ void main() {
         // Scrub seek gated in flight; restore position committed behind it.
         final leading = session.seekTo(const Duration(seconds: 2));
         await _drainMicrotasks();
-        final restore = session.seekTo(
-          const Duration(seconds: 7),
-          flush: true,
-        );
+        final restore = session.seekTo(const Duration(seconds: 7), flush: true);
         await _drainMicrotasks();
         // Backgrounding must not drop the committed restore position.
         final backgrounded = session.setPlaybackAllowed(false);

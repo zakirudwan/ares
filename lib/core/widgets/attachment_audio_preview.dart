@@ -598,8 +598,7 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         final seekFailed = switch (result.outcome) {
           ThrottleOutcome.applied => false,
           ThrottleOutcome.failed => true,
-          ThrottleOutcome.superseded || ThrottleOutcome.disposed =>
-            _seekFailed,
+          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
         };
         final releaseScrub =
             flush &&

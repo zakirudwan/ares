@@ -619,8 +619,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         final seekFailed = switch (result.outcome) {
           ThrottleOutcome.applied => false,
           ThrottleOutcome.failed => true,
-          ThrottleOutcome.superseded || ThrottleOutcome.disposed =>
-            _seekFailed,
+          ThrottleOutcome.superseded || ThrottleOutcome.disposed => _seekFailed,
         };
         final releaseScrub =
             flush &&
