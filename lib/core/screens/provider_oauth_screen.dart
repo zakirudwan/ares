@@ -489,12 +489,18 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       _restorePendingFlow(generation);
     } on _PosPlanError {
       if (mounted && generation == _generation && load == _catalogLoad) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          if (_busyOwner == load) _busy = false;
+        });
       }
       rethrow;
     } on OAuthUrlPlanError {
       if (mounted && generation == _generation && load == _catalogLoad) {
-        setState(() => _loading = false);
+        setState(() {
+          _loading = false;
+          if (_busyOwner == load) _busy = false;
+        });
       }
       rethrow;
     } catch (_) {
@@ -910,13 +916,25 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     final load = ++_catalogLoad;
     final client = _client!;
     final providerId = _provider!.id;
-    await _finish(
-      _OAuthNotice.checkingAccount,
-      keepBusy: true,
-      preservePending: true,
-    );
     _busyOwner = load;
-    if (!_current(generation)) return;
+    try {
+      await _finish(
+        _OAuthNotice.checkingAccount,
+        keepBusy: true,
+        preservePending: true,
+      );
+    } catch (_) {
+      if (mounted && generation == _generation && _busyOwner == load) {
+        setState(() => _busy = false);
+      }
+      rethrow;
+    }
+    if (!_current(generation)) {
+      if (mounted && generation == _generation && _busyOwner == load) {
+        setState(() => _busy = false);
+      }
+      return;
+    }
     try {
       // OAuth-scoped transport rejects redirects and retains profile/auth/mTLS.
       // Generic inventory/analytics reads do not establish account identity.

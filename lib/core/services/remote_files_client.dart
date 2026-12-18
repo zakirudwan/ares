@@ -438,6 +438,9 @@ class RemoteFilesClient
           bytes[3] == 0) {
         return true; // Teredo 2001::/32
       }
+      if (bytes[0] == 0x01 && bytes.sublist(1, 8).every((byte) => byte == 0)) {
+        return true; // discard-only 100::/64
+      }
       if (bytes[0] == 0x00 &&
           bytes[1] == 0x64 &&
           bytes[2] == 0xff &&
