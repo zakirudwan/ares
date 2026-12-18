@@ -192,6 +192,37 @@ bool pobRetryVisible({required bool isConnectedNotice}) =>
       isConnectedNotice: isConnectedNotice,
     );
 
+/// Readback entry allowed: current generation, none already in flight.
+bool pobReadbackEntry({required bool current, required bool readingBack}) =>
+    RustLib.instance.api.crateApiProviderBrowserOauthPobReadbackEntry(
+      current: current,
+      readingBack: readingBack,
+    );
+
+/// Retry the durable account read exactly once after the first attempt
+/// (attempt 0) fails to confirm; returning from a Custom Tab can race the
+/// local runtime's resume.
+bool pobReadbackRetry({
+  required PlatformInt64 attempt,
+  required bool confirmed,
+}) => RustLib.instance.api.crateApiProviderBrowserOauthPobReadbackRetry(
+  attempt: attempt,
+  confirmed: confirmed,
+);
+
+/// On resume, an approved-but-unconfirmed sign-in reads back again.
+bool pobResumeReadback({required bool approved, required bool readingBack}) =>
+    RustLib.instance.api.crateApiProviderBrowserOauthPobResumeReadback(
+      approved: approved,
+      readingBack: readingBack,
+    );
+
+/// Browser launch mode code: 0 external system browser (desktop runners
+/// have no in-app browser view), 1 in-app Custom Tab (mobile return stays
+/// in the app's task).
+PlatformInt64 pobLaunchModeCode({required bool desktop}) => RustLib.instance.api
+    .crateApiProviderBrowserOauthPobLaunchModeCode(desktop: desktop);
+
 /// Anthropic instruction visible; id equality in Dart.
 bool pobAnthropicInstruction({required bool isAnthropic}) =>
     RustLib.instance.api.crateApiProviderBrowserOauthPobAnthropicInstruction(

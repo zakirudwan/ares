@@ -184,11 +184,11 @@ bool posOpenBlocked({required bool busy, required bool hasSession}) =>
       hasSession: hasSession,
     );
 
-/// Reload catalog after browser connect.
-bool posConnectedReload({required bool connectedTrue}) =>
-    RustLib.instance.api.crateApiProviderOauthScreenPosConnectedReload(
-      connectedTrue: connectedTrue,
-    );
+/// Reload catalog on return from the browser route, whatever its result:
+/// host-owned approval can be durable even when the route's readback failed
+/// or the user left with Back, so the pre-sign-in row must never stay.
+bool posConnectedReload({required bool returned}) => RustLib.instance.api
+    .crateApiProviderOauthScreenPosConnectedReload(returned: returned);
 
 /// Restore pending flow blocked.
 bool posRestoreBlocked({

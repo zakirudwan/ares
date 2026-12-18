@@ -468,7 +468,9 @@ int ss2RunActionPlan({
 /// Sidebar list: filter 0 all, 1 running, 2 needsYou, 3 crons (decline
 /// filter > 3). Bit0 pinned section, bit1 error line, bit2 empty line
 /// (HEAD else-if: never with the error), bit3 load-more button, bit4
-/// loading spinner, bit5 grouped sections, bit6 recent label.
+/// loading spinner, bit5 grouped sections, bit6 recent label, bit7
+/// navigation tiles (hidden while a search query is active so results
+/// are not pushed below the fold).
 int ss2ListPlan({
   required PlatformInt64 filter,
   required bool queryNonempty,

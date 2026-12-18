@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../desktop/desktop_os.dart';
 import '../l10n/l10n.dart';
 import '../models/provider_browser_oauth.dart';
 import '../models/provider_oauth.dart';
@@ -41,6 +42,17 @@ int _pobCode(int Function() call, int max) {
   }
   return v;
 }
+
+/// Custom Tabs keep the Android/iOS return in Ares's task. Desktop runners
+/// use their default browser; url_launcher has no in-app browser view there.
+/// The mode decision itself lives in Rust (`pobLaunchModeCode`).
+LaunchMode providerOAuthBrowserLaunchMode() => switch (_pobCode(
+  () => rust_pob.pobLaunchModeCode(desktop: isDesktopOs),
+  1,
+)) {
+  0 => LaunchMode.externalApplication,
+  _ => LaunchMode.inAppBrowserView,
+};
 
 enum _BrowserNotice {
   startFailed,
@@ -244,9 +256,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
 
   Future<void> _start() async {
     final generation = ++_generation;
-    _readingBack = false;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
+    _readingBack = false;
     setState(() {
       _session = null;
       _busy = true;
@@ -390,9 +402,9 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     await _readback(generation);
   }
 
-  /// One catalog readback attempt. False means "not confirmed yet"
-  /// (transient catalog/status failure, retryable); plan errors stay
-  /// fail-loud and are never swallowed into a retry.
+  /// One durable account read. Plan failures stay fail-loud; every other
+  /// failure (transport, missing/unconfirmed catalog row) is simply
+  /// "not confirmed yet" so the caller may retry once.
   Future<bool> _confirmAccount(int generation) async {
     try {
       final catalog = await _client.getProviderOAuthCatalog();
@@ -406,13 +418,18 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           .toList();
       final single = matches.length == 1;
       final statusKnown = single && matches.single.statusKnown;
-      return _pobBool(
+      if (!_pobBool(
         () => rust_pob.pobCatalogConfirmed(
           matchCount: matches.length,
           statusKnown: statusKnown,
           loggedIn: statusKnown && matches.single.loggedIn,
         ),
-      );
+      )) {
+        return false;
+      }
+      if (!_current(generation)) return false;
+      setState(() => _connected = true);
+      return true;
     } on _PobPlanError {
       rethrow;
     } on OAuthUrlPlanError {
@@ -423,19 +440,36 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   }
 
   Future<void> _readback(int generation) async {
-    if (!_current(generation) || _readingBack) return;
+    if (!_pobBool(
+      () => rust_pob.pobReadbackEntry(
+        current: _current(generation),
+        readingBack: _readingBack,
+      ),
+    )) {
+      return;
+    }
     _readingBack = true;
     try {
-      setState(() => _busy = true);
       var confirmed = false;
-      // Bounded retry: approval is host-durable, but the catalog read
-      // can race the Custom Tab return / endpoint rotation once.
-      for (var attempt = 0; attempt < 2 && !confirmed; attempt++) {
-        if (attempt > 0) {
+      for (var attempt = 0; !confirmed; attempt++) {
+        if (attempt != 0) {
+          // Returning from a Custom Tab can race the local runtime's resume.
+          // Retry the durable account read once before showing an error.
           await Future<void>.delayed(const Duration(milliseconds: 750));
-          if (!_current(generation)) return;
         }
+        if (!_current(generation)) return;
+        setState(() {
+          _busy = true;
+          _message = null;
+        });
         confirmed = await _confirmAccount(generation);
+        if (!_current(generation)) return;
+        if (!_pobBool(
+          () =>
+              rust_pob.pobReadbackRetry(attempt: attempt, confirmed: confirmed),
+        )) {
+          break;
+        }
       }
       if (!_current(generation)) return;
       if (!confirmed) {
@@ -445,7 +479,6 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         });
         return;
       }
-      setState(() => _connected = true);
       try {
         // Refresh through the same scoped dashboard after the credential is durable.
         await _client.getModelOptions();
@@ -474,7 +507,12 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
     } finally {
-      if (generation == _generation) _readingBack = false;
+      if (_pobBool(
+        () =>
+            rust_pob.pobClearFlag(generation: generation, current: _generation),
+      )) {
+        _readingBack = false;
+      }
     }
   }
 
@@ -491,6 +529,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     final generation = ++_generation;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
+    // The generation bump fences any in-flight readback, whose finally
+    // will not clear the flag for the new generation; clear it here so
+    // resume/retry are not blocked by a stale guard.
+    _readingBack = false;
     if (mounted) {
       setState(() {
         _session = null;
@@ -612,8 +654,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           await (widget.openBrowser?.call(session.authorizationUrl) ??
               launchUrl(
                 session.authorizationUrl,
-                // Keep the return in Ares's task via an Android Custom Tab.
-                mode: LaunchMode.inAppBrowserView,
+                mode: providerOAuthBrowserLaunchMode(),
               ));
       if (!opened) throw StateError('Browser unavailable');
     } catch (_) {
@@ -673,15 +714,18 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         // The bounded poll below retains the existing retry/failure behavior.
       }
     }
-    if (_approved && !_connected) {
-      // Approval cleared the session, so polling cannot recover a
-      // readback that raced the browser return; re-read on resume.
-      // Once connected, resume must not re-read (no sequential loop).
-      unawaited(_readback(_generation));
-      return;
-    }
     _consumeReturn();
     final generation = _generation;
+    if (_pobBool(
+      () => rust_pob.pobResumeReadback(
+        approved: _approved,
+        readingBack: _readingBack,
+      ),
+    )) {
+      // A readback that raced the browser return must recover on resume too.
+      unawaited(_readback(generation));
+      return;
+    }
     final session = _session;
     if (_pobBool(
       () => rust_pob.pobResumePoll(

@@ -571,9 +571,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     // Reload on every browser-route return, connected or not: approval
     // is host-owned and may already be durable even when the route
     // result is Back/null or its readback failed. A stale "Signed out"
-    // row must not survive that. (Gate param name predates this
-    // semantics; renaming needs an FRB regen.)
-    if (_posBool(() => rust_pos.posConnectedReload(connectedTrue: true))) {
+    // row must not survive that.
+    if (_posBool(() => rust_pos.posConnectedReload(returned: true))) {
       unawaited(_loadCatalog());
     }
   }
