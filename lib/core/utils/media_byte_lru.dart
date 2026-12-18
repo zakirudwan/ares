@@ -28,9 +28,14 @@ import 'dart:collection';
 /// - The budget is a *soft cap* for pinned work only: pinned entries
 ///   may legitimately hold the total over budget until unpinned, and
 ///   a refused put is held by its caller outside the budget until
-///   that caller is done. Unpinned retention never exceeds the cap:
-///   an unpinned put that cannot fit after evicting every other
-///   unpinned entry bypasses (returns false, no `onEvict`).
+///   that caller is done. Unpinned retention never exceeds the cap.
+///   An unpinned put is admitted only when it fits alongside the
+///   pinned bytes of *other* keys (`bytes + pinnedBytesElsewhere <=
+///   capacityBytes`); that fit is checked BEFORE any mutation, so a
+///   bypassing put touches nothing: no other unpinned entry is
+///   evicted in vain, a same-key predecessor is never dropped into
+///   orphanhood outside the budget, and `onEvict` never fires for a
+///   put that retains nothing.
 /// - [pin]/[unpin] are refcounted per (key, owner) and may precede
 ///   [put] (an action pins before its download lands). One owner's
 ///   pins never protect or expose another owner's entry, and no
@@ -40,9 +45,12 @@ import 'dart:collection';
 /// - [remove] is owner-scoped teardown: it drops only the removing
 ///   owner's own entry (and that owner's pins) without `onEvict`. If
 ///   the entry is pinned by another owner, or owned by another owner,
-///   [remove] is a no-op returning null — one owner's teardown can
-///   never delete a live dialog's entry. With no entry it clears
-///   only the removing owner's pins.
+///   the entry and other owners' pins are untouched and [remove]
+///   returns null — one owner's teardown can never delete a live
+///   dialog's entry — but the removing owner's *own* pins on the key
+///   are still cleared (teardown must not leak its own pin), and
+///   eviction re-runs exactly as after [unpin]. With no entry it
+///   clears only the removing owner's pins.
 class MediaByteLru<K, V> {
   MediaByteLru({required this.capacityBytes, this.onEvict}) {
     if (capacityBytes <= 0) {
@@ -100,15 +108,32 @@ class MediaByteLru<K, V> {
     if (bytes > capacityBytes) return false;
     final who = owner ?? _defaultOwner;
     if (_pinnedByOther(key, who)) return false;
+    if (!isPinned(key)) {
+      // Atomic fit pre-check, before ANY mutation: an unpinned entry
+      // is retained only if it fits beside the pinned bytes of other
+      // keys (evicting every other unpinned entry can free at most
+      // the rest). Checking after inserting/evicting would evict
+      // bystanders in vain and orphan a same-key predecessor outside
+      // the budget with no onEvict. A self-pinned put (pin-before-put
+      // claim or own pinned predecessor) may hold the soft cap, so
+      // it skips this gate; its replace delta is handled below.
+      var pinnedElsewhere = 0;
+      for (final entry in _entries.entries) {
+        if (entry.key == key) continue;
+        if (isPinned(entry.key)) pinnedElsewhere += entry.value.bytes;
+      }
+      if (bytes + pinnedElsewhere > capacityBytes) return false;
+    }
     final replaced = _entries.remove(key);
     if (replaced != null) _totalBytes -= replaced.bytes;
     _entries[key] = _Entry<V>(value, bytes, who);
     _totalBytes += bytes;
     _evictExcess(protect: key);
     if (_totalBytes > capacityBytes && !isPinned(key)) {
-      // Only pinned entries (plus this unpinned one) remain over
-      // budget: bypass instead of retaining unpinned over the cap.
-      // No onEvict: the caller still owns and uses its reference.
+      // Defensive only: the fit pre-check makes this unreachable
+      // unless an onEvict callback re-entered and mutated pins or
+      // entries mid-put. Bypass rather than retain unpinned over
+      // the cap; no onEvict for the caller's own reference.
       final self = _entries.remove(key)!;
       _totalBytes -= self.bytes;
       return false;
@@ -138,19 +163,24 @@ class MediaByteLru<K, V> {
   }
 
   /// Drop [owner]'s own entry for [key] and only [owner]'s pins on
-  /// it. No-op (null) when another owner pins or owns the entry: a
-  /// peer's teardown never deletes a live dialog's bytes.
+  /// it. When another owner pins or owns the entry the entry itself
+  /// is untouched (null): a peer's teardown never deletes a live
+  /// dialog's bytes. The removing owner's own pins are cleared on
+  /// every path, so teardown never leaks its own pin.
   V? remove(K key, {Object? owner}) {
     final who = owner ?? _defaultOwner;
     final entry = _entries[key];
-    if (entry != null &&
-        (_pinnedByOther(key, who) || !identical(entry.owner, who))) {
-      return null;
-    }
     final owners = _pins[key];
     if (owners != null) {
       owners.remove(who);
       if (owners.isEmpty) _pins.remove(key);
+    }
+    if (entry != null &&
+        (_pinnedByOther(key, who) || !identical(entry.owner, who))) {
+      // Entry survives; releasing our pin may expose it (or others)
+      // to the budget, exactly as unpin would.
+      _evictExcess();
+      return null;
     }
     if (entry == null) return null;
     _entries.remove(key);

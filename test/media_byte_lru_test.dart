@@ -261,4 +261,110 @@ void main() {
     expect(lru.peek('k'), 2);
     expect(lru.remove('k', owner: b), 2);
   });
+
+  test('bypass is atomic: bystander unpinned entry is not evicted', () {
+    // Reviewer repro (round 3): cap 100, pinned p=90, unpinned a=10.
+    // put b=20 unpinned cannot fit beside pinned p (20+90 > 100), so
+    // it must bypass WITHOUT evicting a in vain.
+    final evicted = <String>[];
+    final lru = MediaByteLru<String, int>(
+      capacityBytes: 100,
+      onEvict: (key, _) => evicted.add(key),
+    );
+    expect(lru.put('p', 1, 90), isTrue);
+    lru.pin('p');
+    expect(lru.put('a', 2, 10), isTrue);
+    expect(lru.totalBytes, 100);
+    expect(lru.put('b', 3, 20), isFalse);
+    expect(lru.peek('a'), 2, reason: 'bystander survives a bypass');
+    expect(lru.peek('p'), 1);
+    expect(lru.containsKey('b'), isFalse);
+    expect(lru.totalBytes, 100);
+    expect(lru.pinCount('p'), 1);
+    expect(evicted, isEmpty, reason: 'bypass fires no onEvict');
+    // Unpin: the same put now fits by evicting LRU pressure.
+    lru.unpin('p');
+    expect(lru.put('b', 3, 20), isTrue);
+    expect(evicted, ['p']);
+    expect(lru.peek('a'), 2);
+    expect(lru.peek('b'), 3);
+    expect(lru.totalBytes, 30);
+  });
+
+  test('bypass is atomic: same-key predecessor is never orphaned', () {
+    // Reviewer repro (round 3): cap 100, pinned p=90, predecessor
+    // k=10 unpinned. A larger same-key put k=20 cannot fit beside p,
+    // so the predecessor must stay retained byte-for-byte instead of
+    // being dropped outside the budget with no onEvict/notify.
+    final evicted = <String>[];
+    final lru = MediaByteLru<String, int>(
+      capacityBytes: 100,
+      onEvict: (key, _) => evicted.add(key),
+    );
+    final dialog = Object();
+    final peer = Object();
+    expect(lru.put('p', 1, 90), isTrue);
+    lru.pin('p');
+    expect(lru.put('k', 2, 10, owner: dialog), isTrue);
+    expect(lru.totalBytes, 100);
+    // Same owner, larger replacement: bypass, predecessor intact.
+    expect(lru.put('k', 3, 20, owner: dialog), isFalse);
+    expect(lru.peek('k'), 2, reason: 'predecessor retained');
+    expect(lru.totalBytes, 100);
+    expect(evicted, isEmpty);
+    // Peer owner, same key: also bypass, predecessor intact.
+    expect(lru.put('k', 4, 20, owner: peer), isFalse);
+    expect(lru.peek('k'), 2);
+    expect(lru.totalBytes, 100);
+    expect(evicted, isEmpty);
+    // A replacement that fits beside pinned p still lands (10+90).
+    expect(lru.put('k', 5, 10, owner: peer), isTrue);
+    expect(lru.peek('k'), 5);
+    expect(lru.totalBytes, 100);
+    expect(evicted, isEmpty);
+    // Unpin p: the larger put resumes and evicts p.
+    lru.unpin('p');
+    expect(lru.put('k', 6, 20, owner: peer), isTrue);
+    expect(evicted, ['p']);
+    expect(lru.peek('k'), 6);
+    expect(lru.totalBytes, 20);
+  });
+
+  test('remove no-op still clears the removing owner own pin', () {
+    final evicted = <String>[];
+    final lru = MediaByteLru<String, int>(
+      capacityBytes: 100,
+      onEvict: (key, _) => evicted.add(key),
+    );
+    final dialog = Object();
+    final peer = Object();
+    expect(lru.put('a', 1, 60, owner: dialog), isTrue);
+    lru.pin('a', owner: dialog);
+    lru.pin('a', owner: peer);
+    expect(lru.pinCount('a'), 2);
+    // Peer teardown cannot delete dialog's entry, but must not leak
+    // the peer's own pin either.
+    expect(lru.remove('a', owner: peer), isNull);
+    expect(lru.peek('a'), 1);
+    expect(lru.pinCount('a'), 1, reason: 'only dialog pin remains');
+    expect(lru.isPinned('a'), isTrue);
+    expect(evicted, isEmpty);
+    // Sole-pinner variant: peer pin is the only thing holding an
+    // over-budget entry; peer remove releases it and budget
+    // eviction resumes exactly as after unpin.
+    final lru2 = MediaByteLru<String, int>(
+      capacityBytes: 100,
+      onEvict: (key, _) => evicted.add(key),
+    );
+    expect(lru2.put('x', 1, 60, owner: dialog), isTrue);
+    lru2.pin('x', owner: peer);
+    lru2.pin('y', owner: peer);
+    expect(lru2.put('y', 2, 60, owner: peer), isTrue);
+    expect(lru2.totalBytes, 120, reason: 'pinned x holds soft cap');
+    expect(lru2.remove('x', owner: peer), isNull);
+    expect(lru2.pinCount('x'), 0);
+    expect(evicted, ['x'], reason: 'eviction resumes after pin release');
+    expect(lru2.peek('y'), 2);
+    expect(lru2.totalBytes, 60);
+  });
 }
