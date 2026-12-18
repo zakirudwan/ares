@@ -174,19 +174,19 @@ final class DiscoverCatalog {
   /// Local, deterministic filter. No network, no history, no tracking.
   List<DiscoverEntry> filter(String query, {DiscoverKind? kind}) {
     final q = query.trim().toLowerCase();
-    return entries
-        .where((e) {
-          if (kind != null && e.kind != kind) return false;
-          if (q.isEmpty) return true;
-          return e.name.toLowerCase().contains(q) ||
-              e.description.toLowerCase().contains(q) ||
-              e.category.toLowerCase().contains(q) ||
-              (e.author?.toLowerCase().contains(q) ?? false) ||
-              (e.source?.toLowerCase().contains(q) ?? false) ||
-              e.id.toLowerCase().contains(q) ||
-              e.kind.name.contains(q) ||
-              e.tags.any((t) => t.toLowerCase().contains(q));
-        })
-        .toList(growable: false);
+    return List.unmodifiable(
+      entries.where((e) {
+        if (kind != null && e.kind != kind) return false;
+        if (q.isEmpty) return true;
+        return e.name.toLowerCase().contains(q) ||
+            e.description.toLowerCase().contains(q) ||
+            e.category.toLowerCase().contains(q) ||
+            (e.author?.toLowerCase().contains(q) ?? false) ||
+            (e.source?.toLowerCase().contains(q) ?? false) ||
+            e.id.toLowerCase().contains(q) ||
+            e.kind.name.contains(q) ||
+            e.tags.any((t) => t.toLowerCase().contains(q));
+      }),
+    );
   }
 }
