@@ -4627,7 +4627,7 @@ class _NgChatViewState extends State<NgChatView>
                     ),
                   if (_drafts.isNotEmpty || _preparing)
                     SizedBox(
-                      height: 44,
+                      height: 48,
                       child: ListView(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
@@ -6520,6 +6520,11 @@ class _InputPanelState extends State<_InputPanel> {
             const SizedBox(height: 8),
             NgField(
               controller: _answers[i],
+              semanticLabel: r.questions[i].question.isNotEmpty
+                  ? r.questions[i].question
+                  : (r.questions[i].choices.isEmpty
+                        ? ngL.ng_your_answer
+                        : ngL.ng_or_type_an_answer),
               hint: r.questions[i].choices.isEmpty
                   ? ngL.ng_your_answer
                   : ngL.ng_or_type_an_answer,
@@ -6533,6 +6538,7 @@ class _InputPanelState extends State<_InputPanel> {
           // is what the secret is for.
           NgField(
             controller: _text,
+            semanticLabel: r.title,
             hint: r.title,
             obscure: r.masked,
             autofocus: true,

@@ -432,9 +432,8 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(64, 40),
+                          minimumSize: const Size(64, 48),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          visualDensity: VisualDensity.compact,
                         ),
                       ),
                     ),

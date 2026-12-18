@@ -13,6 +13,7 @@ import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
 import '../workspace/profile_presentation.dart' show profileColor;
 import '../../src/rust/api/bot_profile.dart' as rust_bp;
+import '../widgets/a11y_controls.dart';
 
 /// BP bot-profile decisions are Rust-only (jalur cepat): no Dart fallback
 /// duplicate, no latch, no fallback-counter record. A native throw or an
@@ -530,8 +531,8 @@ class BotAvatarPicker extends StatelessWidget {
                     onShape(s);
                   },
                   child: Container(
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(8),
@@ -584,17 +585,23 @@ class BotAvatarPicker extends StatelessWidget {
                   key: Key('bots-avatar-colour-$i'),
                   customBorder: const CircleBorder(),
                   onTap: () => onColor(swatch),
-                  child: Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: botAvatarColor(swatch, name),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: swatch == color
-                            ? scheme.onSurface
-                            : scheme.outlineVariant,
-                        width: swatch == color ? 2.5 : 1,
+                  child: SizedBox(
+                    width: 48,
+                    height: 48,
+                    child: Center(
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: botAvatarColor(swatch, name),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: swatch == color
+                                ? scheme.onSurface
+                                : scheme.outlineVariant,
+                            width: swatch == color ? 2.5 : 1,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1665,23 +1672,27 @@ class _BotCreateFormState extends State<BotCreateForm> {
                   ? null
                   : (v) => setState(() => _cloneFrom = v ?? 'default'),
             ),
-            CheckboxListTile(
-              key: const Key('bots-new-no-skills'),
-              contentPadding: EdgeInsets.zero,
-              value: _noSkills,
-              title: Text(l10n.ng_bots_create_empty),
-              onChanged: _busy
-                  ? null
-                  : (v) => setState(() => _noSkills = v ?? false),
+            A11yCheckboxTile(
+              child: CheckboxListTile(
+                key: const Key('bots-new-no-skills'),
+                contentPadding: EdgeInsets.zero,
+                value: _noSkills,
+                title: Text(l10n.ng_bots_create_empty),
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => _noSkills = v ?? false),
+              ),
             ),
-            CheckboxListTile(
-              key: const Key('bots-new-share-auth'),
-              contentPadding: EdgeInsets.zero,
-              value: _shareAuth,
-              title: Text(l10n.ng_bots_share_keys),
-              onChanged: _busy
-                  ? null
-                  : (v) => setState(() => _shareAuth = v ?? true),
+            A11yCheckboxTile(
+              child: CheckboxListTile(
+                key: const Key('bots-new-share-auth'),
+                contentPadding: EdgeInsets.zero,
+                value: _shareAuth,
+                title: Text(l10n.ng_bots_share_keys),
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => _shareAuth = v ?? true),
+              ),
             ),
             _gap(),
             TextField(

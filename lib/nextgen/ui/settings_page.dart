@@ -38,6 +38,7 @@ import '../../src/rust/api/settings_page.dart' as rust_sp;
 import 'nextgen_scope.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
+import '../../core/widgets/a11y_controls.dart';
 
 final class _SpPlanError extends StateError {
   _SpPlanError(super.message);
@@ -375,25 +376,29 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(ngL.ng_pure_black),
-                          subtitle: Text(
-                            ngL.ng_dark_theme_uses_true_black_oled,
+                        A11ySwitchTile(
+                          child: SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(ngL.ng_pure_black),
+                            subtitle: Text(
+                              ngL.ng_dark_theme_uses_true_black_oled,
+                            ),
+                            value: look.pureBlack,
+                            onChanged: (v) =>
+                                NextGenPreferences.setPureBlack(scope.prefs, v),
                           ),
-                          value: look.pureBlack,
-                          onChanged: (v) =>
-                              NextGenPreferences.setPureBlack(scope.prefs, v),
                         ),
-                        SwitchListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(ngL.ng_glow),
-                          subtitle: Text(
-                            ngL.ng_soft_accent_light_behind_each_screen,
+                        A11ySwitchTile(
+                          child: SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(ngL.ng_glow),
+                            subtitle: Text(
+                              ngL.ng_soft_accent_light_behind_each_screen,
+                            ),
+                            value: look.glow,
+                            onChanged: (v) =>
+                                NextGenPreferences.setGlow(scope.prefs, v),
                           ),
-                          value: look.glow,
-                          onChanged: (v) =>
-                              NextGenPreferences.setGlow(scope.prefs, v),
                         ),
                       ],
                     ),
@@ -448,18 +453,20 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               category: SettingsCategory.chat,
               title: (l) => l.settings_reopen_chat,
               builder: (_) => Card(
-                child: SwitchListTile(
-                  key: const ValueKey('ng-reopen-chat'),
-                  title: Text(ngL.settings_reopen_chat),
-                  subtitle: Text(ngL.settings_reopen_chat_hint),
-                  value: NextGenPreferences.reopenLastChat(scope.prefs),
-                  onChanged: (value) async {
-                    await scope.prefs.setBool(
-                      NextGenPreferences.reopenKey,
-                      value,
-                    );
-                    if (mounted) setState(() {});
-                  },
+                child: A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const ValueKey('ng-reopen-chat'),
+                    title: Text(ngL.settings_reopen_chat),
+                    subtitle: Text(ngL.settings_reopen_chat_hint),
+                    value: NextGenPreferences.reopenLastChat(scope.prefs),
+                    onChanged: (value) async {
+                      await scope.prefs.setBool(
+                        NextGenPreferences.reopenKey,
+                        value,
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
                 ),
               ),
             ),
@@ -1321,20 +1328,21 @@ class NgNotificationSettings extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SwitchListTile(
-                    key: const ValueKey('ng-notify-enabled'),
-                    contentPadding: _row,
-                    title: Text(ngL.ng_notifications),
-                    subtitle: Text(ngL.ng_notifications_hint),
-                    value: on,
-                    onChanged: (v) async {
-                      await NotificationPrefsStore.setEnabled(v);
-                      if (v) {
-                        await TurnNotificationService.shared.ensureInitialized(
-                          requestPermission: true,
-                        );
-                      }
-                    },
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      key: const ValueKey('ng-notify-enabled'),
+                      contentPadding: _row,
+                      title: Text(ngL.ng_notifications),
+                      subtitle: Text(ngL.ng_notifications_hint),
+                      value: on,
+                      onChanged: (v) async {
+                        await NotificationPrefsStore.setEnabled(v);
+                        if (v) {
+                          await TurnNotificationService.shared
+                              .ensureInitialized(requestPermission: true);
+                        }
+                      },
+                    ),
                   ),
                   kindSwitch(
                     'ng-notify-replies',
@@ -1458,13 +1466,15 @@ class NgNotificationSettings extends StatelessWidget {
                   horizontal: 16,
                   vertical: 4,
                 ),
-                child: SwitchListTile(
-                  key: const ValueKey('share-chat-activity'),
-                  contentPadding: _row,
-                  title: Text(ngL.chat_activity_share),
-                  subtitle: Text(ngL.chat_activity_share_hint),
-                  value: prefs.shareWindowActivity,
-                  onChanged: NotificationPrefsStore.setShareWindowActivity,
+                child: A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const ValueKey('share-chat-activity'),
+                    contentPadding: _row,
+                    title: Text(ngL.chat_activity_share),
+                    subtitle: Text(ngL.chat_activity_share_hint),
+                    value: prefs.shareWindowActivity,
+                    onChanged: NotificationPrefsStore.setShareWindowActivity,
+                  ),
                 ),
               ),
             ],

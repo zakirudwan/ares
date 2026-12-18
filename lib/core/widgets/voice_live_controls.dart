@@ -492,7 +492,6 @@ class VoiceLiveInlineControls extends StatelessWidget {
             ),
             IconButton(
               key: const ValueKey('voice-live-mute'),
-              visualDensity: VisualDensity.compact,
               tooltip: muteCode == 1
                   ? l10n.voice_live_unmute
                   : l10n.voice_live_mute,
@@ -504,14 +503,12 @@ class VoiceLiveInlineControls extends StatelessWidget {
             ),
             IconButton(
               key: const ValueKey('voice-live-interrupt'),
-              visualDensity: VisualDensity.compact,
               tooltip: l10n.voice_live_interrupt,
               icon: const Icon(Icons.stop_circle_outlined),
               onPressed: onInterrupt,
             ),
             IconButton.filled(
               key: const ValueKey('voice-live-stop'),
-              visualDensity: VisualDensity.compact,
               tooltip: l10n.voice_live_stop,
               style: IconButton.styleFrom(
                 backgroundColor: scheme.primary,

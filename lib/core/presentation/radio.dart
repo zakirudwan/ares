@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
+import '../widgets/a11y_controls.dart';
 
 class RadioPlanError extends StateError {
   RadioPlanError(super.message);
@@ -678,15 +679,17 @@ class AresRadioSettingsBody extends StatelessWidget {
     builder: (context, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SwitchListTile(
-          key: const ValueKey('presentation-radio-enabled'),
-          value: radio.enabled,
-          onChanged: radio.setEnabled,
-          title: Text(context.sharedL10n.appearance_radio),
-          // Streams are hard-coded third-party URLs: name the stations.
-          subtitle: Text(
-            context.sharedL10n.appearance_radio_hint(
-              AresRadioStation.broadcasters,
+        A11ySwitchTile(
+          child: SwitchListTile(
+            key: const ValueKey('presentation-radio-enabled'),
+            value: radio.enabled,
+            onChanged: radio.setEnabled,
+            title: Text(context.sharedL10n.appearance_radio),
+            // Streams are hard-coded third-party URLs: name the stations.
+            subtitle: Text(
+              context.sharedL10n.appearance_radio_hint(
+                AresRadioStation.broadcasters,
+              ),
             ),
           ),
         ),

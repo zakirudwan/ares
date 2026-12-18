@@ -11,6 +11,7 @@ import '../services/connection_manager.dart';
 import '../services/connection_mutation_barrier.dart';
 import '../services/remote_workspace.dart';
 import '../../src/rust/api/kanban_board_screen.dart' as rust_kb;
+import '../widgets/a11y_controls.dart';
 
 /// KB1 kanban-board decisions are Rust-only (jalur cepat): no Dart
 /// duplicate, no latch. A native throw is tagged [_KbPlanError] so
@@ -3581,11 +3582,13 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
               ],
               onChanged: (v) => setState(() => _reasoningEffort = v ?? ''),
             ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(context.sharedL10n.ng_board_goal_mode),
-              value: _goalMode,
-              onChanged: (v) => setState(() => _goalMode = v),
+            A11ySwitchTile(
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.sharedL10n.ng_board_goal_mode),
+                value: _goalMode,
+                onChanged: (v) => setState(() => _goalMode = v),
+              ),
             ),
             if (_goalMode)
               TextField(
@@ -3732,13 +3735,17 @@ class _OrchestrationSheetState extends State<_OrchestrationSheet> {
                 ],
                 onChanged: (v) => setState(() => _defaultAssignee = v ?? ''),
               ),
-              SwitchListTile(
-                key: const Key('kanban-auto-decompose'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.sharedL10n.ng_board_auto_decompose),
-                subtitle: Text(context.sharedL10n.ng_board_auto_decompose_help),
-                value: _autoDecompose,
-                onChanged: (v) => setState(() => _autoDecompose = v),
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  key: const Key('kanban-auto-decompose'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.sharedL10n.ng_board_auto_decompose),
+                  subtitle: Text(
+                    context.sharedL10n.ng_board_auto_decompose_help,
+                  ),
+                  value: _autoDecompose,
+                  onChanged: (v) => setState(() => _autoDecompose = v),
+                ),
               ),
               FilledButton(
                 key: const Key('kanban-save-orchestration'),

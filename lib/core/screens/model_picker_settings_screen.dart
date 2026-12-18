@@ -11,6 +11,7 @@ import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/model_picker_visibility.dart';
 import '../../src/rust/api/model_picker_settings.dart' as rust_mps;
+import '../widgets/a11y_controls.dart';
 
 final class _MpsPlanError extends StateError {
   _MpsPlanError(super.message);
@@ -661,23 +662,25 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
                         provider.slug,
                         model,
                       );
-                      return SwitchListTile(
-                        key: ValueKey(
-                          'model-picker-model-${provider.slug}/$model',
-                        ),
-                        title: Text(
-                          model,
-                          style: c == null
-                              ? null
-                              : NgType.label.copyWith(color: c.text),
-                        ),
-                        value: _mpsBool(
-                          () => rust_mps.mpsModelShown(hidden: hidden),
-                        ),
-                        onChanged: (shown) => widget.onToggle(
-                          model,
-                          _mpsBool(
-                            () => rust_mps.mpsToggleHidden(shown: shown),
+                      return A11ySwitchTile(
+                        child: SwitchListTile(
+                          key: ValueKey(
+                            'model-picker-model-${provider.slug}/$model',
+                          ),
+                          title: Text(
+                            model,
+                            style: c == null
+                                ? null
+                                : NgType.label.copyWith(color: c.text),
+                          ),
+                          value: _mpsBool(
+                            () => rust_mps.mpsModelShown(hidden: hidden),
+                          ),
+                          onChanged: (shown) => widget.onToggle(
+                            model,
+                            _mpsBool(
+                              () => rust_mps.mpsToggleHidden(shown: shown),
+                            ),
                           ),
                         ),
                       );

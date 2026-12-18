@@ -4,6 +4,7 @@ import '../l10n/l10n.dart';
 import '../services/connection_manager.dart';
 import '../services/remote_workspace.dart';
 import '../../src/rust/api/host_operations_screen.dart' as rust_hos;
+import '../widgets/a11y_controls.dart';
 
 class _HosPlanError implements Exception {
   const _HosPlanError();
@@ -695,21 +696,23 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
               ),
             ],
           ),
-          CheckboxListTile(
-            key: const Key('host-consent'),
-            value: _consent,
-            onChanged: _busy
-                ? null
-                : (value) => setState(
-                    () => _consent = _hosBool(
-                      () => rust_hos.hosConsentValue(
-                        hasValue: value != null,
-                        value: value ?? false,
+          A11yCheckboxTile(
+            child: CheckboxListTile(
+              key: const Key('host-consent'),
+              value: _consent,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(
+                      () => _consent = _hosBool(
+                        () => rust_hos.hosConsentValue(
+                          hasValue: value != null,
+                          value: value ?? false,
+                        ),
                       ),
                     ),
-                  ),
-            title: Text(l.rel_ops_host_share_consent),
-            controlAffinity: ListTileControlAffinity.leading,
+              title: Text(l.rel_ops_host_share_consent),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
           ),
           FilledButton(
             key: const Key('host-share'),

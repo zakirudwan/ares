@@ -243,7 +243,6 @@ class KanbanDockRows extends StatelessWidget {
               key: const ValueKey('kanban-dock-show-all'),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                visualDensity: VisualDensity.compact,
               ),
               onPressed: onShowAll,
               child: Text(l.ng_kanban_show_all(cards.length)),

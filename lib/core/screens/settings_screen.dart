@@ -37,6 +37,7 @@ import '../desktop/desktop_os.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/settings_screen.dart' as rust_ss;
+import '../widgets/a11y_controls.dart';
 
 final class _SsPlanError extends StateError {
   _SsPlanError(super.message);
@@ -596,12 +597,14 @@ class _AutoSpeakToggle extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: autoSpeakRepliesEnabled,
       builder: (context, enabled, _) => Card(
-        child: SwitchListTile(
-          secondary: const Icon(Icons.record_voice_over_outlined),
-          title: Text(context.l10n.auto_speak_replies_title),
-          subtitle: Text(context.l10n.auto_speak_replies_subtitle),
-          value: enabled,
-          onChanged: (on) => unawaited(AutoSpeakRepliesStore.setEnabled(on)),
+        child: A11ySwitchTile(
+          child: SwitchListTile(
+            secondary: const Icon(Icons.record_voice_over_outlined),
+            title: Text(context.l10n.auto_speak_replies_title),
+            subtitle: Text(context.l10n.auto_speak_replies_subtitle),
+            value: enabled,
+            onChanged: (on) => unawaited(AutoSpeakRepliesStore.setEnabled(on)),
+          ),
         ),
       ),
     );
@@ -616,12 +619,14 @@ class _BargeInToggle extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: bargeInEnabled,
       builder: (context, enabled, _) => Card(
-        child: SwitchListTile(
-          secondary: const Icon(Icons.mic_outlined),
-          title: Text(context.l10n.barge_in_title),
-          subtitle: Text(context.l10n.barge_in_subtitle),
-          value: enabled,
-          onChanged: (on) => unawaited(BargeInPreferenceStore.setEnabled(on)),
+        child: A11ySwitchTile(
+          child: SwitchListTile(
+            secondary: const Icon(Icons.mic_outlined),
+            title: Text(context.l10n.barge_in_title),
+            subtitle: Text(context.l10n.barge_in_subtitle),
+            value: enabled,
+            onChanged: (on) => unawaited(BargeInPreferenceStore.setEnabled(on)),
+          ),
         ),
       ),
     );
@@ -871,17 +876,20 @@ class _NotificationSettingsState extends State<_NotificationSettings>
       builder: (context, prefs, _) => Card(
         child: Column(
           children: [
-            SwitchListTile(
-              secondary: const Icon(Icons.notifications_outlined),
-              title: Text(context.l10n.enable_notifications),
-              subtitle: Text(context.l10n.enable_notifications_description),
-              value: prefs.enabled,
-              onChanged: (on) async {
-                await NotificationPrefsStore.setEnabled(on);
-                if (!on) {
-                  await TurnNotificationService.shared.cancelAllOngoingChats();
-                }
-              },
+            A11ySwitchTile(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.notifications_outlined),
+                title: Text(context.l10n.enable_notifications),
+                subtitle: Text(context.l10n.enable_notifications_description),
+                value: prefs.enabled,
+                onChanged: (on) async {
+                  await NotificationPrefsStore.setEnabled(on);
+                  if (!on) {
+                    await TurnNotificationService.shared
+                        .cancelAllOngoingChats();
+                  }
+                },
+              ),
             ),
             CompletionSoundSettings(prefs: prefs),
             for (final kind in HermesNotificationKind.values) ...[
