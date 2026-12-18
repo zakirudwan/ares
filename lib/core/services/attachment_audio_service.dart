@@ -5,6 +5,10 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../utils/attachment_types.dart';
+import '../utils/latest_wins_throttle.dart';
+
+export '../utils/latest_wins_throttle.dart'
+    show ThrottleOutcome, ThrottleResult;
 import 'attachment_video_service.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
@@ -82,6 +86,21 @@ class AttachmentAudioSession {
   bool _closed = false;
   bool _allowed = true;
   int _epoch = 0;
+
+  /// Seek coalescing: native seek runs directly from the throttle
+  /// executor (never through [_commands], so a drag cannot queue an
+  /// unbounded chain). Pause/play drop a pending seek as stale and join
+  /// an in-flight one before their native command; close disposes the
+  /// throttle before the player. A failed native seek reports
+  /// [ThrottleOutcome.failed] and does not kill the session.
+  late final LatestWinsThrottle<Duration> _seekThrottle =
+      LatestWinsThrottle<Duration>(
+        execute: (position) async {
+          final player = _player;
+          if (_closed || player == null) return;
+          await player.seek(position);
+        },
+      );
   static AttachmentAudioSession? _playing;
   static Future<void>? _playTail;
   static int _latestPlayIntent = 0;
@@ -156,10 +175,14 @@ class AttachmentAudioSession {
     if (_closed || !_allowed) {
       return Future<void>.value();
     }
+    // A pending seek from before this play intent is stale; an
+    // in-flight seek is joined inside the command before resume/replay.
+    _seekThrottle.cancelPending();
     final intent = playIntent ?? claimPlayIntent();
     final epoch = _epoch;
     final command = (_playTail ?? Future<void>.value()).then(
       (_) => _enqueue(() async {
+        await _seekThrottle.joinInFlight();
         if (!_canPlay(epoch, intent)) return;
         final previous = _playing;
         final prevTwin = (previous == null || identical(previous, this))
@@ -239,11 +262,34 @@ class AttachmentAudioSession {
   Future<void> pause() {
     _validateEnqueue();
     _epoch++;
-    return _enqueue(() => _player!.pause());
+    _seekThrottle.cancelPending();
+    return _enqueue(() async {
+      await _seekThrottle.joinInFlight();
+      await _player!.pause();
+    });
   }
 
-  Future<void> seek(Duration position) =>
-      _enqueue(() => _player!.seek(position));
+  /// Throttled latest-wins seek. Negative positions clamp to zero; the
+  /// widget clamps the fraction to the known duration. Never throws for
+  /// a native seek failure: the outcome reports it and the session (and
+  /// its previous position) survives. [flush] makes this a barrier
+  /// (scrub end / semantics step): the value is applied before return
+  /// unless superseded or the session closed meanwhile.
+  Future<ThrottleResult> seek(Duration position, {bool flush = false}) async {
+    if (_closed || _player == null) {
+      return const ThrottleResult(ThrottleOutcome.disposed);
+    }
+    final clamped = position < Duration.zero ? Duration.zero : position;
+    final result = _seekThrottle.submit(clamped);
+    if (flush) await _seekThrottle.flush();
+    return result;
+  }
+
+  /// Barrier for an already-submitted seek (scrub end).
+  Future<void> flushSeek() => _seekThrottle.flush();
+
+  /// Drop a pending seek without committing it (scrub cancelled).
+  void cancelPendingSeek() => _seekThrottle.cancelPending();
 
   Future<void> _enqueue(Future<void> Function() action) {
     _avCode(
@@ -278,6 +324,8 @@ class AttachmentAudioSession {
       // The initiating UI owns the sanitized loading/codec error.
     }
     await _commands;
+    // Join/cancel seeks before disposing the player they target.
+    await _seekThrottle.dispose();
     final player = _player;
     if (player != null) {
       try {

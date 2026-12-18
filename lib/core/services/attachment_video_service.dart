@@ -9,6 +9,10 @@ import 'package:video_player/video_player.dart';
 
 import '../parked_automotive.dart';
 import '../utils/attachment_types.dart';
+import '../utils/latest_wins_throttle.dart';
+
+export '../utils/latest_wins_throttle.dart'
+    show ThrottleOutcome, ThrottleResult;
 import 'attachment_video_file_ownership.dart';
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
@@ -110,6 +114,21 @@ class AttachmentVideoSession {
   var _playbackAllowed = false;
   var _playbackEpoch = 0;
 
+  /// Seek coalescing, same contract as the audio session: native seek
+  /// runs directly from the throttle executor (never through
+  /// [_commands]); pause/play drop a pending seek as stale and join an
+  /// in-flight one before their native command; close disposes the
+  /// throttle before the controller. A failed native seek reports
+  /// [ThrottleOutcome.failed] and does not kill the session.
+  late final LatestWinsThrottle<Duration> _seekThrottle =
+      LatestWinsThrottle<Duration>(
+        execute: (position) async {
+          final controller = _controller;
+          if (_closed || controller == null) return;
+          await controller.seekTo(position);
+        },
+      );
+
   VideoPlayerController? get controller => _closed ? null : _controller;
 
   Future<bool> open(Uint8List bytes, String extension) {
@@ -181,8 +200,10 @@ class AttachmentVideoSession {
     // A tap accepted while hidden must not become playable merely because a
     // queued command starts after a later foreground transition.
     if (_closed || !_ready || !_playbackAllowed) return Future<void>.value();
+    _seekThrottle.cancelPending();
     final epoch = _playbackEpoch;
     return _enqueue(() async {
+      await _seekThrottle.joinInFlight();
       final controller = _controller!;
       if (!_canPlay(epoch) || controller.value.duration <= Duration.zero) {
         return;
@@ -208,10 +229,35 @@ class AttachmentVideoSession {
   bool _canPlay(int epoch) =>
       !_closed && _playbackAllowed && epoch == _playbackEpoch;
 
-  Future<void> pause() => _enqueue(() => _controller!.pause());
+  Future<void> pause() {
+    _seekThrottle.cancelPending();
+    return _enqueue(() async {
+      await _seekThrottle.joinInFlight();
+      await _controller!.pause();
+    });
+  }
 
-  Future<void> seekTo(Duration position) =>
-      _enqueue(() => _controller!.seekTo(position));
+  /// Throttled latest-wins seek, clamped to [0, duration] when the
+  /// duration is known. Never throws for a native seek failure: the
+  /// outcome reports it and the session survives. [flush] makes this a
+  /// barrier (restore position, scrub end, semantics step).
+  Future<ThrottleResult> seekTo(Duration position, {bool flush = false}) async {
+    if (_closed || !_ready || _controller == null) {
+      return const ThrottleResult(ThrottleOutcome.disposed);
+    }
+    final duration = _controller!.value.duration;
+    var clamped = position < Duration.zero ? Duration.zero : position;
+    if (duration > Duration.zero && clamped > duration) clamped = duration;
+    final result = _seekThrottle.submit(clamped);
+    if (flush) await _seekThrottle.flush();
+    return result;
+  }
+
+  /// Barrier for an already-submitted seek (scrub end).
+  Future<void> flushSeek() => _seekThrottle.flush();
+
+  /// Drop a pending seek without committing it (scrub cancelled).
+  void cancelPendingSeek() => _seekThrottle.cancelPending();
 
   Future<void> setMuted(bool muted) =>
       _enqueue(() => _controller!.setVolume(muted ? 0 : 1));
@@ -259,6 +305,8 @@ class AttachmentVideoSession {
 
   Future<void> _release() async {
     await _commands;
+    // Join/cancel seeks before disposing the controller they target.
+    await _seekThrottle.dispose();
     final controller = _controller;
     _controller = null;
     if (controller != null) {

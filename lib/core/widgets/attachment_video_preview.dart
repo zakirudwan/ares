@@ -87,6 +87,13 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   var _foreground = true;
   var _routeCurrent = true;
 
+  /// Local scrub fraction while dragging (thumb/label/semantics follow
+  /// the finger; native seek is throttled latest-wins in the session).
+  double? _scrubFraction;
+
+  /// A native seek failed; the session stays alive at its old position.
+  var _seekFailed = false;
+
   @override
   void initState() {
     super.initState();
@@ -363,7 +370,8 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
       await session.setPlaybackSpeed(_speed);
     }
     if (seekRestore) {
-      await session.seekTo(position);
+      // Restore is a barrier: applied before playback can start.
+      await session.seekTo(position, flush: true);
     }
   }
 
@@ -507,6 +515,10 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
   }
 
   void _retire() {
+    // Scrub/session change cancels any uncommitted scrub.
+    _scrubFraction = null;
+    _seekFailed = false;
+    _session?.cancelPendingSeek();
     Object? planError;
     try {
       _rememberPlayback(_session?.controller);
@@ -546,20 +558,59 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
 
   /// Jalur seek tunggal slider visual + semantics increase/decrease.
   /// Hanya dipanggil saat slider enabled (durasi positif); fence polos
-  /// menjaga panggilan basi tidak melempar.
-  void _seekFraction(double fraction) {
+  /// menjaga panggilan basi tidak melempar. Seek native gagal TIDAK
+  /// membunuh session: posisi lama bertahan + live region kegagalan;
+  /// plan error ditangani di sini supaya tidak unhandled.
+  void _seekFraction(double fraction, {bool flush = false}) {
     final session = _session;
     final controller = session?.controller;
     if (session == null || controller == null) return;
+    if (!fraction.isFinite) return;
     final duration = controller.value.duration;
-    unawaited(
-      _command(
-        session,
-        () => session.seekTo(
-          Duration(milliseconds: (fraction * duration.inMilliseconds).round()),
-        ),
-      ),
-    );
+    if (duration.inMilliseconds <= 0) return;
+    final clamped = fraction.clamp(0.0, 1.0);
+    final generation = _generation;
+    unawaited(() async {
+      try {
+        final result = await session.seekTo(
+          Duration(milliseconds: (clamped * duration.inMilliseconds).round()),
+          flush: flush,
+        );
+        if (!_currentPlain(session, generation) || _failed) return;
+        final failed = result.outcome == ThrottleOutcome.failed;
+        if (failed != _seekFailed) {
+          setState(() => _seekFailed = failed);
+        }
+      } on _AvpPlanError {
+        if (_currentPlain(session, generation)) _fail(session, generation);
+      } on VideoPlaybackPlanError {
+        if (_currentPlain(session, generation)) _fail(session, generation);
+      } catch (_) {
+        if (_currentPlain(session, generation)) _fail(session, generation);
+      }
+    }());
+  }
+
+  void _scrubStart(double value) {
+    if (!value.isFinite) return;
+    setState(() => _scrubFraction = value.clamp(0.0, 1.0));
+  }
+
+  void _scrubChanged(double value) {
+    if (!value.isFinite) return;
+    final fraction = value.clamp(0.0, 1.0);
+    setState(() => _scrubFraction = fraction);
+    _seekFraction(fraction);
+  }
+
+  void _scrubEnd(double value) {
+    if (!value.isFinite) {
+      setState(() => _scrubFraction = null);
+      return;
+    }
+    final fraction = value.clamp(0.0, 1.0);
+    setState(() => _scrubFraction = null);
+    _seekFraction(fraction, flush: true);
   }
 
   @override
@@ -647,7 +698,7 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
         durationPositive: value.duration.inMilliseconds > 0,
       ),
     );
-    final seekFraction =
+    final positionFraction =
         _avpInt(
               () => rust_avp.avpSliderValueCode(
                 durationPositive: value.duration.inMilliseconds > 0,
@@ -660,6 +711,15 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
             1.0,
           )
         : 0.0;
+    final seekFraction = seekEnabled && _scrubFraction != null
+        ? _scrubFraction!
+        : positionFraction;
+    final displayPosition = seekEnabled && _scrubFraction != null
+        ? Duration(
+            milliseconds: (_scrubFraction! * value.duration.inMilliseconds)
+                .round(),
+          )
+        : value.position;
     String seekValueAt(double fraction) {
       if (value.duration.inMilliseconds <= 0) {
         return _timestamp(value.position);
@@ -796,21 +856,41 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                         onIncrease: seekEnabled && seekFraction < 1
                             ? () => _seekFraction(
                                 (seekFraction + 0.1).clamp(0.0, 1.0),
+                                flush: true,
                               )
                             : null,
                         onDecrease: seekEnabled && seekFraction > 0
                             ? () => _seekFraction(
                                 (seekFraction - 0.1).clamp(0.0, 1.0),
+                                flush: true,
                               )
                             : null,
                         child: ExcludeSemantics(
-                          child: Slider(
-                            key: const Key('attachment-video-seek'),
-                            value: seekFraction,
-                            onChanged: seekEnabled ? _seekFraction : null,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            child: Slider(
+                              key: const Key('attachment-video-seek'),
+                              value: seekFraction,
+                              onChangeStart: seekEnabled ? _scrubStart : null,
+                              onChanged: seekEnabled ? _scrubChanged : null,
+                              onChangeEnd: seekEnabled ? _scrubEnd : null,
+                            ),
                           ),
                         ),
                       ),
+                      if (_seekFailed)
+                        Semantics(
+                          container: true,
+                          liveRegion: true,
+                          label: _withFilename(l10n.attachment_video_failed),
+                          child: ExcludeSemantics(
+                            child: Text(
+                              l10n.attachment_video_failed,
+                              key: const Key('attachment-video-seek-error'),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        ),
                       Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 6,
@@ -858,12 +938,12 @@ class _AttachmentVideoPreviewState extends State<AttachmentVideoPreview>
                         container: true,
                         label: _withFilename(
                           '${l10n.attachment_video_seek} · '
-                          '${_timestamp(value.position)} / '
+                          '${_timestamp(displayPosition)} / '
                           '${_timestamp(value.duration)}',
                         ),
                         child: ExcludeSemantics(
                           child: Text(
-                            '${_timestamp(value.position)} / '
+                            '${_timestamp(displayPosition)} / '
                             '${_timestamp(value.duration)}',
                             key: const Key('attachment-video-position'),
                             textAlign: TextAlign.center,
