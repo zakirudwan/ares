@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../l10n/l10n.dart';
 import 'capability_admin.dart';
 import '../../src/rust/api/capability_pages.dart' as rust_cp;
+import '../widgets/a11y_controls.dart';
 
 /// CP1 capability page decisions are Rust-only (jalur cepat): no Dart
 /// fallback duplicate, no latch/counter. A native throw is tagged
@@ -2360,24 +2361,26 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                     labelText: context.sharedL10n.rel_ops_cap_approval_timeout,
                   ),
                 ),
-                SwitchListTile(
-                  key: const Key('mcp-reload-confirm'),
-                  title: Text(
-                    context.sharedL10n.rel_ops_cap_confirm_mcp_reloads,
+                A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const Key('mcp-reload-confirm'),
+                    title: Text(
+                      context.sharedL10n.rel_ops_cap_confirm_mcp_reloads,
+                    ),
+                    value: policy.confirmMcpReload,
+                    onChanged: (value) => setState(() {
+                      _policy = AgentPolicy(
+                        approvalMode: policy.approvalMode,
+                        approvalTimeout: policy.approvalTimeout,
+                        confirmMcpReload: value,
+                        allowlist: policy.allowlist,
+                        checkpointsEnabled: policy.checkpointsEnabled,
+                        checkpointLimit: policy.checkpointLimit,
+                        browserPrivateUrls: policy.browserPrivateUrls,
+                        realBrowserProfile: policy.realBrowserProfile,
+                      );
+                    }),
                   ),
-                  value: policy.confirmMcpReload,
-                  onChanged: (value) => setState(() {
-                    _policy = AgentPolicy(
-                      approvalMode: policy.approvalMode,
-                      approvalTimeout: policy.approvalTimeout,
-                      confirmMcpReload: value,
-                      allowlist: policy.allowlist,
-                      checkpointsEnabled: policy.checkpointsEnabled,
-                      checkpointLimit: policy.checkpointLimit,
-                      browserPrivateUrls: policy.browserPrivateUrls,
-                      realBrowserProfile: policy.realBrowserProfile,
-                    );
-                  }),
                 ),
                 TextField(
                   key: const Key('command-allowlist'),
@@ -2387,22 +2390,26 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                     labelText: context.sharedL10n.rel_ops_cap_command_allowlist,
                   ),
                 ),
-                SwitchListTile(
-                  key: const Key('checkpoints-enabled'),
-                  title: Text(context.sharedL10n.rel_ops_cap_file_checkpoints),
-                  value: policy.checkpointsEnabled,
-                  onChanged: (value) => setState(() {
-                    _policy = AgentPolicy(
-                      approvalMode: policy.approvalMode,
-                      approvalTimeout: policy.approvalTimeout,
-                      confirmMcpReload: policy.confirmMcpReload,
-                      allowlist: policy.allowlist,
-                      checkpointsEnabled: value,
-                      checkpointLimit: policy.checkpointLimit,
-                      browserPrivateUrls: policy.browserPrivateUrls,
-                      realBrowserProfile: policy.realBrowserProfile,
-                    );
-                  }),
+                A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const Key('checkpoints-enabled'),
+                    title: Text(
+                      context.sharedL10n.rel_ops_cap_file_checkpoints,
+                    ),
+                    value: policy.checkpointsEnabled,
+                    onChanged: (value) => setState(() {
+                      _policy = AgentPolicy(
+                        approvalMode: policy.approvalMode,
+                        approvalTimeout: policy.approvalTimeout,
+                        confirmMcpReload: policy.confirmMcpReload,
+                        allowlist: policy.allowlist,
+                        checkpointsEnabled: value,
+                        checkpointLimit: policy.checkpointLimit,
+                        browserPrivateUrls: policy.browserPrivateUrls,
+                        realBrowserProfile: policy.realBrowserProfile,
+                      );
+                    }),
+                  ),
                 ),
                 TextField(
                   key: const Key('checkpoint-limit'),
@@ -2411,43 +2418,49 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                     labelText: context.sharedL10n.rel_ops_cap_checkpoint_limit,
                   ),
                 ),
-                SwitchListTile(
-                  key: const Key('private-urls'),
-                  title: Text(
-                    context.sharedL10n.rel_ops_cap_browser_private_urls,
+                A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const Key('private-urls'),
+                    title: Text(
+                      context.sharedL10n.rel_ops_cap_browser_private_urls,
+                    ),
+                    value: policy.browserPrivateUrls,
+                    onChanged: (value) => setState(() {
+                      _policy = AgentPolicy(
+                        approvalMode: policy.approvalMode,
+                        approvalTimeout: policy.approvalTimeout,
+                        confirmMcpReload: policy.confirmMcpReload,
+                        allowlist: policy.allowlist,
+                        checkpointsEnabled: policy.checkpointsEnabled,
+                        checkpointLimit: policy.checkpointLimit,
+                        browserPrivateUrls: value,
+                        realBrowserProfile: policy.realBrowserProfile,
+                      );
+                    }),
                   ),
-                  value: policy.browserPrivateUrls,
-                  onChanged: (value) => setState(() {
-                    _policy = AgentPolicy(
-                      approvalMode: policy.approvalMode,
-                      approvalTimeout: policy.approvalTimeout,
-                      confirmMcpReload: policy.confirmMcpReload,
-                      allowlist: policy.allowlist,
-                      checkpointsEnabled: policy.checkpointsEnabled,
-                      checkpointLimit: policy.checkpointLimit,
-                      browserPrivateUrls: value,
-                      realBrowserProfile: policy.realBrowserProfile,
-                    );
-                  }),
                 ),
-                SwitchListTile(
-                  key: const Key('real-browser-profile'),
-                  title: Text(
-                    context.sharedL10n.rel_ops_cap_use_my_real_browser_profile,
+                A11ySwitchTile(
+                  child: SwitchListTile(
+                    key: const Key('real-browser-profile'),
+                    title: Text(
+                      context
+                          .sharedL10n
+                          .rel_ops_cap_use_my_real_browser_profile,
+                    ),
+                    value: policy.realBrowserProfile,
+                    onChanged: (value) => setState(() {
+                      _policy = AgentPolicy(
+                        approvalMode: policy.approvalMode,
+                        approvalTimeout: policy.approvalTimeout,
+                        confirmMcpReload: policy.confirmMcpReload,
+                        allowlist: policy.allowlist,
+                        checkpointsEnabled: policy.checkpointsEnabled,
+                        checkpointLimit: policy.checkpointLimit,
+                        browserPrivateUrls: policy.browserPrivateUrls,
+                        realBrowserProfile: value,
+                      );
+                    }),
                   ),
-                  value: policy.realBrowserProfile,
-                  onChanged: (value) => setState(() {
-                    _policy = AgentPolicy(
-                      approvalMode: policy.approvalMode,
-                      approvalTimeout: policy.approvalTimeout,
-                      confirmMcpReload: policy.confirmMcpReload,
-                      allowlist: policy.allowlist,
-                      checkpointsEnabled: policy.checkpointsEnabled,
-                      checkpointLimit: policy.checkpointLimit,
-                      browserPrivateUrls: policy.browserPrivateUrls,
-                      realBrowserProfile: value,
-                    );
-                  }),
                 ),
                 TextButton(
                   key: const Key('policy-save'),
@@ -2485,34 +2498,36 @@ class _AgentPolicyScreenState extends State<AgentPolicyScreen> {
                 ),
                 if (_metricsNote != null) Text(_metricsNote!),
                 if (_metrics != null) ...[
-                  SwitchListTile(
-                    key: const Key('metrics-enabled'),
-                    title: Text(
-                      context
-                          .sharedL10n
-                          .rel_ops_cap_shared_metrics_for_this_profile,
-                    ),
-                    value: _metrics!.enabled,
-                    onChanged: (enabled) async {
-                      final next = await widget.admin.setSharedMetrics(
-                        enabled: enabled,
-                        send: _cpBool(
-                          () => rust_cp.cpMetricsSend(
-                            enabled: enabled,
-                            currentSend: _metrics!.send,
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      key: const Key('metrics-enabled'),
+                      title: Text(
+                        context
+                            .sharedL10n
+                            .rel_ops_cap_shared_metrics_for_this_profile,
+                      ),
+                      value: _metrics!.enabled,
+                      onChanged: (enabled) async {
+                        final next = await widget.admin.setSharedMetrics(
+                          enabled: enabled,
+                          send: _cpBool(
+                            () => rust_cp.cpMetricsSend(
+                              enabled: enabled,
+                              currentSend: _metrics!.send,
+                            ),
                           ),
-                        ),
-                      );
-                      final plan = _cp2Plan(
-                        () => rust_cp.cp2MetricsTogglePlan(
-                          action: 0,
-                          mounted: mounted,
-                        ),
-                        1,
-                      );
-                      if (plan == 0) return;
-                      setState(() => _metrics = next);
-                    },
+                        );
+                        final plan = _cp2Plan(
+                          () => rust_cp.cp2MetricsTogglePlan(
+                            action: 0,
+                            mounted: mounted,
+                          ),
+                          1,
+                        );
+                        if (plan == 0) return;
+                        setState(() => _metrics = next);
+                      },
+                    ),
                   ),
                   SwitchListTile(
                     key: const Key('metrics-send'),

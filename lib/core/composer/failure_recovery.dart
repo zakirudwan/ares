@@ -5,6 +5,7 @@
 library;
 
 import '../../src/rust/api/failure_rewind.dart' as rust_failure;
+import '../history/transcript_redaction.dart';
 
 /// Rust failure plan failed or was malformed.
 final class FailureRecoveryPlanError extends StateError {
@@ -464,9 +465,25 @@ String formatErrorDiagnostics({
   }
   final who = surface?.provider ?? provider;
   final which = surface?.model ?? model;
-  add(who == null || who.isEmpty ? null : 'provider: $who');
-  add(which == null || which.isEmpty ? null : 'model: $which');
-  add(appVersion == null || appVersion.isEmpty ? null : 'app: $appVersion');
-  lines.add('error: $errorText');
-  return lines.join('\n');
+  // Redact per field BEFORE the label prefix: the keyed rule anchors at
+  // line start, so 'error: api_key: x' would slip past it unredacted.
+  add(who == null || who.isEmpty ? null : 'provider: ${redactSecrets(who)}');
+  add(which == null || which.isEmpty ? null : 'model: ${redactSecrets(which)}');
+  add(
+    appVersion == null || appVersion.isEmpty
+        ? null
+        : 'app: ${redactSecrets(appVersion)}',
+  );
+  final trimmed = errorText.trim();
+  if (trimmed.isNotEmpty) {
+    // Cap before redacting: this runs in build(), and diagnostics are
+    // for bug reports, not whole transcripts.
+    const cap = 16 * 1024;
+    final capped = trimmed.length > cap
+        ? '${trimmed.substring(0, cap)}\n[truncated]'
+        : trimmed;
+    lines.add('error: ${redactSecrets(capped)}');
+  }
+  // Belt and braces: idempotent second pass over the joined text.
+  return redactSecrets(lines.join('\n'));
 }

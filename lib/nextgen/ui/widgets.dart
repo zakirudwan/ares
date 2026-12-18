@@ -604,6 +604,9 @@ class NgField extends StatelessWidget {
     this.textInputAction,
     this.onChanged,
     this.errorText,
+    this.semanticLabel,
+    this.minLines,
+    this.maxLines,
   });
 
   final TextEditingController controller;
@@ -619,6 +622,15 @@ class NgField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final String? errorText;
 
+  /// Programmatic name for hint-only fields (secret/clarify), where the
+  /// visible label does not exist. Falls back to [label].
+  final String? semanticLabel;
+
+  /// Multi-line entry (e.g. a description); defaults to one line.
+  /// Pair with [maxLines] >= [minLines]; obscure fields stay one line.
+  final int? minLines;
+  final int? maxLines;
+
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
@@ -626,45 +638,68 @@ class NgField extends StatelessWidget {
       borderRadius: BorderRadius.circular(NgRadii.md),
       borderSide: BorderSide(color: c.stroke),
     );
+    final visualLabel = label?.trim();
+    final name = (semanticLabel?.trim().isNotEmpty ?? false)
+        ? semanticLabel!.trim()
+        : (visualLabel?.isNotEmpty ?? false)
+        ? visualLabel
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (_nguiBool(
-          () => rust_ngui.nguiFieldLabelShown(present: label != null),
+          () => rust_ngui.nguiFieldLabelShown(
+            present: visualLabel?.isNotEmpty ?? false,
+          ),
         ))
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 6),
-            child: Text(label!, style: NgType.label.copyWith(color: c.text2)),
-          ),
-        TextField(
-          controller: controller,
-          obscureText: obscure,
-          autocorrect: false,
-          enableSuggestions: _nguiBool(
-            () => rust_ngui.nguiFieldSuggestionsEnabled(obscure: obscure),
-          ),
-          keyboardType: keyboardType,
-          autofocus: autofocus,
-          autofillHints: autofillHints,
-          textInputAction: textInputAction,
-          onSubmitted: onSubmitted,
-          onChanged: onChanged,
-          style: NgType.body.copyWith(color: c.text),
-          decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: NgType.body.copyWith(color: c.textMuted),
-            filled: true,
-            fillColor: c.input,
-            suffixIcon: suffix,
-            errorText: errorText,
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 14,
+            // Visual label only: the name lives on the field node below,
+            // so TalkBack reads it once, at the field.
+            child: ExcludeSemantics(
+              child: Text(
+                visualLabel!,
+                style: NgType.label.copyWith(color: c.text2),
+              ),
             ),
-            border: border,
-            enabledBorder: border,
-            focusedBorder: border.copyWith(
-              borderSide: BorderSide(color: c.accent, width: 1.5),
+          ),
+        // Semantics annotation (no container) merges the name onto
+        // the field's own node; suffix stays a separate node.
+        Semantics(
+          label: name,
+          explicitChildNodes: suffix != null,
+          child: TextField(
+            controller: controller,
+            obscureText: obscure,
+            autocorrect: false,
+            enableSuggestions: _nguiBool(
+              () => rust_ngui.nguiFieldSuggestionsEnabled(obscure: obscure),
+            ),
+            keyboardType: keyboardType,
+            autofocus: autofocus,
+            autofillHints: autofillHints,
+            textInputAction: textInputAction,
+            onSubmitted: onSubmitted,
+            onChanged: onChanged,
+            minLines: obscure ? null : minLines,
+            maxLines: obscure ? 1 : (maxLines ?? minLines ?? 1),
+            style: NgType.body.copyWith(color: c.text),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: NgType.body.copyWith(color: c.textMuted),
+              filled: true,
+              fillColor: c.input,
+              suffixIcon: suffix,
+              errorText: errorText,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
+              border: border,
+              enabledBorder: border,
+              focusedBorder: border.copyWith(
+                borderSide: BorderSide(color: c.accent, width: 1.5),
+              ),
             ),
           ),
         ),

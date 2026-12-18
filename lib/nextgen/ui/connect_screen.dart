@@ -28,6 +28,7 @@ import 'local_runtime_screen.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/connect_screen.dart' as rust_cs;
+import '../../core/widgets/a11y_controls.dart';
 
 final class _CsPlanError extends StateError {
   _CsPlanError(super.message);
@@ -828,17 +829,22 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(ngL.ng_pure_black),
-                    value: look.pureBlack,
-                    onChanged: (v) => NextGenPreferences.setPureBlack(prefs, v),
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(ngL.ng_pure_black),
+                      value: look.pureBlack,
+                      onChanged: (v) =>
+                          NextGenPreferences.setPureBlack(prefs, v),
+                    ),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(ngL.ng_glow),
-                    value: look.glow,
-                    onChanged: (v) => NextGenPreferences.setGlow(prefs, v),
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(ngL.ng_glow),
+                      value: look.glow,
+                      onChanged: (v) => NextGenPreferences.setGlow(prefs, v),
+                    ),
                   ),
                 ],
               ),

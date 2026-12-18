@@ -94,6 +94,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
   bool _foreground = true;
   bool _polling = false;
   bool _submitting = false;
+  bool _readingBack = false;
   bool _busy = true;
   bool _approved = false;
   bool _connected = false;
@@ -191,6 +192,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     if (closeOld) oldClient.close();
     _polling = false;
     _submitting = false;
+    _readingBack = false;
     if (rotateCode == 0) {
       unawaited(_readback(_generation));
     } else if (rotateCode == 1 && session != null) {
@@ -242,6 +244,7 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
 
   Future<void> _start() async {
     final generation = ++_generation;
+    _readingBack = false;
     _pollTimer?.cancel();
     _expiryTimer?.cancel();
     setState(() {
@@ -387,14 +390,15 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     await _readback(generation);
   }
 
-  Future<void> _readback(int generation) async {
+  /// One catalog readback attempt. False means "not confirmed yet"
+  /// (transient catalog/status failure, retryable); plan errors stay
+  /// fail-loud and are never swallowed into a retry.
+  Future<bool> _confirmAccount(int generation) async {
     try {
-      if (!_current(generation)) return;
-      setState(() => _busy = true);
       final catalog = await _client.getProviderOAuthCatalog();
-      if (!_current(generation)) return;
+      if (!_current(generation)) return false;
       final rows = catalog['providers'];
-      if (rows is! List) throw const FormatException('Missing catalog');
+      if (rows is! List) return false;
       final matches = rows
           .whereType<Map>()
           .map((row) => OAuthProvider.fromJson(Map<String, dynamic>.from(row)))
@@ -402,16 +406,45 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
           .toList();
       final single = matches.length == 1;
       final statusKnown = single && matches.single.statusKnown;
-      if (!_pobBool(
+      return _pobBool(
         () => rust_pob.pobCatalogConfirmed(
           matchCount: matches.length,
           statusKnown: statusKnown,
           loggedIn: statusKnown && matches.single.loggedIn,
         ),
-      )) {
-        throw const FormatException('Account status unconfirmed');
+      );
+    } on _PobPlanError {
+      rethrow;
+    } on OAuthUrlPlanError {
+      rethrow;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _readback(int generation) async {
+    if (!_current(generation) || _readingBack) return;
+    _readingBack = true;
+    try {
+      setState(() => _busy = true);
+      var confirmed = false;
+      // Bounded retry: approval is host-durable, but the catalog read
+      // can race the Custom Tab return / endpoint rotation once.
+      for (var attempt = 0; attempt < 2 && !confirmed; attempt++) {
+        if (attempt > 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 750));
+          if (!_current(generation)) return;
+        }
+        confirmed = await _confirmAccount(generation);
       }
       if (!_current(generation)) return;
+      if (!confirmed) {
+        setState(() {
+          _message = _BrowserNotice.verificationUnavailable;
+          _busy = false;
+        });
+        return;
+      }
       setState(() => _connected = true);
       try {
         // Refresh through the same scoped dashboard after the credential is durable.
@@ -440,12 +473,8 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     } on OAuthUrlPlanError {
       if (_plainCurrent(generation)) setState(() => _busy = false);
       rethrow;
-    } catch (_) {
-      if (!_plainCurrent(generation)) return;
-      setState(() {
-        _message = _BrowserNotice.verificationUnavailable;
-        _busy = false;
-      });
+    } finally {
+      if (generation == _generation) _readingBack = false;
     }
   }
 
@@ -643,6 +672,13 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
       } catch (_) {
         // The bounded poll below retains the existing retry/failure behavior.
       }
+    }
+    if (_approved && !_connected) {
+      // Approval cleared the session, so polling cannot recover a
+      // readback that raced the browser return; re-read on resume.
+      // Once connected, resume must not re-read (no sequential loop).
+      unawaited(_readback(_generation));
+      return;
     }
     _consumeReturn();
     final generation = _generation;

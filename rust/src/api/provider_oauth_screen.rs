@@ -74,9 +74,11 @@ pub fn pos_phone_requirement(local_device: bool, disabled: bool) -> bool { local
 /// Opening browser blocked.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pos_open_blocked(busy: bool, has_session: bool) -> bool { busy || has_session }
-/// Reload catalog after browser connect.
+/// Reload catalog after the browser route returns, connected or not:
+/// approval is host-owned and may be durable even on Back/readback
+/// failure, so the catalog must always be re-read.
 #[flutter_rust_bridge::frb(sync)]
-pub fn pos_connected_reload(connected_true: bool) -> bool { connected_true }
+pub fn pos_connected_reload(connected_true: bool) -> bool { let _ = connected_true; true }
 /// Restore pending flow blocked.
 #[flutter_rust_bridge::frb(sync)]
 pub fn pos_restore_blocked(has_store: bool, current: bool, busy: bool, has_session: bool, has_provider: bool) -> bool { !has_store || !current || busy || has_session || has_provider }

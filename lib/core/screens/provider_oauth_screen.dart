@@ -85,6 +85,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   int _pollTransportFailures = 0;
   Timer? _expiryTimer;
   int _generation = 0;
+  int _catalogLoad = 0;
   bool _loading = true;
   bool _busy = false;
   bool _foreground = true;
@@ -208,6 +209,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _pollTimer?.cancel();
         _polling = null;
         _client = widget.dashboardClient;
+        unawaited(_loadCatalog());
       } else if (_posBool(
         () => rust_pos.posBindEndpoint(
           clientAdopted: adoptClient,
@@ -447,6 +449,9 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     if (closePrevious) {
       previous!.close();
     }
+    // Generation bump invalidates any in-flight catalog load; re-issue
+    // so a rotation mid-reload cannot strand a stale row/_loading.
+    if (mounted) unawaited(_loadCatalog());
   }
 
   bool _current(int generation) {
@@ -461,6 +466,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
 
   Future<void> _loadCatalog() async {
     final generation = _generation;
+    final load = ++_catalogLoad;
     try {
       final data = await _client!.getProviderOAuthCatalog();
       final rows = data['providers'];
@@ -471,24 +477,29 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
                 OAuthProvider.fromJson(Map<String, dynamic>.from(row as Map)),
           )
           .toList();
-      if (!_current(generation)) return;
+      if (!_current(generation) || load != _catalogLoad) return;
       setState(() {
         _providers = providers;
         _loading = false;
+        _unavailable = null;
       });
       _restorePendingFlow(generation);
     } on _PosPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && load == _catalogLoad) {
         setState(() => _loading = false);
       }
       rethrow;
     } on OAuthUrlPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && load == _catalogLoad) {
         setState(() => _loading = false);
       }
       rethrow;
     } catch (_) {
-      if (!(mounted && generation == _generation)) return;
+      // Latest-wins on the error path too: a stale failed load must not
+      // overwrite the newest load's state.
+      if (!(mounted && generation == _generation && load == _catalogLoad)) {
+        return;
+      }
       setState(() {
         _loading = false;
         _unavailable = _OAuthNotice.catalogFailed;
@@ -545,22 +556,24 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       _busy = true;
       _message = null;
     });
-    final connected = await Navigator.of(context, rootNavigator: true)
-        .push<bool>(
-          MaterialPageRoute(
-            builder: (_) => ProviderBrowserOAuthScreen(
-              connection: widget.connection,
-              clientFactory: widget.browserClientFactory,
-              provider: provider,
-              openBrowser: widget.openBrowser,
-            ),
-          ),
-        );
+    await Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ProviderBrowserOAuthScreen(
+          connection: widget.connection,
+          clientFactory: widget.browserClientFactory,
+          provider: provider,
+          openBrowser: widget.openBrowser,
+        ),
+      ),
+    );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (_posBool(
-      () => rust_pos.posConnectedReload(connectedTrue: connected == true),
-    )) {
+    // Reload on every browser-route return, connected or not: approval
+    // is host-owned and may already be durable even when the route
+    // result is Back/null or its readback failed. A stale "Signed out"
+    // row must not survive that. (Gate param name predates this
+    // semantics; renaming needs an FRB regen.)
+    if (_posBool(() => rust_pos.posConnectedReload(connectedTrue: true))) {
       unawaited(_loadCatalog());
     }
   }

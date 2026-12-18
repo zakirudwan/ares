@@ -18,6 +18,7 @@ import 'desktop_integration.dart';
 import 'desktop_os.dart';
 import 'global_hotkey.dart';
 import 'tray_controller.dart';
+import '../widgets/a11y_controls.dart';
 
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
@@ -233,12 +234,14 @@ class DesktopIntegrationCard extends StatelessWidget {
                   supported: () => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SwitchListTile(
-                        key: const Key('desktop-tray-switch'),
-                        title: Text(l.desktop_tray_setting),
-                        subtitle: Text(l.desktop_tray_setting_help),
-                        value: prefs.trayEnabled,
-                        onChanged: (value) => prefs.setTrayEnabled(value),
+                      A11ySwitchTile(
+                        child: SwitchListTile(
+                          key: const Key('desktop-tray-switch'),
+                          title: Text(l.desktop_tray_setting),
+                          subtitle: Text(l.desktop_tray_setting_help),
+                          value: prefs.trayEnabled,
+                          onChanged: (value) => prefs.setTrayEnabled(value),
+                        ),
                       ),
                       SwitchListTile(
                         key: const Key('desktop-close-to-tray-switch'),
@@ -308,18 +311,26 @@ class DesktopIntegrationCard extends StatelessWidget {
                   supported: () => Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SwitchListTile(
-                        key: const Key('desktop-hotkey-switch'),
-                        title: Text(l.desktop_hotkey_setting),
-                        subtitle: ValueListenableBuilder<HotkeyStatus>(
-                          valueListenable: hotkey!.status,
-                          builder: (context, status, _) => Text(
-                            hotkeyText(status),
-                            key: Key('desktop-hotkey-status-${status.name}'),
+                      ValueListenableBuilder<HotkeyStatus>(
+                        valueListenable: hotkey!.status,
+                        builder: (context, status, _) => A11ySwitchTile(
+                          semanticSubtitle: hotkeyText(status),
+                          child: SwitchListTile(
+                            key: const Key('desktop-hotkey-switch'),
+                            title: Text(l.desktop_hotkey_setting),
+                            subtitle: ValueListenableBuilder<HotkeyStatus>(
+                              valueListenable: hotkey.status,
+                              builder: (context, status, _) => Text(
+                                hotkeyText(status),
+                                key: Key(
+                                  'desktop-hotkey-status-${status.name}',
+                                ),
+                              ),
+                            ),
+                            value: prefs.hotkeyEnabled,
+                            onChanged: (value) => prefs.setHotkeyEnabled(value),
                           ),
                         ),
-                        value: prefs.hotkeyEnabled,
-                        onChanged: (value) => prefs.setHotkeyEnabled(value),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 8),

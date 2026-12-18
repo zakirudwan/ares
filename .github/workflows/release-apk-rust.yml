@@ -3,6 +3,9 @@ name: Release APK (Rust)
 # Tag pushes (e.g. v1.0.0-rust.1) build the arm64 APK with the Rust
 # ports compiled in and publish it to a GitHub Release on this fork.
 # Branch builds live in build-apk-rust.yml and only upload artifacts.
+# There is NO debug-key fallback: without key.properties the release
+# APK is unsigned and cannot be installed, so the apksigner gate below
+# fails the run before any artifact upload or release publish.
 
 on:
   push:
@@ -22,8 +25,19 @@ jobs:
     name: Build and release APK with Rust
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Refuse unsigned Rust release
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        run: |
+          echo "Rust release requires the authorized release keystore secret."
+          exit 1
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -92,6 +106,25 @@ jobs:
       - name: Dart tests (redaction + attachment images)
         run: flutter test --no-pub test/transcript_redaction_test.dart test/attachment_draft_service_test.dart
 
+      - name: Set up release keystore (same secrets as release.yml)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          chmod 600 release.keystore
+          echo "storePassword=$STORE_PASSWORD" > key.properties
+          echo "keyPassword=$KEY_PASSWORD" >> key.properties
+          echo "keyAlias=$KEY_ALIAS" >> key.properties
+          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
+          chmod 600 key.properties
+
       - name: Build APK (arm64)
         run: flutter build apk --release --target-platform android-arm64
 
@@ -101,6 +134,23 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
           sha256sum "$APK"
+
+
+      - name: Verify APK signature (fail if unsigned)
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "apksigner not found under $ANDROID_HOME/build-tools; refusing to publish an unverified APK"
+            exit 1
+          fi
+          OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          echo "$OUT"
+          DIGEST="$(echo "$OUT" | grep -oiE 'certificate SHA-256 digest: [0-9a-f]+' | grep -oiE '[0-9a-f]{64}' | tr 'A-F' 'a-f' | sort -u)"
+          if [ "$DIGEST" != "$EXPECTED_RELEASE_CERT_SHA256" ]; then
+            echo "Signer mismatch: expected pinned release cert, found: $DIGEST"
+            exit 1
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -120,6 +170,6 @@ jobs:
           else
             gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
-              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. Signing debug key: bisa dipasang di HP, belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
           fi
           gh release view "$TAG" --json url,assets

@@ -6,8 +6,8 @@ relay-filtered pre-fix shape is gone: GET
 /api/plugins/mobile-push/capabilities must return 200 with
 schema=1, registration_fence=1, enabled=true, transports containing
 'webpush', and a structurally valid VAPID public key (65 bytes,
-0x04 prefix). This is the exact gate MobilePushApi.capabilities()
-enforces in the app.
+0x04 prefix). Stricter than the app gate (canonical VAPID only,
+authorized mode required): a pass here implies an app pass.
 
 Security: credentials come from the environment only (never argv,
 never printed): HERMES_GATE_COOKIE, HERMES_GATE_TOKEN
@@ -29,6 +29,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -53,10 +54,26 @@ def verdict(status: int, body: bytes) -> tuple[int, dict]:
     key = data.get("vapid_public_key")
     key_shape = {"present": isinstance(key, str) and bool(key)}
     if key_shape["present"]:
+        # Canonical form only, matching the app gate; the re-encode
+        # round-trip is slightly stricter (non-zero low bits in the
+        # final char), so a pass here implies an app-gate pass.
+        # (push_capabilities_gate_code: 87 chars, base64url alphabet,
+        # no padding). Padded / standard-alphabet / mixed keys are
+        # rejected by the app, so the probe must reject them too.
+        canonical = re.fullmatch(r"[A-Za-z0-9_-]{87}", key) is not None
+        key_shape["canonical_base64url"] = canonical
         try:
-            raw = base64.b64decode(key + "=" * (-len(key) % 4), altchars=b"-_", validate=True)
+            if not canonical:
+                raise ValueError("non-canonical vapid key encoding")
+            raw = base64.b64decode(key + "=", altchars=b"-_", validate=True)
             key_shape["decoded_len"] = len(raw)
-            key_shape["uncompressed_point"] = len(raw) == 65 and raw[0] == 4
+            key_shape["uncompressed_point"] = (
+                len(raw) == 65
+                and raw[0] == 4
+                # Re-encode must round-trip: rejects a non-canonical
+                # final char whose low bits are not zero.
+                and base64.urlsafe_b64encode(raw).decode().rstrip("=") == key
+            )
         except Exception:
             key_shape["decoded_len"] = None
             key_shape["uncompressed_point"] = False
@@ -159,6 +176,8 @@ def self_test() -> int:
         "/missing": (404, {"detail": "not found"}, 3, "http_error"),
         "/bool-schema": (200, {"schema": True, "registration_fence": True, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": vapid}, 2, "unavailable_or_relay_filtered"),
         "/junk-vapid": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": vapid + "!!$$"}, 2, "unavailable_or_relay_filtered"),
+        "/padded-vapid": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": vapid + "="}, 2, "unavailable_or_relay_filtered"),
+        "/standard-vapid": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "session_scope_modes": ["authorized"], "vapid_public_key": base64.b64encode(b"\x04" + b"\xfb\xff" * 32).decode().rstrip("=")}, 2, "unavailable_or_relay_filtered"),
         "/no-modes": (200, {"schema": 1, "registration_fence": 1, "enabled": True, "transports": ["webpush"], "vapid_public_key": vapid}, 2, "unavailable_or_relay_filtered"),
     }
     state = {"path": "/ready"}
@@ -204,15 +223,111 @@ def self_test() -> int:
             if not ok or leaked:
                 failures += 1
         # Redirect must not be followed with credentials attached.
-        os.environ["HERMES_GATE_COOKIE"] = "session=selftest"
-        state["path"] = "/redirect"
-        state["leaked"] = False
-        code, report = probe(f"http://127.0.0.1:{server.server_port}", None, 5.0)
-        ok = code == 3 and report.get("result") == "http_error"
-        print(json.dumps({"case": "/redirect", "ok": ok, "report": report}))
+        # Cross-origin (second loopback port): a mutant that follows
+        # the redirect reaches a valid /ready payload on the target
+        # and leaks all three credential headers there, so this case
+        # fails for the mutant on code, target hits, and leaked.
+        target_hits = []
+        redirector_hits = []
+
+        class TargetHandler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 - stdlib name
+                target_hits.append(
+                    {
+                        "cookie": self.headers.get("Cookie"),
+                        "authorization": self.headers.get("Authorization"),
+                        "x-hermes-session-token": self.headers.get(
+                            "X-Hermes-Session-Token"
+                        ),
+                    }
+                )
+                status, payload, _, _ = cases["/ready"]
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):  # keep output clean
+                pass
+
+        class RedirectorHandler(BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802 - stdlib name
+                redirector_hits.append(
+                    {
+                        "cookie": self.headers.get("Cookie"),
+                        "authorization": self.headers.get("Authorization"),
+                        "x-hermes-session-token": self.headers.get(
+                            "X-Hermes-Session-Token"
+                        ),
+                    }
+                )
+                self.send_response(302)
+                self.send_header(
+                    "Location",
+                    f"http://127.0.0.1:{target_server.server_port}/target-ready",
+                )
+                self.end_headers()
+
+            def log_message(self, *args):  # keep output clean
+                pass
+
+        target_server = HTTPServer(("127.0.0.1", 0), TargetHandler)
+        redirector_server = HTTPServer(("127.0.0.1", 0), RedirectorHandler)
+        for srv in (target_server, redirector_server):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+        saved_env = {
+            name: os.environ.get(name)
+            for name in (
+                "HERMES_GATE_COOKIE",
+                "HERMES_GATE_TOKEN",
+                "HERMES_GATE_USER",
+                "HERMES_GATE_PASS",
+            )
+        }
+        try:
+            os.environ["HERMES_GATE_COOKIE"] = "session=selftest"
+            os.environ["HERMES_GATE_TOKEN"] = "selftest-token"
+            os.environ["HERMES_GATE_USER"] = "selftest-user"
+            os.environ["HERMES_GATE_PASS"] = "selftest-pass"
+            code, report = probe(
+                f"http://127.0.0.1:{redirector_server.server_port}", None, 5.0
+            )
+        finally:
+            for name, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+            target_server.shutdown()
+            target_server.server_close()
+            redirector_server.shutdown()
+            redirector_server.server_close()
+        creds = ("cookie", "authorization", "x-hermes-session-token")
+        leaked = any(hit.get(c) for hit in target_hits for c in creds)
+        ok = (
+            code == 3
+            and report.get("http_status") == 302
+            and report.get("result") == "http_error"
+            and len(redirector_hits) == 1
+            and all(redirector_hits[0].get(c) for c in creds)
+            and target_hits == []
+            and leaked is False
+        )
+        print(
+            json.dumps(
+                {
+                    "case": "redirect-cross-origin-302",
+                    "ok": ok,
+                    "target_hits": len(target_hits),
+                    "leaked": leaked,
+                    "report": report,
+                }
+            )
+        )
         if not ok:
             failures += 1
-        os.environ.pop("HERMES_GATE_COOKIE", None)
         code, report = probe("http://example.com", None, 5.0)
         ok = code == 3 and report.get("result") == "insecure_base_url"
         print(json.dumps({"case": "insecure-http", "ok": ok, "report": report}))
