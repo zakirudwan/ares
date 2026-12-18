@@ -176,6 +176,8 @@ class _NgDiscoverPageState extends State<NgDiscoverPage> {
         final label = [
           e.name,
           _kindLabel(e.kind),
+          if (e.category.isNotEmpty) e.category,
+          if (e.version != null) e.version!,
           if (e.source != null) ngL.ng_discover_source_label(e.source!),
           if (e.description.isNotEmpty) e.description,
         ].join(', ');

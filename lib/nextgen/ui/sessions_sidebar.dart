@@ -1821,7 +1821,7 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
             ),
           ],
         ),
-        // Agents / Fleet-Discover / Local Hermes: same screens as
+        // Agents / Fleet/Discover / Local Hermes: same screens as
         // More/Settings, reached from the primary navigation too.
         // Local only where the on-device runtime is supported (and once
         // the controller has finished initialising, hence the listener);

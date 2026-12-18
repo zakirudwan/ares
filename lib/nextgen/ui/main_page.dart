@@ -1523,7 +1523,7 @@ class _NgMainPageState extends State<_NgMainContent>
     // proven here, so the no-op code cannot fire and navigation proceeds.
     final destinationPlan = (settingsCategory != null ? 2 : 0);
     if (destinationPlan == 1) return;
-    // Sidebar Agents/Fleet-Discover/Local reuse the palette/deeplink
+    // Sidebar Agents/Fleet/Discover/Local reuse the palette/deeplink
     // helpers: same screen construction as More/Settings, local gated
     // on isSupported inside _openLocal, navigation-only.
     switch (d) {
