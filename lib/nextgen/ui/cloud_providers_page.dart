@@ -389,13 +389,20 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      ngL.ng_cloud_keys_unavailable,
-                      key: const ValueKey('ng-cloud-keys-unavailable'),
-                      style: NgType.bodySmall.copyWith(color: c.text2),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        ngL.ng_cloud_keys_unavailable,
+                        key: const ValueKey('ng-cloud-keys-unavailable'),
+                        style: NgType.bodySmall.copyWith(color: c.text2),
+                      ),
                     ),
                   ),
-                  TextButton(onPressed: _load, child: Text(ngL.ng_retry)),
+                  TextButton(
+                    onPressed: _load,
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+                    child: Text(ngL.ng_retry),
+                  ),
                 ],
               ),
             )
@@ -408,9 +415,11 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                 3,
               ) ==
               1)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(child: CircularProgressIndicator()),
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
+              ),
             )
           else if (_cppCode(
                 () => rust_cpp.cppBodyCode(
@@ -445,24 +454,36 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                           )
                           ? group.description
                           : null,
-                      trailing: NgPill(
-                        _cppCode(
-                                  () =>
-                                      rust_cpp.cppSavedCode(saved: group.saved),
-                                  1,
-                                ) ==
-                                0
-                            ? ngL.ng_cloud_key_saved
-                            : ngL.ng_cloud_key_not_set,
-                        tone:
-                            _cppCode(
-                                  () =>
-                                      rust_cpp.cppSavedCode(saved: group.saved),
-                                  1,
-                                ) ==
-                                0
-                            ? NgTone.success
-                            : NgTone.neutral,
+                      semanticLabelSuffix:
+                          _cppCode(
+                                () => rust_cpp.cppSavedCode(saved: group.saved),
+                                1,
+                              ) ==
+                              0
+                          ? ngL.ng_cloud_key_saved
+                          : ngL.ng_cloud_key_not_set,
+                      trailing: ExcludeSemantics(
+                        child: NgPill(
+                          _cppCode(
+                                    () => rust_cpp.cppSavedCode(
+                                      saved: group.saved,
+                                    ),
+                                    1,
+                                  ) ==
+                                  0
+                              ? ngL.ng_cloud_key_saved
+                              : ngL.ng_cloud_key_not_set,
+                          tone:
+                              _cppCode(
+                                    () => rust_cpp.cppSavedCode(
+                                      saved: group.saved,
+                                    ),
+                                    1,
+                                  ) ==
+                                  0
+                              ? NgTone.success
+                              : NgTone.neutral,
+                        ),
                       ),
                       onTap: () => _edit(group),
                     ),
@@ -638,6 +659,7 @@ class _KeyDialogState extends State<_KeyDialog> {
               errorText: _error,
               errorMaxLines: 4,
               suffixIcon: IconButton(
+                tooltip: _obscure ? ngL.show_passphrase : ngL.hide_passphrase,
                 icon: Icon(
                   _cppCode(
                             () =>

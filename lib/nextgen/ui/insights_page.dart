@@ -129,6 +129,7 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
               icon: Icons.insights_outlined,
               title: ngL.ng_couldn_t_load_insights,
               body: _error,
+              liveRegion: true,
               action: FilledButton.tonal(
                 onPressed: _load,
                 child: Text(ngL.ng_try_again),
@@ -145,12 +146,16 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
               padding: const EdgeInsets.all(40),
               child: Column(
                 children: [
-                  const CircularProgressIndicator(),
+                  CircularProgressIndicator(
+                    semanticsLabel: ngL.ng_insights_building,
+                  ),
                   const SizedBox(height: 16),
-                  Text(
-                    ngL.ng_insights_building,
-                    textAlign: TextAlign.center,
-                    style: NgType.bodySmall.copyWith(color: c.text3),
+                  ExcludeSemantics(
+                    child: Text(
+                      ngL.ng_insights_building,
+                      textAlign: TextAlign.center,
+                      style: NgType.bodySmall.copyWith(color: c.text3),
+                    ),
                   ),
                 ],
               ),
@@ -183,13 +188,15 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
     Widget stat(String label, String value) => Expanded(
       child: NgCard(
         padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: NgType.caption.copyWith(color: c.text3)),
-            const SizedBox(height: 6),
-            Text(value, style: NgType.title.copyWith(color: c.text)),
-          ],
+        child: MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: NgType.caption.copyWith(color: c.text3)),
+              const SizedBox(height: 6),
+              Text(value, style: NgType.title.copyWith(color: c.text)),
+            ],
+          ),
         ),
       ),
     );
@@ -252,50 +259,62 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
             child: Column(
               children: [
                 for (final r in rows)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+                  Semantics(
+                    label:
+                        '${switch (_ngiInt(() => rust_ngi.ngiRankNameCode(namePresent: r[nameKey] != null, fallbackPresent: r['name'] != null))) {
+                          0 => r[nameKey],
+                          1 => r['name'],
+                          _ => '—',
+                        }} · ${ngCompactNumber(_n(r[valueKey]))}',
+                    child: ExcludeSemantics(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Text(
-                                '${switch (_ngiInt(() => rust_ngi.ngiRankNameCode(namePresent: r[nameKey] != null, fallbackPresent: r['name'] != null))) {
-                                  0 => r[nameKey],
-                                  1 => r['name'],
-                                  _ => '—',
-                                }}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.label.copyWith(color: c.text),
-                              ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${switch (_ngiInt(() => rust_ngi.ngiRankNameCode(namePresent: r[nameKey] != null, fallbackPresent: r['name'] != null))) {
+                                      0 => r[nameKey],
+                                      1 => r['name'],
+                                      _ => '—',
+                                    }}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NgType.label.copyWith(color: c.text),
+                                  ),
+                                ),
+                                Text(
+                                  ngCompactNumber(_n(r[valueKey])),
+                                  style: NgType.caption.copyWith(
+                                    color: c.text3,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Text(
-                              ngCompactNumber(_n(r[valueKey])),
-                              style: NgType.caption.copyWith(color: c.text3),
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(3),
+                              child: LinearProgressIndicator(
+                                minHeight: 5,
+                                value:
+                                    _ngiInt(
+                                          () => rust_ngi.ngiRankValueCode(
+                                            topZero: top == 0,
+                                          ),
+                                        ) ==
+                                        0
+                                    ? 0
+                                    : _n(r[valueKey]) / top,
+                                backgroundColor: c.well,
+                                color: c.accent,
+                              ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(3),
-                          child: LinearProgressIndicator(
-                            minHeight: 5,
-                            value:
-                                _ngiInt(
-                                      () => rust_ngi.ngiRankValueCode(
-                                        topZero: top == 0,
-                                      ),
-                                    ) ==
-                                    0
-                                ? 0
-                                : _n(r[valueKey]) / top,
-                            backgroundColor: c.well,
-                            color: c.accent,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
               ],
@@ -346,28 +365,34 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
               children: [
                 for (final d in daily)
                   Expanded(
-                    child: Tooltip(
-                      message:
+                    child: Semantics(
+                      label:
                           '${d['day']}: ${ngCompactNumber(_n(d['input_tokens']) + _n(d['output_tokens']))}',
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 1),
-                        child: Container(
-                          height:
-                              _ngiInt(
-                                    () => rust_ngi.ngiMaxTokensCode(
-                                      maxZero: maxTokens == 0,
-                                    ),
-                                  ) ==
-                                  0
-                              ? 2
-                              : 2 +
-                                    138 *
-                                        (_n(d['input_tokens']) +
-                                            _n(d['output_tokens'])) /
-                                        maxTokens,
-                          decoration: BoxDecoration(
-                            color: c.accent,
-                            borderRadius: BorderRadius.circular(2),
+                      child: Tooltip(
+                        message:
+                            '${d['day']}: ${ngCompactNumber(_n(d['input_tokens']) + _n(d['output_tokens']))}',
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 1),
+                            child: Container(
+                              height:
+                                  _ngiInt(
+                                        () => rust_ngi.ngiMaxTokensCode(
+                                          maxZero: maxTokens == 0,
+                                        ),
+                                      ) ==
+                                      0
+                                  ? 2
+                                  : 2 +
+                                        138 *
+                                            (_n(d['input_tokens']) +
+                                                _n(d['output_tokens'])) /
+                                            maxTokens,
+                              decoration: BoxDecoration(
+                                color: c.accent,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
                           ),
                         ),
                       ),

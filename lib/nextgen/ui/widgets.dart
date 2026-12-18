@@ -350,6 +350,7 @@ class NgPill extends StatelessWidget {
     this.onTap,
     this.expanded,
     this.hint,
+    this.semanticLabelSuffix,
   });
 
   final String text;
@@ -364,6 +365,11 @@ class NgPill extends StatelessWidget {
 
   /// What tapping does, when the label alone does not say it.
   final String? hint;
+
+  /// Appended to the semantics label (e.g. "Ready" when the
+  /// success tone means something is already configured, so the
+  /// state is not colour-only, WCAG 1.4.1/4.1.2).
+  final String? semanticLabelSuffix;
 
   @override
   Widget build(BuildContext context) {
@@ -434,11 +440,18 @@ class NgPill extends StatelessWidget {
         ),
       ),
     );
-    if (onTap == null) return pill;
+    final label = [text, ?semanticLabelSuffix].join(' · ');
+    if (onTap == null) {
+      if (semanticLabelSuffix == null) return pill;
+      return Semantics(
+        label: label,
+        child: ExcludeSemantics(child: pill),
+      );
+    }
     return Semantics(
       button: true,
       expanded: expanded,
-      label: text,
+      label: label,
       hint: hint,
       child: pill,
     );
@@ -677,21 +690,34 @@ class NgSegmented<T> extends StatelessWidget {
         children: [
           for (final v in values)
             Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              // Button + selected state, not colour-only
+              // (WCAG 1.4.1/4.1.2); >=48dp target (2.5.5).
+              child: Semantics(
+                button: true,
+                selected: v == selected,
+                label: labelOf(v),
                 onTap: () => onChanged(v),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  decoration: BoxDecoration(
-                    color: v == selected ? c.thumb : Colors.transparent,
-                    borderRadius: BorderRadius.circular(NgRadii.full),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    labelOf(v),
-                    style: NgType.label.copyWith(
-                      color: v == selected ? c.text : c.text3,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onChanged(v),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: v == selected ? c.thumb : Colors.transparent,
+                        borderRadius: BorderRadius.circular(NgRadii.full),
+                      ),
+                      alignment: Alignment.center,
+                      child: ExcludeSemantics(
+                        child: Text(
+                          labelOf(v),
+                          style: NgType.label.copyWith(
+                            color: v == selected ? c.text : c.text3,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -713,6 +739,7 @@ class NgEmpty extends StatelessWidget {
     this.action,
     this.titleWidget,
     this.header,
+    this.liveRegion = false,
   });
 
   final Widget? titleWidget;
@@ -725,6 +752,11 @@ class NgEmpty extends StatelessWidget {
 
   /// Optional decorative header above the greeting.
   final Widget? header;
+
+  /// Announce title+body as a status message when this empty
+  /// state is really an error (WCAG 4.1.3). The action keeps
+  /// its own node either way.
+  final bool liveRegion;
 
   @override
   Widget build(BuildContext context) {
@@ -749,30 +781,57 @@ class NgEmpty extends StatelessWidget {
             if (_nguiBool(
               () => rust_ngui.nguiEmptyIconShown(present: icon != null),
             )) ...[
-              Icon(icon, size: 36, color: c.text3),
+              ExcludeSemantics(child: Icon(icon, size: 36, color: c.text3)),
               const SizedBox(height: 14),
             ],
-            (_nguiBool(
-                      () => rust_ngui.nguiEmptyTitleWidgetShown(
-                        present: titleWidget != null,
+            if (liveRegion)
+              Semantics(
+                liveRegion: true,
+                label: [title, ?body].join(' · '),
+                child: ExcludeSemantics(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        textAlign: TextAlign.center,
+                        style: NgType.heading.copyWith(color: c.text),
                       ),
-                    )
-                    ? titleWidget
-                    : null) ??
-                Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: NgType.heading.copyWith(color: c.text),
+                      if (body != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          body!,
+                          textAlign: TextAlign.center,
+                          style: NgType.bodySmall.copyWith(color: c.text3),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-            if (_nguiBool(
-              () => rust_ngui.nguiEmptyBodyShown(present: body != null),
-            )) ...[
-              const SizedBox(height: 6),
-              Text(
-                body!,
-                textAlign: TextAlign.center,
-                style: NgType.bodySmall.copyWith(color: c.text3),
-              ),
+              )
+            else ...[
+              (_nguiBool(
+                        () => rust_ngui.nguiEmptyTitleWidgetShown(
+                          present: titleWidget != null,
+                        ),
+                      )
+                      ? titleWidget
+                      : null) ??
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: NgType.heading.copyWith(color: c.text),
+                  ),
+              if (_nguiBool(
+                () => rust_ngui.nguiEmptyBodyShown(present: body != null),
+              )) ...[
+                const SizedBox(height: 6),
+                Text(
+                  body!,
+                  textAlign: TextAlign.center,
+                  style: NgType.bodySmall.copyWith(color: c.text3),
+                ),
+              ],
             ],
             if (_nguiBool(
               () => rust_ngui.nguiEmptyActionShown(present: action != null),

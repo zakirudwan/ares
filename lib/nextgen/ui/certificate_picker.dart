@@ -356,12 +356,23 @@ class NgCertificateCard extends StatelessWidget {
               if (config != null)
                 Row(
                   children: [
-                    Icon(Icons.verified_user, size: 18, color: c.success),
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.verified_user,
+                        size: 18,
+                        color: c.success,
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        config.label,
-                        style: NgType.label.copyWith(color: c.text),
+                      child: Semantics(
+                        label: '${config.label} · ${ngL.ng_ready}',
+                        child: ExcludeSemantics(
+                          child: Text(
+                            config.label,
+                            style: NgType.label.copyWith(color: c.text),
+                          ),
+                        ),
                       ),
                     ),
                     TextButton(
@@ -373,9 +384,12 @@ class NgCertificateCard extends StatelessWidget {
               if (controller.waitingFor != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    controller.waitingFor!,
-                    style: NgType.bodySmall.copyWith(color: c.accentText),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      controller.waitingFor!,
+                      style: NgType.bodySmall.copyWith(color: c.accentText),
+                    ),
                   ),
                 ),
               if (controller.needsPassword) ...[
@@ -385,6 +399,7 @@ class NgCertificateCard extends StatelessWidget {
                   obscure: true,
                   onSubmitted: (_) => controller.retryWithPassword(),
                   suffix: IconButton(
+                    tooltip: ngL.ng_continue,
                     icon: const Icon(Icons.arrow_forward),
                     onPressed: controller.retryWithPassword,
                   ),
@@ -394,9 +409,12 @@ class NgCertificateCard extends StatelessWidget {
               if (controller.error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    controller.error!,
-                    style: NgType.bodySmall.copyWith(color: c.danger),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      controller.error!,
+                      style: NgType.bodySmall.copyWith(color: c.danger),
+                    ),
                   ),
                 ),
               NgSecondaryButton(

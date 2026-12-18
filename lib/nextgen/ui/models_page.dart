@@ -482,7 +482,10 @@ class _NgModelsPageState extends State<NgModelsPage> {
                     loading: _c.loading,
                   ),
                 )
-                ? const LinearProgressIndicator(minHeight: 2)
+                ? LinearProgressIndicator(
+                    minHeight: 2,
+                    semanticsLabel: ngL.loading,
+                  )
                 : null,
           ),
           Expanded(
@@ -1005,46 +1008,68 @@ class _NgModelsPageState extends State<NgModelsPage> {
         ],
       ],
     );
-    return InkWell(
-      key: ValueKey('ng-aux-${task.task}'),
-      borderRadius: BorderRadius.circular(NgRadii.md),
-      onTap:
-          _mdBool(
-            () => rust_md.mdAuxTapEnabled(
-              editable: editable,
-              canEdit: _c.canEditAux,
-            ),
-          )
-          ? () => _changeAux(task)
-          : null,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: _rowTitle.copyWith(color: c.text)),
-                  if (_mdBool(
-                    () => rust_md.mdDetailShown(
-                      detailPresent: hint != null,
-                      detailNonempty: hint?.isNotEmpty ?? false,
-                    ),
-                  )) ...[
-                    const SizedBox(height: 2),
-                    Text(hint!, style: NgType.caption.copyWith(color: c.text3)),
-                  ],
-                  const SizedBox(height: 8),
-                  value,
+    final auxTap =
+        _mdBool(
+          () => rust_md.mdAuxTapEnabled(
+            editable: editable,
+            canEdit: _c.canEditAux,
+          ),
+        )
+        ? () => _changeAux(task)
+        : null;
+    // One named button node for the whole row (WCAG 1.3.1/4.1.2);
+    // the visual title/hint/pills are excluded so nothing reads twice.
+    return Semantics(
+      button: auxTap != null,
+      label: [
+        label,
+        if (hint != null && hint.isNotEmpty) hint,
+        if (auxPillCode == 0)
+          ngL.ng_models_uses_default
+        else if (model.isNotEmpty)
+          model,
+        if (task.effort != null) _effortName(task.effort!),
+        ?detail,
+      ].join(' · '),
+      onTap: auxTap,
+      child: ExcludeSemantics(
+        child: InkWell(
+          key: ValueKey('ng-aux-${task.task}'),
+          borderRadius: BorderRadius.circular(NgRadii.md),
+          onTap: auxTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: _rowTitle.copyWith(color: c.text)),
+                      if (_mdBool(
+                        () => rust_md.mdDetailShown(
+                          detailPresent: hint != null,
+                          detailNonempty: hint?.isNotEmpty ?? false,
+                        ),
+                      )) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          hint!,
+                          style: NgType.caption.copyWith(color: c.text3),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      value,
+                    ],
+                  ),
+                ),
+                if (editable) ...[
+                  const SizedBox(width: 12),
+                  Icon(Icons.chevron_right, size: 18, color: c.text3),
                 ],
-              ),
+              ],
             ),
-            if (editable) ...[
-              const SizedBox(width: 12),
-              Icon(Icons.chevron_right, size: 18, color: c.text3),
-            ],
-          ],
+          ),
         ),
       ),
     );
@@ -1199,12 +1224,15 @@ class _Loading extends StatelessWidget {
   const _Loading();
 
   @override
-  Widget build(BuildContext context) => const NgCard(
+  Widget build(BuildContext context) => NgCard(
     child: Center(
       child: SizedBox(
         width: 22,
         height: 22,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          semanticsLabel: ngL.loading,
+        ),
       ),
     ),
   );
@@ -1223,9 +1251,16 @@ class _Unavailable extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(text, style: NgType.bodySmall.copyWith(color: c.text)),
+          Semantics(
+            liveRegion: true,
+            child: Text(text, style: NgType.bodySmall.copyWith(color: c.text)),
+          ),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: onRetry, child: Text(ngL.ng_retry)),
+          OutlinedButton(
+            onPressed: onRetry,
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+            child: Text(ngL.ng_retry),
+          ),
         ],
       ),
     );
@@ -1242,35 +1277,37 @@ class _Fact extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: NgType.bodySmall.copyWith(color: c.text2),
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    style: NgType.bodySmall.copyWith(color: c.text2),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  value,
-                  textAlign: TextAlign.end,
-                  style: NgType.label.copyWith(color: c.text),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: NgType.label.copyWith(color: c.text),
+                  ),
                 ),
-              ),
+              ],
+            ),
+            if (note != null) ...[
+              const SizedBox(height: 2),
+              Text(note!, style: NgType.caption.copyWith(color: c.text3)),
             ],
-          ),
-          if (note != null) ...[
-            const SizedBox(height: 2),
-            Text(note!, style: NgType.caption.copyWith(color: c.text3)),
           ],
-        ],
+        ),
       ),
     );
   }
@@ -1333,8 +1370,10 @@ class _FallbackRow extends StatelessWidget {
     Widget button(String name, IconData icon, String tip, VoidCallback? run) =>
         IconButton(
           key: ValueKey('ng-fallback-$name-$index'),
-          tooltip: tip,
-          visualDensity: VisualDensity.compact,
+          // Which model, not just which action (WCAG 4.1.2);
+          // 48dp target instead of compact (2.5.5).
+          tooltip: '$tip · ${entry.model}',
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           onPressed: run,
           color: c.text2,
           icon: Icon(icon, size: 20),
@@ -1356,29 +1395,39 @@ class _FallbackRow extends StatelessWidget {
               Expanded(
                 child: onChange == null
                     ? _RouteText(model: entry.model, detail: detail)
-                    : Tooltip(
-                        message: ngL.ng_models_change,
-                        child: InkWell(
-                          key: ValueKey('ng-fallback-change-$index'),
-                          onTap: onChange,
-                          borderRadius: BorderRadius.circular(NgRadii.md),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: _RouteText(
-                                    model: entry.model,
-                                    detail: detail,
-                                  ),
+                    : Semantics(
+                        button: true,
+                        label:
+                            '${ngL.ng_models_change} · ${entry.model} · $detail',
+                        onTap: onChange,
+                        child: ExcludeSemantics(
+                          child: InkWell(
+                            key: ValueKey('ng-fallback-change-$index'),
+                            onTap: onChange,
+                            borderRadius: BorderRadius.circular(NgRadii.md),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 4,
                                 ),
-                                Icon(
-                                  Icons.edit_outlined,
-                                  size: 16,
-                                  color: c.text3,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _RouteText(
+                                        model: entry.model,
+                                        detail: detail,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.edit_outlined,
+                                      size: 16,
+                                      color: c.text3,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                 ),
-                                const SizedBox(width: 4),
-                              ],
+                              ),
                             ),
                           ),
                         ),
@@ -1428,101 +1477,125 @@ class _ProviderRow extends StatelessWidget {
       () => rust_md.mdProviderPillsMask(inUse: inUse, limited: p.limited),
       3,
     );
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(NgRadii.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    // Header is one named button node (WCAG 1.3.1/4.1.2); usage
+    // and account detail below keep their own nodes.
+    final headerLabel = [
+      p.name,
+      ngL.ng_models_count(p.totalModels),
+      if (pillsMask & 1 != 0) ngL.ng_models_in_use,
+      if (pillsMask & 2 != 0) ngL.ng_models_rate_limited,
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            button: onTap != null,
+            label: headerLabel,
+            onTap: onTap,
+            child: ExcludeSemantics(
+              child: InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(NgRadii.md),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Row(
                     children: [
-                      Text(p.name, style: _rowTitle.copyWith(color: c.text)),
-                      const SizedBox(height: 2),
-                      Text(
-                        ngL.ng_models_count(p.totalModels),
-                        style: NgType.caption.copyWith(color: c.text3),
-                      ),
-                      if (pillsMask != 0) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            if (pillsMask & 1 != 0)
-                              NgPill(ngL.ng_models_in_use, tone: NgTone.accent),
-                            if (pillsMask & 2 != 0)
-                              NgPill(
-                                ngL.ng_models_rate_limited,
-                                tone: NgTone.warning,
+                            Text(
+                              p.name,
+                              style: _rowTitle.copyWith(color: c.text),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              ngL.ng_models_count(p.totalModels),
+                              style: NgType.caption.copyWith(color: c.text3),
+                            ),
+                            if (pillsMask != 0) ...[
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  if (pillsMask & 1 != 0)
+                                    NgPill(
+                                      ngL.ng_models_in_use,
+                                      tone: NgTone.accent,
+                                    ),
+                                  if (pillsMask & 2 != 0)
+                                    NgPill(
+                                      ngL.ng_models_rate_limited,
+                                      tone: NgTone.warning,
+                                    ),
+                                ],
                               ),
+                            ],
                           ],
                         ),
+                      ),
+                      if (onTap != null) ...[
+                        const SizedBox(width: 8),
+                        Icon(Icons.chevron_right, size: 18, color: c.text3),
                       ],
                     ],
                   ),
                 ),
-                if (onTap != null) ...[
-                  const SizedBox(width: 8),
-                  Icon(Icons.chevron_right, size: 18, color: c.text3),
-                ],
+              ),
+            ),
+          ),
+          if (_mdBool(
+            () => rust_md.mdLimitedResetShown(
+              limited: p.limited,
+              untilPresent: p.limitedUntil != null,
+            ),
+          ))
+            _small(
+              c,
+              ngL.provider_quota_reset(ngStamp(context, p.limitedUntil!)),
+            ),
+          if (p.warning != null) _small(c, p.warning!, color: c.warning),
+          for (final window in p.windows) _UsageBar(window),
+          for (final (i, account) in p.accounts.indexed) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  _mdBool(
+                        () => rust_md.mdAccountLabelFallback(
+                          labelEmpty: account.label.isEmpty,
+                        ),
+                      )
+                      ? '${ngL.provider_quota_account} ${i + 1}'
+                      : account.label,
+                  style: NgType.caption.copyWith(
+                    color: c.text2,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (account.state == 'limited')
+                  NgPill(ngL.ng_models_rate_limited, tone: NgTone.warning),
               ],
             ),
             if (_mdBool(
-              () => rust_md.mdLimitedResetShown(
-                limited: p.limited,
-                untilPresent: p.limitedUntil != null,
+              () => rust_md.mdAccountResetShown(
+                stateLimited: account.state == 'limited',
+                resetsPresent: account.resetsAt != null,
               ),
             ))
               _small(
                 c,
-                ngL.provider_quota_reset(ngStamp(context, p.limitedUntil!)),
+                ngL.provider_quota_reset(ngStamp(context, account.resetsAt!)),
               ),
-            if (p.warning != null) _small(c, p.warning!, color: c.warning),
-            for (final window in p.windows) _UsageBar(window),
-            for (final (i, account) in p.accounts.indexed) ...[
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    _mdBool(
-                          () => rust_md.mdAccountLabelFallback(
-                            labelEmpty: account.label.isEmpty,
-                          ),
-                        )
-                        ? '${ngL.provider_quota_account} ${i + 1}'
-                        : account.label,
-                    style: NgType.caption.copyWith(
-                      color: c.text2,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (account.state == 'limited')
-                    NgPill(ngL.ng_models_rate_limited, tone: NgTone.warning),
-                ],
-              ),
-              if (_mdBool(
-                () => rust_md.mdAccountResetShown(
-                  stateLimited: account.state == 'limited',
-                  resetsPresent: account.resetsAt != null,
-                ),
-              ))
-                _small(
-                  c,
-                  ngL.provider_quota_reset(ngStamp(context, account.resetsAt!)),
-                ),
-              for (final window in account.windows) _UsageBar(window),
-            ],
+            for (final window in account.windows) _UsageBar(window),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1543,54 +1616,69 @@ class _UsageBar extends StatelessWidget {
     final c = NgColors.of(context);
     final used = window.usedPercent.round();
     final reset = window.resetsAt;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              runSpacing: 2,
-              children: [
-                Text(
-                  window.label,
-                  style: NgType.caption.copyWith(color: c.text2),
+    final percentText = ngL.provider_quota_percent(
+      '$used',
+      '${_mdCode(() => rust_md.mdUsageRemaining(usedRounded: used), 100)}',
+    );
+    // One node with the value in words; the bar itself is
+    // colour/length only (WCAG 1.1.1/1.4.1).
+    return Semantics(
+      label: [
+        window.label,
+        percentText,
+        if (reset != null) ngL.provider_quota_reset(ngStamp(context, reset)),
+      ].join(' · '),
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      window.label,
+                      style: NgType.caption.copyWith(color: c.text2),
+                    ),
+                    Text(
+                      percentText,
+                      style: NgType.caption.copyWith(color: c.text3),
+                    ),
+                  ],
                 ),
-                Text(
-                  ngL.provider_quota_percent(
-                    '$used',
-                    '${_mdCode(() => rust_md.mdUsageRemaining(usedRounded: used), 100)}',
+              ),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(NgRadii.full),
+                child: LinearProgressIndicator(
+                  value: _mdNum(
+                    () => rust_md.mdUsageFraction(
+                      usedPercent: window.usedPercent,
+                    ),
                   ),
+                  minHeight: 4,
+                  color:
+                      _mdBool(() => rust_md.mdUsageWarning(usedRounded: used))
+                      ? c.warning
+                      : c.accent,
+                  backgroundColor: c.surface3,
+                ),
+              ),
+              if (reset != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  ngL.provider_quota_reset(ngStamp(context, reset)),
                   style: NgType.caption.copyWith(color: c.text3),
                 ),
               ],
-            ),
+            ],
           ),
-          const SizedBox(height: 4),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(NgRadii.full),
-            child: LinearProgressIndicator(
-              value: _mdNum(
-                () => rust_md.mdUsageFraction(usedPercent: window.usedPercent),
-              ),
-              minHeight: 4,
-              color: _mdBool(() => rust_md.mdUsageWarning(usedRounded: used))
-                  ? c.warning
-                  : c.accent,
-              backgroundColor: c.surface3,
-            ),
-          ),
-          if (reset != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              ngL.provider_quota_reset(ngStamp(context, reset)),
-              style: NgType.caption.copyWith(color: c.text3),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }

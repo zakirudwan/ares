@@ -996,19 +996,29 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
               expanded: _showAccess,
               onTap: () => setState(() => _showAccess = !_showAccess),
             ),
+            // Configured is not colour-only: check icon +
+            // "Ready" in the semantics label (WCAG 1.4.1/4.1.2).
             NgPill(
               ngL.ng_need_a_client_certificate,
-              icon: Icons.badge_outlined,
+              icon: _certificate.config != null
+                  ? Icons.check_circle_outline
+                  : Icons.badge_outlined,
               tone: _certificate.config != null
                   ? NgTone.success
                   : NgTone.neutral,
+              semanticLabelSuffix: _certificate.config != null
+                  ? ngL.ng_ready
+                  : null,
               expanded: _showCertificate,
               onTap: () => setState(() => _showCertificate = !_showCertificate),
             ),
             NgPill(
               ngL.ng_custom_headers,
-              icon: Icons.http_outlined,
+              icon: _customHeadersPresent
+                  ? Icons.check_circle_outline
+                  : Icons.http_outlined,
               tone: _customHeadersPresent ? NgTone.success : NgTone.neutral,
+              semanticLabelSuffix: _customHeadersPresent ? ngL.ng_ready : null,
               expanded: _showCustomHeaders,
               onTap: () =>
                   setState(() => _showCustomHeaders = !_showCustomHeaders),
