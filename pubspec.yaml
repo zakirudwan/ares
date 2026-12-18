@@ -51,7 +51,6 @@ dependencies:
   pasteboard: 0.6.2
 
   # Data models
-  json_annotation: ^4.9.0
   uuid: ^4.6.0
   crypto: ^3.0.8
   ffi: 2.2.0
