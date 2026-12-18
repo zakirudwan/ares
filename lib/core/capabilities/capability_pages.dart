@@ -1066,7 +1066,13 @@ class _ConnectorsTabState extends State<_ConnectorsTab> {
             ),
           ),
         if (_logs != null)
-          SelectableText(_logs!, key: const Key('mcp-log-text')),
+          // Label konteks MCP log; SelectableText tidak di-Exclude supaya
+          // seleksi/copy semantics tetap (pola diagnostics failure card).
+          Semantics(
+            container: true,
+            label: context.sharedL10n.rel_ops_cap_mcp_log,
+            child: SelectableText(_logs!, key: const Key('mcp-log-text')),
+          ),
         TextButton(
           key: const Key('mcp-log-file'),
           onPressed: () => _guard(() async {

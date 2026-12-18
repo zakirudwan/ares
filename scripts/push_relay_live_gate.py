@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""Read-only live gate, stage 1: mobile-push capabilities shape.
+
+Proves (against a real gateway, when one is reachable) whether the
+relay-filtered pre-fix shape is gone: GET
+/api/plugins/mobile-push/capabilities must return 200 with
+schema=1, registration_fence=1, enabled=true, transports containing
+'webpush', and a structurally valid VAPID public key (65 bytes,
+0x04 prefix). This is the exact gate MobilePushApi.capabilities()
+enforces in the app.
+
+Security: credentials come from the environment only (never argv,
+never printed): HERMES_GATE_COOKIE, HERMES_GATE_TOKEN
+(X-Hermes-Session-Token), or HERMES_GATE_USER/HERMES_GATE_PASS
+(basic auth). The VAPID public key value is never printed, only
+its decoded length/shape. No registration, no mutation: this
+script only ever sends one GET.
+
+Exit codes: 0 = webpush-ready shape, 2 = unavailable /
+relay-filtered shape (honest rejection expected in app),
+3 = HTTP/auth/transport error, 4 = malformed response.
+
+--self-test runs the verdict logic against a local stub server
+(no gateway, no credentials) and exits 0 only if all cases pass.
+It proves the script, NOT a live relay.
+"""
+
+import argparse
+import base64
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+
+def verdict(status: int, body: bytes) -> tuple[int, dict]:
+    report: dict = {"http_status": status}
+    if status != 200:
+        report["result"] = "http_error"
+        return 3, report
+    try:
+        data = json.loads(body)
+    except (ValueError, UnicodeDecodeError):
+        report["result"] = "malformed_json"
+        return 4, report
+    if not isinstance(data, dict):
+        report["result"] = "malformed_not_object"
+        return 4, report
+    transports = data.get("transports")
+    modes = data.get("session_scope_modes")
+    key = data.get("vapid_public_key")
+    key_shape = {"present": isinstance(key, str) and bool(key)}
+    if key_shape["present"]:
+        try:
+            raw = base64.urlsafe_b64decode(key + "=" * (-len(key) % 4))
+            key_shape["decoded_len"] = len(raw)
+            key_shape["uncompressed_point"] = len(raw) == 65 and raw[0] == 4
+        except Exception:
+            key_shape["decoded_len"] = None
+            key_shape["uncompressed_point"] = False
+    report.update(
+        {
+            "schema": data.get("schema"),
+            "registration_fence": data.get("registration_fence"),
+            "enabled": data.get("enabled"),
+            "transports": transports if isinstance(transports, list) else None,
+            "session_scope_modes": modes if isinstance(modes, list) else None,
+            "vapid_public_key": key_shape,
+        }
+    )
+    ready = (
+        data.get("schema") == 1
+        and data.get("registration_fence") == 1
+        and data.get("enabled") is True
+        and isinstance(transports, list)
+        and "webpush" in transports
+        and key_shape.get("uncompressed_point") is True
+    )
+    report["result"] = "webpush_ready" if ready else "unavailable_or_relay_filtered"
+    return (0 if ready else 2), report
+
+
+def probe(base_url: str, profile: str | None, timeout: float) -> tuple[int, dict]:
+    url = base_url.rstrip("/") + "/api/plugins/mobile-push/capabilities"
+    if profile:
+        from urllib.parse import quote
+
+        url += "?profile=" + quote(profile, safe="")
+    headers = {"Accept": "application/json"}
+    cookie = os.environ.get("HERMES_GATE_COOKIE")
+    token = os.environ.get("HERMES_GATE_TOKEN")
+    user = os.environ.get("HERMES_GATE_USER")
+    password = os.environ.get("HERMES_GATE_PASS")
+    if cookie:
+        headers["Cookie"] = cookie
+    if token:
+        headers["X-Hermes-Session-Token"] = token
+    if user and password:
+        basic = base64.b64encode(f"{user}:{password}".encode()).decode()
+        headers["Authorization"] = "Basic " + basic
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return verdict(response.status, response.read(65536))
+    except urllib.error.HTTPError as error:
+        return verdict(error.code, b"")
+    except Exception as error:  # transport error: type only, no URL secrets
+        return 3, {"result": "transport_error", "error_type": type(error).__name__}
+
+
+def self_test() -> int:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    vapid = base64.urlsafe_b64encode(b"\x04" + b"\x01" * 64).decode().rstrip("=")
+    cases = {
+        "/ready": (
+            200,
+            {
+                "schema": 1,
+                "registration_fence": 1,
+                "enabled": True,
+                "transports": ["webpush"],
+                "session_scope_modes": ["explicit", "authorized"],
+                "vapid_public_key": vapid,
+            },
+            0,
+            "webpush_ready",
+        ),
+        "/filtered": (
+            200,
+            {
+                "schema": 1,
+                "registration_fence": 1,
+                "enabled": True,
+                "transports": [],
+                "vapid_public_key": vapid,
+            },
+            2,
+            "unavailable_or_relay_filtered",
+        ),
+        "/missing": (404, {"detail": "not found"}, 3, "http_error"),
+    }
+    state = {"path": "/ready"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - stdlib name
+            status, payload, _, _ = cases[state["path"]]
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):  # keep output clean
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    failures = 0
+    try:
+        for path, (_, _, want_code, want_result) in cases.items():
+            state["path"] = path
+            code, report = probe(
+                f"http://127.0.0.1:{server.server_port}", None, 5.0
+            )
+            ok = code == want_code and report.get("result") == want_result
+            leaked = vapid in json.dumps(report)
+            print(
+                json.dumps(
+                    {"case": path, "ok": ok and not leaked, "report": report}
+                )
+            )
+            if not ok or leaked:
+                failures += 1
+    finally:
+        server.shutdown()
+    print(json.dumps({"self_test": "pass" if failures == 0 else "fail"}))
+    return 0 if failures == 0 else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", default=os.environ.get("HERMES_LIVE_URL"))
+    parser.add_argument("--profile", default=None)
+    parser.add_argument("--timeout", type=float, default=10.0)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        return self_test()
+    if not args.base_url:
+        parser.error("--base-url or HERMES_LIVE_URL is required")
+    code, report = probe(args.base_url, args.profile, args.timeout)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

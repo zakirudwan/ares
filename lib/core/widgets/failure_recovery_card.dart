@@ -226,7 +226,13 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                 ),
               ),
             if (diagCode == 2) ...[
-              SelectableText(widget.diagnosticsText),
+              // Label konteks + value diagnostics satu node; SelectableText
+              // TIDAK di-Exclude supaya aksi seleksi/copy semantics tetap.
+              Semantics(
+                container: true,
+                label: '${l10n.composer_failure_details} · ${widget.message}',
+                child: SelectableText(widget.diagnosticsText),
+              ),
               Semantics(
                 container: true,
                 button: true,

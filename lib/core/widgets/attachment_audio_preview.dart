@@ -526,6 +526,23 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
     }
   }
 
+  /// Jalur seek tunggal slider visual + semantics increase/decrease.
+  /// Hanya dipanggil saat seekEnabled (session + durasi positif ada);
+  /// fence polos menjaga panggilan basi tidak melempar.
+  void _seekFraction(double value) {
+    final session = _session;
+    final duration = _duration;
+    if (session == null || duration == null) return;
+    unawaited(
+      _command(
+        session,
+        () => session.seek(
+          Duration(milliseconds: (value * duration.inMilliseconds).round()),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -539,6 +556,38 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
       _ => l10n.attachment_video_play,
     };
     final playEnabled = _aapValidity(widget.ownerValidity);
+    final seekEnabled = _aapBool(
+      () => rust_aap.aapSeekEnabled(
+        present: widget.ownerValidity != null,
+        value: widget.ownerValidity?.value ?? false,
+        loading: _loading,
+        hasDuration: duration != null,
+        positive: duration != null && duration.inMilliseconds > 0,
+        hasSession: _session != null,
+      ),
+    );
+    final seekFraction =
+        _aapBool(
+          () => rust_aap.aapSeekValueActive(
+            hasDuration: duration != null,
+            positive: duration != null && duration.inMilliseconds > 0,
+          ),
+        )
+        ? (_position.inMilliseconds / duration!.inMilliseconds).clamp(0.0, 1.0)
+        : 0.0;
+    // Value semantics posisi/durasi + persen; langkah increase/decrease
+    // 10% durasi lewat jalur seek yang sama persis dengan slider visual.
+    String seekValueAt(double fraction) {
+      if (duration == null || duration.inMilliseconds <= 0) {
+        return _time(_position);
+      }
+      final at = Duration(
+        milliseconds: (fraction * duration.inMilliseconds).round(),
+      );
+      return '${_time(at)} / ${_time(duration)} · '
+          '${(fraction * 100).round()}%';
+    }
+
     return Column(
       key: const Key('attachment-audio-preview'),
       mainAxisSize: MainAxisSize.min,
@@ -598,49 +647,34 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
                 ),
               ),
             Expanded(
+              // Node slider adjustable tunggal: label + value posisi/
+              // durasi/persen + increase/decrease 10% (jalur seek sama).
+              // Slider visual di-Exclude supaya tidak ada node thumb
+              // tanpa label; sentuh/drag visual tidak berubah.
               child: Semantics(
+                container: true,
+                slider: true,
+                enabled: seekEnabled,
                 label: l10n.attachment_audio_seek,
-                child: Slider(
-                  key: const Key('attachment-audio-seek'),
-                  value:
-                      _aapBool(
-                        () => rust_aap.aapSeekValueActive(
-                          hasDuration: duration != null,
-                          positive:
-                              duration != null && duration.inMilliseconds > 0,
-                        ),
-                      )
-                      ? (_position.inMilliseconds / duration!.inMilliseconds)
-                            .clamp(0.0, 1.0)
-                      : 0,
-                  onChanged:
-                      _aapBool(
-                        () => rust_aap.aapSeekEnabled(
-                          present: widget.ownerValidity != null,
-                          value: widget.ownerValidity?.value ?? false,
-                          loading: _loading,
-                          hasDuration: duration != null,
-                          positive:
-                              duration != null && duration.inMilliseconds > 0,
-                          hasSession: _session != null,
-                        ),
-                      )
-                      ? (value) {
-                          final session = _session!;
-                          unawaited(
-                            _command(
-                              session,
-                              () => session.seek(
-                                Duration(
-                                  milliseconds:
-                                      (value * duration!.inMilliseconds)
-                                          .round(),
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                      : null,
+                value: seekValueAt(seekFraction),
+                increasedValue: seekEnabled && seekFraction < 1
+                    ? seekValueAt((seekFraction + 0.1).clamp(0.0, 1.0))
+                    : null,
+                decreasedValue: seekEnabled && seekFraction > 0
+                    ? seekValueAt((seekFraction - 0.1).clamp(0.0, 1.0))
+                    : null,
+                onIncrease: seekEnabled && seekFraction < 1
+                    ? () => _seekFraction((seekFraction + 0.1).clamp(0.0, 1.0))
+                    : null,
+                onDecrease: seekEnabled && seekFraction > 0
+                    ? () => _seekFraction((seekFraction - 0.1).clamp(0.0, 1.0))
+                    : null,
+                child: ExcludeSemantics(
+                  child: Slider(
+                    key: const Key('attachment-audio-seek'),
+                    value: seekFraction,
+                    onChanged: seekEnabled ? _seekFraction : null,
+                  ),
                 ),
               ),
             ),
@@ -649,9 +683,19 @@ class _AttachmentAudioPreviewState extends State<AttachmentAudioPreview>
         if (_aapBool(
           () => rust_aap.aapDurationVisible(hasDuration: duration != null),
         ))
-          Text(
-            '${_time(_position)} / ${_time(duration!)}',
-            key: const Key('attachment-audio-position'),
+          // Terbaca saat difokus, TANPA liveRegion: posisi berubah
+          // tiap detik, pengumuman terus-menerus = spam.
+          Semantics(
+            container: true,
+            label:
+                '${l10n.attachment_audio_seek} · '
+                '${_time(_position)} / ${_time(duration!)}',
+            child: ExcludeSemantics(
+              child: Text(
+                '${_time(_position)} / ${_time(duration)}',
+                key: const Key('attachment-audio-position'),
+              ),
+            ),
           ),
       ],
     );

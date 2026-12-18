@@ -341,20 +341,42 @@ class AttachmentPreviewDialog extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            controller.ref.filename,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(color: foreground),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          child: Semantics(
+                            container: true,
+                            header: true,
+                            label: controller.ref.filename,
+                            child: ExcludeSemantics(
+                              child: Text(
+                                controller.ref.filename,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(color: foreground),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           ),
                         ),
-                        IconButton(
-                          key: const Key('attachment-preview-close'),
-                          tooltip: l10n.attachment_close,
-                          color: foreground,
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.of(context).pop(),
+                        Semantics(
+                          container: true,
+                          button: true,
+                          enabled: true,
+                          label:
+                              '${l10n.attachment_close} · '
+                              '${controller.ref.filename}',
+                          onTap: () => Navigator.of(context).pop(),
+                          child: ExcludeSemantics(
+                            child: IconButton(
+                              key: const Key('attachment-preview-close'),
+                              tooltip: l10n.attachment_close,
+                              color: foreground,
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              icon: const Icon(Icons.close),
+                              onPressed: () => Navigator.of(context).pop(),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -368,9 +390,16 @@ class AttachmentPreviewDialog extends StatelessWidget {
                   ))
                     Padding(
                       padding: const EdgeInsets.all(12),
-                      child: Text(
-                        feedback!,
-                        style: TextStyle(color: foreground),
+                      child: Semantics(
+                        container: true,
+                        liveRegion: true,
+                        label: feedback,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            feedback!,
+                            style: TextStyle(color: foreground),
+                          ),
+                        ),
                       ),
                     ),
                   Padding(
@@ -445,10 +474,22 @@ class AttachmentPreviewDialog extends StatelessWidget {
     }
     if (code == 1 || bytes == null) {
       return Center(
-        child: TextButton.icon(
-          onPressed: () => unawaited(controller.ensureBytes()),
-          icon: const Icon(Icons.refresh),
-          label: Text(context.l10n.attachment_retry),
+        child: Semantics(
+          container: true,
+          button: true,
+          enabled: true,
+          label:
+              '${context.l10n.attachment_retry} · '
+              '${controller.ref.filename}',
+          onTap: () => unawaited(controller.ensureBytes()),
+          child: ExcludeSemantics(
+            child: TextButton.icon(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => unawaited(controller.ensureBytes()),
+              icon: const Icon(Icons.refresh),
+              label: Text(context.l10n.attachment_retry),
+            ),
+          ),
         ),
       );
     }
@@ -457,7 +498,13 @@ class AttachmentPreviewDialog extends StatelessWidget {
         key: const Key('attachment-image-preview'),
         minScale: 0.5,
         maxScale: 8,
-        child: Center(child: attachmentImage(context, bytes)),
+        child: Center(
+          child: attachmentImage(
+            context,
+            bytes,
+            semanticLabel: controller.ref.filename,
+          ),
+        ),
       );
     }
     if (code == 3) {
@@ -550,7 +597,9 @@ Widget attachmentImage(
   BuildContext context,
   Uint8List bytes, {
   bool thumbnail = false,
+  String? semanticLabel,
 }) => Image(
+  semanticLabel: semanticLabel,
   // Both dimensions are bounded, including pathological aspect ratios. Fit
   // preserves aspect ratio without allocating a full-resolution RGBA image.
   image: ResizeImage(
