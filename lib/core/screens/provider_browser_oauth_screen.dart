@@ -657,6 +657,8 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
                 mode: providerOAuthBrowserLaunchMode(),
               ));
       if (!opened) throw StateError('Browser unavailable');
+    } on _PobPlanError {
+      rethrow;
     } catch (_) {
       if (mounted && identical(_session, session)) {
         setState(() => _message = _BrowserNotice.browserFailed);
