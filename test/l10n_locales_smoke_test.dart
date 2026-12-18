@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/l10n/l10n.dart';
+import 'package:hermes_android/core/services/locale_preference.dart';
 
 import 'support/l10n_test_utils.dart';
 
@@ -21,6 +22,7 @@ const _addedLocales = [
   'de',
   'pt_BR',
   'ru',
+  'pl',
 ];
 
 /// Builds the [Locale] for a catalogue code (`zh_Hans` carries a script code,
@@ -95,6 +97,14 @@ void main() {
       expect(ru.chats_count(22), '22 чата');
       expect(ru.new_messages(3), '3 новых сообщения');
       expect(ru.new_messages(5), '5 новых сообщений');
+
+      final pl = await loadTestL10n(const Locale('pl'));
+      expect(pl.chats_count(1), '1 czat');
+      expect(pl.chats_count(2), '2 czaty');
+      expect(pl.chats_count(5), '5 czatów');
+      expect(pl.chats_count(22), '22 czaty');
+      expect(pl.tailnet_title, 'Wbudowany Tailscale');
+      expect(LocalePreference.name(const Locale('pl')), 'Polski');
     });
 
     testWidgets(
