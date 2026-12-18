@@ -42,6 +42,7 @@ class PhoneOAuthDashboard extends DashboardClient {
   bool failModels = false;
   int submitFailures = 0;
   int pollFailures = 0;
+  int catalogFailures = 0;
   bool loggedIn = false;
   String submitStatus = 'approved';
   String pollStatus = 'pending';
@@ -56,6 +57,10 @@ class PhoneOAuthDashboard extends DashboardClient {
   Future<Map<String, dynamic>> getProviderOAuthCatalog() async {
     _checkOpen();
     catalogs++;
+    if (catalogFailures > 0) {
+      catalogFailures--;
+      throw StateError('fixture catalog failure');
+    }
     return {
       'providers': [
         for (final row in rows)
@@ -673,6 +678,46 @@ void main() {
         expect(request.headers['cookie'], isNull);
       }
       client.close();
+    },
+  );
+
+  testWidgets(
+    'transient approval readback failure retries once and shows Connected',
+    (tester) async {
+      final client = pkceClient();
+      await startPkce(tester, client);
+      final catalogsBefore = client.catalogs;
+      client.catalogFailures = 1;
+      HermesDeepLinkService.shared.handleRawLink(
+        'hermes://oauth/callback?session=pkce-session&code=retry&state=fixture',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pump();
+      expect(client.catalogs - catalogsBefore, 2);
+      expect(client.models, 1);
+      expect(find.text('Connected. Model list refreshed.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'leaving an unverified browser result still refreshes provider status',
+    (tester) async {
+      final client = pkceClient();
+      await startPkce(tester, client);
+      client.catalogFailures = 99;
+      HermesDeepLinkService.shared.handleRawLink(
+        'hermes://oauth/callback?session=pkce-session&code=unverified&state=fixture',
+      );
+      await tester.pump();
+      // Back before the 750ms retry fires; host approval is durable.
+      client.catalogFailures = 0;
+      await tester.pageBack();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(find.text('Connected'), findsWidgets);
+      expect(find.text('Signed out'), findsNothing);
     },
   );
 }
