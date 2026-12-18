@@ -31,6 +31,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/services/connection_manager.dart';
 import '../../core/services/session_housekeeping.dart';
+import '../../core/widgets/a11y_controls.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
