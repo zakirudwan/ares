@@ -65,12 +65,20 @@ typedef AttachmentFileSaveHandler =
 class AttachmentController extends ChangeNotifier {
   /// Total retained preview bytes across all controllers. Individual
   /// downloads are already capped at [maxAttachmentDownloadBytes]; this
-  /// bounds how many of them stay resident at once.
+  /// bounds how many of them stay resident at once. It is a soft cap
+  /// for pinned work: bytes pinned by a live dialog/save/share may
+  /// hold retention over budget until unpinned, and a same-path fetch
+  /// that cannot replace a pinned predecessor keeps its bytes
+  /// unretained (outside the budget) until that controller is done.
+  /// Unpinned retention never exceeds the cap.
   static const retainedBytesCapacity = 64 * 1024 * 1024;
 
   /// Retention registry keyed by (authority, path): the files-client
   /// factory identity is the authority scope, so the same path under a
   /// different connection never shares or evicts another scope's bytes.
+  /// Pins are owned per controller: two controllers for the same
+  /// factory+path can never evict, replace, or unpin each other's
+  /// pinned bytes.
   static final MediaByteLru<(Object, String), AttachmentController> _retention =
       MediaByteLru(
         capacityBytes: retainedBytesCapacity,
@@ -85,13 +93,13 @@ class AttachmentController extends ChangeNotifier {
 
   void pinBytes() {
     _ownPins++;
-    _retention.pin(_retentionKey);
+    _retention.pin(_retentionKey, owner: this);
   }
 
   void unpinBytes() {
     if (_ownPins == 0) return;
     _ownPins--;
-    _retention.unpin(_retentionKey);
+    _retention.unpin(_retentionKey, owner: this);
   }
 
   AttachmentController({
@@ -224,10 +232,20 @@ class AttachmentController extends ChangeNotifier {
       } else {
         bytes = _bytes = result.bytes;
         final replaced = _retention.peek(_retentionKey);
-        if (replaced != null && !identical(replaced, this)) {
+        // Retain first: when a same-path predecessor is pinned by a
+        // live dialog, put refuses and the predecessor's bytes+pin
+        // stay intact; this controller keeps its bytes unretained
+        // (soft cap) instead of evicting the dialog. Only a retained
+        // replacement retires the predecessor it replaced.
+        final retained = _retention.put(
+          _retentionKey,
+          this,
+          result.bytes.length,
+          owner: this,
+        );
+        if (retained && replaced != null && !identical(replaced, this)) {
           replaced._evictRetainedBytes();
         }
-        _retention.put(_retentionKey, this, result.bytes.length);
       }
     } on _VaPlanError {
       rethrow;
@@ -478,7 +496,9 @@ class AttachmentController extends ChangeNotifier {
       unpinBytes();
     }
     if (identical(_retention.peek(_retentionKey), this)) {
-      _retention.remove(_retentionKey);
+      // Owner-scoped: disposing this controller never drops another
+      // controller's pin on the same factory+path.
+      _retention.remove(_retentionKey, owner: this);
     }
     _largeFile = null;
     _largeDownload = null;

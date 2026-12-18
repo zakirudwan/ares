@@ -544,6 +544,55 @@ void main() {
       a.unpinBytes();
     },
   );
+
+  test(
+    'same factory+path: pinned dialog survives fetch and dispose of peer',
+    () async {
+      RemoteFilesDataSource factory() => _SizedFiles();
+      AttachmentController make(String path) => AttachmentController(
+        ref: MediaTagRef(path: path),
+        filesClient: factory,
+      );
+      final dialog = make('/same.bin');
+      addTearDown(dialog.dispose);
+      await dialog.ensureBytes();
+      final dialogBytes = dialog.bytes;
+      expect(dialogBytes, isNotNull);
+      dialog.pinBytes(); // live preview dialog
+
+      // A second controller for the same factory+path fetches: it must
+      // not evict or replace the pinned predecessor.
+      final peer = make('/same.bin');
+      await peer.ensureBytes();
+      await pumpEventQueue();
+      expect(identical(dialog.bytes, dialogBytes), isTrue);
+      expect(peer.bytes, isNotNull, reason: 'peer keeps its own bytes');
+
+      // Disposing the peer must not drop the dialog pin: pressure from
+      // two more 25 MiB arrivals evicts unpinned entries, not dialog.
+      peer.dispose();
+      final c = make('/c.bin');
+      final d = make('/d.bin');
+      addTearDown(c.dispose);
+      addTearDown(d.dispose);
+      await c.ensureBytes();
+      await d.ensureBytes();
+      await pumpEventQueue();
+      expect(
+        identical(dialog.bytes, dialogBytes),
+        isTrue,
+        reason: 'pin survived peer fetch+dispose (no ping-pong)',
+      );
+
+      // Once the dialog unpins, normal LRU pressure can evict it.
+      dialog.unpinBytes();
+      final e = make('/e.bin');
+      addTearDown(e.dispose);
+      await e.ensureBytes();
+      await pumpEventQueue();
+      expect(dialog.bytes, isNull, reason: 'unpinned LRU eviction resumes');
+    },
+  );
 }
 
 class _SizedFiles implements RemoteFilesDataSource {

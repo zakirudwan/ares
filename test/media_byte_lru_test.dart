@@ -154,4 +154,56 @@ void main() {
     expect(lru.length, 2);
     expect(lru.totalBytes, 10);
   });
+
+  test('replace never evicts a predecessor pinned by another owner', () {
+    final evicted = <String>[];
+    final lru = MediaByteLru<String, int>(
+      capacityBytes: 100,
+      onEvict: (key, _) => evicted.add(key),
+    );
+    final dialog = Object();
+    final other = Object();
+    lru.put('a', 1, 60, owner: dialog);
+    lru.pin('a', owner: dialog);
+    // Same-key replace by another owner is refused, predecessor intact.
+    expect(lru.put('a', 2, 60, owner: other), isFalse);
+    expect(lru.peek('a'), 1);
+    expect(lru.totalBytes, 60);
+    expect(lru.pinCount('a'), 1);
+    expect(evicted, isEmpty);
+    // The pinning owner itself may replace its own entry.
+    expect(lru.put('a', 3, 60, owner: dialog), isTrue);
+    expect(lru.peek('a'), 3);
+    // After unpin, another owner may replace again.
+    lru.unpin('a', owner: dialog);
+    expect(lru.put('a', 4, 60, owner: other), isTrue);
+    expect(lru.peek('a'), 4);
+    expect(evicted, isEmpty);
+  });
+
+  test('remove and unpin by one owner never drop another owner pin', () {
+    final lru = MediaByteLru<String, int>(capacityBytes: 100);
+    final dialog = Object();
+    final other = Object();
+    lru.put('a', 1, 60, owner: dialog);
+    lru.pin('a', owner: dialog);
+    lru.pin('a', owner: other);
+    // Other owner unpins only itself.
+    lru.unpin('a', owner: other);
+    expect(lru.pinCount('a'), 1);
+    expect(lru.isPinned('a'), isTrue);
+    // Other owner teardown removes the entry but not the dialog pin:
+    // a later put for the dialog is still protected.
+    expect(lru.remove('a', owner: other), 1);
+    expect(lru.pinCount('a'), 1);
+    lru.put('a', 2, 60, owner: dialog);
+    lru.put('b', 3, 60);
+    // a pinned by dialog survives; b is the eviction candidate held
+    // only by the just-stored protection, total may exceed (soft cap).
+    expect(lru.peek('a'), 2);
+    lru.unpin('a', owner: dialog);
+    expect(lru.pinCount('a'), 0);
+    expect(lru.peek('a'), isNull, reason: 'unpin re-runs eviction');
+    expect(lru.peek('b'), 3);
+  });
 }
