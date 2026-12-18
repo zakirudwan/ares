@@ -6,8 +6,8 @@ relay-filtered pre-fix shape is gone: GET
 /api/plugins/mobile-push/capabilities must return 200 with
 schema=1, registration_fence=1, enabled=true, transports containing
 'webpush', and a structurally valid VAPID public key (65 bytes,
-0x04 prefix). This is the exact gate MobilePushApi.capabilities()
-enforces in the app.
+0x04 prefix). Stricter than the app gate (canonical VAPID only,
+authorized mode required): a pass here implies an app pass.
 
 Security: credentials come from the environment only (never argv,
 never printed): HERMES_GATE_COOKIE, HERMES_GATE_TOKEN
@@ -54,7 +54,9 @@ def verdict(status: int, body: bytes) -> tuple[int, dict]:
     key = data.get("vapid_public_key")
     key_shape = {"present": isinstance(key, str) and bool(key)}
     if key_shape["present"]:
-        # Canonical form only, exactly like the app gate
+        # Canonical form only, matching the app gate; the re-encode
+        # round-trip is slightly stricter (non-zero low bits in the
+        # final char), so a pass here implies an app-gate pass.
         # (push_capabilities_gate_code: 87 chars, base64url alphabet,
         # no padding). Padded / standard-alphabet / mixed keys are
         # rejected by the app, so the probe must reject them too.

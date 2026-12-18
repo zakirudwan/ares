@@ -92,9 +92,13 @@ if (keystorePath.exists() && !parkedPreview) {
        }
    }
    val storeFilePath = keystoreProperties.getProperty("storeFile")
-   require(file(storeFilePath).isFile || rootProject.projectDir.parentFile.resolve(storeFilePath).isFile) {
+   // Single resolution used by both this check and signingConfigs below:
+   // absolute as-is, relative against the repo root (key.properties home).
+   val resolvedStoreFile = rootProject.projectDir.parentFile.resolve(storeFilePath)
+   require(resolvedStoreFile.isFile) {
        "key.properties storeFile does not exist: $storeFilePath"
    }
+   keystoreProperties.setProperty("storeFile", resolvedStoreFile.absolutePath)
 }
 
 android {
