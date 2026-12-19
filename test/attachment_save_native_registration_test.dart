@@ -94,11 +94,12 @@ void main() {
       'private var pendingResult: FlutterResult?',
       'busy = true',
       'pendingResult = result',
-      'UIDocumentPickerViewController(forExporting: [source], asCopy: true)',
+      'stagingDirectory = staging',
+      'UIDocumentPickerViewController(forExporting: [staged], asCopy: true)',
       'picker.delegate = self',
-      'presenter.present(picker, animated: true)',
+      'presenter.present(picker, animated: true) { [weak self, weak picker] in',
     ]);
-    // Delegate callbacks settle the parked result exactly once, in order.
+    // Delegate callbacks settle through the one funnel, in order.
     final delegate = slice(
       apple,
       'extension AresAttachmentSaver: UIDocumentPickerDelegate {',
@@ -106,16 +107,82 @@ void main() {
     );
     inOrder(delegate, [
       'didPickDocumentsAt urls: [URL]',
-      'let callback = pendingResult',
-      'pendingResult = nil',
-      'busy = false',
-      'callback?(urls.first?.path)',
+      'settle(urls.first?.path)',
       'documentPickerWasCancelled',
+      'settle(nil)',
+    ]);
+  });
+
+  test('shared sanitizer, staging hardlink, settle funnel, presenter checks', () {
+    final apple = read('apple/AresApple.swift');
+    final saver = slice(
+      apple,
+      'private final class AresAttachmentSaver: NSObject {',
+      '// MARK: - Channel Registration',
+    );
+    // One sanitizer, defined once, used by both platforms: macOS
+    // panel name and iOS staging name. A second copy or a raw
+    // filename reaching either surface fails here.
+    expect('static func safeFilename'.allMatches(saver).length, 1);
+    expect('Self.safeFilename(filename)'.allMatches(saver).length, 2);
+    expect(saver, isNot(contains('nameFieldStringValue = filename')));
+    inOrder(saver, [
+      'static func safeFilename(_ filename: String) -> String {',
+      'CharacterSet(charactersIn: "/\\\\:")',
+      '.union(.controlCharacters)',
+      'while name.hasPrefix(".")',
+      'return "attachment"',
+      'name.count > 180',
+    ]);
+    final mac = slice(saver, '#if os(macOS)', '#elseif os(iOS)');
+    inOrder(mac, [
+      'busy = true',
+      'let settle: (Any?) -> Void = { [weak self] value in',
+      'self?.busy = false',
+      'panel.nameFieldStringValue = Self.safeFilename(filename)',
+      'settle(nil)',
+      'settle(dest.path)',
+      'settle(FlutterError(code: "write_failed"',
+    ]);
+    // busy is cleared only inside the macOS settle funnel.
+    expect('busy = false'.allMatches(mac).length, 1);
+    final ios = slice(saver, '#elseif os(iOS)', '#endif');
+    // Presenter pre-check before busy/staging, hardlink staging
+    // under the sanitized name with copy fallback, then present
+    // with a completion check that settles on failure.
+    inOrder(ios, [
+      'guard let presenter = Self.topViewController(),',
+      'presenter.view.window != nil',
+      '!presenter.isBeingDismissed',
+      'let staged = staging.appendingPathComponent(Self.safeFilename(filename))',
+      'try FileManager.default.linkItem(at: source, to: staged)',
+      'try FileManager.default.copyItem(at: source, to: staged)',
+      'busy = true',
+      'pendingResult = result',
+      'stagingDirectory = staging',
+      'forExporting: [staged], asCopy: true',
+      'presenter.present(picker, animated: true) { [weak self, weak picker] in',
+      'guard let self = self, self.pendingResult != nil else { return }',
+      'if picker?.presentingViewController == nil {',
+      'self.settle(',
+      'code: "unavailable"',
+    ]);
+    // Settle funnel is the only busy/pending/staging clear on iOS.
+    final settle = slice(
+      ios,
+      'private func settle(_ value: Any?) {',
+      'func saveFile(',
+    );
+    inOrder(settle, [
       'let callback = pendingResult',
       'pendingResult = nil',
       'busy = false',
-      'callback?(nil)',
+      'stagingDirectory = nil',
+      'try? FileManager.default.removeItem(at: staging)',
+      'callback?(value)',
     ]);
+    expect('busy = false'.allMatches(ios).length, 1);
+    expect('pendingResult = nil'.allMatches(ios).length, 1);
   });
 
   test('handler is bound to the retained saver and channel', () {

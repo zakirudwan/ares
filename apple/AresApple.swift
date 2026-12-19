@@ -246,6 +246,37 @@ private enum AresVoiceDraftMedia {
 private final class AresAttachmentSaver: NSObject {
   private var busy = false
 
+  /// The one filename sanitizer both platforms use: a caller-supplied
+  /// name must never become a path. Separators, colons and control
+  /// characters become "-", leading dots (hidden files, "."/"..") are
+  /// stripped, an empty result falls back to "attachment", and the
+  /// name is capped at 180 characters keeping its extension.
+  static func safeFilename(_ filename: String) -> String {
+    let invalid = CharacterSet(charactersIn: "/\\:")
+      .union(.controlCharacters)
+      .union(.newlines)
+    var name = filename
+      .components(separatedBy: invalid)
+      .joined(separator: "-")
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    while name.hasPrefix(".") {
+      name.removeFirst()
+    }
+    name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if name.isEmpty {
+      return "attachment"
+    }
+    if name.count > 180 {
+      let ext = (name as NSString).pathExtension
+      if ext.isEmpty || ext.count > 16 {
+        name = String(name.prefix(180))
+      } else {
+        name = String(name.prefix(179 - ext.count)) + "." + ext
+      }
+    }
+    return name
+  }
+
   private static func isCachedFile(_ url: URL) -> Bool {
     var isDir: ObjCBool = false
     guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
@@ -273,35 +304,56 @@ private final class AresAttachmentSaver: NSObject {
       return
     }
     busy = true
+    // Settle funnel: every exit below clears busy exactly once,
+    // through this closure, before replying.
+    let settle: (Any?) -> Void = { [weak self] value in
+      self?.busy = false
+      result(value)
+    }
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = filename.isEmpty ? "attachment" : filename
+    panel.nameFieldStringValue = Self.safeFilename(filename)
     panel.canCreateDirectories = true
     let response = panel.runModal()
     guard response == .OK, let dest = panel.url else {
-      busy = false
-      result(nil)
+      settle(nil)
       return
     }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+    DispatchQueue.global(qos: .userInitiated).async {
       do {
         if FileManager.default.fileExists(atPath: dest.path) {
           try FileManager.default.removeItem(at: dest)
         }
         try FileManager.default.copyItem(at: source, to: dest)
         DispatchQueue.main.async {
-          self?.busy = false
-          result(dest.path)
+          settle(dest.path)
         }
       } catch {
         DispatchQueue.main.async {
-          self?.busy = false
-          result(FlutterError(code: "write_failed", message: error.localizedDescription, details: nil))
+          settle(FlutterError(code: "write_failed", message: error.localizedDescription, details: nil))
         }
       }
     }
   }
   #elseif os(iOS)
   private var pendingResult: FlutterResult?
+  private var stagingDirectory: URL?
+
+  /// Settle funnel: the only place busy/pendingResult/staging are
+  /// cleared. Delegate pick/cancel and the presentation-failure
+  /// check all settle here, so the Dart future completes exactly
+  /// once and the staging hardlink never outlives the save. Removing
+  /// the staging directory removes only the link, never the cached
+  /// source file.
+  private func settle(_ value: Any?) {
+    let callback = pendingResult
+    pendingResult = nil
+    busy = false
+    if let staging = stagingDirectory {
+      stagingDirectory = nil
+      try? FileManager.default.removeItem(at: staging)
+    }
+    callback?(value)
+  }
 
   func saveFile(path: String, filename: String, result: @escaping FlutterResult) {
     guard !busy else {
@@ -313,15 +365,55 @@ private final class AresAttachmentSaver: NSObject {
       result(FlutterError(code: "invalid_source", message: "Only downloaded cache files can be saved", details: nil))
       return
     }
-    guard let presenter = Self.topViewController() else {
+    // Presenter pre-check, before busy/staging: a presenter with no
+    // window or already being dismissed cannot present, and parking
+    // busy on it would wedge every later save behind "busy".
+    guard let presenter = Self.topViewController(),
+      presenter.view.window != nil,
+      !presenter.isBeingDismissed
+    else {
       result(FlutterError(code: "unavailable", message: "No view controller available", details: nil))
+      return
+    }
+    // The picker exports the file under its own name, so stage the
+    // cached file under the sanitized caller filename first. A
+    // hardlink keeps a 1 GiB export copy-free; fall back to a copy
+    // when the cache and temp directories are different volumes.
+    let staging = FileManager.default.temporaryDirectory
+      .appendingPathComponent(
+        "ares-attachment-save-\(UUID().uuidString)", isDirectory: true)
+    let staged = staging.appendingPathComponent(Self.safeFilename(filename))
+    do {
+      try FileManager.default.createDirectory(
+        at: staging, withIntermediateDirectories: true)
+      do {
+        try FileManager.default.linkItem(at: source, to: staged)
+      } catch {
+        try FileManager.default.copyItem(at: source, to: staged)
+      }
+    } catch {
+      try? FileManager.default.removeItem(at: staging)
+      result(FlutterError(code: "write_failed", message: error.localizedDescription, details: nil))
       return
     }
     busy = true
     pendingResult = result
-    let picker = UIDocumentPickerViewController(forExporting: [source], asCopy: true)
+    stagingDirectory = staging
+    let picker = UIDocumentPickerViewController(forExporting: [staged], asCopy: true)
     picker.delegate = self
-    presenter.present(picker, animated: true)
+    presenter.present(picker, animated: true) { [weak self, weak picker] in
+      // Completion check: presentation silently no-ops when the
+      // presenter left the hierarchy mid-flight; without this the
+      // parked result (and busy) would never settle.
+      guard let self = self, self.pendingResult != nil else { return }
+      if picker?.presentingViewController == nil {
+        self.settle(
+          FlutterError(
+            code: "unavailable",
+            message: "Document picker could not be presented",
+            details: nil))
+      }
+    }
   }
 
   private static func topViewController() -> UIViewController? {
@@ -339,17 +431,11 @@ private final class AresAttachmentSaver: NSObject {
 #if os(iOS)
 extension AresAttachmentSaver: UIDocumentPickerDelegate {
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    let callback = pendingResult
-    pendingResult = nil
-    busy = false
-    callback?(urls.first?.path)
+    settle(urls.first?.path)
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    let callback = pendingResult
-    pendingResult = nil
-    busy = false
-    callback?(nil)
+    settle(nil)
   }
 }
 #endif
