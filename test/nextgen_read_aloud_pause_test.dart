@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
+import 'package:hermes_android/core/services/becoming_noisy.dart';
 import 'package:hermes_android/core/services/client_direct_voice.dart';
 import 'package:hermes_android/core/services/client_direct_voice_speaker.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
@@ -112,8 +113,18 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     messenger.setMockMethodCallHandler(ttsChannel, (call) async => 1);
+    // Read-aloud subscribes to becoming-noisy on Android (lean final,
+    // after this lane's basis); mock the stream so listen/cancel
+    // complete instead of erroring as a missing plugin.
+    messenger.setMockStreamHandler(
+      becomingNoisyChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
   });
-  tearDown(() => messenger.setMockMethodCallHandler(ttsChannel, null));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(ttsChannel, null);
+    messenger.setMockStreamHandler(becomingNoisyChannel, null);
+  });
 
   group('NgReadAloud pause', () {
     late VoiceClientConfigStore store;
