@@ -105,6 +105,10 @@ class NgReadAloud extends ChangeNotifier {
   int _generation = 0;
   int _speakingGeneration = -1;
   String? _readingKey;
+  String? _segmentText;
+  int _segmentIndex = 0;
+  int _segmentCount = 0;
+  bool _paused = false;
   Future<void>? _claiming;
   int _stopEpoch = 0;
 
@@ -119,6 +123,21 @@ class NgReadAloud extends ChangeNotifier {
 
   /// The key of the reply currently being read, if any.
   String? get readingKey => _readingKey;
+  String? get segmentText => _segmentText;
+  int get segmentIndex => _segmentIndex;
+  int get segmentCount => _segmentCount;
+  bool get paused => _paused;
+
+  /// Pause is offered only while the provider-direct speaker is playing
+  /// this read segment by segment: the relay, the device engine and a live
+  /// stream cannot hold their position, so they keep Stop alone.
+  bool get canPause {
+    final speaker = _speaker;
+    return _readingKey != null &&
+        _segmentCount > 0 &&
+        speaker is ClientDirectVoiceReplySpeaker &&
+        speaker.supportsPause;
+  }
 
   /// The barge-in monitor whose microphone is open for the current read.
   BargeInMonitor? _liveMonitor;
@@ -234,6 +253,7 @@ class NgReadAloud extends ChangeNotifier {
     } on _RaPlanError {
       outcome = HandsFreeSpeechOutcome.failed;
       _readingKey = null;
+      _clearProgress();
       if (!_disposed) notifyListeners();
       rethrow;
     } catch (_) {
@@ -260,6 +280,7 @@ class NgReadAloud extends ChangeNotifier {
     final intentCurrent = intent == _generation;
     if (intentCurrent && !interrupted && outcome != null && !_disposed) {
       _readingKey = null;
+      _clearProgress();
       notifyListeners();
     }
     final finalize = _rustPr(
@@ -291,6 +312,7 @@ class NgReadAloud extends ChangeNotifier {
     // Plain fence first: clear state before any plan can throw.
     _generation++;
     _readingKey = null;
+    _clearProgress();
     if (had != null && !_disposed) notifyListeners();
     try {
       final plan = _rustPr(
@@ -326,6 +348,35 @@ class NgReadAloud extends ChangeNotifier {
         await (_speaker?.stop() ?? _tts.stop());
       } catch (_) {}
     }
+  }
+
+  /// Pauses the current playback without losing the position.
+  Future<void> pause() async {
+    if (!canPause || _paused) return;
+    _paused = true;
+    if (!_disposed) notifyListeners();
+    try {
+      final speaker = _speaker;
+      if (speaker is ClientDirectVoiceReplySpeaker) await speaker.pause();
+    } catch (_) {}
+  }
+
+  /// Resumes the paused playback.
+  Future<void> resume() async {
+    if (!_paused) return;
+    _paused = false;
+    if (!_disposed) notifyListeners();
+    try {
+      final speaker = _speaker;
+      if (speaker is ClientDirectVoiceReplySpeaker) await speaker.resume();
+    } catch (_) {}
+  }
+
+  void _clearProgress() {
+    _paused = false;
+    _segmentText = null;
+    _segmentIndex = 0;
+    _segmentCount = 0;
   }
 
   /// Serializes the stop/claim section: two quick taps on different replies
@@ -365,6 +416,19 @@ class NgReadAloud extends ChangeNotifier {
             0) {
           return HandsFreeSpeechOutcome.unavailable;
         }
+      }
+      if (speaker is ClientDirectVoiceReplySpeaker) {
+        return speaker.speak(
+          text,
+          isCurrent: () => !_disposed && intent == _generation,
+          onSegment: (segment, index, total) {
+            if (_disposed || intent != _generation) return;
+            _segmentText = segment;
+            _segmentIndex = index;
+            _segmentCount = total;
+            notifyListeners();
+          },
+        );
       }
       return speaker.speak(
         text,
@@ -410,6 +474,7 @@ class NgReadAloud extends ChangeNotifier {
     _swallowNextCancel = false;
     _generation++;
     _readingKey = null;
+    _clearProgress();
     notifyListeners();
     if (code == 3) onUnavailable?.call();
   }
@@ -448,6 +513,7 @@ class NgReadAloud extends ChangeNotifier {
     _disposed = true;
     _generation++;
     _readingKey = null;
+    _clearProgress();
     _liveMonitor = null;
     final speaker = _speaker;
     final owned = _ownedDirect;
