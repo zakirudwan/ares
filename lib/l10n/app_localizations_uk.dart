@@ -17256,6 +17256,162 @@ class AppLocalizationsUk extends AppLocalizations {
   String get ng_discover_truncated => 'Показано частину каталогу.';
 
   @override
+  String get attachment_not_found => 'Файл не знайдено на шлюзі.';
+
+  @override
+  String get attachment_unauthorized =>
+      'Немає дозволу на завантаження цього файлу.';
+
+  @override
+  String get ng_agent_status_error => 'Останній хід завершився помилкою';
+
+  @override
+  String get ng_agent_status_waiting => 'Чекає на вас';
+
+  @override
+  String get ng_agent_status_working => 'Працює';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'Поки Android Auto під’єднано, відповіді надсилаються в автомобіль, зачитуються вголос, і на них можна відповісти голосом — навіть якщо Hermes Prime відкрито на цьому телефоні.';
+
+  @override
+  String get ng_auto_notifications_title =>
+      'Сповіщення про повідомлення в Android Auto';
+
+  @override
+  String get ng_bubbles_copy_all => 'Копіювати все';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'Показувати кожне повідомлення, яке асистент надсилає між викликами інструментів, в окремій бульбашці з власною кнопкою «Копіювати». «Копіювати все» лишається в меню ⋯ відповіді.';
+
+  @override
+  String get ng_bubbles_setting_title =>
+      'Окрема бульбашка для кожного повідомлення';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'Додати до чату';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return 'Вилучити $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'Перейти до запиту: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'Запит $index із $total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'Хронологія розмови';
+
+  @override
+  String get ng_message_asks_you => 'Запитує вас';
+
+  @override
+  String get ng_render_session_not_available =>
+      'Цей сеанс поки недоступний. Якщо він ще триває, спробуйте знову, коли він завершиться.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'Цей сеанс у профілі $profile. Перейдіть до цього профілю, щоб відкрити його.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'Шлюз відхилив це повідомлення кімнати. Перевірте дозволи підключення й вибраний обліковий запис та повторіть перевірку.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'Кімната очікує схвалення. Перегляньте дії, що очікують, і повторіть перевірку.';
+
+  @override
+  String get ng_room_send_denied =>
+      'Шлюз відхилив це повідомлення кімнати. Перевірте дозволи підключення та повторіть перевірку.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'Цю спробу не було прийнято до обробки. Чернетку й файли збережено.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'Шлюз, якому належить ця кімната, не відповів. Перевірте його доступність і повторіть перевірку.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'Ця кімната більше недоступна. Перевірте кімнату перед надсиланням.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'Робочий процес кімнати недоступний. Попросіть оператора шлюзу перевірити його та повторіть перевірку.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'Шлюз не зміг підтвердити це повідомлення кімнати. Перевірте кімнату перед повторною спробою.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'Доставку не підтверджено. Чернетку й файли збережено. Повторна спроба використовує той самий ідентифікатор повідомлення, а не нове повідомлення.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'Цей шлюз не підтримує повідомлення кімнат. Оновіть шлюз і перевірте знову.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'Робочий процес кімнати недоступний. Попросіть оператора шлюзу перевірити його та повторіть перевірку. Стан керування кімнатою не означає готовність робочого процесу.';
+
+  @override
+  String get ng_shell_gateway_label => 'Назва';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'Інший шлюз уже має таку назву. Можна залишити, але їх буде важко розрізнити.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'Введіть назву';
+
+  @override
+  String get ng_shell_gateway_rename => 'Перейменувати шлюз';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'Не вдалося зберегти нову назву. Спробуйте ще раз.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'Перейменувати шлюз';
+
+  @override
+  String get ng_shell_toolbar_customisable => 'Налаштовувана панель чату';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'Виберіть значки нижче. Якщо вимкнено, кожен доступний інструмент показано значком, поки вистачає місця, як раніше.';
+
+  @override
+  String get ng_shell_toolbar_show_title => 'Показувати назву чату на панелі';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'Залишає місце для назви перед додаванням значків інструментів. Якщо вимкнено, значки можуть зайняти це місце.';
+
+  @override
   String ng_discover_dropped(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

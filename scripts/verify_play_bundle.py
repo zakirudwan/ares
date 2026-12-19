@@ -95,8 +95,8 @@ def _manifest(root: ET.Element, version: str, code: int, automotive: bool) -> No
         if any(a.endswith(".update_provider") for a in item.get(A + "authorities", "").split(";")):
             raise ValueError("Play manifest still contains the APK update provider")
     app = root.find("application")
-    if app is None or app.get(A + "label") != "Ares" or app.get(A + "debuggable", "false") != "false":
-        raise ValueError("Play application must be a non-debuggable Ares release")
+    if app is None or app.get(A + "label") != "Hermes Prime" or app.get(A + "debuggable", "false") != "false":
+        raise ValueError("Play application must be a non-debuggable Hermes Prime release")
     if automotive:
         check_manifest(root, play=True)
         return
@@ -109,9 +109,9 @@ def _manifest(root: ET.Element, version: str, code: int, automotive: bool) -> No
     disallowed = sorted(permissions & DISALLOWED_PLAY_PERMISSIONS)
     if disallowed:
         raise ValueError(f"mobile Play manifest requests disallowed permissions: {', '.join(disallowed)}")
-    # Phone use adds strictly scoped AccessibilityService and NotificationListenerService
-    # declarations (both system-bound) plus read-only/alarm permissions in PHONE_USE_PERMISSIONS.
-    # Reject any other accessibility/notification-listener service or missing BIND_* guard.
+    # Google Play rejects an assistant that reads and controls the screen through the
+    # Accessibility API. The mobile Play bundle therefore declares NO accessibility
+    # service at all. The NotificationListenerService stays, strictly scoped.
     for service in app.findall("service"):
         svc_name = service.get(A + "name", "")
         svc_perm = service.get(A + "permission", "")
@@ -125,12 +125,7 @@ def _manifest(root: ET.Element, version: str, code: int, automotive: bool) -> No
             or ACTION_ACCESSIBILITY in actions
         )
         if is_a11y:
-            if (
-                svc_name != PHONE_USE_ACCESSIBILITY_SERVICE
-                or svc_perm != BIND_ACCESSIBILITY
-                or ACTION_ACCESSIBILITY not in actions
-            ):
-                raise ValueError(f"mobile Play manifest declares unexpected accessibility service: {svc_name}")
+            raise ValueError(f"mobile Play manifest declares an accessibility service: {svc_name}")
         is_listener = (
             svc_name == PHONE_USE_NOTIFICATION_LISTENER
             or svc_perm == BIND_NOTIFICATION_LISTENER

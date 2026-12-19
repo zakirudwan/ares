@@ -17287,6 +17287,162 @@ class AppLocalizationsDe extends AppLocalizations {
   String get ng_discover_truncated => 'Ein Teil des Katalogs wird gezeigt.';
 
   @override
+  String get attachment_not_found => 'Datei auf dem Gateway nicht gefunden.';
+
+  @override
+  String get attachment_unauthorized =>
+      'Keine Berechtigung zum Herunterladen dieser Datei.';
+
+  @override
+  String get ng_agent_status_error => 'Letzter Durchlauf fehlgeschlagen';
+
+  @override
+  String get ng_agent_status_waiting => 'Wartet auf dich';
+
+  @override
+  String get ng_agent_status_working => 'Arbeitet';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'Solange Android Auto verbunden ist, werden Antworten an das Auto gesendet, dort vorgelesen und lassen sich per Sprache beantworten – auch wenn Hermes Prime auf diesem Telefon geöffnet ist.';
+
+  @override
+  String get ng_auto_notifications_title =>
+      'Benachrichtigungen für Android Auto';
+
+  @override
+  String get ng_bubbles_copy_all => 'Alles kopieren';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'Jede Nachricht, die der Assistent zwischen Werkzeugaufrufen sendet, in einer eigenen Blase mit eigenem Kopieren zeigen. „Alles kopieren“ bleibt im ⋯-Menü der Antwort.';
+
+  @override
+  String get ng_bubbles_setting_title => 'Eigene Blase für jede Nachricht';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'Zum Chat hinzufügen';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return '$label entfernen';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'Zur Eingabe springen: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'Eingabe $index von $total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'Gesprächsverlauf';
+
+  @override
+  String get ng_message_asks_you => 'Fragt dich';
+
+  @override
+  String get ng_render_session_not_available =>
+      'Diese Sitzung ist noch nicht verfügbar. Wenn sie noch läuft, versuche es erneut, sobald sie fertig ist.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'Diese Sitzung gehört zum Profil $profile. Wechsle zu diesem Profil, um sie zu öffnen.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'Das Gateway hat diese Raumnachricht abgelehnt. Prüfe deine Verbindungsberechtigungen und das ausgewählte Konto und prüfe dann erneut.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'Der Raum wartet auf eine Genehmigung. Prüfe die ausstehenden Aktionen und dann den Status erneut.';
+
+  @override
+  String get ng_room_send_denied =>
+      'Das Gateway hat diese Raumnachricht abgelehnt. Prüfe deine Verbindungsberechtigungen und dann den Status erneut.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'Dieser Versuch wurde nicht zur Verarbeitung angenommen. Dein Entwurf und deine Dateien bleiben erhalten.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'Das für diesen Raum zuständige Gateway hat nicht geantwortet. Prüfe seine Erreichbarkeit und dann den Status erneut.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'Dieser Raum ist nicht mehr verfügbar. Prüfe den Raum vor dem Senden erneut.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'Der Ausführungsprozess des Raums ist nicht verfügbar. Bitte den Gateway-Betreiber, ihn zu prüfen, und prüfe dann erneut.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'Das Gateway konnte diese Raumnachricht nicht bestätigen. Prüfe den Raum vor einem erneuten Versuch.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'Die Zustellung ist unbestätigt. Dein Entwurf und deine Dateien bleiben erhalten. Ein erneuter Versuch verwendet dieselbe Nachrichten-ID, keine neue Nachricht.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'Dieses Gateway unterstützt keine Raumnachrichten. Aktualisiere das Gateway und prüfe erneut.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'Der Ausführungsprozess des Raums ist nicht verfügbar. Bitte den Gateway-Betreiber, ihn zu prüfen, und prüfe dann erneut. Der Steuerungsstatus des Raums sagt nichts über die Ausführungsbereitschaft aus.';
+
+  @override
+  String get ng_shell_gateway_label => 'Name';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'Ein anderes Gateway heißt bereits so. Du kannst den Namen behalten, aber beide sehen dann gleich aus.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'Gib einen Namen ein';
+
+  @override
+  String get ng_shell_gateway_rename => 'Gateway umbenennen';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'Der neue Name konnte nicht gespeichert werden. Versuche es erneut.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'Gateway umbenennen';
+
+  @override
+  String get ng_shell_toolbar_customisable => 'Anpassbare Chat-Symbolleiste';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'Wähle die Symbole unten. Aus: Jedes verfügbare Werkzeug erscheint als Symbol, solange Platz ist, wie bisher.';
+
+  @override
+  String get ng_shell_toolbar_show_title =>
+      'Chat-Titel in der Symbolleiste anzeigen';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'Hält Platz für den Titel frei, bevor Werkzeugsymbole hinzukommen. Aus: Symbole dürfen diesen Platz nutzen.';
+
+  @override
   String ng_discover_dropped(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

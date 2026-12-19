@@ -163,6 +163,29 @@ class GatewayWakeToolbarButton extends StatelessWidget {
           ),
         );
         final scheme = Theme.of(context).colorScheme;
+        final toggleEnabled = _gwcBool(
+          () => rust_gwc.gwcToggleEnabled(
+            pending: state.pending,
+            paused: state.paused,
+          ),
+        );
+        Future<void> toggle() async {
+          final wasListening = _gwcBool(
+            () => rust_gwc.gwcSwitchValue(
+              listening: state.listening,
+              enabled: state.enabled,
+              paused: state.paused,
+            ),
+          );
+          final ok = await controller.toggle(sessionId: sessionId);
+          // Plain fence: toggle already happened; a plan failure must not
+          // swallow the notice or surface as an unhandled async error.
+          final notice = controller.state.notice.trim();
+          if (!ok && !wasListening && notice.isNotEmpty) {
+            onNotice?.call(notice);
+          }
+        }
+
         return GestureDetector(
           onLongPress: () => unawaited(
             showGatewayWakeSheet(
@@ -175,7 +198,16 @@ class GatewayWakeToolbarButton extends StatelessWidget {
             label: _wakeLabel(context, state),
             toggled: active,
             button: true,
+            enabled: toggleEnabled,
             excludeSemantics: true,
+            onTap: toggleEnabled ? () => unawaited(toggle()) : null,
+            onLongPress: () => unawaited(
+              showGatewayWakeSheet(
+                context,
+                controller: controller,
+                sessionId: sessionId,
+              ),
+            ),
             child: IconButton(
               key: const ValueKey('gateway-wake-toggle'),
               tooltip: _wakeTooltip(context, state),
@@ -196,31 +228,7 @@ class GatewayWakeToolbarButton extends StatelessWidget {
                       active ? Icons.hearing : Icons.hearing_disabled_outlined,
                       color: active ? scheme.primary : null,
                     ),
-              onPressed:
-                  !_gwcBool(
-                    () => rust_gwc.gwcToggleEnabled(
-                      pending: state.pending,
-                      paused: state.paused,
-                    ),
-                  )
-                  ? null
-                  : () async {
-                      final wasListening = _gwcBool(
-                        () => rust_gwc.gwcSwitchValue(
-                          listening: state.listening,
-                          enabled: state.enabled,
-                          paused: state.paused,
-                        ),
-                      );
-                      final ok = await controller.toggle(sessionId: sessionId);
-                      // Plain fence: toggle already happened; a plan
-                      // failure must not swallow the notice or surface as
-                      // an unhandled async error.
-                      final notice = controller.state.notice.trim();
-                      if (!ok && !wasListening && notice.isNotEmpty) {
-                        onNotice?.call(notice);
-                      }
-                    },
+              onPressed: toggleEnabled ? () => unawaited(toggle()) : null,
             ),
           ),
         );

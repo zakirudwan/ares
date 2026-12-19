@@ -19,6 +19,7 @@ import '../../core/parked_automotive.dart';
 import '../../core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
 import '../../core/services/barge_in_monitor.dart';
+import '../../core/services/becoming_noisy.dart';
 import '../../core/services/barge_in_preference.dart' hide BargeInPlanError;
 import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/hands_free_speech.dart';
@@ -45,6 +46,7 @@ class NgReadAloud extends ChangeNotifier {
     Future<SharedPreferences> Function()? prefs,
     bool? android,
     BargeInMonitor Function()? bargeInMonitor,
+    this._becomingNoisy,
     VoiceReplySpeaker? Function(VoiceReplySpeaker fallback)?
     directSpeakerFactory,
   }) : _bargeInMonitor = bargeInMonitor ?? SpeechToTextBargeInMonitor.new,
@@ -93,6 +95,7 @@ class NgReadAloud extends ChangeNotifier {
 
   late final FlutterTts _tts;
   final BargeInMonitor Function() _bargeInMonitor;
+  final Stream<void> Function()? _becomingNoisy;
   final Future<SharedPreferences> Function() _prefs;
   final bool _android;
   late final VoiceReplySpeaker? _speaker;
@@ -103,6 +106,7 @@ class NgReadAloud extends ChangeNotifier {
   int _speakingGeneration = -1;
   String? _readingKey;
   Future<void>? _claiming;
+  int _stopEpoch = 0;
 
   /// The side channels cannot name utterances: a stop's cancel can arrive
   /// after the replacement already speaks. Swallow exactly one such late
@@ -156,12 +160,25 @@ class NgReadAloud extends ChangeNotifier {
     final intent = await _claim(key);
     if (intent == null || _disposed) return;
     BargeInMonitor? monitor;
+    StreamSubscription<void>? noisySubscription;
     HandsFreeSpeechOutcome? outcome;
     var interrupted = false;
     var ended = false;
     try {
       await _configureVoice();
       if (_disposed || intent != _generation) return;
+      // Headset unplug must not reroute this read to the speaker: stop
+      // like an interrupt (not a failure). Android only; the receiver
+      // exists only while this subscription lives.
+      if (_android || _becomingNoisy != null) {
+        noisySubscription = (_becomingNoisy ?? becomingNoisyEvents)().listen((
+          _,
+        ) {
+          if (_disposed || intent != _generation) return;
+          interrupted = true;
+          unawaited(stop());
+        }, onError: (Object _) {});
+      }
       if (bargeInEnabled.value) {
         final listening = monitor = _bargeInMonitor();
         unawaited(
@@ -173,6 +190,13 @@ class NgReadAloud extends ChangeNotifier {
                 },
                 echoText: spoken,
                 isCurrent: () => !_disposed && intent == _generation,
+                onDead: () {
+                  // Mic gave up; playback continues, indicator must not
+                  // keep claiming barge-in is listening.
+                  if (identical(_liveMonitor, listening)) {
+                    _setBargeInMonitor(null);
+                  }
+                },
               )
               .then(
                 (opened) {
@@ -192,12 +216,16 @@ class NgReadAloud extends ChangeNotifier {
                   }
                 },
                 onError: (Object e) {
-                  if ((e is _RaPlanError || e is BargeInPlanError) &&
-                      intent == _generation) {
-                    _readingKey = null;
-                    if (!_disposed) notifyListeners();
+                  // A monitor failure only kills the monitor. Playback is
+                  // still running, so the reading state must stay; clearing
+                  // it here showed Read aloud while audio kept playing and
+                  // un-paused wake voice over our own TTS.
+                  if (identical(_liveMonitor, listening)) {
+                    _setBargeInMonitor(null);
                   }
-                  if (e is BargeInPlanError) throw e;
+                  // The mic may already be open; do not leave it running
+                  // behind a dead indicator until playback ends.
+                  unawaited(listening.stop().catchError((Object _) {}));
                 },
               ),
         );
@@ -212,10 +240,20 @@ class NgReadAloud extends ChangeNotifier {
       outcome = HandsFreeSpeechOutcome.failed;
     } finally {
       ended = true;
-      await monitor?.stop();
+      // Clear the live-mic claim first: neither the noisy-receiver
+      // cancel nor the monitor teardown may gate the indicator (or the
+      // reading state cleared below) after playback already ended.
+      // The noisy stream is one refcount-shared native subscription
+      // (token-fenced natively), so this late cancel cannot
+      // unregister a newer read's receiver.
       if (monitor != null && identical(_liveMonitor, monitor)) {
         _setBargeInMonitor(null);
       }
+      final noisy = noisySubscription;
+      if (noisy != null) {
+        unawaited(noisy.cancel().catchError((Object _) {}));
+      }
+      await monitor?.stop();
     }
     // A user interrupt is not a failure: stop() already cleaned the state.
     // A null outcome means the side-channel handlers own the terminal state.
@@ -242,35 +280,39 @@ class NgReadAloud extends ChangeNotifier {
     }
   }
 
-  /// Stops playback and clears the reading state.
-  Future<void> stop() async {
+  /// Stops playback and clears the reading state. A public stop also
+  /// cancels a claim still in flight, so a queued read cannot start
+  /// after the user pressed Stop; the claim's own internal stop passes
+  /// [internal] and must not cancel itself.
+  Future<void> stop({bool internal = false}) async {
     final had = _readingKey;
     if (isParkedAutomotive) return;
+    if (!internal && _claiming != null) _stopEpoch++;
     // Plain fence first: clear state before any plan can throw.
     _generation++;
     _readingKey = null;
     if (had != null && !_disposed) notifyListeners();
-    final plan = _rustPr(
-      () => rust_pr.readAloudStopPlan(
-        parked: false,
-        hadKey: had != null,
-        disposed: _disposed,
-        hasSpeaker: _speaker != null,
-      ),
-    );
-    if (plan.length != 4 ||
-        plan[0] < 0 ||
-        plan[0] > 1 ||
-        plan[1] < 0 ||
-        plan[1] > 1 ||
-        plan[2] < 0 ||
-        plan[2] > 2 ||
-        plan[3] < 0 ||
-        plan[3] > 1) {
-      throw _RaPlanError('stop plan invalid');
-    }
-    if (plan[0] == 0) return;
     try {
+      final plan = _rustPr(
+        () => rust_pr.readAloudStopPlan(
+          parked: false,
+          hadKey: had != null,
+          disposed: _disposed,
+          hasSpeaker: _speaker != null,
+        ),
+      );
+      if (plan.length != 4 ||
+          plan[0] < 0 ||
+          plan[0] > 1 ||
+          plan[1] < 0 ||
+          plan[1] > 1 ||
+          plan[2] < 0 ||
+          plan[2] > 2 ||
+          plan[3] < 0 ||
+          plan[3] > 1) {
+        throw _RaPlanError('stop plan invalid');
+      }
+      if (plan[0] == 0) return;
       if (plan[2] == 1) {
         await _speaker!.stop();
       } else {
@@ -278,7 +320,11 @@ class NgReadAloud extends ChangeNotifier {
         await _tts.stop();
       }
     } catch (_) {
-      // A failed stop must not block the next read.
+      // A failed plan/stop must not leave audio running behind a cleared
+      // label: fall back to stopping the engine directly, best effort.
+      try {
+        await (_speaker?.stop() ?? _tts.stop());
+      } catch (_) {}
     }
   }
 
@@ -287,11 +333,13 @@ class NgReadAloud extends ChangeNotifier {
   /// started before claiming its own reply.
   Future<int?> _claim(String key) async {
     final previous = _claiming;
+    final epoch = _stopEpoch;
     final done = Completer<void>();
     _claiming = done.future;
     try {
       if (previous != null) await previous;
-      await stop();
+      await stop(internal: true);
+      if (epoch != _stopEpoch) return null;
       if ((_rustPr(() => rust_pr.readAloudClaimCode(disposed: _disposed))) ==
           0) {
         return null;

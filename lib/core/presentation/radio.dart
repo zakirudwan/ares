@@ -43,7 +43,12 @@ Future<Uri> resolveRadioStream(
         .timeout(const Duration(seconds: 10));
     // Headers are the preflight verdict; never await body cancellation
     // (an audio body is endless, and cancel can stall the start path).
-    unawaited(response.stream.listen((_) {}).cancel());
+    unawaited(
+      response.stream
+          .listen((_) {}, onError: (Object _) {})
+          .cancel()
+          .catchError((Object _) {}),
+    );
     if (response.statusCode == 200) {
       final type = response.headers['content-type'] ?? '';
       if (!type.startsWith('audio/') && type != 'application/ogg') {

@@ -50,7 +50,7 @@ class VerifyPlayBundleTest(unittest.TestCase):
         root = ET.Element('manifest', {'package': v.PLAY_PACKAGE, a+'versionName': self.version,
                                        a+'versionCode': str(self.base + (v.AUTOMOTIVE_OFFSET if car else 0))})
         ET.SubElement(root, 'uses-sdk', {a+'minSdkVersion': '33' if car else '24', a+'targetSdkVersion': '36'})
-        app = ET.SubElement(root, 'application', {a+'label': 'Ares'})
+        app = ET.SubElement(root, 'application', {a+'label': 'Hermes Prime'})
         if car:
             ET.SubElement(root, 'uses-feature', {a+'name': v.CAR_FEATURE, a+'required': 'true'})
             activity = ET.SubElement(app, 'activity', {a+'name': '.MainActivity', a+'exported': 'true'})
@@ -63,12 +63,6 @@ class VerifyPlayBundleTest(unittest.TestCase):
             for perm in sorted(v.PHONE_USE_PERMISSIONS):
                 ET.SubElement(root, 'uses-permission', {a+'name': perm})
             ET.SubElement(app, 'receiver', {a+'name': '.PhoneMessageReceiver', a+'exported': 'false'})
-            a11y = ET.SubElement(app, 'service', {
-                a+'name': v.PHONE_USE_ACCESSIBILITY_SERVICE,
-                a+'exported': 'true',
-                a+'permission': v.BIND_ACCESSIBILITY,
-            })
-            ET.SubElement(ET.SubElement(a11y, 'intent-filter'), 'action', {a+'name': v.ACTION_ACCESSIBILITY})
             listener = ET.SubElement(app, 'service', {
                 a+'name': v.PHONE_USE_NOTIFICATION_LISTENER,
                 a+'exported': 'true',
@@ -166,21 +160,23 @@ class VerifyPlayBundleTest(unittest.TestCase):
         phone = child(app, f"receiver[@{v.A}name='.PhoneMessageReceiver']")
         self.assertEqual(phone.get(v.A+'exported'), 'false')
 
-    def test_phone_use_overlays_keep_on_play_and_remove_on_parked(self):
+    def test_phone_use_overlays_remove_a11y_on_play_and_all_on_parked(self):
         tools = '{http://schemas.android.com/tools}'
         main = ET.parse(ROOT / 'android/app/src/main/AndroidManifest.xml').getroot()
         play = ET.parse(ROOT / 'android/app/src/play/AndroidManifest.xml').getroot()
         parked = ET.parse(ROOT / 'android/app/src/parked/AndroidManifest.xml').getroot()
         main_perms = {e.get(v.A + 'name') for e in main.findall('uses-permission')}
         self.assertTrue(v.PHONE_USE_PERMISSIONS <= main_perms)
-        # Play phone overlay must not strip phone-use permissions or services.
+        # Play overlay removes the accessibility service (upstream Play policy)
+        # but must not strip phone-use permissions or the notification listener.
         play_removed = {
             e.get(v.A + 'name')
             for e in play.iter()
             if e.get(tools + 'node') == 'remove'
         }
         self.assertTrue(play_removed.isdisjoint(v.PHONE_USE_PERMISSIONS))
-        self.assertTrue(play_removed.isdisjoint(v.PHONE_USE_SERVICES))
+        self.assertIn(v.PHONE_USE_ACCESSIBILITY_SERVICE, play_removed)
+        self.assertNotIn(v.PHONE_USE_NOTIFICATION_LISTENER, play_removed)
         # Parked Automotive overlay must remove every phone-use permission and service.
         parked_removed_perms = {
             e.get(v.A + 'name')
@@ -214,23 +210,21 @@ class VerifyPlayBundleTest(unittest.TestCase):
                 self.pack(root)
                 with self.assertRaisesRegex(ValueError, 'disallowed permissions'):
                     self.verify(False)
-        # Rogue accessibility service or missing BIND_ACCESSIBILITY_SERVICE.
+        # Any accessibility service in Play, even the scoped phone-use one.
         for bad_name, bad_perm in (
             ('.RogueAccessibilityService', v.BIND_ACCESSIBILITY),
-            (v.PHONE_USE_ACCESSIBILITY_SERVICE, ''),
+            (v.PHONE_USE_ACCESSIBILITY_SERVICE, v.BIND_ACCESSIBILITY),
         ):
             with self.subTest(bad_a11y=(bad_name, bad_perm)):
                 root = self.manifest(False)
                 app = child(root, 'application')
-                if bad_name == v.PHONE_USE_ACCESSIBILITY_SERVICE:
-                    app.remove(child(app, f"service[@{v.A}name='{v.PHONE_USE_ACCESSIBILITY_SERVICE}']"))
                 attrs = {v.A + 'name': bad_name, v.A + 'exported': 'true'}
                 if bad_perm:
                     attrs[v.A + 'permission'] = bad_perm
                 svc = ET.SubElement(app, 'service', attrs)
                 ET.SubElement(ET.SubElement(svc, 'intent-filter'), 'action', {v.A + 'name': v.ACTION_ACCESSIBILITY})
                 self.pack(root)
-                with self.assertRaisesRegex(ValueError, 'unexpected accessibility service'):
+                with self.assertRaisesRegex(ValueError, 'declares an accessibility service'):
                     self.verify(False)
         # Rogue notification listener or missing BIND_NOTIFICATION_LISTENER_SERVICE.
         for bad_name, bad_perm in (

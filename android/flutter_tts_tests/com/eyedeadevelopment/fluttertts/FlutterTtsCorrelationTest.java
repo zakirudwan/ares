@@ -1,5 +1,6 @@
 package com.eyedeadevelopment.fluttertts;
 
+import android.media.AudioManager;
 import android.os.*;
 import android.speech.tts.*;
 import io.flutter.plugin.common.*;
@@ -129,5 +130,57 @@ public class FlutterTtsCorrelationTest {
         Reply b = speak("B"); listener.onStop(engine.lastId, true); drain();
         assertEquals(List.of(0), b.values); call("stop", null);
         assertEquals(List.of(0), b.values);
+    }
+
+    @Test public void focusLossStopsOwnOwnerStaleListenerCannotStopB() throws Exception {
+        Reply a = speakFocus("A");
+        AudioManager.OnAudioFocusChangeListener stale =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
+        assertNotNull(stale);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN); drain();
+        assertTrue("gain must not stop", a.values.isEmpty());
+        call("stop", null); Reply b = speakFocus("B");
+        AudioManager.OnAudioFocusChangeListener current =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
+        assertNotSame(stale, current);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS); drain();
+        assertTrue("stale loss cannot stop B", b.values.isEmpty());
+        assertEquals(true, get(plugin, "speaking"));
+        current.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); drain();
+        assertEquals(List.of(0), b.values);
+        assertEquals(false, get(plugin, "speaking"));
+        assertNull(get(plugin, "audioFocusRequest"));
+        assertNull(get(plugin, "audioFocusListener"));
+    }
+    @Test public void speakWithoutFocusReleasesPreviousAudioFocus() throws Exception {
+        // Non-awaited is the plugin default. In the setup's awaited
+        // QUEUE_FLUSH mode the second speak is rejected at the guard
+        // before it can release anything, keeping A's focus (correct).
+        call("awaitSpeakCompletion", false);
+        speakFocus("A");
+        String old = engine.lastId;
+        AudioManager.OnAudioFocusChangeListener stale =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
+        assertNotNull(get(plugin, "audioFocusRequest"));
+        assertNotNull(stale);
+        Reply b = speak("B");
+        assertNull(get(plugin, "audioFocusRequest"));
+        assertNull(get(plugin, "audioFocusListener"));
+        assertNull(get(plugin, "focusOwner"));
+        assertEquals(List.of("A", "B"), engine.starts);
+        assertNotEquals(old, engine.lastId);
+        Object owner = get(plugin, "speechOwner");
+        assertNotNull(owner);
+        // Stale terminal/listener from A cannot settle or stop B.
+        listener.onDone(old); listener.onError(old, 1);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS); drain();
+        assertEquals(List.of(1), b.values);
+        assertSame(owner, get(plugin, "speechOwner"));
+        listener.onDone(engine.lastId); drain();
+        assertEquals(List.of(1), b.values);
+        assertNull(get(plugin, "speechOwner"));
+    }
+    Reply speakFocus(String text) {
+        return call("speak", Map.of("text", text, "focus", true));
     }
 }

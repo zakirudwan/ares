@@ -151,7 +151,8 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
-          sha256sum "$APK"
+          python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
+          (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
 
 
       - name: Verify APK signature (fail if unsigned)
@@ -174,20 +175,28 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: hermes-prime-apk-rust
-          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS
 
       - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9][A-Za-z0-9._-]*-rust\.[A-Za-z0-9._-]+$'; then echo "refusing non-rust tag: $TAG"; exit 1; fi
           APK=build/app/outputs/flutter-apk/app-release.apk
           cp "$APK" "hermes-prime-${TAG}-arm64.apk"
+          sha256sum "hermes-prime-${TAG}-arm64.apk" > SHA256SUMS
+          sha256sum -c SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" --clobber
+            EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+            if [ "$EXISTING" != "$GITHUB_SHA" ]; then echo "refusing: tag $TAG points at $EXISTING, not build SHA $GITHUB_SHA"; exit 1; fi
+            gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS --clobber
           else
-            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" \
+            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS --target "$GITHUB_SHA" \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
-              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; belum siap Play Store. Baseline build sebelumnya: artifact 76 MB."
+              --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; tanpa keystore rilis tidak ada fallback debug key dan signer adalah keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan; belum siap Play Store."
           fi
           gh release view "$TAG" --json url,assets

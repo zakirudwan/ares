@@ -16573,6 +16573,158 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_discover_truncated => '카탈로그의 일부를 표시 중입니다.';
 
   @override
+  String get attachment_not_found => '게이트웨이에서 파일을 찾을 수 없습니다.';
+
+  @override
+  String get attachment_unauthorized => '이 파일을 다운로드할 권한이 없습니다.';
+
+  @override
+  String get ng_agent_status_error => '마지막 턴이 실패했습니다';
+
+  @override
+  String get ng_agent_status_waiting => '응답을 기다리는 중';
+
+  @override
+  String get ng_agent_status_working => '작업 중';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'Android Auto가 연결되어 있으면 이 휴대전화에서 Hermes Prime가 열려 있어도 답변이 차량으로 전송되어 읽어 주며, 음성으로 답장할 수 있습니다.';
+
+  @override
+  String get ng_auto_notifications_title => 'Android Auto 메시지 알림';
+
+  @override
+  String get ng_bubbles_copy_all => '모두 복사';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      '도구 호출 사이에 어시스턴트가 보내는 각 메시지를 자체 복사 버튼이 있는 별도 말풍선으로 표시합니다. 모두 복사는 답장의 ⋯ 메뉴에 있습니다.';
+
+  @override
+  String get ng_bubbles_setting_title => '메시지마다 별도 말풍선';
+
+  @override
+  String get ng_h1cr_add_to_chat => '채팅에 추가';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return '$label 제거';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return '프롬프트로 이동: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return '프롬프트 $index/$total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => '대화 타임라인';
+
+  @override
+  String get ng_message_asks_you => '질문함';
+
+  @override
+  String get ng_render_session_not_available =>
+      '이 세션은 아직 사용할 수 없습니다. 아직 실행 중이면 끝난 뒤 다시 시도하세요.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return '이 세션은 $profile 프로필에 있습니다. 열려면 해당 프로필로 전환하세요.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      '게이트웨이가 이 방 메시지를 거부했습니다. 연결 권한과 선택한 계정을 확인한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      '방이 승인을 기다리고 있습니다. 대기 중인 작업을 검토한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_denied =>
+      '게이트웨이가 이 방 메시지를 거부했습니다. 연결 권한을 확인한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      '이 시도는 처리 대상으로 접수되지 않았습니다. 초안과 파일이 보관됩니다.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      '이 방을 소유한 게이트웨이가 응답하지 않았습니다. 사용 가능한 상태인지 확인한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      '이 방은 더 이상 사용할 수 없습니다. 보내기 전에 방을 다시 확인하세요.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      '방 실행 작업자를 사용할 수 없습니다. 게이트웨이 운영자에게 작업자 점검을 요청한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      '게이트웨이가 이 방 메시지를 확인하지 못했습니다. 재시도하기 전에 방을 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      '전달 여부가 확인되지 않았습니다. 초안과 파일이 보관됩니다. 재시도는 새 메시지를 만들지 않고 같은 메시지 ID를 사용합니다.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      '이 게이트웨이는 방 메시지를 지원하지 않습니다. 게이트웨이를 업데이트한 뒤 다시 확인하세요.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      '방 실행 작업자를 사용할 수 없습니다. 게이트웨이 운영자에게 작업자 점검을 요청한 뒤 다시 확인하세요. 방의 제어 상태가 작업자의 준비 상태를 의미하지는 않습니다.';
+
+  @override
+  String get ng_shell_gateway_label => '이름';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      '같은 이름의 다른 게이트웨이가 있습니다. 그대로 두어도 되지만 구분하기 어렵습니다.';
+
+  @override
+  String get ng_shell_gateway_label_required => '이름을 입력하세요';
+
+  @override
+  String get ng_shell_gateway_rename => '게이트웨이 이름 바꾸기';
+
+  @override
+  String get ng_shell_gateway_rename_failed => '새 이름을 저장하지 못했습니다. 다시 시도하세요.';
+
+  @override
+  String get ng_shell_gateway_rename_title => '게이트웨이 이름 바꾸기';
+
+  @override
+  String get ng_shell_toolbar_customisable => '채팅 도구 모음 사용자 지정';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      '아래에서 아이콘을 선택하세요. 끄면 이전처럼 공간이 허락하는 한 모든 도구가 아이콘으로 표시됩니다.';
+
+  @override
+  String get ng_shell_toolbar_show_title => '도구 모음에 채팅 제목 표시';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      '도구 아이콘을 추가하기 전에 제목 공간을 확보합니다. 끄면 아이콘이 그 공간을 사용할 수 있습니다.';
+
+  @override
   String ng_discover_dropped(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

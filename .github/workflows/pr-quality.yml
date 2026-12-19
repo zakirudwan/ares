@@ -61,6 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - name: Configure test scratch directory
         run: |
@@ -69,10 +70,43 @@ jobs:
 
       - name: Verify README release window
         run: |
-          python3 -m unittest scripts.test_check_coverage scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle
+          python3 -m unittest scripts.test_check_coverage scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle scripts.test_check_apk_size_budget
           python3 -m unittest discover -s tools -p test_embedded_push_materials.py
           python3 scripts/check_readme_release_window.py
           python3 scripts/push_relay_live_gate.py --self-test
+          # Gate B runs the script as it exists at the BASE ref, so a PR
+          # cannot weaken the checker and the baseline in one change.
+          # The allow-baseline-increase label (maintainers only can label)
+          # is the explicit out-of-repo flag; push runs gate against the
+          # pre-push SHA (github.event.before) the same way.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            FLAG=""
+            if [ "${{ contains(github.event.pull_request.labels.*.name, 'allow-baseline-increase') }}" = "true" ]; then
+              FLAG="--allow-baseline-increase"
+            fi
+            if git cat-file -e "$BASE:scripts/check_apk_size_budget.py" 2>/dev/null; then
+              git show "$BASE:scripts/check_apk_size_budget.py" > "$RUNNER_TEMP/check_apk_size_budget_base.py"
+              python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" --baseline-only --base-ref "$BASE" $FLAG
+            else
+              python3 scripts/check_apk_size_budget.py --baseline-only --base-ref "$BASE" $FLAG
+            fi
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              if git cat-file -e "$BEFORE:scripts/check_apk_size_budget.py" 2>/dev/null; then
+                git show "$BEFORE:scripts/check_apk_size_budget.py" > "$RUNNER_TEMP/check_apk_size_budget_base.py"
+                python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" --baseline-only --base-ref "$BEFORE"
+              else
+                python3 scripts/check_apk_size_budget.py --baseline-only --base-ref "$BEFORE"
+              fi
+            else
+              # Fail closed: an empty/zero/unreachable before SHA (force
+              # push, rewritten history) must not silently skip Gate B.
+              echo "::error::push before SHA '$BEFORE' is empty, zero, or unreachable; APK budget Gate B cannot run"
+              exit 1
+            fi
+          fi
 
       - name: Set up Flutter
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
@@ -365,6 +399,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Download shard lcov artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

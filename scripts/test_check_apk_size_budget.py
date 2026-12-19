@@ -1,0 +1,485 @@
+import json
+import subprocess
+import sys
+import os
+import tempfile
+import zipfile
+import unittest
+from pathlib import Path
+
+from scripts.check_apk_size_budget import (
+    BudgetError,
+    check_baseline_not_raised,
+    check_bootstrap,
+    check_budget,
+    check_required,
+    parse_baseline,
+    validate_android_artifact,
+)
+
+MIB = 1024 * 1024
+BASE = 80 * MIB
+
+
+def baseline(**variants):
+    return {"variants": variants}
+
+
+def entry(base=BASE, tolerance=5 * MIB):
+    return {"baseline_bytes": base, "tolerance_bytes": tolerance}
+
+
+class CheckBudgetTest(unittest.TestCase):
+    def test_exact_baseline_passes(self):
+        lines = check_budget({"arm64": BASE}, baseline(arm64=entry()))
+        self.assertIn("delta +0", lines[0])
+
+    def test_boundary_tolerance_passes(self):
+        check_budget({"arm64": BASE + 5 * MIB}, baseline(arm64=entry()))
+
+    def test_one_byte_over_fails(self):
+        with self.assertRaises(BudgetError):
+            check_budget({"arm64": BASE + 5 * MIB + 1}, baseline(arm64=entry()))
+
+    def test_one_abi_over_fails_even_if_total_fine(self):
+        with self.assertRaises(BudgetError):
+            check_budget(
+                {"arm64": BASE + 6 * MIB, "v7": BASE - 6 * MIB},
+                baseline(arm64=entry(), v7=entry()),
+            )
+
+    def test_sudden_shrink_fails(self):
+        with self.assertRaises(BudgetError):
+            check_budget({"arm64": BASE - 6 * MIB}, baseline(arm64=entry()))
+
+    def test_measure_phase_reports_without_failing(self):
+        lines = check_budget(
+            {"arm64": BASE}, baseline(arm64={"baseline_bytes": None}))
+        self.assertIn("measure phase", lines[0])
+
+    def test_unknown_variant_fails(self):
+        with self.assertRaises(BudgetError):
+            check_budget({"x86": BASE}, baseline(arm64=entry()))
+
+    def test_zero_size_fails(self):
+        with self.assertRaises(BudgetError):
+            check_budget({"arm64": 0}, baseline(arm64=entry()))
+
+
+class ParseBaselineTest(unittest.TestCase):
+    def test_duplicate_key_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {}, "a": {}}}')
+
+    def test_negative_baseline_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline(json.dumps(baseline(a=entry(base=-1))))
+
+    def test_float_baseline_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {"baseline_bytes": 1.5}}}')
+
+    def test_unknown_field_typo_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {"baseline_byte": 5}}}')
+
+    def test_missing_variants_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline("{}")
+
+
+class GateBTest(unittest.TestCase):
+    def test_baseline_raise_without_flag_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(base=BASE + MIB)), False)
+
+    def test_tolerance_raise_without_flag_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(tolerance=9 * MIB)), False)
+
+    def test_raise_with_flag_reports_delta(self):
+        lines = check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE + MIB)), True)
+        self.assertIn("+1048576", lines[0])
+
+    def test_baseline_cleared_to_null_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a={"baseline_bytes": None}), False)
+
+    def test_variant_removed_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry(), b=entry()), baseline(a=entry()), False)
+
+    def test_tolerance_field_removed_is_effective_raise(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry(tolerance=MIB)),
+                baseline(a={"baseline_bytes": BASE}), False)
+
+    def test_new_measured_variant_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(), b=entry()), False)
+
+    def test_new_measure_variant_allowed(self):
+        check_baseline_not_raised(
+            baseline(a=entry()),
+            baseline(a=entry(), b={"baseline_bytes": None}), False)
+
+    def test_new_variant_huge_tolerance_seeding_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()),
+                baseline(a=entry(), b={"baseline_bytes": None,
+                                       "tolerance_bytes": 1024 * MIB}), False)
+
+    def test_ratchet_down_allowed(self):
+        check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE - MIB)), False)
+
+
+class CliTest(unittest.TestCase):
+    def run_cli(self, tmp, baseline_obj, artifact_size, extra=()):
+        root = Path(tmp)
+        (root / "tool").mkdir(exist_ok=True)
+        (root / "tool" / "apk_size_baseline.json").write_text(
+            json.dumps(baseline_obj), encoding="utf-8")
+        artifact = root / "app.apk"
+        with open(artifact, "wb") as handle:
+            handle.truncate(artifact_size)
+        script = Path(__file__).with_name("check_apk_size_budget.py")
+        return subprocess.run(
+            [sys.executable, str(script), *extra, f"arm64={artifact}"],
+            cwd=root, capture_output=True, text=True)
+
+    def test_cli_pass_and_fail_exit_codes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ok = self.run_cli(tmp, baseline(arm64=entry()), BASE)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            over = self.run_cli(tmp, baseline(arm64=entry()), BASE + 6 * MIB)
+            self.assertEqual(over.returncode, 1)
+            self.assertIn("arm64", over.stderr)
+
+    def test_cli_missing_artifact_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tool").mkdir()
+            (root / "tool" / "apk_size_baseline.json").write_text(
+                json.dumps(baseline(arm64=entry())), encoding="utf-8")
+            script = Path(__file__).with_name("check_apk_size_budget.py")
+            result = subprocess.run(
+                [sys.executable, str(script), "arm64=nope.apk"],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+
+    def test_cli_duplicate_variant_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tool").mkdir()
+            (root / "tool" / "apk_size_baseline.json").write_text(
+                json.dumps(baseline(arm64=entry())), encoding="utf-8")
+            artifact = root / "app.apk"
+            with open(artifact, "wb") as handle:
+                handle.truncate(BASE)
+            script = Path(__file__).with_name("check_apk_size_budget.py")
+            result = subprocess.run(
+                [sys.executable, str(script),
+                 f"arm64={artifact}", f"arm64={artifact}"],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+
+    def test_cli_unresolvable_base_ref_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self.run_cli(
+                tmp, baseline(arm64=entry()), BASE,
+                extra=("--base-ref", "no-such-ref-xyz"))
+            self.assertEqual(result.returncode, 1)
+
+
+class ParseHardeningTest(unittest.TestCase):
+    def test_top_level_unknown_field_fails(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {"baseline_bytes": null}}, "x": 1}')
+
+    def test_baseline_bytes_must_be_explicit(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"variants": {"a": {"tolerance_bytes": 1}}}')
+
+    def test_variant_name_regex(self):
+        for bad in ("../a", "A", "a b", "-a", "a--b", ""):
+            with self.assertRaises(BudgetError, msg=bad):
+                parse_baseline(json.dumps(baseline(**{bad: {"baseline_bytes": None}})))
+
+    def test_caps(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline(json.dumps(baseline(a=entry(base=512 * MIB + 1))))
+        parse_baseline(json.dumps(baseline(a=entry(base=512 * MIB))))
+        with self.assertRaises(BudgetError):
+            parse_baseline(json.dumps(baseline(a=entry(tolerance=5 * MIB + 1))))
+        parse_baseline(json.dumps(baseline(a=entry(tolerance=5 * MIB))))
+
+    def test_comment_must_be_string(self):
+        with self.assertRaises(BudgetError):
+            parse_baseline('{"comment": 3, "variants": {"a": {"baseline_bytes": null}}}')
+
+
+class SeedingBootstrapTest(unittest.TestCase):
+    def test_null_to_measured_without_flag_fails(self):
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a={"baseline_bytes": None}), baseline(a=entry()), False)
+
+    def test_null_to_measured_with_flag_reports(self):
+        lines = check_baseline_not_raised(
+            baseline(a={"baseline_bytes": None}), baseline(a=entry()), True)
+        self.assertIn("null ->", lines[0])
+
+    def test_bootstrap_measured_without_flag_fails(self):
+        with self.assertRaises(BudgetError):
+            check_bootstrap(baseline(a=entry()), False)
+        check_bootstrap(baseline(a=entry()), True)
+
+    def test_bootstrap_tolerance_above_default_fails(self):
+        with self.assertRaises(BudgetError):
+            check_bootstrap(
+                baseline(a={"baseline_bytes": None, "tolerance_bytes": 6 * MIB}), False)
+
+    def test_bootstrap_measure_phase_ok(self):
+        check_bootstrap(baseline(a={"baseline_bytes": None}), False)
+
+
+class RequireTest(unittest.TestCase):
+    def test_missing_required_fails_exact(self):
+        with self.assertRaises(BudgetError):
+            check_required(["arm64", "v7"], {"arm64": 1}, baseline(arm64=entry(), v7=entry()))
+
+    def test_required_unknown_and_duplicate_fail(self):
+        with self.assertRaises(BudgetError):
+            check_required(["nope"], {"nope": 1}, baseline(arm64=entry()))
+        with self.assertRaises(BudgetError):
+            check_required(["arm64", "arm64"], {"arm64": 1}, baseline(arm64=entry()))
+
+
+def make_apk(path, abi="arm64-v8a", manifest="AndroidManifest.xml", extra_abis=()):
+    with zipfile.ZipFile(path, "w") as z:
+        if manifest:
+            z.writestr(manifest, b"<manifest/>")
+        for a in (abi, *extra_abis):
+            if a:
+                z.writestr(f"lib/{a}/libx.so", b"\x7fELF" + b"0" * 100)
+
+
+class UpdateValidationTest(unittest.TestCase):
+    def test_zip_manifest_and_abi_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            good = root / "a.apk"; make_apk(good)
+            validate_android_artifact("rust-arm64-release", good)
+            text = root / "b.apk"; text.write_bytes(b"not a zip")
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("rust-arm64-release", text)
+            nomanifest = root / "c.apk"; make_apk(nomanifest, manifest=None)
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("rust-arm64-release", nomanifest)
+            wrong = root / "d.apk"; make_apk(wrong, abi="x86_64")
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("rust-arm64-release", wrong)
+            multi = root / "e.apk"; make_apk(multi, extra_abis=("x86_64",))
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("upstream-arm64-v8a-release", multi)
+            aab = root / "f.aab"
+            with zipfile.ZipFile(aab, "w") as z:
+                z.writestr("base/manifest/AndroidManifest.xml", b"x")
+                z.writestr("base/lib/arm64-v8a/libx.so", b"x")
+                z.writestr("base/lib/x86_64/libx.so", b"x")
+            validate_android_artifact("play-aab", aab)
+
+
+class UpdateCliTest(unittest.TestCase):
+    def run_update(self, tmp, baseline_obj, specs, extra=(), env=None):
+        root = Path(tmp)
+        (root / "tool").mkdir(exist_ok=True)
+        (root / "tool" / "apk_size_baseline.json").write_text(
+            json.dumps(baseline_obj), encoding="utf-8")
+        script = Path(__file__).with_name("check_apk_size_budget.py")
+        full_env = {k: v for k, v in os.environ.items()
+                    if k not in ("CI", "GITHUB_ACTIONS")}
+        full_env.update(env or {})
+        return subprocess.run(
+            [sys.executable, str(script), "--update", *extra, *specs],
+            cwd=root, capture_output=True, text=True, env=full_env)
+
+    def test_update_unknown_variant_clean_budget_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"; make_apk(apk)
+            r = self.run_update(tmp, baseline(arm64=entry()), [f"nope={apk}"],
+                                extra=("--allow-partial-update",))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("unknown variant", r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
+
+    def test_update_subset_requires_partial_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"; make_apk(apk)
+            obj = baseline(arm64={"baseline_bytes": None}, v7={"baseline_bytes": None})
+            r = self.run_update(tmp, obj, [f"arm64={apk}"],
+                                extra=("--allow-baseline-increase",))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("subset", r.stderr)
+            r = self.run_update(tmp, obj, [f"arm64={apk}"],
+                                extra=("--allow-baseline-increase", "--allow-partial-update"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_update_any_ci_env_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"; make_apk(apk)
+            for env in ({"CI": "false"}, {"GITHUB_ACTIONS": ""}):
+                r = self.run_update(tmp, baseline(arm64={"baseline_bytes": None}),
+                                    [f"arm64={apk}"],
+                                    extra=("--allow-baseline-increase",), env=env)
+                self.assertEqual(r.returncode, 1, env)
+                self.assertIn("refused in CI", r.stderr)
+
+    def test_update_seeding_and_overwrite_raise_require_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"; make_apk(apk)
+            size = apk.stat().st_size
+            r = self.run_update(tmp, baseline(arm64={"baseline_bytes": None}),
+                                [f"arm64={apk}"])
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("seeding", r.stderr)
+            r = self.run_update(tmp, baseline(arm64=entry(base=size - 1)),
+                                [f"arm64={apk}"])
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("overwrite raise", r.stderr)
+            r = self.run_update(tmp, baseline(arm64=entry(base=size + 1)),
+                                [f"arm64={apk}"])
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_require_cli_missing_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / "tool").mkdir()
+            (root / "tool" / "apk_size_baseline.json").write_text(
+                json.dumps(baseline(arm64=entry(), v7=entry())), encoding="utf-8")
+            apk = root / "a.apk"
+            with open(apk, "wb") as h:
+                h.truncate(BASE)
+            script = Path(__file__).with_name("check_apk_size_budget.py")
+            r = subprocess.run(
+                [sys.executable, str(script), "--require", "arm64",
+                 "--require", "v7", f"arm64={apk}"],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("missing: v7", r.stderr)
+
+    def test_baseline_file_pinned_with_base_ref(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); (root / "tool").mkdir()
+            (root / "tool" / "other.json").write_text(
+                json.dumps(baseline(arm64=entry())), encoding="utf-8")
+            script = Path(__file__).with_name("check_apk_size_budget.py")
+            r = subprocess.run(
+                [sys.executable, str(script), "--baseline-only",
+                 "--baseline-file", "tool/other.json", "--base-ref", "HEAD"],
+                cwd=root, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("pinned", r.stderr)
+
+
+class WiringTest(unittest.TestCase):
+    root = Path(__file__).resolve().parent.parent
+
+    def read(self, rel):
+        return (self.root / rel).read_text(encoding="utf-8")
+
+    def test_release_gates_before_upload_signed_only_and_sha(self):
+        y = self.read(".github/workflows/release.yml")
+        for variant in ("upstream-arm64-v8a-release", "upstream-armeabi-v7a-release",
+                        "upstream-x86_64-release", "play-aab", "automotive-aab"):
+            self.assertIn(f"--require {variant}", y)
+        self.assertLess(y.index("--require play-aab"), y.index("Upload Play app bundle"))
+        self.assertLess(y.index("--require upstream-arm64-v8a-release"),
+                        y.index("Upload signed release APKs"))
+        self.assertLess(y.index("--require automotive-aab"),
+                        y.index("ares-automotive-play-app-bundle"))
+        self.assertIn("SHA256SUMS-play", y)
+        self.assertIn("SHA256SUMS-upstream", y)
+        self.assertIn("cd automotive-verified && sha256sum Ares-Automotive.aab > SHA256SUMS", y)
+        # signed-only: gate steps carry the keystore condition
+        gate = y[y.index("APK size budget (Play AAB, signed only)"):]
+        self.assertIn("HAS_RELEASE_KEYSTORE == 'true'", gate[:400])
+
+    def test_rust_lanes_require(self):
+        for rel in (".github/workflows/build-apk-rust.yml",
+                    ".github/workflows/release-apk-rust.yml"):
+            self.assertIn("--require rust-arm64-release", self.read(rel), rel)
+        # build-apk-rust budget is signed-only: unsigned compile-proof
+        # builds must never be measured against the signed variant.
+        y = self.read(".github/workflows/build-apk-rust.yml")
+        self.assertIn(
+            'if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then\n'
+            '            python3 scripts/check_apk_size_budget.py '
+            '--require rust-arm64-release', y)
+        # release provenance: tag must point at the built SHA.
+        r = self.read(".github/workflows/release-apk-rust.yml")
+        self.assertIn('--target "$GITHUB_SHA"', r)
+        self.assertIn('tag $TAG points at $EXISTING, not build SHA', r)
+
+    def test_pr_gate_b_base_script_label_and_push_before(self):
+        y = self.read(".github/workflows/pr-quality.yml")
+        self.assertIn("allow-baseline-increase", y)
+        # Gate B reads the base SHA: checkout must fetch full history
+        # and must not persist credentials.
+        self.assertIn("fetch-depth: 0", y)
+        self.assertGreaterEqual(y.count("persist-credentials: false"), 3)
+        self.assertIn("github.event.pull_request.labels", y)
+        self.assertIn(
+            'git show "$BASE:scripts/check_apk_size_budget.py"', y)
+        self.assertIn(
+            'git show "$BEFORE:scripts/check_apk_size_budget.py"', y)
+        self.assertIn('BEFORE="${{ github.event.before }}"', y)
+        # Push gate fails closed when before is unreachable, never
+        # skips: the guard, the error, and the exit must be this exact
+        # block, not an "exit 1" borrowed from elsewhere in the file.
+        self.assertIn(
+            'if [ -n "$BEFORE" ] && [ "$BEFORE" != '
+            '"0000000000000000000000000000000000000000" ] && '
+            'git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then', y)
+        self.assertIn(
+            "              echo \"::error::push before SHA '$BEFORE' is "
+            "empty, zero, or unreachable; APK budget Gate B cannot "
+            "run\"\n"
+            "              exit 1\n", y)
+
+    def test_codeowners_gate_files(self):
+        # Whole owner lines, not substrings: ".github/workflows/"
+        # alone would still match the release.yml line below even if
+        # the directory-wide rule were deleted.
+        lines = self.read(".github/CODEOWNERS").splitlines()
+        for path in ("/scripts/check_apk_size_budget.py",
+                     "/scripts/test_check_apk_size_budget.py",
+                     "/tool/apk_size_baseline.json",
+                     "/.github/workflows/release.yml",
+                     "/.github/workflows/pr-quality.yml",
+                     "/.github/workflows/",
+                     "/.github/CODEOWNERS",
+                     "/android/app/build.gradle.kts",
+                     "/scripts/publish_github_release.py",
+                     "/scripts/verify_play_bundle.py"):
+            self.assertIn(f"{path} @zakirudwan", lines)
+
+    def test_baseline_multiline_all_null_with_automotive(self):
+        text = self.read("tool/apk_size_baseline.json")
+        self.assertGreater(text.count("\n"), 10)
+        data = parse_baseline(text)
+        self.assertIn("automotive-aab", data["variants"])
+        self.assertTrue(all(e["baseline_bytes"] is None
+                            for e in data["variants"].values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

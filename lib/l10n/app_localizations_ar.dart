@@ -17048,6 +17048,160 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ng_discover_truncated => 'يتم عرض جزء من الكتالوج.';
 
   @override
+  String get attachment_not_found => 'الملف غير موجود على البوابة.';
+
+  @override
+  String get attachment_unauthorized => 'غير مصرح بتنزيل هذا الملف.';
+
+  @override
+  String get ng_agent_status_error => 'فشل الدور الأخير';
+
+  @override
+  String get ng_agent_status_waiting => 'بانتظارك';
+
+  @override
+  String get ng_agent_status_working => 'يعمل';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'أثناء اتصال Android Auto، تُرسَل الردود إلى السيارة لتُقرأ بصوت عالٍ مع إمكانية الرد صوتيًا، حتى عندما يكون Hermes Prime مفتوحًا على هذا الهاتف.';
+
+  @override
+  String get ng_auto_notifications_title => 'إشعارات الرسائل في Android Auto';
+
+  @override
+  String get ng_bubbles_copy_all => 'نسخ الكل';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'اعرض كل رسالة يرسلها المساعد بين استدعاءات الأدوات في فقاعة خاصة بها مع زر نسخ خاص بها. يبقى «نسخ الكل» في قائمة ⋯ للرد.';
+
+  @override
+  String get ng_bubbles_setting_title => 'فقاعة منفصلة لكل رسالة';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'إضافة للمحادثة';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return 'إزالة $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'الانتقال إلى المطالبة: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'المطالبة $index من $total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'الجدول الزمني للمحادثة';
+
+  @override
+  String get ng_message_asks_you => 'يسألك';
+
+  @override
+  String get ng_render_session_not_available =>
+      'هذه الجلسة غير متاحة بعد. إذا كانت لا تزال قيد التشغيل، فحاول مرة أخرى عند انتهائها.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'هذه الجلسة في الملف الشخصي $profile. انتقل إلى ذلك الملف لفتحها.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'رفضت البوابة رسالة الغرفة هذه. تحقق من أذونات الاتصال والحساب المحدد، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'تنتظر الغرفة موافقة. راجع الإجراءات المعلقة، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_denied =>
+      'رفضت البوابة رسالة الغرفة هذه. تحقق من أذونات الاتصال، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'لم تُقبل هذه المحاولة للمعالجة. تم الاحتفاظ بالمسودة والملفات.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'لم تستجب البوابة المالكة لهذه الغرفة. تحقق من توفرها، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'لم تعد هذه الغرفة متاحة. أعد التحقق من الغرفة قبل الإرسال.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'عامل تنفيذ الغرفة غير متاح. اطلب من مشغّل البوابة فحصه، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'لم تتمكن البوابة من تأكيد رسالة الغرفة هذه. أعد التحقق من الغرفة قبل إعادة المحاولة.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'لم يتم تأكيد التسليم. تم الاحتفاظ بالمسودة والملفات. تستخدم إعادة المحاولة معرّف الرسالة نفسه، ولا تنشئ رسالة جديدة.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'هذه البوابة لا تدعم رسائل الغرف. حدّث البوابة، ثم أعد التحقق.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'عامل تنفيذ الغرفة غير متاح. اطلب من مشغّل البوابة فحصه، ثم أعد التحقق. حالة التحكم بالغرفة لا تعني أن عامل التنفيذ جاهز.';
+
+  @override
+  String get ng_shell_gateway_label => 'الاسم';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'توجد بوابة أخرى بهذا الاسم. يمكنك الإبقاء عليه، لكنهما ستبدوان متشابهتين.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'أدخل اسمًا';
+
+  @override
+  String get ng_shell_gateway_rename => 'إعادة تسمية البوابة';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'تعذّر حفظ الاسم الجديد. حاول مرة أخرى.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'إعادة تسمية البوابة';
+
+  @override
+  String get ng_shell_toolbar_customisable => 'شريط أدوات محادثة قابل للتخصيص';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'اختر الأيقونات أدناه. عند الإيقاف تظهر كل أداة متاحة كأيقونة ما دامت المساحة تسمح، كما في السابق.';
+
+  @override
+  String get ng_shell_toolbar_show_title =>
+      'إظهار عنوان المحادثة في شريط الأدوات';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'يحتفظ بمساحة للعنوان قبل إضافة أيقونات الأدوات. عند الإيقاف تستخدم الأيقونات هذه المساحة.';
+
+  @override
   String ng_discover_dropped(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
