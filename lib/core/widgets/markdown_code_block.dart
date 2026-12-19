@@ -390,8 +390,8 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                       icon: const Icon(Icons.swap_horiz, size: 18),
                       onPressed: () => setState(() => _wrap = false),
                       constraints: const BoxConstraints.tightFor(
-                        width: 40,
-                        height: 40,
+                        width: 48,
+                        height: 48,
                       ),
                     ),
                   ),
@@ -401,8 +401,8 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                     icon: const Icon(Icons.wrap_text, size: 18),
                     onPressed: () => setState(() => _wrap = true),
                     constraints: const BoxConstraints.tightFor(
-                      width: 40,
-                      height: 40,
+                      width: 48,
+                      height: 48,
                     ),
                   ),
                 ),
@@ -445,8 +445,8 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                       icon: const Icon(Icons.copy_outlined, size: 18),
                       onPressed: _copy,
                       constraints: const BoxConstraints.tightFor(
-                        width: 40,
-                        height: 40,
+                        width: 48,
+                        height: 48,
                       ),
                     ),
                   ),

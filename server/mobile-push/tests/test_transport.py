@@ -37,6 +37,13 @@ from mobile_push.transport import PinnedHTTPS, Sender, Target, validate_endpoint
         "https://push.example.test\\@127.0.0.1/push",
         "https://push.example.test:bad/push",
         "https://%31%32%37.0.0.1/push",
+        # Ambiguous numeric hosts: parity with ares-push-relay fence.
+        "https://2130706433/push",
+        "https://0x7f000001/push",
+        "https://127.1/push",
+        "https://0177.0.0.1/push",
+        "https://0x7f.0.0.1/push",
+        "https://0X7F000001/push",
     ],
 )
 def test_malicious_endpoints_rejected(env, endpoint):
@@ -90,6 +97,16 @@ def test_non_unicast_and_embedded_private_ipv6_are_refused(env, monkeypatch, add
     monkeypatch.setattr(transport, "resolve_addresses", lambda *args: (address,))
     with pytest.raises(Rejected):
         validate_endpoint(env.body["endpoint"], env.profile.policy())
+
+
+def test_public_ip_literal_endpoint_is_accepted(env):
+    # Positive control for the numeric-host fence: a canonical public
+    # IPv4 literal must pass (mutant _is_ip_literal==False would refuse
+    # every literal and survive the rejection-only cases above).
+    target = validate_endpoint(
+        "https://93.184.216.34/push", env.profile.policy())
+    assert target.host == "93.184.216.34"
+    assert target.addresses == ("93.184.216.34",)
 
 
 def test_zero_port_is_not_silently_changed_to_443(env):

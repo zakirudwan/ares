@@ -1553,6 +1553,7 @@ class _NgMainPageState extends State<_NgMainContent>
       NgDestination.more => NgMorePage(
         onOpenSession: _open,
         onNewProjectChat: _newProjectChat,
+        onSessionsMutated: () => unawaited(_sessions?.refresh()),
       ),
       NgDestination.settings => NgSettingsPage(
         initialCategory: settingsCategory,

@@ -17,6 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _AudioChannels {
   final created = <String>[];
   final disposed = <String>[];
+  final playerCalls = <String>[];
   final globalCalls = <String>[];
 
   static const _players = MethodChannel('xyz.luan/audioplayers');
@@ -38,6 +39,7 @@ class _AudioChannels {
       MockStreamHandler.inline(onListen: (_, _) {}),
     );
     _messenger.setMockMethodCallHandler(_players, (call) async {
+      playerCalls.add(call.method);
       final args = (call.arguments as Map?) ?? const {};
       final id = args['playerId']?.toString() ?? '';
       switch (call.method) {
@@ -117,6 +119,30 @@ void main() {
       expect(channels.disposed.toSet(), channels.created.toSet());
     },
   );
+
+  test('real sink pause/resume reach the player exactly once each', () async {
+    final sink = FlutterDirectVoiceAudioSink();
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+    sink.play(bytes).ignore();
+    await pumpEventQueue();
+    await sink.pause();
+    await sink.pause(); // second pause is a no-op
+    await sink.resume();
+    await sink.resume(); // second resume is a no-op
+    await pumpEventQueue();
+    expect(
+      channels.playerCalls.where((m) => m == 'pause'),
+      hasLength(1),
+      reason: 'mutant dropping _player.pause() must fail here',
+    );
+    expect(
+      channels.playerCalls.where((m) => m == 'resume'),
+      hasLength(1),
+      reason: 'mutant dropping _player.resume() must fail here',
+    );
+    await sink.stop();
+    await sink.dispose();
+  });
 
   test(
     'the speaker disposes the sink it created, not an injected one',

@@ -357,7 +357,7 @@ class _KanbanDockRow extends StatelessWidget {
             tooltip: l.dismiss,
             icon: Icon(Icons.close, size: 16, color: style.dim),
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
             onPressed: onDismiss,
           ),
       ],

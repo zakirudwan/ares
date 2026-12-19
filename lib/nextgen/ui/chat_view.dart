@@ -5890,6 +5890,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
     final tools = item.tools;
     final runningTool = tools.where((t) => t.running).lastOrNull;
     final reading = widget.readAloud.isReading(item.key);
+    final paused = reading && widget.readAloud.paused;
     return transcriptDirection(
       context,
       Padding(
@@ -5955,6 +5956,25 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                         ngToast(context, ngL.ng_copied);
                       },
                     ),
+                    if (!isParkedAutomotive &&
+                        reading &&
+                        !ngIsSilentText(item.text) &&
+                        widget.readAloud.canPause)
+                      _ActionIcon(
+                        key: const ValueKey('ng-read-aloud-pause'),
+                        fullTarget: true,
+                        icon: paused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        tooltip: paused ? ngL.ng_resume : ngL.ng_pause,
+                        onTap: () {
+                          if (paused) {
+                            unawaited(widget.readAloud.resume());
+                          } else {
+                            unawaited(widget.readAloud.pause());
+                          }
+                        },
+                      ),
                     if (!isParkedAutomotive && !ngIsSilentText(item.text))
                       _ActionIcon(
                         icon: reading
@@ -6014,13 +6034,18 @@ class _AssistantBlockState extends State<_AssistantBlock> {
 
 class _ActionIcon extends StatelessWidget {
   const _ActionIcon({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.onTap,
+    this.fullTarget = false,
   });
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
+
+  /// Kept for callers; every action icon now has a 48 dp target (#541).
+  final bool fullTarget;
 
   @override
   Widget build(BuildContext context) {

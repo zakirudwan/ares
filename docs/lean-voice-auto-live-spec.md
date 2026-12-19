@@ -47,10 +47,10 @@ nothing here claims live behavior.
 
 ## Voice facts
 
-- Pause/resume read-aloud: decision stays with the upstream/pause lane
-  (interface prepare/speak/stop here, unchanged; native pseudo-pause is
-  dormant and unsafe to wire naively — chunk mismatch). This branch
-  does not implement or claim pause.
+- Pause/resume read-aloud restored from upstream v5.5.2 for the
+  provider-direct speaker only (PausableDirectVoiceAudioSink); relay and
+  device-engine reads keep Stop alone, as upstream. Native pseudo-pause
+  remains dormant and unsafe to wire naively (chunk mismatch).
 - Fixed earlier: public Stop cancels a queued claim; barge-in monitor
   error no longer clears reading state; stop plan failure falls back
   to direct engine stop.

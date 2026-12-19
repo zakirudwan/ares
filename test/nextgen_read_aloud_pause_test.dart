@@ -1,0 +1,400 @@
+// Pause and resume for provider-direct read aloud (#550), restored from
+// upstream v5.5.2. Adapted only where this fork's API differs: it has no
+// segmented synthesis, segment caption or highlight switch, so a direct
+// read is one segment (upstream with segmenting off) and the caption /
+// highlight assertions are dropped. Everything else is upstream's test.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/controllers/hands_free_conversation_controller.dart'
+    show HandsFreeSpeechOutcome;
+import 'package:hermes_android/core/services/becoming_noisy.dart';
+import 'package:hermes_android/core/services/client_direct_voice.dart';
+import 'package:hermes_android/core/services/client_direct_voice_speaker.dart';
+import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/hands_free_speech.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:hermes_android/nextgen/data/chat_controller.dart';
+import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
+import 'package:hermes_android/nextgen/data/read_aloud.dart';
+import 'package:hermes_android/nextgen/nextgen_preferences.dart';
+import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
+import 'package:hermes_android/nextgen/ui/chat_view.dart';
+import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _PausableSink
+    implements DirectVoiceAudioSink, PausableDirectVoiceAudioSink {
+  int plays = 0;
+  int pauses = 0;
+  int resumes = 0;
+  Completer<HandsFreeSpeechOutcome>? active;
+
+  @override
+  Future<HandsFreeSpeechOutcome> play(Uint8List bytes) {
+    plays++;
+    return (active = Completer()).future;
+  }
+
+  void finish() => active!.complete(HandsFreeSpeechOutcome.completed);
+
+  @override
+  Future<void> pause() async => pauses++;
+
+  @override
+  Future<void> resume() async => resumes++;
+
+  @override
+  Future<void> stop() async {
+    final playing = active;
+    if (playing != null && !playing.isCompleted) {
+      playing.complete(HandsFreeSpeechOutcome.canceled);
+    }
+  }
+}
+
+/// A non-direct speaker: the relay or the device engine.
+class _PlainSpeaker implements VoiceReplySpeaker {
+  Completer<HandsFreeSpeechOutcome>? gate;
+  @override
+  Future<bool> prepare() async => true;
+  @override
+  Future<HandsFreeSpeechOutcome> speak(
+    String text, {
+    required bool Function() isCurrent,
+  }) => (gate = Completer()).future;
+  @override
+  Future<void> stop() async {
+    final g = gate;
+    if (g != null && !g.isCompleted) {
+      g.complete(HandsFreeSpeechOutcome.canceled);
+    }
+  }
+}
+
+VoiceClientConfigStore _directStore() => VoiceClientConfigStore(
+  fetchConfig: () async => {
+    'ok': true,
+    'stt': {'mode': 'relay'},
+    'tts': {
+      'mode': 'direct',
+      'wire': 'openai-speech',
+      'provider': 'openai',
+      'base_url': 'https://tts.invalid/v1',
+      'api_key': 'fixture-tts-key',
+      'model': 'gpt-4o-mini-tts',
+      'voice': 'alloy',
+    },
+  },
+  httpClient: MockClient((_) async => http.Response('mp3', 200)),
+);
+
+/// Three paragraphs that each fill most of a 300-character segment.
+final _longReply = [
+  for (var i = 1; i <= 3; i++) 'Paragraph $i ${'word ' * 50}'.trim(),
+].join('\n\n');
+
+Future<void> _settle() async {
+  for (var i = 0; i < 20; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const ttsChannel = MethodChannel('flutter_tts');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    messenger.setMockMethodCallHandler(ttsChannel, (call) async => 1);
+    // Read-aloud subscribes to becoming-noisy on Android (lean final,
+    // after this lane's basis); mock the stream so listen/cancel
+    // complete instead of erroring as a missing plugin.
+    messenger.setMockStreamHandler(
+      becomingNoisyChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+  });
+  tearDown(() {
+    messenger.setMockMethodCallHandler(ttsChannel, null);
+    messenger.setMockStreamHandler(becomingNoisyChannel, null);
+  });
+
+  group('NgReadAloud pause', () {
+    late VoiceClientConfigStore store;
+    late _PausableSink sink;
+    late NgReadAloud controller;
+
+    setUp(() {
+      store = _directStore();
+      sink = _PausableSink();
+      controller = NgReadAloud(
+        speaker: ClientDirectVoiceReplySpeaker(
+          store: store,
+          scopeKey: 'test',
+          fallback: _PlainSpeaker(),
+          sink: sink,
+        ),
+      );
+    });
+    tearDown(() {
+      controller.dispose();
+      store.dispose();
+    });
+
+    test('reports the segment and pauses/resumes playback', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      expect(controller.segmentIndex, 0);
+      expect(controller.segmentCount, 1);
+      expect(controller.canPause, isTrue);
+
+      await controller.pause();
+      expect(controller.paused, isTrue);
+      expect(sink.pauses, 1);
+      await controller.pause();
+      expect(sink.pauses, 1);
+      expect(controller.readingKey, 'a');
+
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 1);
+      await _settle();
+      expect(sink.plays, 1);
+
+      sink.finish();
+      await reading;
+      expect(controller.readingKey, isNull);
+      expect(controller.segmentCount, 0);
+    });
+
+    test('pause after completion does not park the next read', () async {
+      final first = controller.read('a', _longReply);
+      await _settle();
+      sink.finish();
+      await first;
+      // Teardown window tap: playback already ended.
+      await controller.pause();
+      expect(controller.paused, isFalse);
+      expect(sink.pauses, 0);
+      final second = controller.read('b', _longReply);
+      await _settle();
+      expect(sink.plays, 2, reason: 'next read must not wait on a gate');
+      sink.finish();
+      await second.timeout(const Duration(seconds: 1));
+    });
+
+    test('Stop while paused ends the read and clears pause', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      await controller.pause();
+      await controller.stop();
+      await reading;
+      expect(controller.readingKey, isNull);
+      expect(controller.paused, isFalse);
+      expect(controller.canPause, isFalse);
+    });
+
+    test('leaving the chat while paused does not hang the read', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      await controller.pause();
+      sink.finish();
+      await _settle();
+      final disposing = NgReadAloud(speaker: _PlainSpeaker());
+      disposing.dispose();
+      controller.dispose();
+      await reading.timeout(const Duration(seconds: 1));
+      controller = NgReadAloud(speaker: _PlainSpeaker());
+    });
+  });
+
+  test('a non-direct read offers no pause and ignores one', () async {
+    final speaker = _PlainSpeaker();
+    final controller = NgReadAloud(speaker: speaker);
+    addTearDown(controller.dispose);
+    final reading = controller.read('a', 'Hello.');
+    await _settle();
+    expect(controller.readingKey, 'a');
+    expect(controller.canPause, isFalse);
+    await controller.pause();
+    expect(controller.paused, isFalse);
+    await controller.stop();
+    await reading;
+  });
+
+  group('transcript controls', () {
+    Future<(NgChatController, NextGenGateway, NgReadAloud)> pumpChat(
+      WidgetTester tester, {
+      required NgReadAloud controller,
+      Size? size,
+      double textScale = 1,
+    }) async {
+      final prefs = await SharedPreferences.getInstance();
+      final conn = SavedConnection(
+        id: 'c1',
+        label: 'Home',
+        host: '10.0.0.5',
+        port: 9119,
+        apiKey: '',
+        desktopGatewayUrl: 'http://10.0.0.5:9119',
+        singleLogin: true,
+        signInMethod: 'none',
+      );
+      final gateway = NextGenGateway(conn);
+      final chat = NgChatController(gateway, sessionId: 'stored')
+        ..runtimeId = 'stored';
+      chat.debugApplyHistory([
+        {'role': 'user', 'content': 'Q1'},
+        {'role': 'assistant', 'content': _longReply},
+      ]);
+      if (size != null) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('en'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: nextGenTheme(Brightness.light, NextGenLook.instance),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: NgScope(
+            connManager: ConnectionManager(prefs),
+            gateway: gateway,
+            connections: [conn],
+            switchTo: (_) async {},
+            addGateway: () async {},
+            signOut: (_) async {},
+            reload: () async {},
+            signInAgain: () async {},
+            child: Scaffold(
+              body: NgChatView(
+                chat: chat,
+                onOpenSidebar: () {},
+                onNewChat: () {},
+                readAloudFactory: () => controller,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      return (chat, gateway, controller);
+    }
+
+    Future<void> teardownChat(
+      WidgetTester tester,
+      NgChatController chat,
+      NextGenGateway gateway,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      chat.dispose();
+      gateway.dispose();
+    }
+
+    Future<void> tapTip(WidgetTester tester, String tooltip) async {
+      final target = find.byTooltip(tooltip);
+      await tester.ensureVisible(target);
+      await tester.pump();
+      await tester.tap(target);
+      await tester.pump();
+    }
+
+    Future<void> startReading(WidgetTester tester) async {
+      await tapTip(tester, 'Read aloud');
+      for (var i = 0; i < 10; i++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump();
+      }
+    }
+
+    testWidgets('direct read shows Pause/Resume and Stop', (tester) async {
+      final store = _directStore();
+      final sink = _PausableSink();
+      final controller = NgReadAloud(
+        speaker: ClientDirectVoiceReplySpeaker(
+          store: store,
+          scopeKey: 'test',
+          fallback: _PlainSpeaker(),
+          sink: sink,
+        ),
+      );
+      final (chat, gateway, _) = await pumpChat(tester, controller: controller);
+      await startReading(tester);
+
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(find.byTooltip('Stop'), findsOneWidget);
+
+      await tapTip(tester, 'Pause');
+      expect(find.byTooltip('Resume'), findsOneWidget);
+      expect(sink.pauses, 1);
+      await tapTip(tester, 'Resume');
+      expect(find.byTooltip('Pause'), findsOneWidget);
+      expect(sink.resumes, 1);
+
+      await tapTip(tester, 'Stop');
+      await tester.pump();
+      expect(find.byTooltip('Pause'), findsNothing);
+      expect(find.byTooltip('Read aloud'), findsOneWidget);
+      await teardownChat(tester, chat, gateway);
+      store.dispose();
+    });
+
+    testWidgets('a relay read keeps Stop alone', (tester) async {
+      final controller = NgReadAloud(speaker: _PlainSpeaker());
+      final (chat, gateway, _) = await pumpChat(tester, controller: controller);
+      await startReading(tester);
+      expect(find.byTooltip('Stop'), findsOneWidget);
+      expect(find.byTooltip('Pause'), findsNothing);
+      await teardownChat(tester, chat, gateway);
+    });
+
+    testWidgets('320 px wide at 2x text: no overflow while reading', (
+      tester,
+    ) async {
+      final store = _directStore();
+      final controller = NgReadAloud(
+        speaker: ClientDirectVoiceReplySpeaker(
+          store: store,
+          scopeKey: 'test',
+          fallback: _PlainSpeaker(),
+          sink: _PausableSink(),
+        ),
+      );
+      final (chat, gateway, _) = await pumpChat(
+        tester,
+        controller: controller,
+        size: const Size(320, 640),
+        textScale: 2,
+      );
+      final readAloud = find.byTooltip('Read aloud');
+      await tester.ensureVisible(readAloud);
+      await tester.pump();
+      await startReading(tester);
+      final pause = find.byTooltip('Pause');
+      await tester.ensureVisible(pause);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final box = tester.getSize(
+        find.ancestor(of: pause, matching: find.byType(IconButton)).first,
+      );
+      expect(box.width, greaterThanOrEqualTo(48));
+      expect(box.height, greaterThanOrEqualTo(48));
+      await teardownChat(tester, chat, gateway);
+      store.dispose();
+    });
+  });
+}

@@ -226,5 +226,67 @@ class CheckCoverageTest(unittest.TestCase):
             self.run_gate(files, self.baseline(), require_shards=8), 0)
 
 
+class CoverageWorkflowCouplingTest(unittest.TestCase):
+    """Ratchet transition needs TWO flips in one commit: floor+phase in
+    the baseline AND continue-on-error off in the workflow. Either flip
+    alone leaves a gate that looks active but cannot block (or blocks
+    before a floor exists). Pin the coupling (integrate6 audit)."""
+
+    def test_baseline_phase_matches_workflow_blocking(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        baseline = json.loads(
+            (root / "scripts/coverage_baseline.json").read_text())
+        workflow = (root / ".github/workflows/pr-quality.yml").read_text()
+        # Isolate the coverage job block: from its header to the next
+        # top-level job (two-space indent key), not the rest of file.
+        start = workflow.index("\n  coverage:\n") + 1
+        rest = workflow[start:]
+        lines = rest.splitlines(keepends=True)
+        block = [lines[0]]
+        for line in lines[1:]:
+            if line.startswith("  ") and not line.startswith("    ") \
+                    and line.strip().endswith(":"):
+                break
+            block.append(line)
+        job = "".join(block)
+        # Job-level continue-on-error only (four-space indent), never a
+        # step-level key or a comment containing the string. In ratchet
+        # phase NO continue-on-error may appear anywhere in the job.
+        non_blocking = any(
+            line == "    continue-on-error: true\n" for line in block)
+        coe_lines = [line for line in block
+                     if "continue-on-error" in line
+                     and not line.lstrip().startswith("#")]
+        # The gate must actually run: invocation anchored at a run-line
+        # start (not echo/comment), baseline and shard requirement
+        # pinned, no bypasses in any spelling.
+        self.assertRegex(
+            job, r"(?m)^\s+python3 scripts/check_coverage\.py\b")
+        self.assertIn("--baseline scripts/coverage_baseline.json", job)
+        self.assertIn("--require-shards 8", job)
+        self.assertNotIn("||", job)
+        self.assertNotRegex(job, r"if:\s*(\$\{\{\s*)?false")
+        if baseline["floor_percent"] is None:
+            self.assertEqual(baseline["phase"], "measure")
+            self.assertTrue(
+                non_blocking,
+                "measure phase must stay non-blocking until a floor lands")
+            self.assertIn("measure phase, non-blocking", job)
+            self.assertEqual(
+                coe_lines, ["    continue-on-error: true\n"],
+                "measure phase: exactly the job-level key, no step-level")
+        else:
+            self.assertEqual(baseline["phase"], "ratchet")
+            self.assertFalse(
+                non_blocking,
+                "ratchet floor set but job still continue-on-error: "
+                "gate cannot block")
+            self.assertEqual(
+                coe_lines, [],
+                "ratchet phase: step-level continue-on-error also "
+                "makes the gate non-blocking")
+            self.assertNotIn("measure phase, non-blocking", job)
+
+
 if __name__ == "__main__":
     unittest.main()

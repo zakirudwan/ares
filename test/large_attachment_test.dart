@@ -103,7 +103,7 @@ void main() {
     expect(await saved!.exists(), isFalse);
   });
 
-  test('iOS controller caps the save stream early at 25 MiB', () async {
+  test('iOS controller streams the full save budget (native saver)', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     final files = _Streaming(utf8.encode('big file body'));
     final controller = AttachmentController(
@@ -117,8 +117,8 @@ void main() {
     expect(files.streams, 1);
     expect(
       files.seenMaxBytes,
-      maxAttachmentDownloadBytes,
-      reason: 'refused during download, not after 1 GiB',
+      isNull,
+      reason: 'native iOS saver exports the cached file; no 25 MiB cap',
     );
     expect(controller.feedback, AttachmentFeedback.saved);
     debugDefaultTargetPlatformOverride = null;

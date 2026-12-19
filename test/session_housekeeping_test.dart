@@ -1015,17 +1015,17 @@ void main() {
     });
   });
 
-  test('source scan: dormant header and no production caller/wiring', () {
+  test('source scan: wired only from More > System (integrate6)', () {
     final page = File(
       'lib/nextgen/ui/session_housekeeping_page.dart',
     ).readAsStringSync();
     final client = File(
       'lib/core/services/session_housekeeping.dart',
     ).readAsStringSync();
-    expect(page, contains('DORMANT'));
-    expect(page, contains('nothing constructs NgSessionHousekeepingPage'));
-    expect(client, contains('DORMANT'));
-    expect(client, contains('nothing in lib/ constructs'));
+    expect(page, contains('WIRED (integrate6)'));
+    expect(page, isNot(contains('nothing constructs')));
+    expect(client, contains('WIRED (integrate6)'));
+    expect(client, isNot(contains('nothing in lib/ constructs')));
     final callers = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
@@ -1040,6 +1040,17 @@ void main() {
         callers.add(entity.path);
       }
     }
-    expect(callers, isEmpty, reason: 'dormant leaf must have no caller');
+    // Exactly one production entry: More > System (upstream v5.5.2).
+    // Destination enum + palette entries remain deferred; a second
+    // caller must be a deliberate, reviewed wiring change.
+    expect(callers, ['lib/nextgen/ui/more_page.dart']);
+    final more = File('lib/nextgen/ui/more_page.dart').readAsStringSync();
+    expect(more, contains("ValueKey('ng-more-session-housekeeping')"));
+    expect(more, contains('onSessionsMutated: onSessionsMutated'));
+    final main = File('lib/nextgen/ui/main_page.dart').readAsStringSync();
+    expect(
+      main,
+      contains('onSessionsMutated: () => unawaited(_sessions?.refresh())'),
+    );
   });
 }

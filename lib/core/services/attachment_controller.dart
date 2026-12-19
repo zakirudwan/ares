@@ -398,16 +398,12 @@ class AttachmentController extends ChangeNotifier {
       if (!current()) return;
       if (bytes == null) {
         if (!_shouldStreamLarge()) return;
-        // iOS has no saver channel and its bytes picker is capped at
-        // the preview budget: cap the stream itself at 25 MiB so a
-        // 1 GiB delivery is refused early, not downloaded then
-        // rejected. Other platforms stream the full 1 GiB budget.
-        final file = await _ensureLargeFile(
-          generation,
-          maxBytes: defaultTargetPlatform == TargetPlatform.iOS
-              ? maxAttachmentDownloadBytes
-              : null,
-        );
+        // iOS exports via the native saver channel
+        // (AresAttachmentSaver, UIDocumentPicker asCopy), so it
+        // streams the full 1 GiB budget like other platforms; the
+        // bytes-picker fallback stays bounded if the channel is
+        // missing.
+        final file = await _ensureLargeFile(generation, maxBytes: null);
         if (!current() || file == null) return;
         final handler =
             _fileSaveHandler ??
@@ -631,12 +627,12 @@ Future<String?> _pickSaveDestination({
 ///   [copyFileAtomically] — the previous file at the destination
 ///   survives any mid-copy error/cancel (except the macOS sandbox
 ///   direct-copy fallback documented there).
-/// - iOS (channel missing): only a file within the 25 MiB preview
-///   budget may go through the bytes picker; larger files are
-///   refused with [tooLargeMessage] as a [StateError] when the
-///   caller supplies a localized message, else
-///   [DownloadSizeLimitException]. Callers cap the download stream
-///   at 25 MiB on iOS so this refusal is early, not after 1 GiB.
+/// - iOS/macOS: the native attachment_save channel exports the
+///   cached file (UIDocumentPicker asCopy on iOS), so callers stream
+///   the full budget. Only if that channel is missing does iOS fall
+///   back to the bytes picker, bounded to the 25 MiB preview budget;
+///   larger files are then refused with [tooLargeMessage] as a
+///   [StateError] when supplied, else [DownloadSizeLimitException].
 /// - Any other platform (Android/Fuchsia) with a missing channel:
 ///   the [MissingPluginException] is rethrown honestly. The picker
 ///   there returns a content URI, not a filesystem path, so feeding

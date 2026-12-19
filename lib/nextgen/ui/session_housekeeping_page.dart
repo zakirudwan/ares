@@ -1,7 +1,6 @@
-// DORMANT (Hermes Prime leaf batch, Ares v5.5.2): adopted standalone with
-// NO wiring -- nothing constructs NgSessionHousekeepingPage yet (no
-// main/more destination, enum, or palette entry). Wiring is a later,
-// separately reviewed batch and must keep the guards added here over
+// WIRED (integrate6): opened from More > System (upstream Ares v5.5.2
+// entry) with onSessionsMutated refreshing the session list; destination
+// enum + palette entries remain deferred. Keep the guards added here over
 // upstream v5.5.2, whose import had no confirm/preview/size cap:
 //   * every destructive action and import confirms first; import confirms
 //     only after a dry parse showing session/message counts, and

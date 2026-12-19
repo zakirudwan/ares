@@ -1,7 +1,7 @@
-// DORMANT (Hermes Prime leaf batch, Ares v5.5.2): adopted standalone with
-// NO wiring -- nothing in lib/ constructs SessionHousekeepingClient or
-// NgSessionHousekeepingPage yet (no main/more destination, enum, or
-// palette entry). Wiring is a later, separately reviewed batch. The sinks
+// WIRED (integrate6): NgSessionHousekeepingPage is opened from More >
+// System (upstream Ares v5.5.2 entry), refreshing the session list via
+// onSessionsMutated. Destination enum + palette entries remain deferred.
+// The sinks
 // below are real destructive REST calls, so whoever wires this must keep
 // the page-level guards: confirm-before-sink for every destructive action
 // and for import (dry parse + session/message counts first), import caps
