@@ -44,7 +44,7 @@ def check_manifest(root, *, play=False):
     sdk = root.find('uses-sdk')
     require(sdk is not None and sdk.get(A + 'minSdkVersion') == '33', 'AAOS must require API 33')
     app = root.find('application')
-    label = 'Ares' if play else 'Ares Parked'
+    label = 'Hermes Prime' if play else 'Hermes Prime Parked'
     require(app is not None and app.get(A + 'label') == label, f'expected label {label}')
     require(A + 'appCategory' not in app.attrib, 'no claimed parked app category')
     for elt in root.iter():

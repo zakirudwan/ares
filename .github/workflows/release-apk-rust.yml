@@ -191,9 +191,11 @@ jobs:
           sha256sum "hermes-prime-${TAG}-arm64.apk" > SHA256SUMS
           sha256sum -c SHA256SUMS
           if gh release view "$TAG" >/dev/null 2>&1; then
+            EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object.sha')
+            if [ "$EXISTING" != "$GITHUB_SHA" ]; then echo "refusing: tag $TAG points at $EXISTING, not build SHA $GITHUB_SHA"; exit 1; fi
             gh release upload "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS --clobber
           else
-            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS \
+            gh release create "$TAG" "hermes-prime-${TAG}-arm64.apk" SHA256SUMS --target "$GITHUB_SHA" \
               --title "Hermes Prime ${TAG} (Rust, arm64)" \
               --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; tanpa keystore rilis tidak ada fallback debug key dan signer adalah keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan; belum siap Play Store."
           fi

@@ -143,7 +143,7 @@ branch integrasi tidak di-merge ke main.
 Catatan integrasi 19 Des 2026: bundel Android Auto Dart dormant sudah
 teradopsi leaf2 (notifikasi + settings card + tes), tetapi wiring produksi,
 CarProjection.kt, dan `<queries>` provider belum ada — toggle live tetap
-BLOCKED. Keputusan Play tambahan yang belum diputuskan: PhoneAccessibilityService
-masih terdaftar di bundle Play (upstream v5.5.2 menghapusnya di overlay Play
-sesudah penolakan Play); pertahankan atau hapus via overlay adalah keputusan
-pemilik sebelum rilis Play.
+BLOCKED. PhoneAccessibilityService dihapus dari bundle Play persis upstream v5.5.2
+(overlay Play + verifier menolak semua accessibility service di Play);
+GitHub/sideload tetap memilikinya. Keputusan pemilik yang tersisa: strip
+kategori screen phone-use di Play dan `<queries>` provider Android Auto.

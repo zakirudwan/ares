@@ -417,10 +417,25 @@ class WiringTest(unittest.TestCase):
         for rel in (".github/workflows/build-apk-rust.yml",
                     ".github/workflows/release-apk-rust.yml"):
             self.assertIn("--require rust-arm64-release", self.read(rel), rel)
+        # build-apk-rust budget is signed-only: unsigned compile-proof
+        # builds must never be measured against the signed variant.
+        y = self.read(".github/workflows/build-apk-rust.yml")
+        self.assertIn(
+            'if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then\n'
+            '            python3 scripts/check_apk_size_budget.py '
+            '--require rust-arm64-release', y)
+        # release provenance: tag must point at the built SHA.
+        r = self.read(".github/workflows/release-apk-rust.yml")
+        self.assertIn('--target "$GITHUB_SHA"', r)
+        self.assertIn('tag $TAG points at $EXISTING, not build SHA', r)
 
     def test_pr_gate_b_base_script_label_and_push_before(self):
         y = self.read(".github/workflows/pr-quality.yml")
         self.assertIn("allow-baseline-increase", y)
+        # Gate B reads the base SHA: checkout must fetch full history
+        # and must not persist credentials.
+        self.assertIn("fetch-depth: 0", y)
+        self.assertGreaterEqual(y.count("persist-credentials: false"), 3)
         self.assertIn("github.event.pull_request.labels", y)
         self.assertIn(
             'git show "$BASE:scripts/check_apk_size_budget.py"', y)
@@ -451,7 +466,10 @@ class WiringTest(unittest.TestCase):
                      "/.github/workflows/release.yml",
                      "/.github/workflows/pr-quality.yml",
                      "/.github/workflows/",
-                     "/.github/CODEOWNERS"):
+                     "/.github/CODEOWNERS",
+                     "/android/app/build.gradle.kts",
+                     "/scripts/publish_github_release.py",
+                     "/scripts/verify_play_bundle.py"):
             self.assertIn(f"{path} @zakirudwan", lines)
 
     def test_baseline_multiline_all_null_with_automotive(self):
