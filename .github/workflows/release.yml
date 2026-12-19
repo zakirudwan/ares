@@ -370,6 +370,10 @@ jobs:
             --target "$GITHUB_SHA" \
             --assets-dir build/app/outputs/flutter-apk
 
+      - name: Remove release keystore material
+        if: always()
+        run: rm -f release.keystore key.properties
+
   linux:
     name: Build Linux x86_64 tarball and AppImage
     permissions:

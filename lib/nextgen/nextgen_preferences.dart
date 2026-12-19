@@ -4,6 +4,7 @@
 // notification routing signals, and idempotent one-time Classic preference
 // migration.
 import 'package:flutter/material.dart';
+import '../core/services/allowed_private_hosts.dart';
 import '../core/services/notification_approval_authority.dart';
 import '../core/services/server_profile_switcher.dart';
 import '../core/services/theme_preference.dart';
@@ -314,6 +315,7 @@ abstract final class NextGenPreferences {
     nextGenHistoryLinePosition.value = historyLinePosition(prefs);
     nextGenReplyStartInView.value = replyStartInView(prefs);
     NgSessionLinksPreference.loadFromPrefs(prefs);
+    AllowedPrivateHostsPreference.loadFromPrefs(prefs);
   }
 
   static String? currentConnectionId(SharedPreferences prefs) =>

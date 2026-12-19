@@ -383,7 +383,10 @@ void main() {
       'https://[64:ff9b::a9fe:a9fe]/final.bin',
       'https://[::7f00:1]/final.bin',
       'https://[2001::1]/final.bin',
-      'https://cdn.example:2379/final.bin',
+      // Public https on a non-443 port is allowed (upstream behaviour,
+      // integrate5 removed the 443-only fence); covered positively in
+      // remote_files_client_test. Private hosts stay refused on any port:
+      'https://10.0.0.9:2379/final.bin',
     ]) {
       var requests = 0;
       final files = _client(

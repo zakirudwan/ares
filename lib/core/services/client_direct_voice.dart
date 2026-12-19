@@ -8,11 +8,12 @@ import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart' show IOClient;
 
 import '../l10n/service_strings.dart';
+import 'allowed_private_hosts.dart' show allowedPrivateHosts;
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import 'public_host_guard.dart'
-    show isPrivateHost, pinnedPublicConnectionFactory;
+    show isAllowedPrivateHost, isPrivateHost, pinnedPublicConnectionFactory;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -359,10 +360,7 @@ bool secureDirectVoiceBaseUrl(
   // (allowed_private pattern, default empty); never server-granted.
   return uri.scheme == 'https' &&
       (!isPrivateHost(uri.host) ||
-          allowedPrivateHosts.any(
-            (entry) =>
-                entry.toLowerCase().replaceAll(RegExp(r'\.$'), '') == host,
-          ));
+          isAllowedPrivateHost(allowedPrivateHosts, host));
 }
 
 String _trim(Object? value) => value?.toString().trim() ?? '';
@@ -533,6 +531,8 @@ http.Client _pinnedDirectVoiceClient() {
           proxyHost,
           proxyPort,
           allowLoopback: true,
+          // Read at connect time so a Settings change applies live.
+          allowedPrivateHosts: allowedPrivateHosts.value,
         );
   return IOClient(inner);
 }
@@ -550,6 +550,9 @@ class VoiceClientConfigStore {
     _lifetime = _VoiceConfigLifecycle(_onLifecycle);
     WidgetsBinding.instance.addObserver(_lifetime);
     ConnectionMutationBarrier.addListener(_onAccountMutation);
+    // Opt-in changes re-parse the config: a LAN provider rejected before
+    // the user opted its host in must not stay relay-only from cache.
+    allowedPrivateHosts.addListener(_onAccountMutation);
   }
 
   /// Fetches the profile-scoped config JSON, or null on an older/unreachable
@@ -638,7 +641,10 @@ class VoiceClientConfigStore {
 
   Future<VoiceClientConfig?> _load(String scopeKey) async {
     try {
-      final config = parseVoiceClientConfig(await fetchConfig());
+      final config = parseVoiceClientConfig(
+        await fetchConfig(),
+        allowedPrivateHosts: allowedPrivateHosts.value,
+      );
       final disposed = _disposed;
       if (_cdvPlan(
             () => rust_cdv.cdvLoadPost(
@@ -672,7 +678,10 @@ class VoiceClientConfigStore {
   }) async {
     final stt = config?.stt ?? (await configFor(scopeKey))?.stt;
     if (stt == null) return null;
-    if (!secureDirectVoiceBaseUrl(stt.baseUrl)) {
+    if (!secureDirectVoiceBaseUrl(
+      stt.baseUrl,
+      allowedPrivateHosts: allowedPrivateHosts.value,
+    )) {
       throw const ClientDirectVoiceException(
         'Direct voice provider URL is not secure.',
       );
@@ -766,7 +775,10 @@ class VoiceClientConfigStore {
     final ttsOrNull = config?.tts ?? (await configFor(scopeKey))?.tts;
     if (ttsOrNull != null &&
         text.trim().isNotEmpty &&
-        !secureDirectVoiceBaseUrl(ttsOrNull.baseUrl)) {
+        !secureDirectVoiceBaseUrl(
+          ttsOrNull.baseUrl,
+          allowedPrivateHosts: allowedPrivateHosts.value,
+        )) {
       throw const ClientDirectVoiceException(
         'Direct voice provider URL is not secure.',
       );
@@ -854,6 +866,7 @@ class VoiceClientConfigStore {
       _disposed = true;
       clear();
       ConnectionMutationBarrier.removeListener(_onAccountMutation);
+      allowedPrivateHosts.removeListener(_onAccountMutation);
       WidgetsBinding.instance.removeObserver(_lifetime);
       _http.close();
     }

@@ -8791,6 +8791,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ng_slash_bots => 'Открыть ваших ботов';
 
   @override
+  String get ng_slash_catalog => 'Открыть каталог Discover';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -17009,6 +17012,24 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       'Показывает \$…\$ и \$\$…\$\$ в ответах как свёрстанные формулы. Если выключено, виден исходный текст.';
+
+  @override
+  String get ng_render_session_links => 'Открывать ссылки на сессии в чате';
+
+  @override
+  String get ng_render_session_links_hint =>
+      'Показывает чипы @session: и ссылки на сессии в ответах как нажимаемые ссылки, открывающие эту сессию здесь. Выключено — обычный текст.';
+
+  @override
+  String get ng_allowed_private_hosts => 'Разрешённые частные хосты';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Точные частные или LAN-хосты, которые вы разрешаете для прямого голоса и читалки. HTTPS по-прежнему обязателен. Оставьте пустым, чтобы не разрешать ни одного.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Введите только хосты через запятую — без схемы, порта и пути.';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => 'Нравится';

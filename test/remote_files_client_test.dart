@@ -254,4 +254,46 @@ void main() {
     expect(await target.readAsBytes(), [1, 2, 3, 4, 5]);
     client.close();
   });
+
+  test('public https URL on a non-443 port downloads (upstream port)',
+      () async {
+    final seen = <Uri>[];
+    final client = RemoteFilesClient(
+      dashboard: dashboardWith((_) async => http.Response('unused', 500)),
+      urlHttpClient: MockClient((request) async {
+        seen.add(request.url);
+        return http.Response.bytes([9, 8, 7], 200);
+      }),
+    );
+    final download =
+        await client.download('https://images.example.com:8443/pic.png');
+    expect(download.bytes, [9, 8, 7]);
+    expect(seen.single.port, 8443);
+    client.close();
+  });
+
+  test('public URL fence still refuses private, http and credential URLs',
+      () async {
+    var hits = 0;
+    final client = RemoteFilesClient(
+      dashboard: dashboardWith((_) async => http.Response('unused', 500)),
+      urlHttpClient: MockClient((request) async {
+        hits++;
+        return http.Response.bytes([1], 200);
+      }),
+    );
+    for (final bad in [
+      'https://192.168.1.10:8443/pic.png',
+      'http://images.example.com/pic.png',
+      'https://user:pass@images.example.com/pic.png',
+    ]) {
+      await expectLater(
+        client.download(bad),
+        throwsA(isA<FormatException>()),
+        reason: bad,
+      );
+    }
+    expect(hits, 0);
+    client.close();
+  });
 }

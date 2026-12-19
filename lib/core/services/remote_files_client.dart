@@ -311,10 +311,12 @@ class RemoteFilesClient
       if (_closed || (isCancelled?.call() ?? false)) {
         throw StateError('Remote files client is closed');
       }
+      // Any https port, as upstream: the 443-only fence broke legitimate
+      // image results on non-standard ports. Private/loopback hosts,
+      // credentials and DNS rebinding stay refused (pinned client below).
       if (uri.scheme != 'https' ||
           uri.host.isEmpty ||
           uri.userInfo.isNotEmpty ||
-          (uri.hasPort && uri.port != 443) ||
           isPrivateHost(uri.host)) {
         throw const FormatException(
           'Attachment URLs must use HTTPS without credentials',

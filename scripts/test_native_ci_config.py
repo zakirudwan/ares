@@ -153,6 +153,41 @@ class NativeCiConfigurationTest(unittest.TestCase):
             workflow.index("      - name: Run native lifecycle"),
         )
 
+    def test_keystore_material_removed_always(self):
+        for name in ("build-apk-rust.yml", "release-apk-rust.yml",
+                     "release.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            lines = workflow.splitlines()
+            headers = [i for i, line in enumerate(lines)
+                       if line == "      - name: Remove release keystore material"]
+            self.assertEqual(len(headers), 1, name)
+            start = headers[0]
+            # The exact step block: following lines until the next step
+            # or job. An always()/rm borrowed from another step or job
+            # (the old substring test) must not satisfy this.
+            block = []
+            for line in lines[start + 1:]:
+                if line.startswith("      - ") or re.match(r"^  \S", line):
+                    break
+                if line.strip():
+                    block.append(line)
+            self.assertEqual(
+                block,
+                ["        if: always()",
+                 "        run: rm -f release.keystore key.properties"],
+                name)
+            # Cleanup is the last step of the job that created the
+            # keystore: setup precedes it and no step follows it in
+            # that job (next non-blank line is a job header or EOF).
+            self.assertLess(
+                workflow.index("release.keystore"),
+                workflow.index("- name: Remove release keystore material"),
+                name)
+            rest = [line for line in lines[start + 1 + len(block):]
+                    if line.strip()]
+            if rest:
+                self.assertRegex(rest[0], r"^  [a-z][a-z0-9-]*:$", name)
+
     def test_missing_pubspec_identity_fails_before_writing_properties(self):
         result, text = self.run_configuration("name: hermes_android\n")
         self.assertNotEqual(result.returncode, 0)

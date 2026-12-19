@@ -7,6 +7,9 @@
 /// behind the existing backend-resolved catalog flow with explicit consent.
 library;
 
+/// Bundled catalog kind rendered by the Discover page. Distinct from
+/// the dormant directory taxonomy DiscoverDirectoryKind
+/// (plugin/tool/skill) in nextgen/data/discover/discover_models.dart.
 enum DiscoverKind { skill, plugin, connector }
 
 final class DiscoverEntry {
@@ -148,7 +151,9 @@ final class DiscoverCatalog {
     return text;
   }
 
-  static final RegExp _sourceRe = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$');
+  static final RegExp _sourceRe = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$',
+  );
 
   /// Unverified display label only; format-checked so it cannot carry
   /// markup, URLs or traversal. It authenticates nothing.

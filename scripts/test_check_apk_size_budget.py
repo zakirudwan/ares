@@ -15,6 +15,7 @@ from scripts.check_apk_size_budget import (
     check_required,
     parse_baseline,
     validate_android_artifact,
+    MAX_BASELINE_BYTES,
 )
 
 MIB = 1024 * 1024
@@ -140,6 +141,20 @@ class GateBTest(unittest.TestCase):
     def test_ratchet_down_allowed(self):
         check_baseline_not_raised(
             baseline(a=entry()), baseline(a=entry(base=BASE - MIB)), False)
+
+    def test_sudden_shrink_in_baseline_json_without_flag_fails(self):
+        # Editing the JSON straight down past the shrink floor hides a
+        # missing .so/asset; same maintainer flag as --update shrink.
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(base=BASE - 6 * MIB)),
+                False)
+        lines = check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE - 6 * MIB)), True)
+        self.assertIn("-6291456", lines[0])
+        # Exactly at the floor is still a free ratchet.
+        check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE - 5 * MIB)), False)
 
 
 class CliTest(unittest.TestCase):
@@ -298,6 +313,25 @@ class UpdateValidationTest(unittest.TestCase):
                 z.writestr("base/lib/x86_64/libx.so", b"x")
             validate_android_artifact("play-aab", aab)
 
+    def test_apk_cannot_seed_aab_baseline_and_vice_versa(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apk = root / "a.apk"; make_apk(apk)
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("play-aab", apk)
+            aab = root / "b.aab"
+            with zipfile.ZipFile(aab, "w") as z:
+                z.writestr("base/manifest/AndroidManifest.xml", b"x")
+                z.writestr("base/lib/arm64-v8a/libx.so", b"x")
+            with self.assertRaises(BudgetError):
+                validate_android_artifact("rust-arm64-release", aab)
+
+    def test_measure_phase_still_capped(self):
+        with self.assertRaises(BudgetError):
+            check_budget(
+                {"arm64": MAX_BASELINE_BYTES + 1},
+                baseline(arm64={"baseline_bytes": None}))
+
 
 class UpdateCliTest(unittest.TestCase):
     def run_update(self, tmp, baseline_obj, specs, extra=(), env=None):
@@ -332,6 +366,19 @@ class UpdateCliTest(unittest.TestCase):
             self.assertIn("subset", r.stderr)
             r = self.run_update(tmp, obj, [f"arm64={apk}"],
                                 extra=("--allow-baseline-increase", "--allow-partial-update"))
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_update_sudden_shrink_requires_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "a.apk"; make_apk(apk)
+            obj = baseline(arm64=entry(base=80 * MIB))
+            r = self.run_update(tmp, obj, [f"arm64={apk}"],
+                                extra=("--allow-partial-update",))
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("shrink", r.stderr)
+            r = self.run_update(
+                tmp, obj, [f"arm64={apk}"],
+                extra=("--allow-partial-update", "--allow-baseline-increase"))
             self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_update_any_ci_env_refused(self):

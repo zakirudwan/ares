@@ -8705,6 +8705,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ng_slash_bots => 'فتح البوتات';
 
   @override
+  String get ng_slash_catalog => 'فتح كتالوج Discover';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -16793,6 +16796,24 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       'اعرض ‎\$…\$‎ و‎\$\$…\$\$‎ في الردود كمعادلات منسّقة. عند الإيقاف يظهر النص المصدر كما هو.';
+
+  @override
+  String get ng_render_session_links => 'فتح روابط الجلسات في المحادثة';
+
+  @override
+  String get ng_render_session_links_hint =>
+      'إظهار رقائق @session: وروابط الجلسات في الردود كروابط قابلة للنقر تفتح تلك الجلسة هنا. عند الإيقاف تظهر كنص عادي.';
+
+  @override
+  String get ng_allowed_private_hosts => 'المضيفون الخاصون المسموح بهم';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'المضيفون الخاصون أو مضيفو الشبكة المحلية الذين تسمح بهم للصوت المباشر والقارئ. ما زال HTTPS مطلوبًا. اتركه فارغًا لعدم السماح بأي مضيف.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'أدخل المضيفين فقط، مفصولين بفواصل — دون مخطط أو منفذ أو مسار.';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => 'إعجاب';

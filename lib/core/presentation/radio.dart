@@ -31,7 +31,10 @@ Future<Uri> resolveRadioStream(
 }) async {
   var uri = initial;
   for (var hop = 0; hop <= 3; hop++) {
-    if (hop > 0 && (!isPublicHttpsUrl(uri.toString()) || uri.hasFragment)) {
+    // F1: the initial URL is fenced too, not only redirect hops; a preset
+    // is public https today, but resolveRadioStream must not hand the
+    // native player an unfenced first URL if a preset ever changes.
+    if (!isPublicHttpsUrl(uri.toString()) || uri.hasFragment) {
       throw const SocketException('radio redirect refused');
     }
     final response = await client
@@ -50,7 +53,13 @@ Future<Uri> resolveRadioStream(
           .catchError((Object _) {}),
     );
     if (response.statusCode == 200) {
-      final type = response.headers['content-type'] ?? '';
+      // F2: media types are case-insensitive and may carry parameters
+      // (Audio/MPEG; charset=...); compare the bare lowercased type.
+      final type = (response.headers['content-type'] ?? '')
+          .split(';')
+          .first
+          .trim()
+          .toLowerCase();
       if (!type.startsWith('audio/') && type != 'application/ogg') {
         throw const SocketException('radio content-type refused');
       }

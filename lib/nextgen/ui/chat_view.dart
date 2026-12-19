@@ -108,6 +108,7 @@ import '../data/nextgen_gateway.dart';
 import '../data/read_aloud.dart';
 import '../data/silent_reply.dart';
 import '../data/slash_catalog.dart';
+import '../data/session_links.dart';
 import '../data/slash_exec.dart';
 import '../../core/models/slash_command.dart';
 import '../../core/services/slash_command_errors.dart';
@@ -117,7 +118,9 @@ import 'provider_logos.dart';
 import '../data/model_capabilities.dart';
 import 'nextgen_scope.dart';
 import 'project_greeting.dart';
+import 'discover_page.dart';
 import 'session_dock.dart';
+import 'session_link_open.dart';
 import 'sessions_sidebar.dart';
 import 'slash_command_info.dart';
 import 'brand.dart';
@@ -3050,6 +3053,15 @@ class _NgChatViewState extends State<NgChatView>
           ),
         );
         return true;
+      case 'catalog' when command.arg.isEmpty:
+        _input.clear();
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/discover'),
+            builder: (_) => const NgDiscoverPage(),
+          ),
+        );
+        return true;
       case 'bots' when command.arg.isEmpty:
         _input.clear();
         final gateway = chat.gateway;
@@ -4498,6 +4510,7 @@ class _NgChatViewState extends State<NgChatView>
             readAloud: _readAloud,
             readHtml: _readWidgetHtml,
             onIntent: _deliverWidgetIntent,
+            onOpenSession: widget.onOpenSessionId,
           ),
           if (!item.open &&
               _latestAssistant(items, item) &&
@@ -5604,6 +5617,7 @@ class _AssistantBlock extends StatefulWidget {
     this.readHtml,
     this.onIntent,
     this.onRetry,
+    this.onOpenSession,
   });
   final WidgetHtmlReader? readHtml;
   final Future<void> Function(String prompt)? onIntent;
@@ -5614,6 +5628,10 @@ class _AssistantBlock extends StatefulWidget {
   final Object filesIdentity;
   final bool last;
   final VoidCallback? onRetry;
+
+  /// The chat list's own session opener, for tapped session links; null
+  /// pushes a chat on the same connection and profile instead.
+  final void Function(String sessionId, {String? title})? onOpenSession;
 
   /// Shared transcript playback: this reply's row shows Stop while it reads.
   final NgReadAloud readAloud;
@@ -5636,7 +5654,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
   /// The reply text with the agent's `MEDIA:/path` deliveries as file cards
   /// (download, open, share), like the classic chat. Mid-line refs and
   /// Markdown links to delivered files stay links that open the same card.
-  List<Widget> _content(NgColors c, NgAssistantItem item) {
+  List<Widget> _content(NgColors c, NgAssistantItem item, bool sessionLinks) {
     final isFinal = !item.open;
     // Theme.of can hand back an equal but new ThemeData on each build, so
     // the cache keys on what the style sheet below reads.
@@ -5655,6 +5673,9 @@ class _AssistantBlockState extends State<_AssistantBlock> {
       reading?.terminalFont,
       reading?.embedMode,
       isFinal,
+      // Session-link rendering is part of the look: toggling the switch
+      // invalidates cached prose so chips appear/disappear live.
+      sessionLinks,
     );
     if (look != _proseLook) {
       _prose.clear();
@@ -5663,6 +5684,9 @@ class _AssistantBlockState extends State<_AssistantBlock> {
     final used = <String>{};
     Widget parse(String text) => MarkdownBody(
       data: text,
+      // `@session:<id>` chips become conduit session links only while the
+      // session-links switch is on; off leaves them plain text.
+      inlineSyntaxes: sessionLinks ? [NgSessionChipSyntax()] : null,
       // Plain text inside the reply's one SelectionArea so a drag can run
       // across paragraphs and code fences; a SelectableText here would be
       // its own island and confine the selection to a single block.
@@ -5681,6 +5705,22 @@ class _AssistantBlockState extends State<_AssistantBlock> {
         linkColor: c.accentText,
       ),
       onTapLink: (_, href, _) {
+        final sessionLink = ngParseSessionLink(href);
+        if (sessionLink != null) {
+          // Inert while the switch is off; on, opens on this chat's own
+          // connection and profile only (never switches either).
+          if (sessionLinks) {
+            unawaited(
+              ngOpenSessionLink(
+                context,
+                sessionLink,
+                open: widget.onOpenSession,
+              ),
+            );
+          }
+          return;
+        }
+        if (href != null && href.startsWith('conduit:')) return;
         if (_openDelivered(href)) return;
         // Web links only: handing any other scheme to the system makes
         // Windows offer the Store ("get an app to open this link").
@@ -5838,10 +5878,13 @@ class _AssistantBlockState extends State<_AssistantBlock> {
       widget.item.text,
       isFinal: !widget.item.open,
     ),
-    builder: _build,
+    builder: (context) => ValueListenableBuilder<bool>(
+      valueListenable: nextGenSessionLinksInChat,
+      builder: (context, sessionLinks, _) => _build(context, sessionLinks),
+    ),
   );
 
-  Widget _build(BuildContext context) {
+  Widget _build(BuildContext context, bool sessionLinks) {
     final c = NgColors.of(context);
     final item = widget.item;
     final tools = item.tools;
@@ -5895,7 +5938,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
-                  children: _content(c, item),
+                  children: _content(c, item, sessionLinks),
                 ),
               ),
             if (!item.open && item.text.isNotEmpty)

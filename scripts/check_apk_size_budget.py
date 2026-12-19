@@ -96,6 +96,12 @@ def check_budget(sizes: dict, baseline: dict) -> list:
         size = sizes[name]
         if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
             raise BudgetError(f"variant {name}: artifact size must be positive, got {size}")
+        if size > MAX_BASELINE_BYTES:
+            # Measure phase is not a blank cheque: an artifact above the
+            # seeding cap can never become a baseline, so fail now.
+            raise BudgetError(
+                f"variant {name}: artifact size {size} exceeds cap "
+                f"{MAX_BASELINE_BYTES}")
         entry = variants[name]
         base = entry.get("baseline_bytes")
         tolerance = entry.get("tolerance_bytes", DEFAULT_TOLERANCE)
@@ -177,6 +183,21 @@ def check_baseline_not_raised(old: dict, new: dict, allow_increase: bool) -> lis
                         f"variant {name}: {field} raised {old_value} -> {new_value} "
                         "without --allow-baseline-increase"
                     )
+            if (field == "baseline_bytes"
+                    and old_value - new_value > SHRINK_FLOOR):
+                # A sudden shrink edited straight into the baseline JSON
+                # hides a missing .so/asset exactly like the --update
+                # shrink; same maintainer flag required. Small ratchets
+                # down stay free.
+                lines.append(
+                    f"{name}.{field}: {old_value} -> {new_value} "
+                    f"(-{old_value - new_value})"
+                )
+                if not allow_increase:
+                    raise BudgetError(
+                        f"variant {name}: {field} shrank {old_value} -> "
+                        f"{new_value} without --allow-baseline-increase"
+                    )
     return lines
 
 
@@ -228,9 +249,16 @@ def validate_android_artifact(variant: str, path: Path) -> None:
             names = archive.namelist()
     except (zipfile.BadZipFile, OSError) as error:
         raise BudgetError(f"variant {variant}: artifact is not a ZIP/APK/AAB: {error}") from error
-    if not any(n == "AndroidManifest.xml" or n.endswith("/manifest/AndroidManifest.xml")
-               for n in names):
-        raise BudgetError(f"variant {variant}: no AndroidManifest.xml in artifact")
+    # APK and AAB are different packages: an APK (root manifest) must
+    # never seed an AAB baseline and vice versa.
+    if "aab" in variant:
+        if "base/manifest/AndroidManifest.xml" not in names:
+            raise BudgetError(
+                f"variant {variant}: AAB must carry "
+                "base/manifest/AndroidManifest.xml")
+    elif "AndroidManifest.xml" not in names:
+        raise BudgetError(
+            f"variant {variant}: APK must carry root AndroidManifest.xml")
     abis = set()
     for name in names:
         match = re.match(r"(?:base/)?lib/([^/]+)/[^/]+\.so$", name)
@@ -374,6 +402,13 @@ def main(argv=None) -> int:
                     raise BudgetError(
                         f"variant {variant}: overwrite raise {old_value} -> {size} "
                         "requires --allow-baseline-increase")
+                if (old_value is not None and old_value - size > SHRINK_FLOOR
+                        and not args.allow_baseline_increase):
+                    # Same sudden-shrink fence as check mode: seeding a
+                    # much smaller baseline hides a missing .so/asset.
+                    raise BudgetError(
+                        f"variant {variant}: overwrite shrink {old_value} -> "
+                        f"{size} requires --allow-baseline-increase")
             for variant, size in sizes.items():
                 baseline["variants"][variant]["baseline_bytes"] = size
             baseline_path.write_text(
