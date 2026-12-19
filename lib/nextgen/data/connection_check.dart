@@ -90,7 +90,7 @@ String _fixFor(GatewayUrl url) {
       ? 0
       : url.isHttps
       ? 1
-      : isPrivateHost(url.host)
+      : isLikelyPrivateGatewayHost(url.host)
       ? 2
       : 3;
   final int code;
@@ -98,7 +98,7 @@ String _fixFor(GatewayUrl url) {
     code = rust_cc.checkFixCode(
       hostTailscale: tailscale,
       isHttps: url.isHttps,
-      isPrivate: isPrivateHost(url.host),
+      isPrivate: isLikelyPrivateGatewayHost(url.host),
     );
   } catch (_) {
     throw ConnectionCheckPlanError('fix plan failed');

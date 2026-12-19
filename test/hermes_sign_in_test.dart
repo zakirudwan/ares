@@ -53,23 +53,26 @@ void main() {
     });
   });
 
-  test('isPrivateHost covers LAN, CGNAT/Tailscale and loopback', () {
-    for (final host in [
-      '10.0.0.2',
-      '172.16.4.1',
-      '192.168.0.10',
-      '100.100.1.1',
-      '127.0.0.1',
-      'localhost',
-      'server.lan',
-      'box.tail1234.ts.net',
-    ]) {
-      expect(isPrivateHost(host), isTrue, reason: host);
-    }
-    for (final host in ['8.8.8.8', '172.32.0.1', 'example.com']) {
-      expect(isPrivateHost(host), isFalse, reason: host);
-    }
-  });
+  test(
+    'isLikelyPrivateGatewayHost covers LAN, CGNAT/Tailscale and loopback',
+    () {
+      for (final host in [
+        '10.0.0.2',
+        '172.16.4.1',
+        '192.168.0.10',
+        '100.100.1.1',
+        '127.0.0.1',
+        'localhost',
+        'server.lan',
+        'box.tail1234.ts.net',
+      ]) {
+        expect(isLikelyPrivateGatewayHost(host), isTrue, reason: host);
+      }
+      for (final host in ['8.8.8.8', '172.32.0.1', 'example.com']) {
+        expect(isLikelyPrivateGatewayHost(host), isFalse, reason: host);
+      }
+    },
+  );
 
   test('GatewayStatus reads auth providers, flows and profiles', () {
     final status = GatewayStatus.fromJson({

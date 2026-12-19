@@ -32,6 +32,48 @@ void main() {
     expect(op.missingEnv, isEmpty);
   });
 
+  test('DiscoverOperation.fromJson caps and fails closed on bad types', () {
+    final op = DiscoverOperation.fromJson({
+      'keyId': 'k' * 5000,
+      'itemName': {'nested': 'map'},
+      'verb': 'rm-rf',
+      'stage': 'ready',
+      'updatedAtMs': 'not-a-number',
+      'source': ['list'],
+      'error': 42,
+      'enabled': 'yes',
+      'missingEnv': 'not-a-list',
+      'missingDependencies': [
+        for (var i = 0; i < 200; i++) 'dep-$i-${'x' * 500}',
+        7,
+        null,
+      ],
+    });
+    expect(op.keyId.length, 256);
+    expect(op.itemName, isEmpty, reason: 'maps are not stringified');
+    expect(op.verb, 'install', reason: 'unknown verb not honoured');
+    expect(op.updatedAtMs, 0);
+    expect(op.source, isEmpty);
+    expect(op.error, isNull);
+    expect(op.enabled, isFalse);
+    expect(op.missingEnv, isEmpty);
+    expect(op.missingDependencies.length, 64);
+    expect(op.missingDependencies.first.length, 256);
+
+    final clamped = DiscoverOperation.fromJson({
+      'stage': 'installing',
+      'updatedAtMs': -5,
+      'error': 'e' * 5000,
+    });
+    expect(clamped.updatedAtMs, 0);
+    expect(clamped.error!.length, 1024);
+    expect(clamped.blocksMutation, isTrue);
+    final huge = DiscoverOperation.fromJson({'updatedAtMs': 99999999999999});
+    expect(huge.updatedAtMs, 4102444800000);
+    expect(huge.stage, DiscoverOperationStage.outcomeUnknown);
+    expect(huge.blocksMutation, isTrue);
+  });
+
   test('filter and classify are pure leaf logic', () {
     expect(
       matchesDiscoverFilter(
