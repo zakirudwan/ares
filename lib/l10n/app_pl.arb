@@ -2902,6 +2902,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Obraz z {host}. Stuknij, aby go otworzyć.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Podgląd niedostępny",
   "appearance_emoji_reactions": "Reakcje emoji",
   "appearance_celebration_hearts": "Świętowanie serduszkami",
@@ -13734,13 +13742,5 @@
   "ng_discover_source_label": "Źródło: {source}",
   "ng_discover_truncated": "Wyświetlana jest część katalogu.",
   "ng_discover_dropped": "{count, plural, =1{Pominięto 1 nieprawidłowy wpis katalogu.} other{Pominięto {count} nieprawidłowych wpisów katalogu.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
-  "appearance_embed_image_link": "Obraz z {host}. Stuknij, aby go otworzyć.",
-  "@appearance_embed_image_link": {
-    "placeholders": {
-      "host": {
-        "type": "String"
-      }
-    }
-  }
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }
