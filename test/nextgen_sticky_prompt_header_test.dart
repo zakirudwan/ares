@@ -1,27 +1,12 @@
 // Tests for Item 2: sticky prompt header in NextGen chat transcripts.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/data/chat_controller.dart';
-import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
-import 'package:hermes_android/nextgen/ui/chat_view.dart';
-import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
 import 'package:hermes_android/nextgen/ui/sticky_prompt_header.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-SavedConnection _conn() => SavedConnection(
-  id: 'c1',
-  label: 'Home',
-  host: '10.0.0.5',
-  port: 9119,
-  apiKey: '',
-  desktopGatewayUrl: 'http://10.0.0.5:9119',
-  singleLogin: true,
-  signInMethod: 'none',
-);
 
 String _longReply(String tag) => List.generate(
   40,

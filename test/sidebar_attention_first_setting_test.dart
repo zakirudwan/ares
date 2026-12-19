@@ -2,43 +2,17 @@
 // line from that PR sit behind a switch that is off by default.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/services/connection_manager.dart';
-import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/core/settings/settings_browser.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:hermes_android/nextgen/data/sidebar_attention_first_setting.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
-import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
-import 'package:hermes_android/nextgen/ui/sessions_sidebar.dart';
 import 'package:hermes_android/nextgen/ui/sidebar_attention_first_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
-Session _row(String id, double lastActive, {required String title}) => Session(
-  id: id,
-  title: title,
-  model: 'm',
-  source: 'desktop',
-  messageCount: 2,
-  isActive: false,
-  preview: '',
-  startedAt: 1000,
-  lastActive: lastActive,
-);
 
-SavedConnection _conn() => SavedConnection(
-  id: 'c1',
-  label: 'Home',
-  host: '10.0.0.5',
-  port: 9119,
-  apiKey: 'k',
-  desktopGatewayUrl: 'http://10.0.0.5:9119',
-  singleLogin: true,
-  signInMethod: 'none',
-);
 
 void main() {
   setUp(() {

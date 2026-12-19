@@ -6,14 +6,10 @@ import 'package:hermes_android/core/services/notification_prefs.dart';
 import 'package:hermes_android/core/services/read_aloud_preference.dart';
 import 'package:hermes_android/core/widgets/read_aloud_settings_card.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/settings_fixture.dart';
-import 'support/settings_navigation.dart';
 
-bool _switchValue(WidgetTester tester, Key key) =>
-    tester.widget<SwitchListTile>(find.byKey(key)).value;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

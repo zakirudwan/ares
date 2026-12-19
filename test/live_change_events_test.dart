@@ -9,103 +9,16 @@
 // - `hermes-agent/tui_gateway/contracts/display.py:174-187`
 //   (`display.status`, `display.lease`)
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hermes_android/core/services/connection_manager.dart';
-import 'package:hermes_android/core/services/hermes_sign_in.dart';
 import 'package:hermes_android/core/services/live_change_refresher.dart';
-import 'package:hermes_android/core/services/ws_client.dart';
-import 'package:hermes_android/l10n/app_localizations.dart';
-import 'package:hermes_android/nextgen/data/chat_controller.dart';
-import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
-import 'package:hermes_android/nextgen/data/slash_catalog.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
-import 'package:hermes_android/nextgen/ui/chat_view.dart';
-import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
-import 'package:hermes_android/nextgen/ui/scheduled_page.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'support/strict_authority_server.dart';
 
-Widget _scope({
-  required NextGenGateway gateway,
-  required ConnectionManager connManager,
-  required Widget child,
-}) => NgScope(
-  connManager: connManager,
-  gateway: gateway,
-  connections: [gateway.connection],
-  switchTo: (_) async {},
-  addGateway: () async {},
-  signOut: (_) async {},
-  reload: () async {},
-  signInAgain: () async {},
-  child: child,
-);
 
-SavedConnection _conn({String id = 'live-ev', String? profile}) =>
-    SavedConnection(
-      id: id,
-      label: 'Live events test',
-      host: '127.0.0.1',
-      port: 8765,
-      dashboardPortOverride: 8765,
-      apiKey: 'test-key',
-      desktopGatewayUrl: 'http://127.0.0.1:8765',
-      singleLogin: true,
-      signInMethod: 'token',
-      deploymentToken: 'tok',
-      gatewayProfile: profile,
-    );
 
-class _FakeEventGateway extends NextGenGateway {
-  _FakeEventGateway(
-    super.connection, {
-    super.dashboard,
-    required this.onCall,
-    Map<String, dynamic>? ready,
-  }) {
-    readyFrame =
-        ready ??
-        const {
-          'params': {
-            'type': 'gateway.ready',
-            'payload': {'session_authority': true, 'change_events': true},
-          },
-        };
-  }
-
-  final Future<Map<String, dynamic>> Function(
-    String method,
-    Map<String, dynamic> params,
-  )
-  onCall;
-  final List<(String, Map<String, dynamic>)> calls = [];
-
-  @override
-  NgConnectionState get state =>
-      const NgConnectionState(NgConnectionPhase.connected);
-
-  @override
-  Future<WsClient> connected({
-    Duration timeout = const Duration(seconds: 20),
-  }) async => WsClient('http://127.0.0.1:8765');
-
-  @override
-  Future<Map<String, dynamic>> call(
-    String method,
-    Map<String, dynamic> params, {
-    Duration timeout = const Duration(seconds: 30),
-  }) async {
-    calls.add((method, Map<String, dynamic>.from(params)));
-    return onCall(method, params);
-  }
-}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
