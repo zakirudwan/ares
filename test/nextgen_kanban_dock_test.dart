@@ -588,6 +588,20 @@ void main() {
     expect(ink('t_2'), colors.text3, reason: 'a finished card is dimmed');
     expect(find.byKey(const ValueKey('kanban-dock-dismiss-t_1')), findsNothing);
 
+    // A11Y: the dismiss target renders at the 48dp floor, not just in source.
+    final dismissRect = tester.getRect(
+      find.byKey(const ValueKey('kanban-dock-dismiss-t_2')),
+    );
+    expect(
+      dismissRect.width,
+      greaterThanOrEqualTo(48),
+      reason: '$dismissRect',
+    );
+    expect(
+      dismissRect.height,
+      greaterThanOrEqualTo(48),
+      reason: '$dismissRect',
+    );
     await tester.tap(find.byKey(const ValueKey('kanban-dock-dismiss-t_2')));
     await _settle(tester);
     expect(_row('t_2'), findsNothing);
