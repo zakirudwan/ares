@@ -2,6 +2,9 @@
 // chat mount, gives every player its own id, and releases it on dispose
 // (review of 46683e29: the eager player broke chat_history_widget_test).
 
+import 'dart:async';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/client_direct_voice.dart';
@@ -61,6 +64,41 @@ class _AudioChannels {
     _messenger.setMockMethodCallHandler(_global, null);
     _messenger.setMockStreamHandler(_globalEvents, null);
   }
+}
+
+/// Player double for the real sink: completion is driven by the test,
+/// every transport call is recorded. The sink under test is the real
+/// FlutterDirectVoiceAudioSink; only the platform player is doubled.
+class _FakePlayer extends AudioPlayer {
+  _FakePlayer(String id) : super(playerId: id);
+
+  final complete = StreamController<void>.broadcast();
+  final calls = <String>[];
+
+  @override
+  Stream<void> get onPlayerComplete => complete.stream;
+
+  @override
+  Future<void> play(
+    Source source, {
+    double? volume,
+    double? balance,
+    AudioContext? ctx,
+    Duration? position,
+    PlayerMode? mode,
+  }) async => calls.add('play');
+
+  @override
+  Future<void> pause() async => calls.add('pause');
+
+  @override
+  Future<void> resume() async => calls.add('resume');
+
+  @override
+  Future<void> stop() async => calls.add('stop');
+
+  @override
+  Future<void> dispose() async => calls.add('dispose');
 }
 
 class _Relay implements VoiceReplySpeaker {
@@ -142,6 +180,49 @@ void main() {
     );
     await sink.stop();
     await sink.dispose();
+  });
+
+  // D: the real sink settles play() as completed on the player complete
+  // event, clears its active/paused state, and a pause or resume tapped
+  // after completion reaches no player call.
+  test('real sink complete settles play and clears pause state', () async {
+    late _FakePlayer player;
+    final sink = FlutterDirectVoiceAudioSink(
+      create: (id) => player = _FakePlayer(id),
+    );
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+    final playing = sink.play(bytes);
+    await pumpEventQueue();
+    expect(player.calls, contains('play'));
+    await sink.pause();
+    expect(player.calls.where((m) => m == 'pause'), hasLength(1));
+    player.complete.add(null);
+    expect(
+      await playing.timeout(const Duration(seconds: 1)),
+      HandsFreeSpeechOutcome.completed,
+    );
+    await sink.pause();
+    await sink.resume();
+    expect(
+      player.calls.where((m) => m == 'pause'),
+      hasLength(1),
+      reason: 'pause after complete must not reach the player',
+    );
+    expect(
+      player.calls.where((m) => m == 'resume'),
+      isEmpty,
+      reason: 'complete cleared paused, so resume is a no-op',
+    );
+    // A fresh play on the same sink still completes after completion.
+    final again = sink.play(bytes);
+    await pumpEventQueue();
+    player.complete.add(null);
+    expect(
+      await again.timeout(const Duration(seconds: 1)),
+      HandsFreeSpeechOutcome.completed,
+    );
+    await sink.dispose();
+    expect(player.calls, contains('dispose'));
   });
 
   test(

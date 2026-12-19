@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
+import 'package:hermes_android/core/services/barge_in_monitor.dart';
+import 'package:hermes_android/core/services/barge_in_preference.dart';
 import 'package:hermes_android/core/services/becoming_noisy.dart';
 import 'package:hermes_android/core/services/client_direct_voice.dart';
 import 'package:hermes_android/core/services/client_direct_voice_speaker.dart';
@@ -73,6 +75,27 @@ class _PlainSpeaker implements VoiceReplySpeaker {
     if (g != null && !g.isCompleted) {
       g.complete(HandsFreeSpeechOutcome.canceled);
     }
+  }
+}
+
+/// Barge-in monitor whose teardown blocks on a gate, so a test can assert
+/// inside the completion window (playback ended, monitor still stopping).
+class _GatedMonitor implements BargeInMonitor {
+  final stopGate = Completer<void>();
+  int stops = 0;
+
+  @override
+  Future<bool> start({
+    required void Function() onInterrupt,
+    String? echoText,
+    bool Function()? isCurrent,
+    void Function()? onDead,
+  }) async => true;
+
+  @override
+  Future<void> stop() {
+    stops++;
+    return stopGate.future;
   }
 }
 
@@ -172,6 +195,92 @@ void main() {
       await reading;
       expect(controller.readingKey, isNull);
       expect(controller.segmentCount, 0);
+    });
+
+    // A: pause is synchronous to the sink (window A): the tap must reach
+    // the sink before any await, or a completion racing the tap could
+    // finish playback while the UI already claims paused.
+    test('A: pause reaches the sink synchronously', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      final pausing = controller.pause();
+      // No await between the call and these assertions.
+      expect(sink.pauses, 1);
+      expect(controller.paused, isTrue);
+      await pausing;
+      expect(sink.pauses, 1);
+      await controller.resume();
+      sink.finish();
+      await reading;
+    });
+
+    // B: inside the monitor-teardown window (playback complete, read()
+    // still awaiting monitor.stop()) terminal state is already clear and
+    // a Pause tap there latches nothing into the next read.
+    test('B: pause in monitor teardown window latches nothing', () async {
+      bargeInEnabled.value = true;
+      addTearDown(() => bargeInEnabled.value = false);
+      final monitor = _GatedMonitor();
+      final gated = NgReadAloud(
+        speaker: ClientDirectVoiceReplySpeaker(
+          store: store,
+          scopeKey: 'test',
+          fallback: _PlainSpeaker(),
+          sink: sink,
+        ),
+        bargeInMonitor: () => monitor,
+        becomingNoisy: () => const Stream<void>.empty(),
+      );
+      addTearDown(gated.dispose);
+      var readDone = false;
+      final reading = gated.read('a', _longReply).then((_) => readDone = true);
+      await _settle();
+      expect(gated.canPause, isTrue);
+      sink.finish();
+      await _settle();
+      // Still inside the window: teardown gate not released.
+      expect(readDone, isFalse);
+      expect(monitor.stops, 1);
+      expect(gated.readingKey, isNull);
+      expect(gated.canPause, isFalse);
+      expect(gated.paused, isFalse);
+      await gated.pause();
+      expect(gated.paused, isFalse);
+      expect(sink.pauses, 0);
+      monitor.stopGate.complete();
+      await reading.timeout(const Duration(seconds: 1));
+      // The next read is not parked by the window tap.
+      final second = gated.read('b', _longReply);
+      await _settle();
+      expect(sink.plays, 2);
+      sink.finish();
+      await second.timeout(const Duration(seconds: 1));
+    });
+
+    // C: the speaker itself guards pause outside an active speak():
+    // before any speak and after completion it is a no-op, so no caller
+    // ordering can park the next read.
+    test('C: speaker pause outside speak() is a no-op', () async {
+      final speaker = ClientDirectVoiceReplySpeaker(
+        store: store,
+        scopeKey: 'test',
+        fallback: _PlainSpeaker(),
+        sink: sink,
+      );
+      await speaker.pause();
+      expect(sink.pauses, 0);
+      final speaking = speaker.speak('Hello.', isCurrent: () => true);
+      await _settle();
+      expect(sink.plays, 1);
+      sink.finish();
+      expect(await speaking, HandsFreeSpeechOutcome.completed);
+      await speaker.pause();
+      expect(sink.pauses, 0);
+      final again = speaker.speak('Again.', isCurrent: () => true);
+      await _settle();
+      expect(sink.plays, 2, reason: 'guarded pause must not park speak()');
+      sink.finish();
+      expect(await again, HandsFreeSpeechOutcome.completed);
     });
 
     test('pause after completion does not park the next read', () async {
