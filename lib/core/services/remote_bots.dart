@@ -181,6 +181,14 @@ final class BotRosterProfile {
       1,
     );
     final activity = pick == 0 ? canonical : lastSession;
+    // A `[SILENT]` control reply is machinery, not a preview: normalize
+    // it away at parse so Fleet rows and roster search never show or
+    // match the token. '[SILENT] done' is ordinary text and stays.
+    String? previewOf(Object? session) {
+      final preview = session is Map ? session['preview'] : null;
+      return preview is String && !ngIsSilentText(preview) ? preview : null;
+    }
+
     return BotRosterProfile(
       name: name,
       path: path is String ? path : '',
@@ -197,12 +205,8 @@ final class BotRosterProfile {
                 (canonical['resolved_id'] as String?)
           : null,
       workerSessionId: worker is Map ? worker['id'] as String? : null,
-      lastSessionPreview: lastSession is Map
-          ? lastSession['preview'] as String?
-          : null,
-      activityPreview: activity is Map && activity['preview'] is String
-          ? activity['preview'] as String
-          : null,
+      lastSessionPreview: previewOf(lastSession),
+      activityPreview: previewOf(activity),
       look: bots is Map ? Map<String, dynamic>.unmodifiable(bots) : const {},
       lookRevision: () {
         final expected = revisions is! Map
