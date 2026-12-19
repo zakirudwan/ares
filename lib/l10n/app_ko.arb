@@ -7881,7 +7881,7 @@
   "ng_agent_status_error": "마지막 턴이 실패했습니다",
   "ng_agent_status_waiting": "응답을 기다리는 중",
   "ng_agent_status_working": "작업 중",
-  "ng_auto_notifications_hint": "Android Auto가 연결되어 있으면 이 휴대전화에서 Ares가 열려 있어도 답변이 차량으로 전송되어 읽어 주며, 음성으로 답장할 수 있습니다.",
+  "ng_auto_notifications_hint": "Android Auto가 연결되어 있으면 이 휴대전화에서 Hermes Prime가 열려 있어도 답변이 차량으로 전송되어 읽어 주며, 음성으로 답장할 수 있습니다.",
   "ng_auto_notifications_title": "Android Auto 메시지 알림",
   "ng_bubbles_copy_all": "모두 복사",
   "ng_bubbles_setting_subtitle": "도구 호출 사이에 어시스턴트가 보내는 각 메시지를 자체 복사 버튼이 있는 별도 말풍선으로 표시합니다. 모두 복사는 답장의 ⋯ 메뉴에 있습니다.",

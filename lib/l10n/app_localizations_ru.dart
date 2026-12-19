@@ -17282,7 +17282,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Пока Android Auto подключён, ответы отправляются в машину, зачитываются вслух, и на них можно ответить голосом — даже если Ares открыт на этом телефоне.';
+      'Пока Android Auto подключён, ответы отправляются в машину, зачитываются вслух, и на них можно ответить голосом — даже если Hermes Prime открыт на этом телефоне.';
 
   @override
   String get ng_auto_notifications_title =>

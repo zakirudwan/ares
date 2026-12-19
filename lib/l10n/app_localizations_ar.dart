@@ -17064,7 +17064,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'أثناء اتصال Android Auto، تُرسَل الردود إلى السيارة لتُقرأ بصوت عالٍ مع إمكانية الرد صوتيًا، حتى عندما يكون Ares مفتوحًا على هذا الهاتف.';
+      'أثناء اتصال Android Auto، تُرسَل الردود إلى السيارة لتُقرأ بصوت عالٍ مع إمكانية الرد صوتيًا، حتى عندما يكون Hermes Prime مفتوحًا على هذا الهاتف.';
 
   @override
   String get ng_auto_notifications_title => 'إشعارات الرسائل في Android Auto';

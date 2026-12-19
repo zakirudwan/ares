@@ -16584,7 +16584,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Android Auto に接続中は、このスマートフォンで Ares を開いていても、返信が車に送られて読み上げられ、音声で返信できます。';
+      'Android Auto に接続中は、このスマートフォンで Hermes Prime を開いていても、返信が車に送られて読み上げられ、音声で返信できます。';
 
   @override
   String get ng_auto_notifications_title => 'Android Auto のメッセージ通知';

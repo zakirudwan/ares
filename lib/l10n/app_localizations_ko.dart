@@ -16589,7 +16589,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Android Auto가 연결되어 있으면 이 휴대전화에서 Ares가 열려 있어도 답변이 차량으로 전송되어 읽어 주며, 음성으로 답장할 수 있습니다.';
+      'Android Auto가 연결되어 있으면 이 휴대전화에서 Hermes Prime가 열려 있어도 답변이 차량으로 전송되어 읽어 주며, 음성으로 답장할 수 있습니다.';
 
   @override
   String get ng_auto_notifications_title => 'Android Auto 메시지 알림';

@@ -90,69 +90,91 @@ Future<void> showAgentMentionCard(
           backgroundColor: c.surface2,
           child: Semantics(
             container: true,
-            label: '$title, ${handle.startsWith('@') ? handle : '@$handle'}, '
-                '$status',
+            // Title, handle and subtitle name the card once; the
+            // visible copies below are excluded. Status is its own
+            // live-region node so a change while open is announced.
+            label:
+                '$title, ${handle.startsWith('@') ? handle : '@$handle'}'
+                '${subtitle.trim().isEmpty ? '' : ', ${subtitle.trim()}'}',
             child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  face,
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: NgType.body.copyWith(
-                            fontWeight: FontWeight.w600,
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ExcludeSemantics(child: face),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ExcludeSemantics(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: NgType.body.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  handle.startsWith('@') ? handle : '@$handle',
+                                  style: NgType.caption.copyWith(
+                                    color: c.text3,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        Text(
-                          handle.startsWith('@') ? handle : '@$handle',
-                          style: NgType.caption.copyWith(color: c.text3),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          status,
-                          key: const ValueKey('agent-mention-status'),
-                          style: NgType.caption.copyWith(
-                            color: color,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (subtitle.trim().isNotEmpty) ...[
                           const SizedBox(height: 4),
-                          Text(
-                            subtitle.trim(),
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: NgType.caption.copyWith(color: c.text2),
+                          Semantics(
+                            container: true,
+                            liveRegion: true,
+                            label: status,
+                            excludeSemantics: true,
+                            child: Text(
+                              status,
+                              key: const ValueKey('agent-mention-status'),
+                              style: NgType.caption.copyWith(
+                                color: color,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ),
+                          if (subtitle.trim().isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            ExcludeSemantics(
+                              child: Text(
+                                subtitle.trim(),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: NgType.caption.copyWith(color: c.text2),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).closeButtonTooltip,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
+                    IconButton(
+                      tooltip: MaterialLocalizations.of(
+                        context,
+                      ).closeButtonTooltip,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(context).pop(),
                     ),
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
-            ),
         );
       }
 

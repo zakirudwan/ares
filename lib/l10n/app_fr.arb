@@ -7881,7 +7881,7 @@
   "ng_agent_status_error": "Le dernier tour a échoué",
   "ng_agent_status_waiting": "Vous attend",
   "ng_agent_status_working": "Au travail",
-  "ng_auto_notifications_hint": "Tant qu’Android Auto est connecté, les réponses sont envoyées à la voiture pour être lues à voix haute, avec réponse vocale, même quand Ares est ouvert sur ce téléphone.",
+  "ng_auto_notifications_hint": "Tant qu’Android Auto est connecté, les réponses sont envoyées à la voiture pour être lues à voix haute, avec réponse vocale, même quand Hermes Prime est ouvert sur ce téléphone.",
   "ng_auto_notifications_title": "Notifications de messages Android Auto",
   "ng_bubbles_copy_all": "Tout copier",
   "ng_bubbles_setting_subtitle": "Affiche chaque message envoyé par l’assistant entre deux appels d’outils dans sa propre bulle, avec son propre bouton Copier. Tout copier reste dans le menu ⋯ de la réponse.",

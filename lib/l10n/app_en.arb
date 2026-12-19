@@ -13591,7 +13591,7 @@
   "ng_agent_status_error": "Last turn failed",
   "ng_agent_status_waiting": "Waiting for you",
   "ng_agent_status_working": "Working",
-  "ng_auto_notifications_hint": "While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Ares is open on this phone.",
+  "ng_auto_notifications_hint": "While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Hermes Prime is open on this phone.",
   "ng_auto_notifications_title": "Android Auto message notifications",
   "ng_bubbles_copy_all": "Copy all",
   "@ng_bubbles_copy_all": {"description": "Reply overflow menu item: copy the whole assistant turn (every message) to the clipboard."},

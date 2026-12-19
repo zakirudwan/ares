@@ -16257,7 +16257,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      '连接 Android Auto 时，即使在此手机上打开了 Ares，回复也会发送到车上朗读，并可语音回复。';
+      '连接 Android Auto 时，即使在此手机上打开了 Hermes Prime，回复也会发送到车上朗读，并可语音回复。';
 
   @override
   String get ng_auto_notifications_title => 'Android Auto 消息通知';
@@ -32635,7 +32635,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_auto_notifications_hint =>
-      '连接 Android Auto 时，即使在此手机上打开了 Ares，回复也会发送到车上朗读，并可语音回复。';
+      '连接 Android Auto 时，即使在此手机上打开了 Hermes Prime，回复也会发送到车上朗读，并可语音回复。';
 
   @override
   String get ng_auto_notifications_title => 'Android Auto 消息通知';
@@ -49021,7 +49021,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_auto_notifications_hint =>
-      '連接 Android Auto 時，即使在這支手機上開啟了 Ares，回覆也會傳送到車上朗讀，並可語音回覆。';
+      '連接 Android Auto 時，即使在這支手機上開啟了 Hermes Prime，回覆也會傳送到車上朗讀，並可語音回覆。';
 
   @override
   String get ng_auto_notifications_title => 'Android Auto 訊息通知';

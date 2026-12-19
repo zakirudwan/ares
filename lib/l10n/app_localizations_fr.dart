@@ -17374,7 +17374,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Tant qu’Android Auto est connecté, les réponses sont envoyées à la voiture pour être lues à voix haute, avec réponse vocale, même quand Ares est ouvert sur ce téléphone.';
+      'Tant qu’Android Auto est connecté, les réponses sont envoyées à la voiture pour être lues à voix haute, avec réponse vocale, même quand Hermes Prime est ouvert sur ce téléphone.';
 
   @override
   String get ng_auto_notifications_title =>

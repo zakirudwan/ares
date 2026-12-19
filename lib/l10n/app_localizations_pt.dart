@@ -17322,7 +17322,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Enquanto o Android Auto estiver ligado, as respostas são enviadas para o carro para serem lidas em voz alta, com resposta por voz, mesmo com o Ares aberto neste telemóvel.';
+      'Enquanto o Android Auto estiver ligado, as respostas são enviadas para o carro para serem lidas em voz alta, com resposta por voz, mesmo com o Hermes Prime aberto neste telemóvel.';
 
   @override
   String get ng_auto_notifications_title =>
@@ -34750,7 +34750,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_auto_notifications_hint =>
-      'Enquanto o Android Auto estiver conectado, as respostas são enviadas para o carro para serem lidas em voz alta, com resposta por voz, mesmo com o Ares aberto neste celular.';
+      'Enquanto o Android Auto estiver conectado, as respostas são enviadas para o carro para serem lidas em voz alta, com resposta por voz, mesmo com o Hermes Prime aberto neste celular.';
 
   @override
   String get ng_auto_notifications_title =>

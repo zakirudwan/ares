@@ -7881,7 +7881,7 @@
   "ng_agent_status_error": "Letzter Durchlauf fehlgeschlagen",
   "ng_agent_status_waiting": "Wartet auf dich",
   "ng_agent_status_working": "Arbeitet",
-  "ng_auto_notifications_hint": "Solange Android Auto verbunden ist, werden Antworten an das Auto gesendet, dort vorgelesen und lassen sich per Sprache beantworten – auch wenn Ares auf diesem Telefon geöffnet ist.",
+  "ng_auto_notifications_hint": "Solange Android Auto verbunden ist, werden Antworten an das Auto gesendet, dort vorgelesen und lassen sich per Sprache beantworten – auch wenn Hermes Prime auf diesem Telefon geöffnet ist.",
   "ng_auto_notifications_title": "Benachrichtigungen für Android Auto",
   "ng_bubbles_copy_all": "Alles kopieren",
   "ng_bubbles_setting_subtitle": "Jede Nachricht, die der Assistent zwischen Werkzeugaufrufen sendet, in einer eigenen Blase mit eigenem Kopieren zeigen. „Alles kopieren“ bleibt im ⋯-Menü der Antwort.",

@@ -1,6 +1,6 @@
 // Build/platform gate for the desktop Local Hermes runtime.
 //
-// The desktop runtime installs the official Hermes Agent into an Hermes Prime-owned
+// The desktop runtime installs the official Hermes Agent into a Hermes Prime-owned
 // directory and runs `hermes serve` on private loopback. It is never compiled
 // into the Android path: Android keeps the embedded MethodChannel runtime.
 //

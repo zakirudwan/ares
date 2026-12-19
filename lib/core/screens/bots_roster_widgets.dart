@@ -226,70 +226,94 @@ class AgentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
     final line = preview;
+    // One button node naming the whole row; the face and texts are
+    // excluded so they are not announced twice. A trailing control
+    // keeps its own semantics.
+    final label = [
+      name,
+      subtitle,
+      ?line,
+      when,
+    ].where((part) => part.trim().isNotEmpty).join(', ');
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: Material(
-        color: selected ? c.accentSoft : c.background.withValues(alpha: 0),
-        borderRadius: BorderRadius.circular(NgRadii.md - 2),
-        child: InkWell(
+      child: Semantics(
+        button: onTap != null,
+        selected: selected,
+        label: label,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Material(
+          color: selected ? c.accentSoft : c.background.withValues(alpha: 0),
           borderRadius: BorderRadius.circular(NgRadii.md - 2),
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Padding(
-            padding: EdgeInsetsDirectional.fromSTEB(
-              10,
-              8,
-              trailing == null ? 10 : 0,
-              8,
-            ),
-            child: Row(
-              children: [
-                face,
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: NgType.label.copyWith(
-                          color: c.text,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (subtitle.isNotEmpty)
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NgType.caption.copyWith(color: c.text2),
-                        ),
-                      if (line != null && line.isNotEmpty)
-                        Text(
-                          line,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NgType.caption.copyWith(color: c.text3),
-                        ),
-                    ],
-                  ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(NgRadii.md - 2),
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: EdgeInsetsDirectional.fromSTEB(
+                  10,
+                  8,
+                  trailing == null ? 10 : 0,
+                  8,
                 ),
-                if (when.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(start: 8),
-                    child: Text(
-                      when,
-                      style: NgType.caption.copyWith(
-                        color: c.text3,
-                        fontSize: 11,
+                child: Row(
+                  children: [
+                    ExcludeSemantics(child: face),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: NgType.label.copyWith(
+                                color: c.text,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty)
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NgType.caption.copyWith(color: c.text2),
+                              ),
+                            if (line != null && line.isNotEmpty)
+                              Text(
+                                line,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NgType.caption.copyWith(color: c.text3),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ?trailing,
-              ],
+                    if (when.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: ExcludeSemantics(
+                          child: Text(
+                            when,
+                            style: NgType.caption.copyWith(
+                              color: c.text3,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ?trailing,
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -335,11 +359,20 @@ class AgentOverview extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Center(
-          child: InkWell(
-            key: const Key('bots-detail-face'),
-            customBorder: const CircleBorder(),
+          child: Semantics(
+            button: true,
+            label: changeAvatarLabel,
+            excludeSemantics: true,
             onTap: onChangeAvatar,
-            child: face,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: InkWell(
+                key: const Key('bots-detail-face'),
+                customBorder: const CircleBorder(),
+                onTap: onChangeAvatar,
+                child: Align(widthFactor: 1, heightFactor: 1, child: face),
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 10),

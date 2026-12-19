@@ -8839,7 +8839,7 @@
   "ng_agent_status_error": "上一輪失敗",
   "ng_agent_status_waiting": "等待你處理",
   "ng_agent_status_working": "工作中",
-  "ng_auto_notifications_hint": "連接 Android Auto 時，即使在這支手機上開啟了 Ares，回覆也會傳送到車上朗讀，並可語音回覆。",
+  "ng_auto_notifications_hint": "連接 Android Auto 時，即使在這支手機上開啟了 Hermes Prime，回覆也會傳送到車上朗讀，並可語音回覆。",
   "ng_auto_notifications_title": "Android Auto 訊息通知",
   "ng_bubbles_copy_all": "全部複製",
   "ng_bubbles_setting_subtitle": "將助理在工具呼叫之間傳送的每則訊息顯示在獨立的氣泡中，並各自附有複製按鈕。「全部複製」仍在回覆的 ⋯ 選單中。",

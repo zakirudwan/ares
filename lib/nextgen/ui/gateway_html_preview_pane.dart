@@ -167,7 +167,6 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
                         size: 18,
                         color: controller.loading ? c.text3 : c.text,
                       ),
-                      visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -186,10 +185,9 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
                           size: 20,
                           color: c.text,
                         ),
-                        visualDensity: VisualDensity.compact,
                         constraints: const BoxConstraints(
-                          minWidth: 34,
-                          minHeight: 34,
+                          minWidth: 48,
+                          minHeight: 48,
                         ),
                         padding: EdgeInsets.zero,
                         onPressed: () => controller.setSheetExpanded(false),
@@ -198,7 +196,6 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
                       key: const ValueKey('gateway-html-preview-close'),
                       tooltip: l.attachment_close,
                       icon: Icon(Icons.close_rounded, size: 18, color: c.text),
-                      visualDensity: VisualDensity.compact,
                       constraints: const BoxConstraints(
                         minWidth: 48,
                         minHeight: 48,
@@ -228,7 +225,9 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
       return Center(
         key: const ValueKey('gateway-html-preview-loading'),
         child: Semantics(
+          liveRegion: true,
           label: l.attachment_loading,
+          excludeSemantics: true,
           child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
         ),
       );
@@ -243,10 +242,13 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
             children: [
               Icon(Icons.error_outline_rounded, size: 32, color: c.warning),
               const SizedBox(height: 12),
-              Text(
-                gatewayHtmlPreviewErrorText(l, error),
-                textAlign: TextAlign.center,
-                style: NgType.body.copyWith(color: c.text),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  gatewayHtmlPreviewErrorText(l, error),
+                  textAlign: TextAlign.center,
+                  style: NgType.body.copyWith(color: c.text),
+                ),
               ),
               if (controller.path.isNotEmpty) ...[
                 const SizedBox(height: 8),
@@ -321,6 +323,7 @@ class GatewayHtmlPreviewChip extends StatelessWidget {
           child: Semantics(
             button: true,
             label: '${l.preview_label}: $title',
+            excludeSemantics: true,
             onTap: () => controller.setSheetExpanded(true),
             child: Material(
               key: const ValueKey('gateway-html-preview-chip'),
@@ -335,43 +338,43 @@ class GatewayHtmlPreviewChip extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(minHeight: 48),
                   child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.description_outlined,
-                        size: 14,
-                        color: c.accentText,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NgType.label.copyWith(color: c.text),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.description_outlined,
+                          size: 14,
+                          color: c.accentText,
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          l.preview_label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: NgType.caption.copyWith(color: c.text2),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.label.copyWith(color: c.text),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.open_in_full_rounded,
-                        size: 14,
-                        color: c.text2,
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            l.preview_label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: NgType.caption.copyWith(color: c.text2),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.open_in_full_rounded,
+                          size: 14,
+                          color: c.text2,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

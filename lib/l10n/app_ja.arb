@@ -7881,7 +7881,7 @@
   "ng_agent_status_error": "直前のターンが失敗しました",
   "ng_agent_status_waiting": "あなたの対応待ち",
   "ng_agent_status_working": "作業中",
-  "ng_auto_notifications_hint": "Android Auto に接続中は、このスマートフォンで Ares を開いていても、返信が車に送られて読み上げられ、音声で返信できます。",
+  "ng_auto_notifications_hint": "Android Auto に接続中は、このスマートフォンで Hermes Prime を開いていても、返信が車に送られて読み上げられ、音声で返信できます。",
   "ng_auto_notifications_title": "Android Auto のメッセージ通知",
   "ng_bubbles_copy_all": "すべてコピー",
   "ng_bubbles_setting_subtitle": "アシスタントがツール呼び出しの合間に送る各メッセージを、それぞれのコピー付きの吹き出しで表示します。「すべてコピー」は返信の ⋯ メニューにあります。",

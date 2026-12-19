@@ -8827,7 +8827,7 @@
   "ng_agent_status_error": "فشل الدور الأخير",
   "ng_agent_status_waiting": "بانتظارك",
   "ng_agent_status_working": "يعمل",
-  "ng_auto_notifications_hint": "أثناء اتصال Android Auto، تُرسَل الردود إلى السيارة لتُقرأ بصوت عالٍ مع إمكانية الرد صوتيًا، حتى عندما يكون Ares مفتوحًا على هذا الهاتف.",
+  "ng_auto_notifications_hint": "أثناء اتصال Android Auto، تُرسَل الردود إلى السيارة لتُقرأ بصوت عالٍ مع إمكانية الرد صوتيًا، حتى عندما يكون Hermes Prime مفتوحًا على هذا الهاتف.",
   "ng_auto_notifications_title": "إشعارات الرسائل في Android Auto",
   "ng_bubbles_copy_all": "نسخ الكل",
   "ng_bubbles_setting_subtitle": "اعرض كل رسالة يرسلها المساعد بين استدعاءات الأدوات في فقاعة خاصة بها مع زر نسخ خاص بها. يبقى «نسخ الكل» في قائمة ⋯ للرد.",

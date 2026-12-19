@@ -1109,7 +1109,7 @@ class GptLiveConversation extends ChangeNotifier
   }
 
   @override
-  /// Streams an Hermes answer back to the voice model for paraphrasing.
+  /// Streams a Hermes answer back to the voice model for paraphrasing.
   void speak(String text, {String? delegationId}) {
     final id = delegationId ?? _delegationId;
     final chunks = chunkForCommentary(text);

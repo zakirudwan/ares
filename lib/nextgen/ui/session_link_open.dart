@@ -12,6 +12,15 @@ import 'widgets.dart';
 /// in a view without one, as a pushed chat on the same connection and
 /// profile. A link for another profile only explains itself; a session the
 /// gateway does not serve yet (a running, hidden workstream) says so.
+///
+/// Wiring debt (explicit, not done here): neither this opener nor the
+/// pushed [BotChatPage] route reports local turn activity to
+/// `AgentActivityBoard` — `reportChat`/`reportTurn`/`reportSource` have
+/// no callers yet. Until that reportActivity wiring lands, a session
+/// opened from a link shows only the gateway `session.active_list`
+/// status; locally seen running/waiting/failed state (and the red
+/// last-turn-failed halo, which only local reports produce) will not
+/// appear for it. Do not read this opener as activity-wired.
 Future<void> ngOpenSessionLink(
   BuildContext context,
   NgSessionLink target, {

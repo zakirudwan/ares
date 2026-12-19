@@ -18,9 +18,10 @@ enum AgentActivity { idle, working, waiting, error }
 /// * Hermes's `session.active_list`: every live session in the gateway
 ///   process with its status (`working`, `waiting` on an approval or
 ///   question, `starting`, `idle`), keyed by stored session id.
-/// * What Ares sees itself: an agent's chat open here (running, waiting on
-///   you, last turn failed) and Agent Bubbles replies. Hermes keeps no
-///   "last turn failed" record, so red comes only from failures seen here.
+/// * What Hermes Prime sees itself: an agent's chat open here (running,
+///   waiting on you, last turn failed) and Agent Bubbles replies. Hermes
+///   keeps no "last turn failed" record, so red comes only from failures
+///   seen here.
 class AgentActivityBoard extends ChangeNotifier {
   AgentActivityBoard();
 

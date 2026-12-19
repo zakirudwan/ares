@@ -27947,7 +27947,7 @@ abstract class AppLocalizations {
   /// No description provided for @ng_auto_notifications_hint.
   ///
   /// In en, this message translates to:
-  /// **'While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Ares is open on this phone.'**
+  /// **'While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Hermes Prime is open on this phone.'**
   String get ng_auto_notifications_hint;
 
   /// No description provided for @ng_auto_notifications_title.

@@ -7881,7 +7881,7 @@
   "ng_agent_status_error": "El último turno falló",
   "ng_agent_status_waiting": "Esperándote",
   "ng_agent_status_working": "Trabajando",
-  "ng_auto_notifications_hint": "Mientras Android Auto esté conectado, las respuestas se envían al coche para leerlas en voz alta y responder por voz, incluso con Ares abierto en este teléfono.",
+  "ng_auto_notifications_hint": "Mientras Android Auto esté conectado, las respuestas se envían al coche para leerlas en voz alta y responder por voz, incluso con Hermes Prime abierto en este teléfono.",
   "ng_auto_notifications_title": "Notificaciones de mensajes en Android Auto",
   "ng_bubbles_copy_all": "Copiar todo",
   "ng_bubbles_setting_subtitle": "Muestra cada mensaje que el asistente envía entre llamadas a herramientas en su propia burbuja, con su propio Copiar. Copiar todo sigue en el menú ⋯ de la respuesta.",
