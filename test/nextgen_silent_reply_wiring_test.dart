@@ -1,10 +1,14 @@
-// Bubbles [SILENT] display-only wiring (Ares v5.5): a silent assistant
-// reply never flashes while streaming and never shows when final, as long
-// as it carries no tools/reasoning. '[SILENT] done' is ordinary text, and
-// a silent reply that used tools still shows its work. The item always
-// stays in chat.items; auto-read never speaks the token.
+// Bubbles [SILENT] display-only wiring (Ares v5.5, upstream e372d6c7): a
+// silent assistant reply never flashes while streaming and never shows
+// the token, its action row, or its reaction strip -- in either bubble
+// layout. A silent reply that used tools or thought still shows that
+// work; with neither, the whole row is suppressed. '[SILENT] done' is
+// ordinary text. The item always stays in chat.items; auto-read never
+// speaks the token.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/presentation/transcript_reading.dart'
+    show MessageReaction;
 import 'package:hermes_android/core/services/auto_speak_replies.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
@@ -38,7 +42,10 @@ void main() {
     reader = _RecordingReadAloud();
   });
 
-  tearDown(() => autoSpeakRepliesEnabled.value = false);
+  tearDown(() {
+    autoSpeakRepliesEnabled.value = false;
+    nextGenSeparateReplyBubbles.value = false;
+  });
 
   Future<NgChatController> show(
     WidgetTester tester,
@@ -106,16 +113,75 @@ void main() {
     await unmountLive(tester);
   });
 
-  testWidgets('silent reply with tools still shows', (tester) async {
+  testWidgets('silent reply with tools shows work, never the token', (
+    tester,
+  ) async {
     final reply = NgAssistantItem('2', open: false)
       ..text = '[SILENT]'
       ..tools.add(NgTool(id: 't1', name: 'web_search'));
     final chat = await show(tester, reply);
     expect(find.textContaining('web_search'), findsWidgets);
-    expect(find.textContaining('[SILENT]'), findsWidgets);
+    expect(find.textContaining('[SILENT]'), findsNothing);
     expect(chat.items, hasLength(2));
     await unmountLive(tester);
   });
+
+  // Matrix: bubbles on/off x tools/reasoning, plus streaming [SIL with
+  // tools. In every cell the token, the Copy action, and the assistant
+  // reaction strip stay hidden (the one MessageReaction left is the
+  // user row's), while the work itself stays visible.
+  for (final bubbles in [false, true]) {
+    for (final work in ['tools', 'reasoning', 'streaming-tools']) {
+      testWidgets(
+        'silent matrix bubbles=${bubbles ? 'on' : 'off'} work=$work',
+        (tester) async {
+          nextGenSeparateReplyBubbles.value = bubbles;
+          final reply = NgAssistantItem('2', open: work == 'streaming-tools')
+            ..text = work == 'streaming-tools' ? '[SIL' : '[SILENT]';
+          if (work == 'reasoning') {
+            reply.reasoning = 'checked the logs first';
+          } else {
+            reply.tools.add(NgTool(id: 't1', name: 'web_search'));
+          }
+          final chat = await show(tester, reply);
+          expect(
+            find.textContaining(
+              work == 'streaming-tools' ? '[SIL' : '[SILENT]',
+            ),
+            findsNothing,
+            reason: 'bubbles=$bubbles work=$work token leaked',
+          );
+          if (work == 'reasoning') {
+            expect(
+              find.byIcon(Icons.psychology_outlined),
+              findsOneWidget,
+              reason: 'bubbles=$bubbles reasoning disclosure missing',
+            );
+          } else {
+            expect(
+              find.textContaining('web_search'),
+              findsWidgets,
+              reason: 'bubbles=$bubbles work=$work tool row missing',
+            );
+          }
+          expect(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == 'Copy',
+            ),
+            findsNothing,
+            reason: 'bubbles=$bubbles work=$work Copy action leaked',
+          );
+          expect(
+            find.byType(MessageReaction),
+            findsOneWidget,
+            reason: 'bubbles=$bubbles work=$work reaction strip leaked',
+          );
+          expect(chat.items, hasLength(2));
+          await unmountLive(tester);
+        },
+      );
+    }
+  }
 
   testWidgets('a [SILENT] reply completing while open is never auto-read', (
     tester,

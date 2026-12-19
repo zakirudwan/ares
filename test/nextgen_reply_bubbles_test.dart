@@ -1,6 +1,6 @@
 // Issue #530: per-message assistant bubbles (upstream v5.5.2 test,
 // adapted to this fork: no per-bubble reactions -- the turn reaction
-// row stays -- and HEAD's [SILENT] display rule with hideText: false). A turn's text segments between
+// row stays -- and upstream e372d6c7 [SILENT] hideText: silent). A turn's text segments between
 // tool calls are drawn as separate bubbles (with their own Copy) when
 // Settings › Appearance › "Separate bubble for each message" is on; off (the
 // default) keeps exactly one bubble per turn. The split is a projection of

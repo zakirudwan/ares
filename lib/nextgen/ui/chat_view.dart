@@ -185,10 +185,12 @@ int _cv2Plan(Object Function() call, int max) {
   return code;
 }
 
-/// Display-only [SILENT] suppression (Ares v5.5 Bubbles): an assistant row
-/// whose text is the silent token (or, while streaming, a prefix of it) is
-/// hidden only when it carries no tools and no reasoning, so a silent reply
-/// that did work still shows that work. The item stays in `chat.items`;
+/// Display-only [SILENT] suppression (Ares v5.5 Bubbles, upstream
+/// e372d6c7): an assistant row whose text is the silent token (or, while
+/// streaming, a prefix of it) never shows the token, its action row, or
+/// its reaction strip; the whole row is hidden only when it carries no
+/// tools and no reasoning, so a silent reply that did work still shows
+/// that work. The item stays in `chat.items`;
 /// nothing is removed from the data, only from display, transcript
 /// entries, auto-read, live voice feed, and voice-history seeding.
 bool _ngSilentRowSuppressed(NgAssistantItem item) =>
@@ -5919,12 +5921,14 @@ class _AssistantBlockState extends State<_AssistantBlock> {
     final runningTool = tools.where((t) => t.running).lastOrNull;
     final reading = widget.readAloud.isReading(item.key);
     final paused = reading && widget.readAloud.paused;
-    // hideText stays false: HEAD's [SILENT] rule already suppresses the
-    // whole row when it carries no tools/reasoning, and shows the text
-    // otherwise -- the bubbles layout keeps that (deviation from
-    // upstream e372d6c7, which hides silent text but keeps tool rows).
+    // A reply that thought or used tools keeps its row; a `[SILENT]`
+    // answer only hides its text and actions (#540, upstream e372d6c7),
+    // in either bubble layout. A silent row with neither is suppressed
+    // upstream of here (_ngSilentRowSuppressed in the transcript list).
+    final silent = _ngSilentSpeechSuppressed(item);
+    final showText = item.text.isNotEmpty && !silent;
     final bubbles = separateBubbles
-        ? _replyBubbles(c, item, sessionLinks, hideText: false)
+        ? _replyBubbles(c, item, sessionLinks, hideText: silent)
         : null;
     return transcriptDirection(
       context,
@@ -5967,7 +5971,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   children: [for (final t in tools) _ToolRow(tool: t)],
                 ),
               ),
-            if (bubbles == null && item.text.isNotEmpty)
+            if (bubbles == null && showText)
               // One SelectionArea spans the whole reply so a single drag can
               // select across paragraphs, lists and code fences — as much of
               // the response as the user wants, not just one block.
@@ -5978,7 +5982,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   children: _content(c, item, sessionLinks),
                 ),
               ),
-            if (!item.open && item.text.isNotEmpty)
+            if (!item.open && showText)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Wrap(
@@ -6065,7 +6069,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   ],
                 ),
               ),
-            MessageReaction(messageId: item.key),
+            if (!silent) MessageReaction(messageId: item.key),
           ],
         ),
       ),

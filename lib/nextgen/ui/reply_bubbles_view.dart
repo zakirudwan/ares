@@ -12,10 +12,9 @@ typedef _ReplyBubbles = ({List<Widget> children, String? lastMessage});
 
 extension _SeparateReplyBubbles on _AssistantBlockState {
   /// [hideText] keeps the tool rows but drops the message bubbles, for a
-  /// reply whose text is the `[SILENT]` token. This fork keeps HEAD's
-  /// [SILENT] display rule (row suppressed only with no tools/reasoning,
-  /// text otherwise shown), so the consumer passes hideText: false --
-  /// a recorded deviation from upstream e372d6c7.
+  /// reply whose text is the `[SILENT]` token (#540, upstream
+  /// e372d6c7): the consumer passes hideText: silent, so a silent reply
+  /// that did work still shows that work, never the token.
   /// Deviation: no per-bubble reactions (upstream ebbdd0ba); the turn's
   /// existing MessageReaction row stays as the only reaction sink.
   /// Deviation: no upstream _separateToolRow -- that helper wires the
