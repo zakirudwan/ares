@@ -171,7 +171,7 @@ void main() {
         }),
       );
       const stt = DirectSttConfig(
-        wire: 'openai-transcriptions',
+        wire: 'openai-multipart',
         provider: 'x',
         baseUrl: 'http://192.168.1.10:8000/v1',
         apiKey: 'k',

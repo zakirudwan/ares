@@ -41,8 +41,9 @@ Future<Uri> resolveRadioStream(
             ..headers['Accept'] = 'audio/*',
         )
         .timeout(const Duration(seconds: 10));
-    final sub = response.stream.listen((_) {});
-    await sub.cancel();
+    // Headers are the preflight verdict; never await body cancellation
+    // (an audio body is endless, and cancel can stall the start path).
+    unawaited(response.stream.listen((_) {}).cancel());
     if (response.statusCode == 200) {
       final type = response.headers['content-type'] ?? '';
       if (!type.startsWith('audio/') && type != 'application/ogg') {

@@ -96,7 +96,7 @@ void main() {
       'ok': true,
       'stt': {
         'mode': 'direct',
-        'wire': 'openai-transcriptions',
+        'wire': 'openai-multipart',
         'base_url': 'http://192.168.1.10:8000/v1',
         'api_key': 'k',
         'model': 'm',
@@ -115,7 +115,7 @@ void main() {
       'ok': true,
       'stt': {
         'mode': 'direct',
-        'wire': 'openai-transcriptions',
+        'wire': 'openai-multipart',
         'base_url': 'https://stt.invalid/v1',
         'api_key': 'k',
         'model': 'm',
