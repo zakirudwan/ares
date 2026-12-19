@@ -5,7 +5,7 @@ import 'discover_models.dart';
 /// True when [item] passes the active kind and category chip filters.
 bool matchesDiscoverFilter(
   DiscoverItem item, {
-  DiscoverKind? kind,
+  DiscoverDirectoryKind? kind,
   Set<DiscoverCategory> categories = const {},
 }) {
   if (kind != null && item.kind != kind) return false;

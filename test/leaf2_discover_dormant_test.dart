@@ -6,7 +6,7 @@ import 'package:hermes_android/nextgen/data/discover/discover_models.dart';
 import 'package:hermes_android/nextgen/data/discover/discover_ranking.dart';
 import 'package:hermes_android/nextgen/ui/install_progress_bar.dart';
 
-DiscoverItem _item(DiscoverKind kind) => DiscoverItem(
+DiscoverItem _item(DiscoverDirectoryKind kind) => DiscoverItem(
   id: 'x',
   name: 'x',
   title: 'X',
@@ -33,8 +33,20 @@ void main() {
   });
 
   test('filter and classify are pure leaf logic', () {
-    expect(matchesDiscoverFilter(_item(DiscoverKind.skill), kind: DiscoverKind.skill), isTrue);
-    expect(matchesDiscoverFilter(_item(DiscoverKind.skill), kind: DiscoverKind.plugin), isFalse);
+    expect(
+      matchesDiscoverFilter(
+        _item(DiscoverDirectoryKind.skill),
+        kind: DiscoverDirectoryKind.skill,
+      ),
+      isTrue,
+    );
+    expect(
+      matchesDiscoverFilter(
+        _item(DiscoverDirectoryKind.skill),
+        kind: DiscoverDirectoryKind.plugin,
+      ),
+      isFalse,
+    );
     expect(
       classifyDiscoverCategories(directory: DiscoverDirectory.browseSh),
       contains(DiscoverCategory.browser),

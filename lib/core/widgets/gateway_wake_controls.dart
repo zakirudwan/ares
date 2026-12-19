@@ -357,19 +357,21 @@ class GatewayWakeListeningBanner extends StatelessWidget {
   /// The keyboard is up: one line, the label ellipsized, Stop as an icon.
   Widget _chip(BuildContext context, GatewayWakeState state) {
     final l10n = context.sharedL10n;
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        key: const ValueKey('gateway-wake-chip'),
-        width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
-        padding: const EdgeInsets.only(left: 10),
-        decoration: _decoration(context, state),
-        child: Row(
-          children: [
-            _icon(context, state, 16),
-            const SizedBox(width: 6),
-            Expanded(
+    // Live region wraps the label only: wrapping the whole chip also
+    // announces the Stop button on every state change.
+    return Container(
+      key: const ValueKey('gateway-wake-chip'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 2),
+      padding: const EdgeInsets.only(left: 10),
+      decoration: _decoration(context, state),
+      child: Row(
+        children: [
+          _icon(context, state, 16),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
               child: Text(
                 _wakeLabel(context, state),
                 key: const ValueKey('gateway-wake-banner-label'),
@@ -378,21 +380,21 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelMedium,
               ),
             ),
-            if (_gwcInt(
-                  () => rust_gwc.gwcChipStopCode(pending: state.pending),
-                  1,
-                ) ==
-                0)
-              const SizedBox(height: 48)
-            else
-              IconButton(
-                key: const ValueKey('gateway-wake-stop'),
-                tooltip: l10n.wake_word_stop,
-                icon: const Icon(Icons.stop_circle_outlined, size: 20),
-                onPressed: _stop,
-              ),
-          ],
-        ),
+          ),
+          if (_gwcInt(
+                () => rust_gwc.gwcChipStopCode(pending: state.pending),
+                1,
+              ) ==
+              0)
+            const SizedBox(height: 48)
+          else
+            IconButton(
+              key: const ValueKey('gateway-wake-stop'),
+              tooltip: l10n.wake_word_stop,
+              icon: const Icon(Icons.stop_circle_outlined, size: 20),
+              onPressed: _stop,
+            ),
+        ],
       ),
     );
   }

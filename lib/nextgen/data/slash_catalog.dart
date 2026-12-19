@@ -161,7 +161,8 @@ class NgSlashCatalog extends ChangeNotifier {
   /// Highlights exactly what a send would run as a command, now:
   ///
   /// * NextGen's own `/new`, `/reset`, `/stop` and `/model` always, and
-  ///   `/kanban` and `/bots`, which open a screen;
+  ///   `/kanban`, `/bots` and `/catalog` (read-only Discover), which open
+  ///   a screen;
   /// * with a loaded catalogue, the names it knows (aliases via `canon`,
   ///   skills, plugin commands);
   /// * before it loads, or when it cannot, Classic's reviewed

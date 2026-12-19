@@ -153,6 +153,19 @@ class NativeCiConfigurationTest(unittest.TestCase):
             workflow.index("      - name: Run native lifecycle"),
         )
 
+    def test_keystore_material_removed_always(self):
+        for name in ("build-apk-rust.yml", "release-apk-rust.yml",
+                     "release.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text()
+            self.assertIn("release.keystore", workflow, name)
+            self.assertIn("- name: Remove release keystore material",
+                          workflow, name)
+            cleanup = workflow.split(
+                "- name: Remove release keystore material", 1)[1]
+            self.assertIn("if: always()", cleanup, name)
+            self.assertIn("rm -f release.keystore key.properties",
+                          cleanup, name)
+
     def test_missing_pubspec_identity_fails_before_writing_properties(self):
         result, text = self.run_configuration("name: hermes_android\n")
         self.assertNotEqual(result.returncode, 0)

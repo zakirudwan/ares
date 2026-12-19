@@ -13,9 +13,7 @@ import '../services/public_host_guard.dart';
 /// The reader has no WebView, cookie jar, script engine, form submission,
 /// gateway client, app URL handler, asset loader or ambient TLS client key.
 class PreviewPolicy {
-  PreviewPolicy(Uri gateway, {Set<String>? allowedPrivate})
-    : _gateway = gateway,
-      _allowedPrivate = allowedPrivate;
+  PreviewPolicy(Uri gateway, {this._allowedPrivate}) : _gateway = gateway;
   final Uri _gateway;
 
   /// Exact private hosts the user opted in; null reads the live
