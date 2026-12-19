@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import os
@@ -522,9 +523,13 @@ class WiringTest(unittest.TestCase):
         # Token step is separate and push-only: GH_TOKEN is defined
         # exactly once in the whole workflow, inside that step, is
         # unset before the flag output is written, and never reaches
-        # the checker step (which runs PR/base scripts).
+        # the checker step (which runs PR/base scripts). Count the
+        # token expression itself, not one spelling of its env line:
+        # a second github.token under any name/indent must fail.
         self.assertEqual(
             y.count("          GH_TOKEN: ${{ github.token }}\n"), 1)
+        self.assertEqual(y.count("github.token"), 1)
+        self.assertNotIn("secrets.GITHUB_TOKEN", y)
         tok_start = y.index(
             "      - name: Gate B merged-PR label lookup (push only)\n")
         chk_start = y.index(
@@ -533,7 +538,14 @@ class WiringTest(unittest.TestCase):
         token_step = y[tok_start:chk_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
-        self.assertNotIn("GH_TOKEN", checker_step)
+        # No GITHUB_ENV in the token step: writing the token there
+        # would persist it into every later step (checker included)
+        # despite the unset, which only clears this step's shell.
+        self.assertNotIn("GITHUB_ENV", token_step)
+        # Checker step carries no token in any spelling.
+        for token_spelling in ("GH_TOKEN", "github.token",
+                               "secrets.", "GITHUB_TOKEN"):
+            self.assertNotIn(token_spelling, checker_step)
         self.assertIn(
             "          GATE_B_PUSH_FLAG: "
             "${{ steps.gate_b_label.outputs.flag }}\n", checker_step)
@@ -561,6 +573,11 @@ class WiringTest(unittest.TestCase):
             self.assertGreater(nxt, at, needle)
             at = nxt
         self.assertNotIn("|| true", token_step)
+        # Exactly two FLAG assignments in the token slice (empty,
+        # then granted on proof): an extra unconditional assignment
+        # after the if/else would keep every needle above green.
+        self.assertEqual(
+            len(re.findall(r"\bFLAG\s*\+?=", token_step)), 2)
         # Checker push branch: only the allowlisted flag output is
         # consumed; anything else gates strictly. Pins inside the
         # slice cannot be satisfied by the pull_request branch.
@@ -591,6 +608,11 @@ class WiringTest(unittest.TestCase):
             at = nxt
         self.assertNotIn("|| true", push)
         self.assertEqual(push.count("$FLAG"), 2)
+        # Exactly two FLAG assignments in the push slice (empty,
+        # then the allowlisted case arm): an extra assignment after
+        # esac granting the flag unconditionally must fail.
+        self.assertEqual(
+            len(re.findall(r"\bFLAG\s*\+?=", push)), 2)
 
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"

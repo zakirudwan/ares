@@ -130,16 +130,48 @@ void main() {
     expect(saver, isNot(contains('nameFieldStringValue = filename')));
     inOrder(saver, [
       'static func safeFilename(_ filename: String) -> String {',
+      // Full bidi/zero-width set, every scalar: dropping any one
+      // (e.g. U+200B or U+2060) must fail, not just U+202E.
+      r'\u{00AD}\u{061C}\u{180E}\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}',
       r'\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}',
+      r'\u{2060}\u{2061}\u{2062}\u{2063}\u{2064}',
       r'\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}',
       'filename.unicodeScalars.filter { !bidiAndZeroWidth.contains(\$0) }',
       'CharacterSet(charactersIn: "/\\\\:")',
       '.union(.controlCharacters)',
-      'while name.hasPrefix(".")',
+      // Trim + strip leading dots until stable: a single pass
+      // turns ". .hidden" into ".hidden" (dot-space-dot).
+      'var previous: String',
+      'repeat {',
+      'previous = name',
+      'name = name.trimmingCharacters(in: .whitespacesAndNewlines)',
+      'while name.hasPrefix(".") {',
+      'name.removeFirst()',
+      'name = name.trimmingCharacters(in: .whitespacesAndNewlines)',
+      '} while name != previous',
       'return "attachment"',
       'name.utf8.count > 180',
       'truncatingUTF8(name, maxBytes: 180)',
       '179 - ext.utf8.count',
+    ]);
+    expect('} while name != previous'.allMatches(saver).length, 1);
+    // truncatingUTF8 body, not just its callsites: byte width per
+    // scalar, strict > cap, break (never split/skip a scalar).
+    final truncating = slice(
+      saver,
+      'private static func truncatingUTF8(_ value: String, maxBytes: Int) -> String {',
+      'private static func isCachedFile',
+    );
+    inOrder(truncating, [
+      'var result = ""',
+      'var bytes = 0',
+      'for scalar in value.unicodeScalars {',
+      'let width = String(scalar).utf8.count',
+      'if bytes + width > maxBytes {',
+      'break',
+      'result.unicodeScalars.append(scalar)',
+      'bytes += width',
+      'return result',
     ]);
     final mac = slice(saver, '#if os(macOS)', '#elseif os(iOS)');
     inOrder(mac, [

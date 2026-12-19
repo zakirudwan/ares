@@ -271,10 +271,18 @@ private final class AresAttachmentSaver: NSObject {
       .components(separatedBy: invalid)
       .joined(separator: "-")
       .trimmingCharacters(in: .whitespacesAndNewlines)
-    while name.hasPrefix(".") {
-      name.removeFirst()
-    }
-    name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    // Trim and strip leading dots until stable: one pass turns
+    // ". .hidden" into ".hidden" (dot-space-dot) and ". . ." into
+    // a dotted name instead of the empty fallback.
+    var previous: String
+    repeat {
+      previous = name
+      name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      while name.hasPrefix(".") {
+        name.removeFirst()
+      }
+      name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    } while name != previous
     if name.isEmpty {
       return "attachment"
     }
