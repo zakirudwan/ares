@@ -153,15 +153,32 @@ public class FlutterTtsCorrelationTest {
         assertNull(get(plugin, "audioFocusListener"));
     }
     @Test public void speakWithoutFocusReleasesPreviousAudioFocus() throws Exception {
+        // Non-awaited is the plugin default. In the setup's awaited
+        // QUEUE_FLUSH mode the second speak is rejected at the guard
+        // before it can release anything, keeping A's focus (correct).
+        call("awaitSpeakCompletion", false);
         speakFocus("A");
+        String old = engine.lastId;
+        AudioManager.OnAudioFocusChangeListener stale =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
         assertNotNull(get(plugin, "audioFocusRequest"));
-        assertNotNull(get(plugin, "audioFocusListener"));
+        assertNotNull(stale);
         Reply b = speak("B");
         assertNull(get(plugin, "audioFocusRequest"));
         assertNull(get(plugin, "audioFocusListener"));
         assertNull(get(plugin, "focusOwner"));
+        assertEquals(List.of("A", "B"), engine.starts);
+        assertNotEquals(old, engine.lastId);
+        Object owner = get(plugin, "speechOwner");
+        assertNotNull(owner);
+        // Stale terminal/listener from A cannot settle or stop B.
+        listener.onDone(old); listener.onError(old, 1);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS); drain();
+        assertEquals(List.of(1), b.values);
+        assertSame(owner, get(plugin, "speechOwner"));
         listener.onDone(engine.lastId); drain();
         assertEquals(List.of(1), b.values);
+        assertNull(get(plugin, "speechOwner"));
     }
     Reply speakFocus(String text) {
         return call("speak", Map.of("text", text, "focus", true));
