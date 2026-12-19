@@ -46,6 +46,11 @@ void main() {
       expect(allowedPrivateHosts.value, {'192.168.1.10', 'nas.home.arpa'});
     });
 
+    test('parse refuses more than the host cap', () {
+      final many = List.generate(33, (i) => 'host$i.home.arpa').join(',');
+      expect(AllowedPrivateHostsPreference.parse(many), isNull);
+    });
+
     test('corrupt stored values fail closed to empty', () async {
       SharedPreferences.setMockInitialValues({
         AllowedPrivateHostsPreference.storageKey: 'not-a-list',
