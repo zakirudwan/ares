@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 import os
@@ -501,6 +502,117 @@ class WiringTest(unittest.TestCase):
             "empty, zero, or unreachable; APK budget Gate B cannot "
             "run\"\n"
             "              exit 1\n", y)
+
+    def test_push_gate_b_label_lookup_fail_closed_slice(self):
+        y = self.read(".github/workflows/pr-quality.yml")
+        # Anchored trigger block: labeled AND unlabeled re-run Gate B
+        # (removing the label must not leave a stale green), and the
+        # PR lookup permission is read-only.
+        self.assertIn(
+            "  pull_request:\n"
+            "    branches: [main]\n",
+            y)
+        self.assertIn(
+            "    types: [opened, synchronize, reopened, labeled, "
+            "unlabeled]\n", y)
+        self.assertIn(
+            "permissions:\n"
+            "  contents: read\n",
+            y)
+        self.assertIn("  pull-requests: read\n", y)
+        # Token step is separate and push-only: GH_TOKEN is defined
+        # exactly once in the whole workflow, inside that step, is
+        # unset before the flag output is written, and never reaches
+        # the checker step (which runs PR/base scripts). Count the
+        # token expression itself, not one spelling of its env line:
+        # a second github.token under any name/indent must fail.
+        self.assertEqual(
+            y.count("          GH_TOKEN: ${{ github.token }}\n"), 1)
+        self.assertEqual(y.count("github.token"), 1)
+        self.assertNotIn("secrets.GITHUB_TOKEN", y)
+        tok_start = y.index(
+            "      - name: Gate B merged-PR label lookup (push only)\n")
+        chk_start = y.index(
+            "      - name: Verify README release window\n")
+        self.assertLess(tok_start, chk_start)
+        token_step = y[tok_start:chk_start]
+        checker_step = y[chk_start:y.index(
+            "      - name: Set up Flutter\n", chk_start)]
+        # No GITHUB_ENV in the token step: writing the token there
+        # would persist it into every later step (checker included)
+        # despite the unset, which only clears this step's shell.
+        self.assertNotIn("GITHUB_ENV", token_step)
+        # Checker step carries no token in any spelling.
+        for token_spelling in ("GH_TOKEN", "github.token",
+                               "secrets.", "GITHUB_TOKEN"):
+            self.assertNotIn(token_spelling, checker_step)
+        self.assertIn(
+            "          GATE_B_PUSH_FLAG: "
+            "${{ steps.gate_b_label.outputs.flag }}\n", checker_step)
+        needles = [
+            "        if: github.event_name == 'push'\n",
+            "        id: gate_b_label\n",
+            "          GH_TOKEN: ${{ github.token }}\n",
+            'FLAG=""',
+            'curl -fsS --connect-timeout 5 --max-time 15 '
+            '-H "Authorization: Bearer $GH_TOKEN"',
+            "https://api.github.com/repos/$GITHUB_REPOSITORY"
+            "/commits/$GITHUB_SHA/pulls?per_page=100",
+            'pr.get("merged_at")',
+            '(pr.get("base") or {}).get("ref") == "main"',
+            'label.get("name") == "allow-baseline-increase"',
+            'FLAG="--allow-baseline-increase"',
+            "flag granted on push",
+            "gating strictly",
+            "          unset GH_TOKEN\n",
+            '          echo "flag=$FLAG" >> "$GITHUB_OUTPUT"\n',
+        ]
+        at = -1
+        for needle in needles:
+            nxt = token_step.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        self.assertNotIn("|| true", token_step)
+        # Exactly two FLAG assignments in the token slice (empty,
+        # then granted on proof): an extra unconditional assignment
+        # after the if/else would keep every needle above green.
+        self.assertEqual(
+            len(re.findall(r"\bFLAG\s*\+?=", token_step)), 2)
+        # Checker push branch: only the allowlisted flag output is
+        # consumed; anything else gates strictly. Pins inside the
+        # slice cannot be satisfied by the pull_request branch.
+        start = checker_step.index(
+            'elif [ "${{ github.event_name }}" = "push" ]; then')
+        end = checker_step.index(
+            "# Fail closed: an empty/zero/unreachable", start)
+        push = checker_step[start:end]
+        needles = [
+            'BEFORE="${{ github.event.before }}"',
+            'FLAG=""',
+            'case "$GATE_B_PUSH_FLAG" in',
+            '--allow-baseline-increase) '
+            'FLAG="--allow-baseline-increase" ;;',
+            '"") ;;',
+            '*) echo "::error::unexpected Gate B flag output; '
+            'gating strictly" ;;',
+            "esac",
+            'python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" '
+            '--baseline-only --base-ref "$BEFORE" $FLAG',
+            "python3 scripts/check_apk_size_budget.py "
+            '--baseline-only --base-ref "$BEFORE" $FLAG',
+        ]
+        at = -1
+        for needle in needles:
+            nxt = push.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        self.assertNotIn("|| true", push)
+        self.assertEqual(push.count("$FLAG"), 2)
+        # Exactly two FLAG assignments in the push slice (empty,
+        # then the allowlisted case arm): an extra assignment after
+        # esac granting the flag unconditionally must fail.
+        self.assertEqual(
+            len(re.findall(r"\bFLAG\s*\+?=", push)), 2)
 
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"

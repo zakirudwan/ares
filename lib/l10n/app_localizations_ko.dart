@@ -16758,4 +16758,43 @@ class AppLocalizationsKo extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return '턴 경과 시간: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return '캐시 활성 · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => '캐시 만료';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return '프롬프트 캐시 활성, $time 남음';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => '프롬프트 캐시 만료';
+
+  @override
+  String get ng_cacheui_setting_status_title => '프롬프트 캐시 상태';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      '컨텍스트 미터 위에 프롬프트 캐시 활성 또는 만료 상태를 표시합니다';
+
+  @override
+  String get ng_cacheui_setting_animate_title => '캐시 아이콘 애니메이션';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      '캐시 아이콘에 은은한 불꽃과 눈꽃 움직임을 표시합니다';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      '아이콘을 애니메이션하려면 프롬프트 캐시 상태를 켜세요';
 }

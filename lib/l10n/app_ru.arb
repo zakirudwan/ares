@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "Показывать название чата на панели",
   "ng_shell_toolbar_show_title_hint": "Оставляет место для названия перед добавлением значков инструментов. Если выключено, значки могут занять это место.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Время хода: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Кэш тёплый · {time}",
+  "ng_cacheui_cold": "Кэш холодный",
+  "ng_cacheui_warm_semantics": "Кэш промпта тёплый, осталось {time}",
+  "ng_cacheui_cold_semantics": "Кэш промпта холодный",
+  "ng_cacheui_setting_status_title": "Состояние кэша промпта",
+  "ng_cacheui_setting_status_subtitle": "Показывать над шкалой контекста, тёплый кэш промпта или холодный",
+  "ng_cacheui_setting_animate_title": "Анимация значка кэша",
+  "ng_cacheui_setting_animate_subtitle": "Плавная анимация пламени и снежинки на значке кэша",
+  "ng_cacheui_setting_animate_disabled_hint": "Включите состояние кэша промпта, чтобы анимировать значок"
 }

@@ -303,49 +303,56 @@ class _KanbanDockRow extends StatelessWidget {
             child: InkWell(
               key: ValueKey('kanban-dock-card-${card.id}'),
               onTap: onOpen,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 16,
-                      height: 20,
-                      child: Center(
-                        child: Icon(
-                          kanbanStatusIcon(card.status),
-                          size: 15,
-                          color: style.statusColor(card),
+              // >=48dp tap target (WCAG 2.5.5), board-switcher pattern:
+              // a one-line no-meta row is otherwise ~28dp tall.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    // Centered in the 48dp target; a title+meta block
+                    // taller than 48 keeps its own height.
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        height: 20,
+                        child: Center(
+                          child: Icon(
+                            kanbanStatusIcon(card.status),
+                            size: 15,
+                            color: style.statusColor(card),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            card.title,
-                            key: ValueKey('kanban-dock-title-${card.id}'),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            // A finished card is dimmed, not hidden.
-                            style: style.title.copyWith(
-                              color: card.settled ? style.dim : style.text,
-                            ),
-                          ),
-                          if (meta.isNotEmpty)
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              meta,
-                              key: ValueKey('kanban-dock-meta-${card.id}'),
-                              maxLines: 1,
+                              card.title,
+                              key: ValueKey('kanban-dock-title-${card.id}'),
+                              maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: style.meta.copyWith(color: style.dim),
+                              // A finished card is dimmed, not hidden.
+                              style: style.title.copyWith(
+                                color: card.settled ? style.dim : style.text,
+                              ),
                             ),
-                        ],
+                            if (meta.isNotEmpty)
+                              Text(
+                                meta,
+                                key: ValueKey('kanban-dock-meta-${card.id}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.meta.copyWith(color: style.dim),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

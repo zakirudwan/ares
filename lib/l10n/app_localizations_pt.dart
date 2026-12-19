@@ -17493,6 +17493,45 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'Tempo da interação: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'Cache ativa · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'Cache fria';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'Cache do prompt ativa, $time restantes';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => 'Cache do prompt fria';
+
+  @override
+  String get ng_cacheui_setting_status_title => 'Estado da cache do prompt';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'Mostrar acima do medidor de contexto se a cache do prompt está ativa ou fria';
+
+  @override
+  String get ng_cacheui_setting_animate_title => 'Animar ícone da cache';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'Reproduzir movimento subtil de chama e floco de neve no ícone da cache';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'Ative o estado da cache do prompt para animar o ícone';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -34956,4 +34995,43 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'Tempo do turno: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'Cache ativo · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'Cache frio';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'Cache do prompt ativo, $time restantes';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => 'Cache do prompt frio';
+
+  @override
+  String get ng_cacheui_setting_status_title => 'Status do cache do prompt';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'Mostrar acima do medidor de contexto se o cache do prompt está ativo ou frio';
+
+  @override
+  String get ng_cacheui_setting_animate_title => 'Animar ícone do cache';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'Exibir movimento sutil de chama e floco de neve no ícone do cache';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'Ative o status do cache do prompt para animar o ícone';
 }

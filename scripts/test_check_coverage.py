@@ -10,9 +10,12 @@
    *.freezed.dart) are excluded from the denominator.
 A1-A15 (integrate7 hardening mutants): require-shards >= 1, duplicate
    flags rejected (never last-wins, incl. through the real CLI),
-   abbreviated flags rejected, DA lines mandatory per authored SF
-   record (zero-DA relaxed only for excluded/non-lib paths), strict
-   record shape, golden baseline key set.
+   abbreviated flags rejected, strict record shape, golden baseline
+   key set. (A7 flipped in integrate8: zero-DA authored with LF:0 is
+   legitimate, see A19.)
+A16-A23 (integrate8, all through the real CLI with anchored stderr):
+   LF/LH validation, zero-DA authored only with LF:0, post-merge
+   rescue of a short shard record, and the printed warning list.
 C12-C13: workflow invocation golden + single-flag/positive-shard pin.
 """
 
@@ -269,12 +272,15 @@ class CheckCoverageTest(unittest.TestCase):
                 "--base-baseline", base, "--base-baseline", base]
         self.assertEqual(check_coverage.main(argv), 1)
 
-    def test_a7_sf_without_da_is_red_even_beside_valid_record(self):
+    def test_a7_sf_without_da_lf0_beside_valid_record_is_green(self):
+        # Flipped in integrate8 (was red): an authored file with no
+        # coverable lines declares LF:0 and contributes nothing; the
+        # zero-DA record without LF:0 stays red (a20).
         f = self.write("a.info", "".join([
             lcov("lib/a.dart", [1, 1]),
             "SF:lib/b.dart\nLF:0\nLH:0\nend_of_record\n",
         ]))
-        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+        self.assertEqual(self.run_gate([f], self.baseline()), 0)
 
     def test_a8_da_outside_sf_record_is_red(self):
         f = self.write("a.info", "DA:1,1\n" + lcov("lib/a.dart", [1]))
@@ -349,6 +355,137 @@ class CheckCoverageTest(unittest.TestCase):
         f = self.write("a.info", lcov("lib/a.dart", [1]))
         proc = self._cli([f, "--baseline", self.baseline()])
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    # A16-A23: LF/LH + zero-DA + rescue + warnings, via the real CLI
+    # with anchored stderr lines (a warning/error borrowed from
+    # elsewhere in the output must not satisfy these).
+    def test_a16_lf_above_da_unrescued_is_red(self):
+        f = self.write("a.info",
+                       "SF:lib/a.dart\nDA:1,1\nDA:2,0\n"
+                       "LF:3\nLH:1\nend_of_record\n")
+        proc = self._cli([f, "--baseline", self.baseline()])
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(
+            "declares LF=3 LH=1 but carries only 2 DA lines (1 hit)",
+            proc.stderr)
+
+    def test_a17_lh_mismatch_is_red(self):
+        for label, text, needle in [
+            ("lh above hits unrescued",
+             "SF:lib/a.dart\nDA:1,1\nDA:2,0\nLF:2\nLH:2\n"
+             "end_of_record\n",
+             "declares LF=2 LH=2 but carries only 2 DA lines (1 hit)"),
+            ("lh below hits",
+             "SF:lib/a.dart\nDA:1,1\nDA:2,1\nLF:2\nLH:1\n"
+             "end_of_record\n",
+             "has LH:1 below its 2 hit DA lines"),
+            ("lf below da",
+             "SF:lib/a.dart\nDA:1,1\nDA:2,0\nLF:1\nLH:1\n"
+             "end_of_record\n",
+             "has LF:1 below its 2 DA lines"),
+            ("lh above lf",
+             "SF:lib/a.dart\nDA:1,1\nLF:1\nLH:2\nend_of_record\n",
+             "has LH:2 above LF:1"),
+        ]:
+            with self.subTest(label=label):
+                f = self.write("a.info", text)
+                proc = self._cli([f, "--baseline", self.baseline()])
+                self.assertNotEqual(
+                    proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(needle, proc.stderr)
+
+    def test_a18_malformed_duplicate_outside_lf_lh_is_red(self):
+        for label, text, needle in [
+            ("malformed lf",
+             "SF:lib/a.dart\nDA:1,1\nLF:one\nend_of_record\n",
+             "malformed LF record: 'LF:one'"),
+            ("negative lh",
+             "SF:lib/a.dart\nDA:1,1\nLH:-1\nend_of_record\n",
+             "malformed LH record: 'LH:-1'"),
+            ("duplicate lf",
+             "SF:lib/a.dart\nDA:1,1\nLF:1\nLF:1\nLH:1\n"
+             "end_of_record\n",
+             "duplicate LF record for 'lib/a.dart'"),
+            ("lf outside record",
+             "LF:1\n" + lcov("lib/a.dart", [1]),
+             "LF record outside an SF record: 'LF:1'"),
+        ]:
+            with self.subTest(label=label):
+                f = self.write("a.info", text)
+                proc = self._cli([f, "--baseline", self.baseline()])
+                self.assertNotEqual(
+                    proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertIn(needle, proc.stderr)
+
+    def test_a19_zero_da_authored_lf0_green_with_warning_listed(self):
+        f = self.write("a.info", "".join([
+            lcov("lib/a.dart", [1, 1]),
+            "SF:lib/b.dart\nLF:0\nLH:0\nend_of_record\n",
+        ]))
+        proc = self._cli([f, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("check_coverage: 1 warning(s):", proc.stderr)
+        self.assertIn(
+            "check_coverage: warning: ", proc.stderr)
+        self.assertIn(
+            "authored 'lib/b.dart' has no DA lines (LF:0)", proc.stderr)
+
+    def test_a20_zero_da_authored_without_lf0_is_red(self):
+        for label, record in [
+            ("no lf", "SF:lib/b.dart\nend_of_record\n"),
+            ("lf above zero", "SF:lib/b.dart\nLF:4\nLH:0\n"
+                              "end_of_record\n"),
+            ("lh without lf0", "SF:lib/b.dart\nLF:0\nLH:1\n"
+                               "end_of_record\n"),
+        ]:
+            with self.subTest(label=label):
+                f = self.write("a.info", "".join([
+                    lcov("lib/a.dart", [1, 1]), record]))
+                proc = self._cli([f, "--baseline", self.baseline()])
+                self.assertNotEqual(
+                    proc.returncode, 0, proc.stdout + proc.stderr)
+                # LH:1 above LF:0 is caught by the LH>LF check first.
+                self.assertTrue(
+                    "has no DA lines and no LF:0" in proc.stderr
+                    or "has LH:1 above LF:0" in proc.stderr,
+                    proc.stderr)
+
+    def test_a21_post_merge_rescue_zero_da_shard(self):
+        shard1 = self.write("s1.info", "".join([
+            lcov("lib/a.dart", [1, 1]),
+            "SF:lib/b.dart\nLF:2\nLH:1\nend_of_record\n",
+        ]))
+        shard2 = self.write("s2.info", lcov("lib/b.dart", [1, 0]))
+        proc = self._cli([shard1, shard2, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("rescued post-merge", proc.stderr)
+        self.assertIn("authored 'lib/b.dart' record was short", proc.stderr)
+
+    def test_a22_post_merge_rescue_short_summary_shard(self):
+        shard1 = self.write(
+            "s1.info",
+            "SF:lib/a.dart\nDA:1,1\nLF:3\nLH:2\nend_of_record\n")
+        shard2 = self.write("s2.info", lcov("lib/a.dart", [1, 1, 0]))
+        proc = self._cli([shard1, shard2, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("rescued post-merge", proc.stderr)
+        # Same short shard alone stays red (a16 shape, anchored here
+        # so the rescue cannot be a blanket LF/LH bypass).
+        proc = self._cli([shard1, "--baseline", self.baseline()])
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("does not reach it", proc.stderr)
+
+    def test_a23_missing_lf_lh_warns_and_clean_record_is_silent(self):
+        f = self.write("a.info",
+                       "SF:lib/a.dart\nDA:1,1\nDA:2,0\nend_of_record\n")
+        proc = self._cli([f, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(
+            "authored 'lib/a.dart' is missing LF/LH", proc.stderr)
+        g = self.write("b.info", lcov("lib/a.dart", [1, 0]))
+        proc = self._cli([g, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("warning", proc.stderr)
 
     def test_a11_baseline_golden_keys(self):
         f = self.write("a.info", lcov("lib/a.dart", [1]))

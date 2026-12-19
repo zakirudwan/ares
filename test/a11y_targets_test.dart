@@ -250,6 +250,91 @@ void main() {
     handle.dispose();
   });
 
+  // Matrix: classic/nextgen style x unsettled/settled/no-meta. The
+  // no-meta one-line row is the short one (~28dp before integrate8);
+  // every cell must render and announce a >=48dp tall button.
+  for (final layout in ['classic', 'nextgen']) {
+    for (final kind in ['unsettled', 'settled', 'no-meta']) {
+      testWidgets('kanban row $layout/$kind rect+semantics >=48dp', (
+        tester,
+      ) async {
+        SharedPreferences.setMockInitialValues({});
+        final handle = tester.ensureSemantics();
+        final dock = ChatKanbanDockController(
+          connectionId: 'conn-a11y-$layout-$kind',
+          profile: null,
+          openSource: () => null,
+        );
+        addTearDown(dock.dispose);
+        dock.setChat(primaryId: 'chat-a11y');
+        dock.observeSeeds([
+          ChatKanbanSeed(
+            taskId: 't_$kind',
+            title: 'Ship it',
+            status: switch (kind) {
+              'unsettled' => 'ready',
+              'settled' => 'done',
+              _ => null,
+            },
+            assignee: kind == 'no-meta' ? null : 'builder',
+          ),
+        ]);
+        await tester.pumpWidget(
+          _app(
+            layout == 'classic'
+                ? hermesTheme(Brightness.dark)
+                : nextGenTheme(Brightness.dark, NextGenLook.instance),
+            SizedBox(
+              width: 400,
+              child: Builder(
+                builder: (context) => KanbanDockRows(
+                  dock: dock,
+                  style: layout == 'classic'
+                      ? KanbanDockStyle.classic(context)
+                      : KanbanDockStyle(
+                          title: NgType.bodySmall,
+                          meta: NgType.caption,
+                          text: NgColors.of(context).text,
+                          dim: NgColors.of(context).text3,
+                          accent: NgColors.of(context).accentText,
+                          success: NgColors.of(context).success,
+                          warning: NgColors.of(context).warning,
+                          danger: NgColors.of(context).danger,
+                        ),
+                  onOpen: (_) {},
+                  onShowAll: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final key = ValueKey('kanban-dock-card-t_$kind');
+        final rect = tester.getRect(find.byKey(key));
+        expect(
+          rect.height,
+          greaterThanOrEqualTo(48),
+          reason: '$layout/$kind rect $rect',
+        );
+        final node = tester.getSemantics(find.byKey(key));
+        expect(node.label, 'Open Ship it in Kanban');
+        expect(node.flagsCollection.isButton, isTrue, reason: '$node');
+        expect(
+          node.rect.height,
+          greaterThanOrEqualTo(48),
+          reason: '$layout/$kind semantics rect ${node.rect}',
+        );
+        if (kind == 'no-meta') {
+          expect(
+            find.byKey(const ValueKey('kanban-dock-meta-t_no-meta')),
+            findsNothing,
+          );
+        }
+        handle.dispose();
+      });
+    }
+  }
+
   test('negative pins: sub-48 literals stay gone, liveRegion wraps error', () {
     String read(String path) => File(path).readAsStringSync();
     final ng = read('lib/nextgen/theme/nextgen_theme.dart');

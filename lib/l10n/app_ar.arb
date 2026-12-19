@@ -8876,5 +8876,16 @@
   "ng_shell_toolbar_show_title": "إظهار عنوان المحادثة في شريط الأدوات",
   "ng_shell_toolbar_show_title_hint": "يحتفظ بمساحة للعنوان قبل إضافة أيقونات الأدوات. عند الإيقاف تستخدم الأيقونات هذه المساحة.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "مدة الدور: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "التخزين المؤقت جاهز · {time}",
+  "ng_cacheui_cold": "التخزين المؤقت بارد",
+  "ng_cacheui_warm_semantics": "ذاكرة التخزين المؤقت للمطالبة دافئة، المتبقي {time}",
+  "ng_cacheui_cold_semantics": "ذاكرة التخزين المؤقت للمطالبة باردة",
+  "ng_cacheui_setting_status_title": "حالة ذاكرة التخزين المؤقت للمطالبة",
+  "ng_cacheui_setting_status_subtitle": "عرض ما إذا كانت ذاكرة التخزين المؤقت جاهزة أم باردة أعلى مقياس السياق",
+  "ng_cacheui_setting_animate_title": "تحريك أيقونة التخزين المؤقت",
+  "ng_cacheui_setting_animate_subtitle": "تشغيل حركة خفيفة للهب وندفة الثلج على أيقونة التخزين المؤقت",
+  "ng_cacheui_setting_animate_disabled_hint": "شغّل حالة ذاكرة التخزين المؤقت للمطالبة لتحريك الأيقونة"
 }

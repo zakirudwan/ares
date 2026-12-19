@@ -17235,4 +17235,44 @@ class AppLocalizationsAr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'مدة الدور: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'التخزين المؤقت جاهز · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'التخزين المؤقت بارد';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'ذاكرة التخزين المؤقت للمطالبة دافئة، المتبقي $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => 'ذاكرة التخزين المؤقت للمطالبة باردة';
+
+  @override
+  String get ng_cacheui_setting_status_title =>
+      'حالة ذاكرة التخزين المؤقت للمطالبة';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'عرض ما إذا كانت ذاكرة التخزين المؤقت جاهزة أم باردة أعلى مقياس السياق';
+
+  @override
+  String get ng_cacheui_setting_animate_title => 'تحريك أيقونة التخزين المؤقت';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'تشغيل حركة خفيفة للهب وندفة الثلج على أيقونة التخزين المؤقت';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'شغّل حالة ذاكرة التخزين المؤقت للمطالبة لتحريك الأيقونة';
 }

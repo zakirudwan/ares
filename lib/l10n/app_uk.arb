@@ -8046,5 +8046,16 @@
   "ng_shell_toolbar_show_title": "Показувати назву чату на панелі",
   "ng_shell_toolbar_show_title_hint": "Залишає місце для назви перед додаванням значків інструментів. Якщо вимкнено, значки можуть зайняти це місце.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Час ходу: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Кеш теплий · {time}",
+  "ng_cacheui_cold": "Кеш холодний",
+  "ng_cacheui_warm_semantics": "Кеш запиту теплий, залишилося {time}",
+  "ng_cacheui_cold_semantics": "Кеш запиту холодний",
+  "ng_cacheui_setting_status_title": "Стан кешу запиту",
+  "ng_cacheui_setting_status_subtitle": "Показувати над шкалою контексту, теплий кеш запиту чи холодний",
+  "ng_cacheui_setting_animate_title": "Анімація значка кешу",
+  "ng_cacheui_setting_animate_subtitle": "Легка анімація полум’я та сніжинки на значку кешу",
+  "ng_cacheui_setting_animate_disabled_hint": "Увімкніть стан кешу запиту, щоб анімувати значок"
 }

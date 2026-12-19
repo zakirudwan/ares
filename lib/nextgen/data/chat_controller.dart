@@ -930,6 +930,29 @@ class NgUsage {
     return rounded >= 0 ? rounded : null;
   }
 
+  /// Complete readings clear an omitted deadline. A partial tick can move
+  /// just the deadline without replacing any of the token or context figures.
+  static DateTime? cacheDeadline(
+    Map<Object?, Object?> payload,
+    DateTime? previous,
+  ) {
+    final nested = payload['usage'];
+    final reading = nested is Map ? nested : payload;
+    final key = nested is Map ? 'cache_warm_until' : 'prompt_cache_warm_until';
+    if (!reading.containsKey(key) &&
+        reading[nested is Map ? 'calls' : 'api_calls'] == null) {
+      return previous;
+    }
+    final seconds = reading[key];
+    if (seconds is! num || !seconds.isFinite || seconds.abs() > 8640000000000) {
+      return null;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(
+      (seconds * 1000).round(),
+      isUtc: true,
+    );
+  }
+
   static NgUsage? parse(Object? raw) {
     if (raw is! Map) return null;
     final cost = raw['estimated_cost_usd'] ?? raw['cost_usd'] ?? raw['cost'];
@@ -1236,6 +1259,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   /// What the route actually sends. Empty until session.info stamps it.
   String? reasoningEffortWire;
   NgUsage? usage;
+  DateTime? promptCacheWarmUntil;
   DateTime? turnStartedAt;
 
   /// The agent's plan, shown above the composer (Kyllene's task list).
@@ -1626,6 +1650,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }, 1);
     if (titleCode == 1) title = t!;
     usage = NgUsage.parse(raw['usage']) ?? usage;
+    promptCacheWarmUntil = NgUsage.cacheDeadline(raw, promptCacheWarmUntil);
     // Context compression moves the chat to a continuation session and the
     // gateway says so here (`stored_session_id`). Cards made from then on
     // carry the new id, cards made before keep the old one: the dock counts
@@ -2898,6 +2923,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         }, 1);
         status = statusCode == 1 ? text : null;
       case 'session.usage':
+        promptCacheWarmUntil = NgUsage.cacheDeadline(p, promptCacheWarmUntil);
         usage = NgUsage.parse(p['usage']) ?? usage;
       case 'todo.updated':
         _withTodos(NgTodoList.parse(p));
@@ -3048,6 +3074,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
           reply.outputTokens = u.output;
         }
         reply.time = DateTime.now();
+        promptCacheWarmUntil = NgUsage.cacheDeadline(p, promptCacheWarmUntil);
         lastTurnFailed = completeMask & 4 != 0;
         lastTurnInterrupted = completeMask & 8 != 0;
         _finishTurn(failed: lastTurnFailed);

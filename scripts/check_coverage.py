@@ -42,22 +42,56 @@ def is_excluded(path, exclusions):
 
 
 def parse_lcov(text, source, exclusions=()):
-    """Return {normalized_path: {line: max_hits}} for one lcov file.
+    """Parse one lcov file.
 
-    Strict record shape (integrate7 hardening): every SF record must be
-    closed by end_of_record and carry at least one DA line -- a file
-    that silently contributes zero lines would shrink the denominator.
-    The zero-DA rule is relaxed ONLY for paths that never enter the
-    denominator anyway (excluded by the baseline, or non-lib roots):
-    lcov legitimately emits empty records for generated/test files,
-    and those cannot shrink the authored-lib denominator. An authored
-    lib/ record with zero DA stays red.
-    DA outside a record, a nested SF, or a stray end_of_record is a
-    malformed artifact, never a pass.
+    Return (records, warnings, pending): records is
+    {normalized_path: {line: max_hits}}; warnings is a list of
+    human-readable strings the caller prints as the warning list;
+    pending is a list of authored-record anomalies that only the
+    post-merge check can settle (see resolve_pending).
+
+    Strict record shape (integrate7 hardening, integrate8 LF/LH):
+    every SF record must be closed by end_of_record. DA/LF/LH outside
+    a record, a nested SF, a stray end_of_record, or a duplicated or
+    malformed LF/LH is a malformed artifact, never a pass. LF (lines
+    found) and LH (lines hit), when present, must agree with the
+    record's distinct DA lines for authored lib/ files: LF below the
+    DA count, LH above LF, or LH below the DA hit count is corrupt on
+    its face. LF above the DA count, LH above the DA hit count, and
+    a zero-DA authored record without an explicit LF:0 may be a
+    truncated shard record, so they are pending: another shard's
+    record for the same file can rescue them post-merge, otherwise
+    they are red. A zero-DA authored record is legitimate only with
+    LF:0 (and LH:0 when present) -- a file with no coverable lines --
+    and is listed as a warning so the empty denominator contribution
+    stays visible. Zero-DA records for excluded or non-lib paths stay
+    relaxed (they never enter the denominator); their LF/LH mismatch
+    is a warning, not red. A DA record missing LF or LH is a warning:
+    the DA lines still count, but the artifact is not fully formed.
     """
     records = {}
+    warnings = []
+    pending = []
     current = None
-    current_da = 0
+    current_da = {}
+    current_lf = None
+    current_lh = None
+
+    def authored(path):
+        return path.startswith("lib/") and not is_excluded(path, exclusions)
+
+    def summary_value(line, label):
+        raw = line[3:].strip()
+        try:
+            value = int(raw)
+        except ValueError:
+            raise CoverageError(
+                f"{source}: malformed {label} record: {line!r}")
+        if value < 0 or str(value) != raw:
+            raise CoverageError(
+                f"{source}: malformed {label} record: {line!r}")
+        return value
+
     for raw in text.splitlines():
         line = raw.strip()
         if line.startswith("SF:"):
@@ -68,7 +102,9 @@ def parse_lcov(text, source, exclusions=()):
             current = normalize(line[3:])
             if not current:
                 raise CoverageError(f"{source}: empty SF path")
-            current_da = 0
+            current_da = {}
+            current_lf = None
+            current_lh = None
             records.setdefault(current, {})
         elif line.startswith("DA:"):
             if current is None:
@@ -85,25 +121,129 @@ def parse_lcov(text, source, exclusions=()):
             if lineno < 1 or hits < 0:
                 raise CoverageError(
                     f"{source}: DA line/hits out of range: {line!r}")
-            current_da += 1
+            if hits > current_da.get(lineno, -1):
+                current_da[lineno] = hits
             lines = records[current]
             # Dedupe across chunks/shards: a line hit anywhere is hit.
             if hits > lines.get(lineno, -1):
                 lines[lineno] = hits
+        elif line.startswith("LF:") or line.startswith("LH:"):
+            label = line[:2]
+            if current is None:
+                raise CoverageError(
+                    f"{source}: {label} record outside an SF record: "
+                    f"{line!r}")
+            if (current_lf if label == "LF" else current_lh) is not None:
+                raise CoverageError(
+                    f"{source}: duplicate {label} record for "
+                    f"{current!r}: {line!r}")
+            value = summary_value(line, label)
+            if label == "LF":
+                current_lf = value
+            else:
+                current_lh = value
         elif line == "end_of_record":
             if current is None:
                 raise CoverageError(
                     f"{source}: end_of_record without an SF record")
-            if current_da == 0 and current.startswith("lib/") \
-                    and not is_excluded(current, exclusions):
+            da_count = len(current_da)
+            hit_count = sum(1 for h in current_da.values() if h > 0)
+            lf, lh = current_lf, current_lh
+            if lf is not None and lh is not None and lh > lf:
                 raise CoverageError(
-                    f"{source}: SF record for {current!r} has no DA lines; "
-                    f"a zero-line file must not shrink the denominator")
+                    f"{source}: SF record for {current!r} has LH:{lh} "
+                    f"above LF:{lf}")
+            if authored(current):
+                if da_count == 0:
+                    if lf == 0 and lh in (None, 0):
+                        warnings.append(
+                            f"{source}: authored {current!r} has no DA "
+                            f"lines (LF:0); contributes no coverable lines")
+                    else:
+                        pending.append({
+                            "path": current, "source": source,
+                            "kind": "zero-da", "lf": lf, "lh": lh,
+                            "da": 0, "hits": 0,
+                        })
+                else:
+                    if lf is None or lh is None:
+                        missing = "/".join(
+                            label for label, v in (("LF", lf), ("LH", lh))
+                            if v is None)
+                        warnings.append(
+                            f"{source}: authored {current!r} is missing "
+                            f"{missing}; DA lines counted as-is")
+                    if lf is not None and lf < da_count:
+                        raise CoverageError(
+                            f"{source}: SF record for {current!r} has "
+                            f"LF:{lf} below its {da_count} DA lines")
+                    if lh is not None and lh < hit_count:
+                        raise CoverageError(
+                            f"{source}: SF record for {current!r} has "
+                            f"LH:{lh} below its {hit_count} hit DA lines")
+                    if (lf is not None and lf > da_count) or \
+                            (lh is not None and lh > hit_count):
+                        pending.append({
+                            "path": current, "source": source,
+                            "kind": "summary", "lf": lf, "lh": lh,
+                            "da": da_count, "hits": hit_count,
+                        })
+            else:
+                if da_count and ((lf is not None and lf != da_count)
+                                 or (lh is not None and lh != hit_count)):
+                    warnings.append(
+                        f"{source}: non-authored {current!r} LF/LH "
+                        f"({lf}/{lh}) disagrees with its DA lines "
+                        f"({da_count}/{hit_count}); excluded from the "
+                        f"denominator either way")
             current = None
     if current is not None:
         raise CoverageError(
             f"{source}: SF record for {current!r} missing end_of_record")
-    return records
+    return records, warnings, pending
+
+
+def resolve_pending(pending, merged):
+    """Settle pending authored anomalies against the merged records.
+
+    A truncated/empty shard record is rescued when another shard's
+    record for the same file supplies the missing lines/hits, so the
+    merged denominator is whole; the rescue is returned as a warning
+    for the warning list. Anything still short post-merge is red: the
+    denominator would silently shrink. Returns warning strings.
+    """
+    warnings = []
+    for item in pending:
+        lines = merged.get(item["path"], {})
+        merged_da = len(lines)
+        merged_hits = sum(1 for h in lines.values() if h > 0)
+        lf, lh = item["lf"], item["lh"]
+        rescued = merged_da > 0 \
+            and (lf is None or merged_da >= lf) \
+            and (lh is None or merged_hits >= lh)
+        # A zero-DA record with no LF at all is rescued by any DA
+        # lines for the file; with LF>0 the merged record must reach
+        # that LF (handled above).
+        if rescued:
+            warnings.append(
+                f"{item['source']}: authored {item['path']!r} record "
+                f"was short (DA={item['da']} LF={lf} LH={lh}) but the "
+                f"merged record has {merged_da} DA lines "
+                f"({merged_hits} hit); rescued post-merge")
+            continue
+        if item["kind"] == "zero-da":
+            raise CoverageError(
+                f"{item['source']}: SF record for {item['path']!r} has "
+                f"no DA lines and no LF:0 (LF={lf} LH={lh}); a "
+                f"zero-line authored file must declare LF:0, and no "
+                f"other shard supplied its lines")
+        raise CoverageError(
+            f"{item['source']}: SF record for {item['path']!r} declares "
+            f"LF={lf} LH={lh} but carries only {item['da']} DA lines "
+            f"({item['hits']} hit), and the merged record "
+            f"({merged_da} DA, {merged_hits} hit) does not reach it; "
+            f"truncated coverage must not shrink the denominator")
+    return warnings
 
 
 def merge(records_list):
@@ -278,6 +418,8 @@ def main(argv=None):
                 )
 
         records_list = []
+        warnings = []
+        pending = []
         for name in args.lcov:
             p = pathlib.Path(name)
             if not p.is_file():
@@ -285,12 +427,23 @@ def main(argv=None):
             text = p.read_text(errors="replace")
             if not text.strip():
                 raise CoverageError(f"lcov file empty: {name}")
-            records = parse_lcov(text, name, exclusions)
+            records, file_warnings, file_pending = parse_lcov(
+                text, name, exclusions)
             if not records:
                 raise CoverageError(f"lcov file has no SF records: {name}")
             records_list.append(records)
+            warnings.extend(file_warnings)
+            pending.extend(file_pending)
 
         merged = merge(records_list)
+        warnings.extend(resolve_pending(pending, merged))
+        if warnings:
+            print(
+                f"check_coverage: {len(warnings)} warning(s):",
+                file=sys.stderr)
+            for warning in warnings:
+                print(f"check_coverage: warning: {warning}",
+                      file=sys.stderr)
         total = 0
         hit = 0
         files = 0

@@ -17549,4 +17549,43 @@ class AppLocalizationsFr extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'Tour : $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'Cache actif · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'Cache froid';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'Cache du prompt actif, $time restant';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => 'Cache du prompt froid';
+
+  @override
+  String get ng_cacheui_setting_status_title => 'État du cache du prompt';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'Indiquer au-dessus de la jauge de contexte si le cache du prompt est actif ou froid';
+
+  @override
+  String get ng_cacheui_setting_animate_title => 'Animer l’icône du cache';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'Jouer une animation discrète de flamme et de flocon sur l’icône du cache';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'Activez l’état du cache du prompt pour animer l’icône';
 }

@@ -13656,5 +13656,18 @@
   "ng_shell_toolbar_show_title_hint": "Keeps room for the title before tool icons are added. Off lets icons use that space.",
   "@ng_shell_toolbar_show_title_hint": {"description": "Subtitle for the 'Show chat title in the toolbar' switch."},
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Turn: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Cache warm · {time}",
+  "@ng_cacheui_warm": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_cold": "Cache cold",
+  "ng_cacheui_warm_semantics": "Prompt cache warm, {time} remaining",
+  "@ng_cacheui_warm_semantics": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_cold_semantics": "Prompt cache cold",
+  "ng_cacheui_setting_status_title": "Prompt cache status",
+  "ng_cacheui_setting_status_subtitle": "Show whether the prompt cache is warm or cold above the context meter",
+  "ng_cacheui_setting_animate_title": "Animate cache icon",
+  "ng_cacheui_setting_animate_subtitle": "Play subtle flame and snowflake motion on the cache icon",
+  "ng_cacheui_setting_animate_disabled_hint": "Turn on Prompt cache status to animate the icon"
 }

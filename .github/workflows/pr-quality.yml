@@ -4,11 +4,16 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [main]
+    # labeled: adding allow-baseline-increase must re-run Gate B with
+    # the flag, not leave the pre-label red (or a stale green) standing.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions:
   contents: read
+  # Read-only PR lookup for the push-to-main Gate B label check below.
+  pull-requests: read
 
 concurrency:
   group: pr-quality-${{ github.event.pull_request.number || github.ref }}
@@ -68,7 +73,51 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ares-ci"
           printf 'TMPDIR=%s/ares-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
+      # Token step, push only: GH_TOKEN exists ONLY in this step's env,
+      # never in the checker step below (which runs PR/base scripts).
+      # It emits just the flag; the checker allowlists that output.
+      - name: Gate B merged-PR label lookup (push only)
+        if: github.event_name == 'push'
+        id: gate_b_label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A labelled PR passes Gate B with the flag, then merges:
+          # the push-to-main run has no label context, so without
+          # this lookup it would re-gate the approved increase
+          # strictly and go red on main. Ask the API which merged
+          # PR this commit came from and whether it carried the
+          # label. Fail-closed: any lookup/parse failure, no merged
+          # PR, or no label leaves FLAG empty and Gate B strict --
+          # the flag is granted only on positive proof.
+          FLAG=""
+          if PR_JSON="$(curl -fsS --connect-timeout 5 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" 2>/dev/null)" && printf '%s' "$PR_JSON" | python3 -c '
+          import json, sys
+          prs = json.load(sys.stdin)
+          ok = isinstance(prs, list) and any(
+              isinstance(pr, dict)
+              and pr.get("merged_at")
+              and (pr.get("base") or {}).get("ref") == "main"
+              and any(
+                  isinstance(label, dict)
+                  and label.get("name") == "allow-baseline-increase"
+                  for label in pr.get("labels") or []
+              )
+              for pr in prs
+          )
+          sys.exit(0 if ok else 1)
+          '; then
+            FLAG="--allow-baseline-increase"
+            echo "Gate B: merged PR for $GITHUB_SHA carried allow-baseline-increase; flag granted on push"
+          else
+            echo "Gate B: no merged allow-baseline-increase PR proven for $GITHUB_SHA; gating strictly"
+          fi
+          unset GH_TOKEN
+          echo "flag=$FLAG" >> "$GITHUB_OUTPUT"
+
       - name: Verify README release window
+        env:
+          GATE_B_PUSH_FLAG: ${{ steps.gate_b_label.outputs.flag }}
         run: |
           python3 -m unittest scripts.test_check_coverage scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle scripts.test_check_apk_size_budget
           python3 -m unittest discover -s tools -p test_embedded_push_materials.py
@@ -93,12 +142,20 @@ jobs:
             fi
           elif [ "${{ github.event_name }}" = "push" ]; then
             BEFORE="${{ github.event.before }}"
+            # Flag proven by the token step above; allowlist it here
+            # (no token in this step) and gate strictly on anything else.
+            FLAG=""
+            case "$GATE_B_PUSH_FLAG" in
+              --allow-baseline-increase) FLAG="--allow-baseline-increase" ;;
+              "") ;;
+              *) echo "::error::unexpected Gate B flag output; gating strictly" ;;
+            esac
             if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
               if git cat-file -e "$BEFORE:scripts/check_apk_size_budget.py" 2>/dev/null; then
                 git show "$BEFORE:scripts/check_apk_size_budget.py" > "$RUNNER_TEMP/check_apk_size_budget_base.py"
-                python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" --baseline-only --base-ref "$BEFORE"
+                python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" --baseline-only --base-ref "$BEFORE" $FLAG
               else
-                python3 scripts/check_apk_size_budget.py --baseline-only --base-ref "$BEFORE"
+                python3 scripts/check_apk_size_budget.py --baseline-only --base-ref "$BEFORE" $FLAG
               fi
             else
               # Fail closed: an empty/zero/unreachable before SHA (force

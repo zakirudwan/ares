@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "Afficher le titre de la discussion dans la barre",
   "ng_shell_toolbar_show_title_hint": "Garde de la place pour le titre avant d'ajouter les icônes d'outils. Désactivé, les icônes peuvent utiliser cet espace.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Tour : {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Cache actif · {time}",
+  "ng_cacheui_cold": "Cache froid",
+  "ng_cacheui_warm_semantics": "Cache du prompt actif, {time} restant",
+  "ng_cacheui_cold_semantics": "Cache du prompt froid",
+  "ng_cacheui_setting_status_title": "État du cache du prompt",
+  "ng_cacheui_setting_status_subtitle": "Indiquer au-dessus de la jauge de contexte si le cache du prompt est actif ou froid",
+  "ng_cacheui_setting_animate_title": "Animer l’icône du cache",
+  "ng_cacheui_setting_animate_subtitle": "Jouer une animation discrète de flamme et de flocon sur l’icône du cache",
+  "ng_cacheui_setting_animate_disabled_hint": "Activez l’état du cache du prompt pour animer l’icône"
 }

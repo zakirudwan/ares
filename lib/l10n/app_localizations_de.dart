@@ -17476,4 +17476,43 @@ class AppLocalizationsDe extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'Dauer der Runde: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'Cache warm · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'Cache kalt';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'Prompt-Cache warm, noch $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => 'Prompt-Cache kalt';
+
+  @override
+  String get ng_cacheui_setting_status_title => 'Prompt-Cache-Status';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'Über der Kontextanzeige einblenden, ob der Prompt-Cache warm oder kalt ist';
+
+  @override
+  String get ng_cacheui_setting_animate_title => 'Cache-Symbol animieren';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'Dezente Flammen- und Schneeflockenbewegung am Cache-Symbol abspielen';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'Prompt-Cache-Status aktivieren, um das Symbol zu animieren';
 }

@@ -17447,4 +17447,46 @@ class AppLocalizationsPl extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return 'Tura: $time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return 'Pamięć podręczna aktywna · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => 'Pamięć podręczna nieaktywna';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return 'Pamięć podręczna polecenia aktywna, pozostało $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics =>
+      'Pamięć podręczna polecenia nieaktywna';
+
+  @override
+  String get ng_cacheui_setting_status_title =>
+      'Stan pamięci podręcznej polecenia';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle =>
+      'Pokaż nad wskaźnikiem kontekstu, czy pamięć podręczna polecenia jest aktywna';
+
+  @override
+  String get ng_cacheui_setting_animate_title =>
+      'Animuj ikonę pamięci podręcznej';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle =>
+      'Odtwarzaj subtelny ruch płomienia i płatka śniegu na ikonie pamięci podręcznej';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint =>
+      'Włącz stan pamięci podręcznej polecenia, aby animować ikonę';
 }
