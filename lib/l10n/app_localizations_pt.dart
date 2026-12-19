@@ -17353,6 +17353,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ng_bubbles_copy_all => 'Copiar tudo';
 
   @override
+  String get ng_bubbles_more_actions => 'Mais ações';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'Mostra cada mensagem que o assistente envia entre chamadas de ferramentas no seu próprio balão, com o seu próprio Copiar. Copiar tudo continua no menu ⋯ da resposta.';
 
@@ -34811,6 +34814,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_bubbles_copy_all => 'Copiar tudo';
+
+  @override
+  String get ng_bubbles_more_actions => 'Mais ações';
 
   @override
   String get ng_bubbles_setting_subtitle =>

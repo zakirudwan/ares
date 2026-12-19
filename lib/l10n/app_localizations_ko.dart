@@ -16619,6 +16619,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_bubbles_copy_all => '모두 복사';
 
   @override
+  String get ng_bubbles_more_actions => '추가 작업';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       '도구 호출 사이에 어시스턴트가 보내는 각 메시지를 자체 복사 버튼이 있는 별도 말풍선으로 표시합니다. 모두 복사는 답장의 ⋯ 메뉴에 있습니다.';
 

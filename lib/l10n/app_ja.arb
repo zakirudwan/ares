@@ -7890,6 +7890,7 @@
   "ng_auto_notifications_hint": "Android Auto に接続中は、このスマートフォンで Hermes Prime を開いていても、返信が車に送られて読み上げられ、音声で返信できます。",
   "ng_auto_notifications_title": "Android Auto のメッセージ通知",
   "ng_bubbles_copy_all": "すべてコピー",
+  "ng_bubbles_more_actions": "その他の操作",
   "ng_bubbles_setting_subtitle": "アシスタントがツール呼び出しの合間に送る各メッセージを、それぞれのコピー付きの吹き出しで表示します。「すべてコピー」は返信の ⋯ メニューにあります。",
   "ng_bubbles_setting_title": "メッセージごとに別の吹き出し",
   "ng_h1cr_add_to_chat": "チャットに追加",

@@ -7890,6 +7890,7 @@
   "ng_auto_notifications_hint": "Enquanto o Android Auto estiver conectado, as respostas são enviadas para o carro para serem lidas em voz alta, com resposta por voz, mesmo com o Hermes Prime aberto neste celular.",
   "ng_auto_notifications_title": "Notificações de mensagens no Android Auto",
   "ng_bubbles_copy_all": "Copiar tudo",
+  "ng_bubbles_more_actions": "Mais ações",
   "ng_bubbles_setting_subtitle": "Mostra cada mensagem que o assistente envia entre chamadas de ferramentas em um balão próprio, com seu próprio Copiar. Copiar tudo continua no menu ⋯ da resposta.",
   "ng_bubbles_setting_title": "Balão separado para cada mensagem",
   "ng_h1cr_add_to_chat": "Adicionar ao chat",

@@ -17305,6 +17305,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get ng_bubbles_copy_all => 'Kopiuj wszystko';
 
   @override
+  String get ng_bubbles_more_actions => 'Więcej działań';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'Pokazuj każdą wiadomość wysłaną przez asystenta między wywołaniami narzędzi w osobnym dymku z własnym przyciskiem Kopiuj. Kopiuj wszystko zostaje w menu ⋯ odpowiedzi.';
 
