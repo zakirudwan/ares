@@ -17,8 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/pump_chat_updates.dart';
 
-final double _now = DateTime.now().millisecondsSinceEpoch / 1000.0;
-
 SavedConnection _conn() => SavedConnection(
   id: 'c1',
   label: 'Home',
