@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -450,17 +448,14 @@ class _FilesScreenState extends State<FilesScreen> {
     try {
       final target = File('${directory.path}/${_safeBasename(selected.name)}');
       var lastShown = -1;
-      // iOS cannot save over the 25 MiB preview budget (no saver
-      // channel): cap the stream itself so refusal is early.
-      final iosCap = defaultTargetPlatform == TargetPlatform.iOS
-          ? maxAttachmentDownloadBytes
-          : null;
+      // iOS exports via the native saver channel, so no platform
+      // cap: the full streaming budget applies everywhere.
       final String? serverName;
       try {
         serverName = await source.downloadToFile(
           selected.path,
           target,
-          maxBytes: iosCap,
+          maxBytes: null,
           // Plain fence: a cancellation probe must never throw a plan
           // error into the transfer.
           isCancelled: () =>
@@ -479,11 +474,6 @@ class _FilesScreenState extends State<FilesScreen> {
           },
         );
       } on DownloadSizeLimitException {
-        // On iOS the 25 MiB stream cap is the save limit: report the
-        // honest too-large message, not a generic download failure.
-        if (iosCap != null && mounted) {
-          throw StateError(context.l10n.assets_file_too_large);
-        }
         rethrow;
       }
       if (_downloadStale(generation, route)) return null;

@@ -562,7 +562,7 @@ void main() {
     },
   );
 
-  testWidgets('iOS FilesScreen caps the save stream early at 25 MiB', (
+  testWidgets('iOS FilesScreen streams the full save budget (native saver)', (
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
@@ -581,8 +581,8 @@ void main() {
     );
     expect(
       source.seenMaxBytes,
-      maxAttachmentDownloadBytes,
-      reason: 'refused during download, not after 1 GiB',
+      isNull,
+      reason: 'native iOS saver exports the cached file; no 25 MiB cap',
     );
     expect(saves, hasLength(1));
     expect(tester.takeException(), isNull);

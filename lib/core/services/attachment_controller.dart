@@ -398,16 +398,12 @@ class AttachmentController extends ChangeNotifier {
       if (!current()) return;
       if (bytes == null) {
         if (!_shouldStreamLarge()) return;
-        // iOS has no saver channel and its bytes picker is capped at
-        // the preview budget: cap the stream itself at 25 MiB so a
-        // 1 GiB delivery is refused early, not downloaded then
-        // rejected. Other platforms stream the full 1 GiB budget.
-        final file = await _ensureLargeFile(
-          generation,
-          maxBytes: defaultTargetPlatform == TargetPlatform.iOS
-              ? maxAttachmentDownloadBytes
-              : null,
-        );
+        // iOS exports via the native saver channel
+        // (AresAttachmentSaver, UIDocumentPicker asCopy), so it
+        // streams the full 1 GiB budget like other platforms; the
+        // bytes-picker fallback stays bounded if the channel is
+        // missing.
+        final file = await _ensureLargeFile(generation, maxBytes: null);
         if (!current() || file == null) return;
         final handler =
             _fileSaveHandler ??
