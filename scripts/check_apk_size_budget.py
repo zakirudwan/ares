@@ -183,6 +183,21 @@ def check_baseline_not_raised(old: dict, new: dict, allow_increase: bool) -> lis
                         f"variant {name}: {field} raised {old_value} -> {new_value} "
                         "without --allow-baseline-increase"
                     )
+            if (field == "baseline_bytes"
+                    and old_value - new_value > SHRINK_FLOOR):
+                # A sudden shrink edited straight into the baseline JSON
+                # hides a missing .so/asset exactly like the --update
+                # shrink; same maintainer flag required. Small ratchets
+                # down stay free.
+                lines.append(
+                    f"{name}.{field}: {old_value} -> {new_value} "
+                    f"(-{old_value - new_value})"
+                )
+                if not allow_increase:
+                    raise BudgetError(
+                        f"variant {name}: {field} shrank {old_value} -> "
+                        f"{new_value} without --allow-baseline-increase"
+                    )
     return lines
 
 

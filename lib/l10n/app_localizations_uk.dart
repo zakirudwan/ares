@@ -17014,7 +17014,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Точні приватні або LAN-хости, які ви дозволяєте для прямого голосу, push і читалки. HTTPS і далі обов\'язковий. Залиште порожнім, щоб не дозволяти жодного.';
+      'Точні приватні або LAN-хости, які ви дозволяєте для прямого голосу і читалки. HTTPS і далі обов\'язковий. Залиште порожнім, щоб не дозволяти жодного.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

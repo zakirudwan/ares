@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-import 'allowed_private_hosts.dart' show allowedPrivateHosts;
 import 'connection_manager.dart';
 import 'public_host_guard.dart';
 import 'turn_notification_service.dart';
@@ -310,11 +309,10 @@ class ConnectorPush {
     }
     // SSRF fence: relay_url is server-reported and is handed to the
     // connector, which fetches it server-side; public https or exact
-    // server loopback (the relay binds loopback) may pass.
-    if (!isRelayUrlAllowed(
-      relayUrl,
-      allowedPrivateHosts: allowedPrivateHosts.value,
-    )) {
+    // server loopback (the relay binds loopback) may pass. The phone
+    // user's private-host opt-in deliberately does not apply: it must
+    // never authorize the server to reach its own private network.
+    if (!isRelayUrlAllowed(relayUrl)) {
       throw ConnectorPairingException(
         'The relay reported an unsafe relay URL.',
       );
@@ -390,10 +388,9 @@ class ConnectorPush {
 
     // 5. Tell the relay where to deliver this install's notifications.
     final latest = await refresh();
-    if (!isPublicHttpsUrl(
-      latest.endpoint,
-      allowedPrivateHosts: allowedPrivateHosts.value,
-    )) {
+    // Endpoint delivery is server-side too (the relay POSTs to it),
+    // so the phone opt-in does not apply here either.
+    if (!isPublicHttpsUrl(latest.endpoint)) {
       throw ConnectorPairingException(
         'The push distributor reported an unsafe endpoint.',
       );

@@ -17025,7 +17025,7 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Точные частные или LAN-хосты, которые вы разрешаете для прямого голоса, push и читалки. HTTPS по-прежнему обязателен. Оставьте пустым, чтобы не разрешать ни одного.';
+      'Точные частные или LAN-хосты, которые вы разрешаете для прямого голоса и читалки. HTTPS по-прежнему обязателен. Оставьте пустым, чтобы не разрешать ни одного.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

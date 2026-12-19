@@ -27515,7 +27515,7 @@ abstract class AppLocalizations {
   /// No description provided for @ng_allowed_private_hosts_hint.
   ///
   /// In en, this message translates to:
-  /// **'Exact private or LAN hosts you allow for direct voice, push and the reader. HTTPS is still required. Leave empty to allow none.'**
+  /// **'Exact private or LAN hosts you allow for direct voice and the reader. HTTPS is still required. Leave empty to allow none.'**
   String get ng_allowed_private_hosts_hint;
 
   /// No description provided for @ng_allowed_private_hosts_invalid.

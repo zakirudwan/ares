@@ -16010,7 +16010,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      '您为直接语音、推送和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
+      '您为直接语音和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
 
   @override
   String get ng_allowed_private_hosts_invalid => '仅输入主机，用逗号分隔——不要包含协议、端口或路径。';
@@ -32419,7 +32419,7 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      '您为直接语音、推送和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
+      '您为直接语音和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
 
   @override
   String get ng_allowed_private_hosts_invalid => '仅输入主机，用逗号分隔——不要包含协议、端口或路径。';
@@ -48836,7 +48836,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      '您為直接語音、推播和閱讀器允許的私人或區域網路主機（精確比對）。仍需 HTTPS。留空則不允許任何主機。';
+      '您為直接語音和閱讀器允許的私人或區域網路主機（精確比對）。仍需 HTTPS。留空則不允許任何主機。';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

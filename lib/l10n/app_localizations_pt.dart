@@ -17062,7 +17062,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Hosts privados ou de LAN exatos que permite para voz direta, push e o leitor. HTTPS continua a ser obrigatório. Deixe vazio para não permitir nenhum.';
+      'Hosts privados ou de LAN exatos que permite para voz direta e o leitor. HTTPS continua a ser obrigatório. Deixe vazio para não permitir nenhum.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>
@@ -34522,7 +34522,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Hosts privados ou de LAN exatos que você permite para voz direta, push e o leitor. HTTPS continua sendo obrigatório. Deixe vazio para não permitir nenhum.';
+      'Hosts privados ou de LAN exatos que você permite para voz direta e o leitor. HTTPS continua sendo obrigatório. Deixe vazio para não permitir nenhum.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

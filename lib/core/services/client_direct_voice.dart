@@ -13,7 +13,7 @@ import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
 import 'hermes_sign_in.dart' show NoGatewayRedirects;
 import 'public_host_guard.dart'
-    show isPrivateHost, pinnedPublicConnectionFactory;
+    show isAllowedPrivateHost, isPrivateHost, pinnedPublicConnectionFactory;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -358,17 +358,9 @@ bool secureDirectVoiceBaseUrl(
   }
   // Private/LAN https only for an exact host the user opted in
   // (allowed_private pattern, default empty); never server-granted.
-  String norm(String h) {
-    var v = h.toLowerCase();
-    while (v.endsWith('.')) {
-      v = v.substring(0, v.length - 1);
-    }
-    return v;
-  }
-
   return uri.scheme == 'https' &&
       (!isPrivateHost(uri.host) ||
-          allowedPrivateHosts.any((entry) => norm(entry) == norm(host)));
+          isAllowedPrivateHost(allowedPrivateHosts, host));
 }
 
 String _trim(Object? value) => value?.toString().trim() ?? '';

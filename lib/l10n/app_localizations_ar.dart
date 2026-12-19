@@ -16809,7 +16809,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'المضيفون الخاصون أو مضيفو الشبكة المحلية الذين تسمح بهم للصوت المباشر والإشعارات والقارئ. ما زال HTTPS مطلوبًا. اتركه فارغًا لعدم السماح بأي مضيف.';
+      'المضيفون الخاصون أو مضيفو الشبكة المحلية الذين تسمح بهم للصوت المباشر والقارئ. ما زال HTTPS مطلوبًا. اتركه فارغًا لعدم السماح بأي مضيف.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

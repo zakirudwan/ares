@@ -5,8 +5,14 @@ session links). Fixes: radio preflight fences the initial hop and accepts
 content-type case/parameters; remote-file public URLs use any https port
 as upstream (private/credential/DNS-pinned fences unchanged);
 allowed_private is wired end-to-end from a user-only Settings opt-in
-(exact host, https required) through direct voice, push relay/endpoint
-and the reader; APK budget seeding fences (measure-phase cap, APK/AAB
+(exact host, https required) through direct voice and the reader on
+this phone; it deliberately does not apply to server-side push
+relay/endpoint fetches. Opt-in entries are canonicalized (RFC 5952
+IPv6, strict DNS labels) and loopback/link-local/metadata/localhost,
+non-canonical numeric forms and `[]` are refused; pinned DNS answers
+for an opted-in host may never be loopback/link-local/multicast/
+metadata, a private name must answer private-only, and a public name
+gains no private DNS privilege; APK budget seeding fences (measure-phase cap, APK/AAB
 manifest distinction, sudden-shrink update flag); CODEOWNERS verifier
 coverage; keystore material removed with always() in release workflows;
 wake chip live region wraps the label only; dormant DiscoverKind renamed

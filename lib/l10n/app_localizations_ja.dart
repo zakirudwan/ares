@@ -16335,7 +16335,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      '直接音声、プッシュ、リーダーで許可するプライベートまたはLANホスト（完全一致）。HTTPSは引き続き必要です。空欄の場合は許可しません。';
+      '直接音声とリーダーで許可するプライベートまたはLANホスト（完全一致）。HTTPSは引き続き必要です。空欄の場合は許可しません。';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

@@ -22,17 +22,7 @@ class PreviewPolicy {
 
   Set<String> get _optedIn => _allowedPrivate ?? allowedPrivateHosts.value;
 
-  bool _isOptedIn(String host) {
-    String norm(String h) {
-      var v = h.toLowerCase();
-      while (v.endsWith('.')) {
-        v = v.substring(0, v.length - 1);
-      }
-      return v;
-    }
-
-    return _optedIn.any((entry) => norm(entry) == norm(host));
-  }
+  bool _isOptedIn(String host) => isAllowedPrivateHost(_optedIn, host);
 
   static const _loopback = {'localhost', '127.0.0.1', '::1'};
 

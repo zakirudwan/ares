@@ -17010,7 +17010,7 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Dokładne hosty prywatne lub LAN, które dopuszczasz dla głosu bezpośredniego, push i czytnika. HTTPS jest nadal wymagane. Pozostaw puste, aby nie dopuszczać żadnego.';
+      'Dokładne hosty prywatne lub LAN, które dopuszczasz dla głosu bezpośredniego i czytnika. HTTPS jest nadal wymagane. Pozostaw puste, aby nie dopuszczać żadnego.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

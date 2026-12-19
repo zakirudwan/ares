@@ -142,6 +142,20 @@ class GateBTest(unittest.TestCase):
         check_baseline_not_raised(
             baseline(a=entry()), baseline(a=entry(base=BASE - MIB)), False)
 
+    def test_sudden_shrink_in_baseline_json_without_flag_fails(self):
+        # Editing the JSON straight down past the shrink floor hides a
+        # missing .so/asset; same maintainer flag as --update shrink.
+        with self.assertRaises(BudgetError):
+            check_baseline_not_raised(
+                baseline(a=entry()), baseline(a=entry(base=BASE - 6 * MIB)),
+                False)
+        lines = check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE - 6 * MIB)), True)
+        self.assertIn("-6291456", lines[0])
+        # Exactly at the floor is still a free ratchet.
+        check_baseline_not_raised(
+            baseline(a=entry()), baseline(a=entry(base=BASE - 5 * MIB)), False)
+
 
 class CliTest(unittest.TestCase):
     def run_cli(self, tmp, baseline_obj, artifact_size, extra=()):

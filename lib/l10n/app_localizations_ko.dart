@@ -16340,7 +16340,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      '직접 음성, 푸시, 리더에서 허용할 프라이빗 또는 LAN 호스트(정확히 일치). HTTPS는 여전히 필요합니다. 비워 두면 허용하지 않습니다.';
+      '직접 음성 및 리더에서 허용할 프라이빗 또는 LAN 호스트(정확히 일치). HTTPS는 여전히 필요합니다. 비워 두면 허용하지 않습니다.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

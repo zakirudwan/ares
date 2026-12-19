@@ -16818,7 +16818,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_allowed_private_hosts_hint =>
-      'Exact private or LAN hosts you allow for direct voice, push and the reader. HTTPS is still required. Leave empty to allow none.';
+      'Exact private or LAN hosts you allow for direct voice and the reader. HTTPS is still required. Leave empty to allow none.';
 
   @override
   String get ng_allowed_private_hosts_invalid =>

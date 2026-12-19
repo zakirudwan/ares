@@ -8653,7 +8653,7 @@
   "ng_render_session_links": "在聊天中開啟工作階段連結",
   "ng_render_session_links_hint": "將回覆中的 @session: 標籤和工作階段連結顯示為可點按的連結，在此處開啟該工作階段。關閉後顯示為純文字。",
   "ng_allowed_private_hosts": "允許的私人主機",
-  "ng_allowed_private_hosts_hint": "您為直接語音、推播和閱讀器允許的私人或區域網路主機（精確比對）。仍需 HTTPS。留空則不允許任何主機。",
+  "ng_allowed_private_hosts_hint": "您為直接語音和閱讀器允許的私人或區域網路主機（精確比對）。仍需 HTTPS。留空則不允許任何主機。",
   "ng_allowed_private_hosts_invalid": "僅輸入主機，以逗號分隔——不要包含通訊協定、連接埠或路徑。",
   "ng_bubbles_reaction_thumbs_up": "讚",
   "ng_bubbles_reaction_thumbs_down": "倒讚",
