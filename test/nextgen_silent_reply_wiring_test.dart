@@ -236,4 +236,55 @@ void main() {
     );
     await unmountLive(tester);
   });
+
+  // Find-in-transcript must never match the silent token, even when the
+  // row itself stays visible because it carries tools/reasoning (the
+  // entries predicate is speech suppression, not row suppression).
+  for (final work in ['tools', 'reasoning', 'streaming']) {
+    testWidgets('find never matches silent token work=$work', (tester) async {
+      final reply = NgAssistantItem('2', open: work == 'streaming')
+        ..text = work == 'streaming' ? '[SIL' : '[SILENT]';
+      if (work == 'reasoning') {
+        reply.reasoning = 'checked the logs first';
+      } else {
+        reply.tools.add(NgTool(id: 't1', name: 'web_search'));
+      }
+      await show(tester, reply);
+      await tester.tap(find.byTooltip('Find in transcript'));
+      await settleLive(tester);
+      await tester.enterText(
+        find.byKey(const Key('transcript-query')),
+        work == 'streaming' ? 'SIL' : 'SILENT',
+      );
+      await settleLive(tester);
+      expect(find.text('0/0'), findsOneWidget, reason: 'work=$work');
+      await unmountLive(tester);
+    });
+  }
+
+  testWidgets('find still matches ordinary text (ping control)', (
+    tester,
+  ) async {
+    final reply = NgAssistantItem('2', open: false)
+      ..text = '[SILENT]'
+      ..tools.add(NgTool(id: 't1', name: 'web_search'));
+    await show(tester, reply);
+    await tester.tap(find.byTooltip('Find in transcript'));
+    await settleLive(tester);
+    await tester.enterText(find.byKey(const Key('transcript-query')), 'ping');
+    await settleLive(tester);
+    expect(find.text('1/1'), findsOneWidget);
+    await unmountLive(tester);
+  });
+
+  testWidgets("find matches '[SILENT] done' as ordinary text", (tester) async {
+    final reply = NgAssistantItem('2', open: false)..text = '[SILENT] done';
+    await show(tester, reply);
+    await tester.tap(find.byTooltip('Find in transcript'));
+    await settleLive(tester);
+    await tester.enterText(find.byKey(const Key('transcript-query')), 'SILENT');
+    await settleLive(tester);
+    expect(find.text('1/1'), findsOneWidget);
+    await unmountLive(tester);
+  });
 }
