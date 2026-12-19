@@ -1,7 +1,7 @@
 /// Ordinary-chat mention tokenisation and exact local roster resolution.
 /// Mentions are insert-only today: the picker inserts `@name` text and no
 /// send path dispatches to a mentioned agent (see mention_mode.dart; the
-/// dispatch mode is a pending user decision). The legacy annotation helper
+/// dispatch-mode decision is pending). The legacy annotation helper
 /// remains for decoding and regression coverage of previously saved prompts.
 library;
 
