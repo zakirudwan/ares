@@ -635,6 +635,50 @@ void main() {
       );
     });
 
+    test('clears marker even when pick throws (salvaged upstream)', () async {
+      final prefs = await _prefs({});
+      await expectLater(
+        () => ImagePickerRecoveryGuard.pickForClarification<void>(
+          owner: 'req-err:q-1',
+          pick: () async => throw StateError('permission denied'),
+        ),
+        throwsStateError,
+      );
+      expect(
+        prefs.getString(ImagePickerRecoveryGuard.pendingClarifyKey),
+        isNull,
+      );
+    });
+
+    test(
+      'recoverForComposer skips retrieval while clarify picker is active '
+      '(salvaged upstream)',
+      () async {
+        await _prefs({});
+        final gate = Completer<void>();
+        final started = Completer<void>();
+        var retrieved = false;
+        final pending = ImagePickerRecoveryGuard.pickForClarification<void>(
+          owner: 'req-active:q-1',
+          pick: () async {
+            started.complete();
+            await gate.future;
+          },
+        );
+        await started.future;
+        final recovered = await ImagePickerRecoveryGuard.recoverForComposer(
+          () async {
+            retrieved = true;
+            return LostDataResponse(file: XFile('/tmp/photo.png'));
+          },
+        );
+        expect(recovered, isNull);
+        expect(retrieved, isFalse);
+        gate.complete();
+        await pending;
+      },
+    );
+
     test('a second concurrent pick is rejected', () async {
       await _prefs({});
       final gate = Completer<String>();
