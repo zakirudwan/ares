@@ -17,10 +17,9 @@ import '../widgets/a11y_controls.dart';
 
 http.Client _pinnedRadioClient() => IOClient(
   HttpClient()
-    ..findProxy = (_) =>
-        'DIRECT'
-          ..connectionFactory = (uri, proxyHost, proxyPort) =>
-              pinnedPublicConnectionFactory(uri, proxyHost, proxyPort),
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, proxyHost, proxyPort) =>
+        pinnedPublicConnectionFactory(uri, proxyHost, proxyPort),
 );
 
 /// Manual redirect preflight: native player must only receive a final

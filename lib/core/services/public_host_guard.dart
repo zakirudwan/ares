@@ -160,6 +160,29 @@ bool isPublicHttpsUrl(String? raw) {
       !isPrivateHost(uri.host);
 }
 
+/// Relay URL fence: public https, or the exact server loopback relay
+/// bind `http://127.0.0.1:8651` (optional bare `/` path only). Any
+/// other loopback/private host, port, path, query or fragment is
+/// refused so a server-reported relay_url cannot aim the connector
+/// at arbitrary local services.
+bool isRelayUrlAllowed(String? raw) {
+  if (raw == null || raw.isEmpty || raw.length > 4096) return false;
+  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
+  final uri = Uri.tryParse(raw);
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    return false;
+  }
+  if (uri.host == '127.0.0.1') {
+    return uri.scheme == 'http' &&
+        uri.hasPort &&
+        uri.port == 8651 &&
+        (uri.path.isEmpty || uri.path == '/') &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
+  }
+  return isPublicHttpsUrl(raw);
+}
+
 /// HttpClient connectionFactory pinning DNS to validated public
 /// addresses. [allowLoopback] permits an exact loopback host (reader
 /// http loopback / local dev) and nothing else private.
