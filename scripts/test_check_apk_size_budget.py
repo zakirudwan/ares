@@ -502,6 +502,58 @@ class WiringTest(unittest.TestCase):
             "run\"\n"
             "              exit 1\n", y)
 
+    def test_push_gate_b_label_lookup_fail_closed_slice(self):
+        y = self.read(".github/workflows/pr-quality.yml")
+        # Anchored trigger block: labeled re-runs Gate B, and the PR
+        # lookup permission is read-only.
+        self.assertIn(
+            "  pull_request:\n"
+            "    branches: [main]\n",
+            y)
+        self.assertIn(
+            "    types: [opened, synchronize, reopened, labeled]\n", y)
+        self.assertIn(
+            "permissions:\n"
+            "  contents: read\n",
+            y)
+        self.assertIn("  pull-requests: read\n", y)
+        self.assertIn("          GH_TOKEN: ${{ github.token }}\n", y)
+        # Slice: only the push branch, from its elif to the
+        # unreachable-before fail-closed else. Pins inside the slice
+        # cannot be satisfied by the pull_request branch above it.
+        start = y.index('elif [ "${{ github.event_name }}" = "push" ]; then')
+        end = y.index("# Fail closed: an empty/zero/unreachable", start)
+        push = y[start:end]
+        needles = [
+            'BEFORE="${{ github.event.before }}"',
+            'FLAG=""',
+            'curl -fsS -H "Authorization: Bearer $GH_TOKEN"',
+            "https://api.github.com/repos/$GITHUB_REPOSITORY"
+            "/commits/$GITHUB_SHA/pulls",
+            'pr.get("merged_at")',
+            '(pr.get("base") or {}).get("ref") == "main"',
+            'label.get("name") == "allow-baseline-increase"',
+            'FLAG="--allow-baseline-increase"',
+            "flag granted on push",
+            "gating strictly",
+            'python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" '
+            '--baseline-only --base-ref "$BEFORE" $FLAG',
+            "python3 scripts/check_apk_size_budget.py "
+            '--baseline-only --base-ref "$BEFORE" $FLAG',
+        ]
+        at = -1
+        for needle in needles:
+            nxt = push.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        # Fail-closed shape: FLAG starts empty before the lookup and
+        # is set only in the proven branch; the strict else branch
+        # must not grant it, and no `|| true`-style bypass exists.
+        strict = push[push.index("gating strictly"):]
+        self.assertNotIn('FLAG="--allow-baseline-increase"', strict)
+        self.assertNotIn("|| true", push)
+        self.assertEqual(push.count("$FLAG"), 2)
+
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"
         # alone would still match the release.yml line below even if
