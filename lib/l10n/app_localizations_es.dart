@@ -8791,6 +8791,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get ng_slash_bots => 'Abrir tus bots';
 
   @override
+  String get ng_slash_catalog => 'Abrir el catálogo Discover';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -17049,6 +17052,13 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       'Muestra \$…\$ y \$\$…\$\$ en las respuestas como ecuaciones con formato. Desactivado muestra el código tal cual.';
+
+  @override
+  String get ng_render_session_links => 'Abrir enlaces de sesión en el chat';
+
+  @override
+  String get ng_render_session_links_hint =>
+      'Muestra los chips @session: y los enlaces de sesión en las respuestas como enlaces tocables que abren esa sesión aquí. Desactivado los muestra como texto sin formato.';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => 'Me gusta';

@@ -46,11 +46,14 @@ T _execPlan<T>(T Function() call) {
 const Set<String> kNgLocalSlashCommands = {'new', 'reset', 'stop', 'model'};
 
 /// Commands that open an Ares screen when typed bare: `/kanban` the board,
-/// `/bots` the bots screen. Always highlighted, listed by the gateway or not;
-/// with an argument they go to the gateway like any other command.
+/// `/bots` the bots screen, `/catalog` the read-only Discover catalog
+/// (navigation only: it installs, sends and dispatches nothing). Always
+/// highlighted, listed by the gateway or not; with an argument they go to
+/// the gateway like any other command.
 Map<String, String> get kNgScreenSlashCommands => {
   'kanban': ngL.ng_slash_kanban,
   'bots': ngL.ng_slash_bots,
+  'catalog': ngL.ng_slash_catalog,
 };
 
 /// How long a send waits for a catalogue that is still loading before it
