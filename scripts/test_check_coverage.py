@@ -8,10 +8,18 @@
 2D merge: duplicate DA lines across shard files dedupe (hit anywhere
    counts), and generated paths (rust bridge, gen-l10n, *.g.dart,
    *.freezed.dart) are excluded from the denominator.
+A1-A15 (integrate7 hardening mutants): require-shards >= 1, duplicate
+   flags rejected (never last-wins, incl. through the real CLI),
+   abbreviated flags rejected, DA lines mandatory per authored SF
+   record (zero-DA relaxed only for excluded/non-lib paths), strict
+   record shape, golden baseline key set.
+C12-C13: workflow invocation golden + single-flag/positive-shard pin.
 """
 
 import json
 import pathlib
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -226,6 +234,137 @@ class CheckCoverageTest(unittest.TestCase):
             self.run_gate(files, self.baseline(), require_shards=8), 0)
 
 
+    # A1-A11 hardening mutants ------------------------------------------
+    def test_a1_require_shards_zero_is_red(self):
+        f = self.write("lcov-shard0-chunk0.info", lcov("lib/a.dart", [1]))
+        self.assertEqual(
+            self.run_gate([f], self.baseline(), require_shards=0), 1)
+
+    def test_a2_require_shards_negative_is_red(self):
+        f = self.write("lcov-shard0-chunk0.info", lcov("lib/a.dart", [1]))
+        self.assertEqual(
+            self.run_gate([f], self.baseline(), require_shards=-3), 1)
+
+    def test_a3_require_shards_non_integer_is_red(self):
+        f = self.write("lcov-shard0-chunk0.info", lcov("lib/a.dart", [1]))
+        self.assertEqual(
+            self.run_gate([f], self.baseline(), require_shards="8.0"), 1)
+
+    def test_a4_duplicate_baseline_flag_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        base = self.baseline()
+        argv = [f, "--baseline", base, "--baseline", base]
+        self.assertEqual(check_coverage.main(argv), 1)
+
+    def test_a5_duplicate_require_shards_flag_is_red(self):
+        f = self.write("lcov-shard0-chunk0.info", lcov("lib/a.dart", [1]))
+        argv = [f, "--baseline", self.baseline(),
+                "--require-shards", "8", "--require-shards=1"]
+        self.assertEqual(check_coverage.main(argv), 1)
+
+    def test_a6_duplicate_base_baseline_flag_is_red(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        base = self.baseline()
+        argv = [f, "--baseline", base,
+                "--base-baseline", base, "--base-baseline", base]
+        self.assertEqual(check_coverage.main(argv), 1)
+
+    def test_a7_sf_without_da_is_red_even_beside_valid_record(self):
+        f = self.write("a.info", "".join([
+            lcov("lib/a.dart", [1, 1]),
+            "SF:lib/b.dart\nLF:0\nLH:0\nend_of_record\n",
+        ]))
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_a8_da_outside_sf_record_is_red(self):
+        f = self.write("a.info", "DA:1,1\n" + lcov("lib/a.dart", [1]))
+        self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_a9_unclosed_sf_record_is_red(self):
+        for label, text in [
+            ("eof", "SF:lib/a.dart\nDA:1,1\n"),
+            ("nested sf", "SF:lib/a.dart\nDA:1,1\n"
+                          "SF:lib/b.dart\nDA:1,1\nend_of_record\n"),
+            ("stray end", "end_of_record\n" + lcov("lib/a.dart", [1])),
+        ]:
+            with self.subTest(label=label):
+                f = self.write("a.info", text)
+                self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_a10_da_out_of_range_is_red(self):
+        for label, da in [("line 0", "DA:0,1"), ("negative hits", "DA:1,-1")]:
+            with self.subTest(label=label):
+                f = self.write(
+                    "a.info",
+                    f"SF:lib/a.dart\n{da}\nend_of_record\n")
+                self.assertEqual(self.run_gate([f], self.baseline()), 1)
+
+    def test_a12_zero_da_relaxed_only_for_excluded_or_non_lib(self):
+        # Empty records for generated (excluded) and test/ (non-lib)
+        # files cannot shrink the authored denominator: green beside a
+        # valid record. An authored lib/ zero-DA record stays red (a7).
+        f = self.write("a.info", "".join([
+            lcov("lib/a.dart", [1, 1]),
+            "SF:lib/src/rust/frb_generated.dart\nLF:0\nend_of_record\n",
+            "SF:lib/model.g.dart\nLF:0\nend_of_record\n",
+            "SF:test/a_test.dart\nLF:0\nend_of_record\n",
+            "SF:tool/gen.dart\nLF:0\nend_of_record\n",
+        ]))
+        self.assertEqual(self.run_gate([f], self.baseline(floor=100.0)), 0)
+        # Excluded-only still has zero coverable lines: red LF=0.
+        g = self.write(
+            "gen.info",
+            "SF:lib/src/rust/frb_generated.dart\nLF:0\nend_of_record\n")
+        self.assertEqual(self.run_gate([g], self.baseline()), 1)
+
+    def _cli(self, argv):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        return subprocess.run(
+            [sys.executable, str(root / "scripts/check_coverage.py"), *argv],
+            capture_output=True, text=True, cwd=root)
+
+    def test_a13_cli_duplicate_flag_is_red(self):
+        # Through the real CLI (main() with argv=None): the duplicate
+        # guard must see sys.argv, not only in-process argv.
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        base = self.baseline()
+        proc = self._cli([f, "--baseline", base, "--baseline", base])
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("duplicate", proc.stderr)
+
+    def test_a14_cli_abbreviated_flag_is_red(self):
+        # allow_abbrev=False: --basel must not mean --baseline, and an
+        # abbreviated duplicate must not dodge the guard either.
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        base = self.baseline()
+        for argv in ([f, "--basel", base],
+                     [f, "--baseline", base, "--basel", base],
+                     [f, "--baseline", base, "--require", "1"]):
+            with self.subTest(argv=argv):
+                proc = self._cli(argv)
+                self.assertNotEqual(
+                    proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_a15_cli_clean_invocation_is_green(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        proc = self._cli([f, "--baseline", self.baseline()])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_a11_baseline_golden_keys(self):
+        f = self.write("a.info", lcov("lib/a.dart", [1]))
+        good = json.loads(pathlib.Path(self.baseline()).read_text())
+        for label, mutate in [
+            ("unknown key", lambda d: d.update({"floor": 80})),
+            ("missing floor_percent", lambda d: d.pop("floor_percent")),
+            ("scope not string", lambda d: d.update({"scope": 3})),
+        ]:
+            with self.subTest(label=label):
+                data = dict(good)
+                mutate(data)
+                bad = self.write("bad.json", json.dumps(data))
+                self.assertEqual(self.run_gate([f], bad), 1)
+
+
 class CoverageWorkflowCouplingTest(unittest.TestCase):
     """Ratchet transition needs TWO flips in one commit: floor+phase in
     the baseline AND continue-on-error off in the workflow. Either flip
@@ -286,6 +425,38 @@ class CoverageWorkflowCouplingTest(unittest.TestCase):
                 "ratchet phase: step-level continue-on-error also "
                 "makes the gate non-blocking")
             self.assertNotIn("measure phase, non-blocking", job)
+
+    def _coverage_job(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        workflow = (root / ".github/workflows/pr-quality.yml").read_text()
+        start = workflow.index("\n  coverage:\n") + 1
+        lines = workflow[start:].splitlines(keepends=True)
+        block = [lines[0]]
+        for line in lines[1:]:
+            if line.startswith("  ") and not line.startswith("    ") \
+                    and line.strip().endswith(":"):
+                break
+            block.append(line)
+        return "".join(block)
+
+    def test_c12_workflow_invocation_is_golden(self):
+        job = self._coverage_job()
+        golden = (
+            "          python3 scripts/check_coverage.py coverage/*.info \\\n"
+            "            --baseline scripts/coverage_baseline.json \\\n"
+            "            --require-shards 8 $base_args\n"
+        )
+        self.assertIn(golden, job)
+
+    def test_c13_workflow_flags_single_and_shards_positive(self):
+        job = self._coverage_job()
+        for flag in ("--baseline", "--base-baseline", "--require-shards"):
+            self.assertLessEqual(
+                job.count(flag), 1, f"{flag} appears more than once")
+        import re
+        m = re.search(r"--require-shards (\d+)", job)
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(1)), 1)
 
 
 if __name__ == "__main__":

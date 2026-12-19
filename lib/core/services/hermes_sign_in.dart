@@ -169,7 +169,7 @@ class GatewayUrl {
     final code = _hsInt(
       () => rust_ps.gatewayExposedCode(
         isHttps: isHttps,
-        isPrivate: isPrivateHost(host),
+        isPrivate: isLikelyPrivateGatewayHost(host),
       ),
       1,
     );
@@ -252,15 +252,23 @@ class GatewayUrl {
 String canonicalGatewayKey(String baseUrl) =>
     GatewayUrl.tryParse(baseUrl)?.canonical ?? baseUrl;
 
-/// Loopback, LAN and Tailscale (100.64.0.0/10, MagicDNS `.ts.net`) hosts,
-/// and local-only names.
-bool isPrivateHost(String host) {
+/// Heuristic: does [host] look like a loopback, LAN or Tailscale
+/// (100.64.0.0/10, MagicDNS `.ts.net`) gateway, or a local-only name?
+///
+/// This is NOT a security fence. It only drives the "plain http to a
+/// public host is exposed" warning, so a false negative costs a missing
+/// warning and a false positive a spurious one. It does not recognise
+/// numeric host spellings (hex/octal/single-integer), does not resolve
+/// DNS (rebinding is invisible to it), and must never be used to allow
+/// a private destination or to block a public one -- that fence is
+/// `isPrivateHost` in public_host_guard.dart, with DNS pinning.
+bool isLikelyPrivateGatewayHost(String host) {
   final code = _hsSigned(() => rust_ps.privateHostCode(host: host), -1, 1);
   if (code >= 0) return code == 1;
-  return _isPrivateHostDart(host);
+  return _isLikelyPrivateGatewayHostDart(host);
 }
 
-bool _isPrivateHostDart(String host) {
+bool _isLikelyPrivateGatewayHostDart(String host) {
   var name = host.toLowerCase().trim();
   if (name.startsWith('[')) name = name.substring(1);
   if (name.endsWith(']')) name = name.substring(0, name.length - 1);

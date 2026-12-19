@@ -53,6 +53,7 @@ import 'nextgen_gateway.dart';
 import 'session_control.dart';
 import 'slash_exec.dart';
 import 'phone_tool_requests.dart';
+import 'reply_segments.dart';
 import '../../src/rust/api/session.dart' as rust_session;
 import '../../src/rust/api/chat_controller.dart' as rust_cc;
 import '../../src/rust/api/ws.dart' as rust_ws;
@@ -162,6 +163,10 @@ class NgTool {
   String? input;
   String? output;
   bool failed;
+
+  /// How much of its reply's text came before this call: where the reply
+  /// splits into separate bubbles ([NgAssistantItem.addTool]).
+  int? replyTextOffset;
 
   /// When the call started and finished, for the row's timestamp.
   DateTime? startedAt;
@@ -435,7 +440,25 @@ class NgCommandItem extends NgItem {
 }
 
 class NgAssistantItem extends NgItem {
-  String text = '';
+  String _text = '';
+
+  /// The whole turn's text. Tool calls remember where in it they came
+  /// ([NgTool.replyTextOffset]); a rewrite keeps those places on the text
+  /// around them.
+  String get text => _text;
+  set text(String value) {
+    final old = _text;
+    _text = value;
+    if (tools.isNotEmpty) ngRemapToolOffsets(tools, old, value);
+  }
+
+  /// Adds [tool] where the text has got to, so the reply can be shown as
+  /// one bubble per message between tool calls.
+  void addTool(NgTool tool) {
+    tool.replyTextOffset = _text.length;
+    tools.add(tool);
+  }
+
   String reasoning = '';
   final List<NgTool> tools = [];
   bool open;
@@ -2124,7 +2147,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
                 startedAt: _time(m['timestamp']),
               );
               toolsById[id] = tool;
-              reply.tools.add(tool);
+              reply.addTool(tool);
             }
           }
         case 8:
@@ -2792,7 +2815,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         if (startMask & 1 != 0) return;
         final reply = _openReply();
         reply.tools.removeWhere((t) => t.id == id);
-        reply.tools.add(
+        reply.addTool(
           NgTool(
             id: id!,
             name: s('name') ?? 'tool',
@@ -2842,7 +2865,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         if (toolMask & 1 != 0) return;
         tool ??= () {
           final t = NgTool(id: id!, name: s('name') ?? 'tool');
-          _openReply().tools.add(t);
+          _openReply().addTool(t);
           return t;
         }();
         tool.running = false;

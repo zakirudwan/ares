@@ -41,16 +41,39 @@ def is_excluded(path, exclusions):
     return any(fnmatch.fnmatch(path, pattern) for pattern in exclusions)
 
 
-def parse_lcov(text, source):
-    """Return {normalized_path: {line: max_hits}} for one lcov file."""
+def parse_lcov(text, source, exclusions=()):
+    """Return {normalized_path: {line: max_hits}} for one lcov file.
+
+    Strict record shape (integrate7 hardening): every SF record must be
+    closed by end_of_record and carry at least one DA line -- a file
+    that silently contributes zero lines would shrink the denominator.
+    The zero-DA rule is relaxed ONLY for paths that never enter the
+    denominator anyway (excluded by the baseline, or non-lib roots):
+    lcov legitimately emits empty records for generated/test files,
+    and those cannot shrink the authored-lib denominator. An authored
+    lib/ record with zero DA stays red.
+    DA outside a record, a nested SF, or a stray end_of_record is a
+    malformed artifact, never a pass.
+    """
     records = {}
     current = None
+    current_da = 0
     for raw in text.splitlines():
         line = raw.strip()
         if line.startswith("SF:"):
+            if current is not None:
+                raise CoverageError(
+                    f"{source}: SF record for {current!r} not closed by "
+                    f"end_of_record before {line!r}")
             current = normalize(line[3:])
+            if not current:
+                raise CoverageError(f"{source}: empty SF path")
+            current_da = 0
             records.setdefault(current, {})
-        elif line.startswith("DA:") and current is not None:
+        elif line.startswith("DA:"):
+            if current is None:
+                raise CoverageError(
+                    f"{source}: DA record outside an SF record: {line!r}")
             parts = line[3:].split(",")
             if len(parts) < 2:
                 raise CoverageError(f"{source}: malformed DA record: {line!r}")
@@ -59,12 +82,27 @@ def parse_lcov(text, source):
                 hits = int(parts[1])
             except ValueError:
                 raise CoverageError(f"{source}: malformed DA record: {line!r}")
+            if lineno < 1 or hits < 0:
+                raise CoverageError(
+                    f"{source}: DA line/hits out of range: {line!r}")
+            current_da += 1
             lines = records[current]
             # Dedupe across chunks/shards: a line hit anywhere is hit.
             if hits > lines.get(lineno, -1):
                 lines[lineno] = hits
         elif line == "end_of_record":
+            if current is None:
+                raise CoverageError(
+                    f"{source}: end_of_record without an SF record")
+            if current_da == 0 and current.startswith("lib/") \
+                    and not is_excluded(current, exclusions):
+                raise CoverageError(
+                    f"{source}: SF record for {current!r} has no DA lines; "
+                    f"a zero-line file must not shrink the denominator")
             current = None
+    if current is not None:
+        raise CoverageError(
+            f"{source}: SF record for {current!r} missing end_of_record")
     return records
 
 
@@ -89,6 +127,21 @@ def load_baseline(path, label):
         raise CoverageError(f"{label} baseline unreadable: {path}: {e}")
     if not isinstance(data, dict) or "exclusions" not in data:
         raise CoverageError(f"{label} baseline malformed: {path}")
+    # Golden key set: an unknown key is a typo'd gate knob (e.g.
+    # "floor" for "floor_percent") that would silently not apply.
+    golden = {"exclusions", "floor_percent", "flutter", "phase",
+              "scope", "tolerance_percent"}
+    unknown = sorted(set(data) - golden)
+    if unknown:
+        raise CoverageError(
+            f"{label} baseline unknown key(s) {unknown}: {path}")
+    if "floor_percent" not in data:
+        raise CoverageError(
+            f"{label} baseline missing floor_percent: {path}")
+    for key in ("flutter", "scope"):
+        if key in data and not isinstance(data[key], str):
+            raise CoverageError(
+                f"{label} baseline {key} must be a string: {path}")
     exclusions = data["exclusions"]
     if (not isinstance(exclusions, list) or not exclusions
             or not all(isinstance(e, str) and e for e in exclusions)):
@@ -125,7 +178,15 @@ def load_baseline(path, label):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    # The CLI entry point passes no argv: resolve it here so the
+    # duplicate-flag guard below sees the real command line too (it
+    # used to run only for in-process callers, so a duplicated flag in
+    # the workflow was silently last-wins).
+    if argv is None:
+        argv = sys.argv[1:]
+    # allow_abbrev=False: --bas/--require must not quietly mean
+    # --baseline/--require-shards (and dodge the duplicate guard).
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("lcov", nargs="+", help="lcov .info files to merge")
     parser.add_argument(
         "--baseline", default="scripts/coverage_baseline.json",
@@ -142,6 +203,20 @@ def main(argv=None):
              "(filenames lcov-shard<i>-*.info); a missing shard means "
              "the merged number is not ratchet-grade",
     )
+    # Duplicate flags are rejected, never last-wins: a second
+    # --baseline/--require-shards in a workflow edit must not quietly
+    # replace the reviewed value.
+    seen = {}
+    for token in argv:
+        flag = token.split("=", 1)[0]
+        if flag in ("--baseline", "--base-baseline",
+                    "--require-shards"):
+            seen[flag] = seen.get(flag, 0) + 1
+    dupes = sorted(f for f, n in seen.items() if n > 1)
+    if dupes:
+        print(f"check_coverage: duplicate flag(s) {dupes}; "
+              f"refusing last-wins", file=sys.stderr)
+        return 1
     args = parser.parse_args(argv)
 
     try:
@@ -179,13 +254,17 @@ def main(argv=None):
                     f"({base.get('scope')!r} -> {baseline.get('scope')!r})"
                 )
 
-        if args.require_shards:
+        if args.require_shards is not None:
             try:
                 shard_count = int(args.require_shards)
             except ValueError:
                 raise CoverageError(
                     f"--require-shards must be an integer, "
                     f"got {args.require_shards!r}")
+            if shard_count < 1:
+                raise CoverageError(
+                    f"--require-shards must be >= 1, got {shard_count}; "
+                    f"zero shards is not a completeness gate")
             names = [pathlib.Path(n).name for n in args.lcov]
             missing = [
                 i for i in range(shard_count)
@@ -206,7 +285,7 @@ def main(argv=None):
             text = p.read_text(errors="replace")
             if not text.strip():
                 raise CoverageError(f"lcov file empty: {name}")
-            records = parse_lcov(text, name)
+            records = parse_lcov(text, name, exclusions)
             if not records:
                 raise CoverageError(f"lcov file has no SF records: {name}")
             records_list.append(records)

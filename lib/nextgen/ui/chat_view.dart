@@ -130,6 +130,10 @@ import '../nextgen_l10n.dart';
 import 'generation_speed_scope.dart';
 import '../../core/services/android_share_intent_service.dart';
 import '../../core/desktop/screen_capture.dart';
+import '../data/reply_segments.dart';
+import '../nextgen_preferences.dart' show nextGenSeparateReplyBubbles;
+
+part 'reply_bubbles_view.dart';
 
 /// CV1 chat-view decisions are Rust-only (jalur cepat): no Dart fallback
 /// duplicate, no latch, no fallback-counter record. A native throw is a
@@ -5654,7 +5658,16 @@ class _AssistantBlockState extends State<_AssistantBlock> {
   /// The reply text with the agent's `MEDIA:/path` deliveries as file cards
   /// (download, open, share), like the classic chat. Mid-line refs and
   /// Markdown links to delivered files stay links that open the same card.
-  List<Widget> _content(NgColors c, NgAssistantItem item, bool sessionLinks) {
+  /// [text] draws one message of the reply instead of all of it; the caller
+  /// then passes [keep], collects what each message used, and prunes the
+  /// cache itself.
+  List<Widget> _content(
+    NgColors c,
+    NgAssistantItem item,
+    bool sessionLinks, {
+    String? text,
+    Set<String>? keep,
+  }) {
     final isFinal = !item.open;
     // Theme.of can hand back an equal but new ThemeData on each build, so
     // the cache keys on what the style sheet below reads.
@@ -5681,7 +5694,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
       _prose.clear();
       _proseLook = look;
     }
-    final used = <String>{};
+    final used = keep ?? <String>{};
     Widget parse(String text) => MarkdownBody(
       data: text,
       // `@session:<id>` chips become conduit session links only while the
@@ -5796,7 +5809,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
       ),
     );
 
-    final text = item.text;
+    text ??= item.text;
     final out = <Widget>[];
     final cardPaths = <String>{};
     final seen = <String, int>{};
@@ -5849,7 +5862,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
     for (final ref in extractMarkdownFileRefs(text, isFinal: isFinal)) {
       if (cardPaths.add(ref.path)) out.add(card(ref, 'link'));
     }
-    _prose.removeWhere((key, _) => !used.contains(key));
+    if (keep == null) _prose.removeWhere((key, _) => !used.contains(key));
     return out;
   }
 
@@ -5880,17 +5893,28 @@ class _AssistantBlockState extends State<_AssistantBlock> {
     ),
     builder: (context) => ValueListenableBuilder<bool>(
       valueListenable: nextGenSessionLinksInChat,
-      builder: (context, sessionLinks, _) => _build(context, sessionLinks),
+      builder: (context, sessionLinks, _) => ValueListenableBuilder<bool>(
+        valueListenable: nextGenSeparateReplyBubbles,
+        builder: (context, separateBubbles, _) =>
+            _build(context, sessionLinks, separateBubbles),
+      ),
     ),
   );
 
-  Widget _build(BuildContext context, bool sessionLinks) {
+  Widget _build(BuildContext context, bool sessionLinks, bool separateBubbles) {
     final c = NgColors.of(context);
     final item = widget.item;
     final tools = item.tools;
     final runningTool = tools.where((t) => t.running).lastOrNull;
     final reading = widget.readAloud.isReading(item.key);
     final paused = reading && widget.readAloud.paused;
+    // hideText stays false: HEAD's [SILENT] rule already suppresses the
+    // whole row when it carries no tools/reasoning, and shows the text
+    // otherwise -- the bubbles layout keeps that (deviation from
+    // upstream e372d6c7, which hides silent text but keeps tool rows).
+    final bubbles = separateBubbles
+        ? _replyBubbles(c, item, sessionLinks, hideText: false)
+        : null;
     return transcriptDirection(
       context,
       Padding(
@@ -5911,7 +5935,8 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   style: NgType.bodySmall.copyWith(color: c.text3),
                 ),
               ),
-            if (tools.isNotEmpty)
+            if (bubbles != null) ...bubbles.children,
+            if (bubbles == null && tools.isNotEmpty)
               _Disclosure(
                 icon: Icons.build_outlined,
                 label: runningTool != null
@@ -5931,7 +5956,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   children: [for (final t in tools) _ToolRow(tool: t)],
                 ),
               ),
-            if (item.text.isNotEmpty)
+            if (bubbles == null && item.text.isNotEmpty)
               // One SelectionArea spans the whole reply so a single drag can
               // select across paragraphs, lists and code fences — as much of
               // the response as the user wants, not just one block.
@@ -5952,7 +5977,11 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                       icon: Icons.copy_rounded,
                       tooltip: ngL.ng_copy,
                       onTap: () {
-                        Clipboard.setData(ClipboardData(text: item.text));
+                        Clipboard.setData(
+                          ClipboardData(
+                            text: bubbles?.lastMessage ?? item.text,
+                          ),
+                        );
                         ngToast(context, ngL.ng_copied);
                       },
                     ),
@@ -6002,6 +6031,7 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                         tooltip: ngL.ng_retry,
                         onTap: widget.onRetry!,
                       ),
+                    if (bubbles != null) _ReplyOverflow(text: item.text),
                     if (item.outputTokens != null && item.outputTokens! > 0)
                       Padding(
                         padding: const EdgeInsets.only(left: 6),
@@ -6044,7 +6074,10 @@ class _ActionIcon extends StatelessWidget {
   final String tooltip;
   final VoidCallback onTap;
 
-  /// Kept for callers; every action icon now has a 48 dp target (#541).
+  /// Kept for callers; every action icon now has a 48 dp target (#541),
+  /// so this is a no-op -- including the per-bubble Copy in
+  /// reply_bubbles_view.dart, which passes no fullTarget and still
+  /// renders 48dp. Upstream bubbles (d9b4a02a) had no such flag.
   final bool fullTarget;
 
   @override

@@ -16614,6 +16614,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ng_bubbles_copy_all => 'すべてコピー';
 
   @override
+  String get ng_bubbles_more_actions => 'その他の操作';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'アシスタントがツール呼び出しの合間に送る各メッセージを、それぞれのコピー付きの吹き出しで表示します。「すべてコピー」は返信の ⋯ メニューにあります。';
 

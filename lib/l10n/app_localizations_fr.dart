@@ -17406,6 +17406,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ng_bubbles_copy_all => 'Tout copier';
 
   @override
+  String get ng_bubbles_more_actions => 'Plus d’actions';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'Affiche chaque message envoyé par l’assistant entre deux appels d’outils dans sa propre bulle, avec son propre bouton Copier. Tout copier reste dans le menu ⋯ de la réponse.';
 

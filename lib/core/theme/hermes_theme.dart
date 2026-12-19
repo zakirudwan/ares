@@ -462,7 +462,7 @@ ThemeData hermesTheme(
         foregroundColor: tokens.onAccent,
         disabledBackgroundColor: tokens.raised,
         disabledForegroundColor: tokens.muted,
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(48, 48),
       ),
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
@@ -472,7 +472,7 @@ ThemeData hermesTheme(
         disabledBackgroundColor: tokens.raised,
         disabledForegroundColor: tokens.muted,
         surfaceTintColor: Colors.transparent,
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(48, 48),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -480,14 +480,14 @@ ThemeData hermesTheme(
         foregroundColor: tokens.accent,
         disabledForegroundColor: tokens.muted,
         side: BorderSide(color: tokens.border),
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(48, 48),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         foregroundColor: tokens.accent,
         disabledForegroundColor: tokens.muted,
-        minimumSize: const Size(0, 48),
+        minimumSize: const Size(48, 48),
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(

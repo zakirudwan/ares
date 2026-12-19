@@ -17094,6 +17094,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ng_bubbles_copy_all => 'نسخ الكل';
 
   @override
+  String get ng_bubbles_more_actions => 'إجراءات أخرى';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'اعرض كل رسالة يرسلها المساعد بين استدعاءات الأدوات في فقاعة خاصة بها مع زر نسخ خاص بها. يبقى «نسخ الكل» في قائمة ⋯ للرد.';
 

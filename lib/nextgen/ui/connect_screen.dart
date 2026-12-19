@@ -1306,7 +1306,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                   style: NgType.bodySmall.copyWith(color: c.warning),
                 ),
               ] else if (!status.authRequired &&
-                  !isPrivateHost(probe.url.host)) ...[
+                  !isLikelyPrivateGatewayHost(probe.url.host)) ...[
                 const SizedBox(height: 10),
                 Text(
                   ngL.ng_the_auth_gate_is_off_on,

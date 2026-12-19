@@ -1,7 +1,8 @@
-// DORMANT (Hermes Prime leaf batch, Ares v5.5.2): adopted standalone with
-// NO sink wired -- no sidebar tile, palette entry, deeplink, Scheduled
-// link, or an inbox destination. Nothing constructs NgInboxPage
-// yet; wiring is a later, separately reviewed batch.
+// WIRED (integrate7, upstream c256a3ba): NgInboxPage is the
+// NgDestination.inbox destination in main_page, reached from the
+// sidebar tile, palette nav-inbox, /inbox deeplink and the Scheduled
+// action; every sink gates on the model's available. Adopted from
+// Ares v5.5.2.
 // Routines Inbox destination (`inbox.list`, `inbox.read`): mirrors Desktop's
 // `apps/desktop/src/app/inbox/index.tsx` for scheduled-job runs delivered to
 // the built-in Inbox (`deliver=inbox`).

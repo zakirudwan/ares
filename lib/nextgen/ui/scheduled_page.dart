@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/session.dart';
+import '../data/routines_inbox.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 import 'sessions_sidebar.dart';
@@ -92,8 +93,15 @@ String ngWhen(DateTime? t) {
 }
 
 class NgScheduledPage extends StatefulWidget {
-  const NgScheduledPage({super.key, required this.onOpenSession});
+  const NgScheduledPage({
+    super.key,
+    required this.onOpenSession,
+    this.inboxModel,
+    this.onOpenInbox,
+  });
   final ValueChanged<Session> onOpenSession;
+  final NgRoutinesInboxModel? inboxModel;
+  final VoidCallback? onOpenInbox;
 
   @override
   State<NgScheduledPage> createState() => _NgScheduledPageState();
@@ -144,6 +152,27 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
     final jobs = _jobs;
     return NgPage(
       title: ngL.ng_scheduled,
+      actions: [
+        if (widget.inboxModel != null && widget.onOpenInbox != null)
+          ListenableBuilder(
+            listenable: widget.inboxModel!,
+            builder: (context, _) {
+              final inbox = widget.inboxModel!;
+              if (!inbox.available) return const SizedBox.shrink();
+              final unread = inbox.unreadCount;
+              return IconButton(
+                key: const ValueKey('ng-scheduled-open-inbox'),
+                tooltip: ngL.ng_h1se_inbox_title,
+                onPressed: widget.onOpenInbox,
+                icon: Badge(
+                  isLabelVisible: unread > 0,
+                  label: Text('$unread'),
+                  child: Icon(Icons.inbox_outlined, color: c.text2),
+                ),
+              );
+            },
+          ),
+      ],
       floating: FloatingActionButton.extended(
         backgroundColor: c.accent,
         foregroundColor: c.onAccent,

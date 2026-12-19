@@ -59,7 +59,7 @@ class NgHistoryWindowBanner extends StatelessWidget {
             style: TextButton.styleFrom(
               foregroundColor: c.accentText,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: const Size(0, 48),
+              minimumSize: const Size(48, 48),
             ),
             icon: loading
                 ? SizedBox(
@@ -149,10 +149,7 @@ class NgShowAllButton extends StatelessWidget {
           if (error != null)
             Semantics(
               liveRegion: true,
-              child: Text(
-                error!,
-                style: NgType.caption.copyWith(color: muted),
-              ),
+              child: Text(error!, style: NgType.caption.copyWith(color: muted)),
             ),
           TextButton.icon(
             key: const ValueKey('ng-show-all-button'),
@@ -160,7 +157,7 @@ class NgShowAllButton extends StatelessWidget {
             style: TextButton.styleFrom(
               foregroundColor: fg,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              minimumSize: const Size(0, 48),
+              minimumSize: const Size(48, 48),
             ),
             icon: const Icon(Icons.unfold_more, size: 15),
             label: Text(

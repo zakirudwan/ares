@@ -29,6 +29,10 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   private func attachChannels(_ controller: FlutterViewController) {
+    // Once-only, on both the sync and async registration paths: a
+    // second attach would replace the retained channels (and re-attach
+    // tray/hotkey/deep links) under the live handler.
+    guard aresChannels == nil else { return }
     aresChannels = AresAppleChannels(messenger: controller.engine.binaryMessenger)
     // Tray, hotkey, power, capture and deep links belong to the primary
     // window only.

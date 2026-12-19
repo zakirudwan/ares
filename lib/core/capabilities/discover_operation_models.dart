@@ -33,31 +33,61 @@ class DiscoverOperation {
     this.installedRef = '',
   });
 
-  factory DiscoverOperation.fromJson(Map<String, dynamic> value) =>
-      DiscoverOperation(
-        keyId: '${value['keyId'] ?? ''}',
-        itemName: '${value['itemName'] ?? ''}',
-        verb: '${value['verb'] ?? 'install'}',
-        stage: DiscoverOperationStage.values.firstWhere(
-          (stage) => stage.name == value['stage'],
-          orElse: () => DiscoverOperationStage.outcomeUnknown,
-        ),
-        updatedAtMs: (value['updatedAtMs'] as num?)?.toInt() ?? 0,
-        source: '${value['source'] ?? ''}',
-        version: '${value['version'] ?? ''}',
-        ref: '${value['ref'] ?? ''}',
-        error: value['error'] as String?,
-        enabled: value['enabled'] == true,
-        installedVersion: '${value['installedVersion'] ?? ''}',
-        installedRef: '${value['installedRef'] ?? ''}',
-        missingEnv: List.unmodifiable(
-          (value['missingEnv'] as List? ?? const []).whereType<String>(),
-        ),
-        missingDependencies: List.unmodifiable(
-          (value['missingDependencies'] as List? ?? const [])
-              .whereType<String>(),
-        ),
+  /// Fail-closed, capped decode of a gateway-supplied receipt: wrong
+  /// types degrade to empty/default (never stringified, never throw),
+  /// strings and lists are length-capped so a hostile or buggy gateway
+  /// cannot park unbounded text in the UI, an unknown stage is
+  /// [DiscoverOperationStage.outcomeUnknown] (blocks mutation), and an
+  /// unknown (or missing/non-string) verb decodes to '' -- neutral,
+  /// never a real action such as 'install' -- so no consumer can
+  /// honour it as one. Only install/update/uninstall survive.
+  factory DiscoverOperation.fromJson(Map<String, dynamic> value) {
+    String str(String key, int cap) {
+      final v = value[key];
+      if (v is! String) return '';
+      return v.length <= cap ? v : v.substring(0, cap);
+    }
+
+    List<String> strList(String key) {
+      final v = value[key];
+      if (v is! List) return const [];
+      return List.unmodifiable(
+        v
+            .whereType<String>()
+            .take(64)
+            .map((e) => e.length <= 256 ? e : e.substring(0, 256)),
       );
+    }
+
+    final rawVerb = str('verb', 32);
+    final rawUpdated = value['updatedAtMs'];
+    final error = value['error'];
+    return DiscoverOperation(
+      keyId: str('keyId', 256),
+      itemName: str('itemName', 256),
+      verb: const {'install', 'update', 'uninstall'}.contains(rawVerb)
+          ? rawVerb
+          : '',
+      stage: DiscoverOperationStage.values.firstWhere(
+        (stage) => stage.name == value['stage'],
+        orElse: () => DiscoverOperationStage.outcomeUnknown,
+      ),
+      updatedAtMs: rawUpdated is num
+          ? rawUpdated.toInt().clamp(0, 4102444800000)
+          : 0,
+      source: str('source', 512),
+      version: str('version', 128),
+      ref: str('ref', 512),
+      error: error is String
+          ? (error.length <= 1024 ? error : error.substring(0, 1024))
+          : null,
+      enabled: value['enabled'] == true,
+      installedVersion: str('installedVersion', 128),
+      installedRef: str('installedRef', 512),
+      missingEnv: strList('missingEnv'),
+      missingDependencies: strList('missingDependencies'),
+    );
+  }
 
   final String keyId, itemName, verb, source, version, ref;
   final DiscoverOperationStage stage;

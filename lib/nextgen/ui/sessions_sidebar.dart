@@ -24,6 +24,7 @@ import '../../core/widgets/new_chat_sheet.dart' show ProjectPickerSheet;
 import '../../core/widgets/server_profile_sheet.dart';
 import '../../core/widgets/session_organisation.dart';
 import '../data/nextgen_projects.dart' show NgProjectsPlanError;
+import '../data/routines_inbox.dart';
 import '../data/seen_chats.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
@@ -80,6 +81,7 @@ enum NgChatAttention { waiting, finished, updates, none }
 
 enum NgDestination {
   scheduled,
+  inbox,
   insights,
   capabilities,
   archived,
@@ -1038,10 +1040,12 @@ class NgSessionsSidebar extends StatefulWidget {
     required this.onOpen,
     required this.onNewChat,
     required this.onDestination,
+    this.inboxModel,
     this.docked = false,
   });
 
   final NgSessionsModel model;
+  final NgRoutinesInboxModel? inboxModel;
   final String? currentSessionId;
   final ValueChanged<Session> onOpen;
   final VoidCallback onNewChat;
@@ -1847,6 +1851,62 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
             ],
           ),
         ),
+        if (widget.inboxModel != null)
+          ListenableBuilder(
+            listenable: widget.inboxModel!,
+            builder: (context, _) {
+              final inbox = widget.inboxModel!;
+              if (!inbox.available) return const SizedBox.shrink();
+              final unread = inbox.unreadCount;
+              return Padding(
+                padding: const EdgeInsets.all(3),
+                child: Material(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(NgRadii.md),
+                  child: InkWell(
+                    key: const ValueKey('ng-sidebar-inbox-tile'),
+                    borderRadius: BorderRadius.circular(NgRadii.md),
+                    onTap: () => widget.onDestination(NgDestination.inbox),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.inbox_outlined,
+                              size: 20,
+                              color: unread > 0 ? c.accentText : c.text2,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                ngL.ng_h1se_inbox_title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: NgType.label.copyWith(
+                                  color: unread > 0 ? c.text : c.text2,
+                                ),
+                              ),
+                            ),
+                            if (unread > 0)
+                              NgPill(
+                                '$unread',
+                                key: const ValueKey('ng-sidebar-inbox-unread'),
+                                tone: NgTone.accent,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
       ],
     );
   }

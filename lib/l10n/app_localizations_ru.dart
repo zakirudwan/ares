@@ -17313,6 +17313,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ng_bubbles_copy_all => 'Копировать всё';
 
   @override
+  String get ng_bubbles_more_actions => 'Другие действия';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'Показывать каждое сообщение, которое ассистент отправляет между вызовами инструментов, в отдельном пузыре со своей кнопкой «Копировать». «Копировать всё» остаётся в меню ⋯ ответа.';
 

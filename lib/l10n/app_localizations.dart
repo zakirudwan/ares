@@ -27998,6 +27998,12 @@ abstract class AppLocalizations {
   /// **'Copy all'**
   String get ng_bubbles_copy_all;
 
+  /// Tooltip for the assistant reply overflow (⋯) button.
+  ///
+  /// In en, this message translates to:
+  /// **'More actions'**
+  String get ng_bubbles_more_actions;
+
   /// Settings > Appearance: explanation under the separate-bubble switch.
   ///
   /// In en, this message translates to:

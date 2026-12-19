@@ -16286,6 +16286,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ng_bubbles_copy_all => '全部复制';
 
   @override
+  String get ng_bubbles_more_actions => '更多操作';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       '将助手在工具调用之间发送的每条消息显示在单独的气泡中，并各自带有复制按钮。“全部复制”仍在回复的 ⋯ 菜单中。';
 
@@ -32693,6 +32696,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_copy_all => '全部复制';
+
+  @override
+  String get ng_bubbles_more_actions => '更多操作';
 
   @override
   String get ng_bubbles_setting_subtitle =>
@@ -49111,6 +49117,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_copy_all => '全部複製';
+
+  @override
+  String get ng_bubbles_more_actions => '更多動作';
 
   @override
   String get ng_bubbles_setting_subtitle =>

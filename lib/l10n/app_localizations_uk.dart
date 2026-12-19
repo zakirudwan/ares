@@ -17304,6 +17304,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get ng_bubbles_copy_all => 'Копіювати все';
 
   @override
+  String get ng_bubbles_more_actions => 'Інші дії';
+
+  @override
   String get ng_bubbles_setting_subtitle =>
       'Показувати кожне повідомлення, яке асистент надсилає між викликами інструментів, в окремій бульбашці з власною кнопкою «Копіювати». «Копіювати все» лишається в меню ⋯ відповіді.';
 
