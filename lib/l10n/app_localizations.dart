@@ -14579,6 +14579,12 @@ abstract class AppLocalizations {
   /// **'Open your bots'**
   String get ng_slash_bots;
 
+  /// No description provided for @ng_slash_catalog.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the Discover catalog'**
+  String get ng_slash_catalog;
+
   /// No description provided for @ng_board_card_count.
   ///
   /// In en, this message translates to:
@@ -27487,6 +27493,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show \$…\$ and \$\$…\$\$ in replies as formatted equations. Off shows the source as written.'**
   String get ng_render_typeset_maths_hint;
+
+  /// No description provided for @ng_render_session_links.
+  ///
+  /// In en, this message translates to:
+  /// **'Open session links in chat'**
+  String get ng_render_session_links;
+
+  /// No description provided for @ng_render_session_links_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Show @session: chips and session links in replies as tappable links that open that session here. Off shows them as plain text.'**
+  String get ng_render_session_links_hint;
 
   /// Name of the 👍 reaction (tooltip and screen-reader label).
   ///
