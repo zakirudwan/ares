@@ -2910,7 +2910,6 @@
       }
     }
   },
-  "attachment_not_found": "Nie znaleziono pliku w bramce.",
   "appearance_embed_preview_unavailable": "Podgląd niedostępny",
   "appearance_emoji_reactions": "Reakcje emoji",
   "appearance_celebration_hearts": "Świętowanie serduszkami",
@@ -13742,6 +13741,7 @@
   "ng_discover_kind_connector": "Konektor",
   "ng_discover_source_label": "Źródło: {source}",
   "ng_discover_truncated": "Wyświetlana jest część katalogu.",
+  "attachment_not_found": "Nie znaleziono pliku w bramce.",
   "attachment_unauthorized": "Brak uprawnień do pobrania tego pliku.",
   "ng_agent_status_error": "Ostatnia tura nie powiodła się",
   "ng_agent_status_waiting": "Czeka na ciebie",
