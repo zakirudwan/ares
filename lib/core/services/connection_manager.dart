@@ -303,6 +303,8 @@ class _ConnectionCredentials {
 /// Manages non-secret connection metadata in SharedPreferences and credentials
 /// in a platform secure store.
 class ConnectionManager {
+  /// Longest saved-gateway label, in characters (upstream v5.5.2).
+  static const maxLabelLength = 40;
   static const String _key = 'saved_connections';
   static const String _credentialKeyPrefix = 'connection_credentials_v1.';
 
