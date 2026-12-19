@@ -3,7 +3,11 @@ package com.hermesagent.hermes_android
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Build
 import android.speech.SpeechRecognizer
 import io.flutter.embedding.engine.FlutterEngine
@@ -22,6 +26,9 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
     private lateinit var engine: HandsFreeVoiceEngine
     private var methodChannel: MethodChannel? = null
     private var eventChannel: EventChannel? = null
+    private var noisyChannel: EventChannel? = null
+    private var noisyReceiver: BroadcastReceiver? = null
+    private val noisySinks = mutableMapOf<String, EventChannel.EventSink>()
     private var sink: EventChannel.EventSink? = null
     private var binding: ActivityPluginBinding? = null
     private var resumed = false
@@ -34,6 +41,49 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
             channel.setMethodCallHandler(::command)
         }
         eventChannel = EventChannel(binding.binaryMessenger, EVENT_CHANNEL).also { it.setStreamHandler(this) }
+        noisyChannel = EventChannel(binding.binaryMessenger, NOISY_CHANNEL).also {
+            it.setStreamHandler(noisyHandler)
+        }
+    }
+
+    // ACTION_AUDIO_BECOMING_NOISY: receiver exists only while Dart
+    // subscribes (during read-aloud), so headset unplug stops playback
+    // instead of rerouting it to the speaker.
+    // Token/refcount fence: Dart keeps one shared native subscription
+    // (refcounted broadcast) and each native listen carries a unique
+    // token. A stale cancel (previous read tearing down after a newer
+    // read armed) removes only its own sink; the shared receiver stays
+    // registered while any token remains.
+    private val noisyHandler = object : EventChannel.StreamHandler {
+        override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+            val token = arguments as? String ?: ""
+            noisySinks[token] = events
+            if (noisyReceiver == null) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                            noisySinks.values.toList().forEach { it.success(null) }
+                        }
+                    }
+                }
+                noisyReceiver = receiver
+                context.registerReceiver(
+                    receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+            }
+        }
+
+        override fun onCancel(arguments: Any?) {
+            noisySinks.remove(arguments as? String ?: "")
+            if (noisySinks.isEmpty()) unregisterNoisy()
+        }
+    }
+
+    private fun unregisterNoisy() {
+        noisySinks.clear()
+        noisyReceiver?.let {
+            try { context.unregisterReceiver(it) } catch (_: IllegalArgumentException) {}
+        }
+        noisyReceiver = null
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
@@ -41,10 +91,13 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
         engine.close()
         permissionReply?.success(false)
         permissionReply = null
+        unregisterNoisy()
         methodChannel?.setMethodCallHandler(null)
         eventChannel?.setStreamHandler(null)
+        noisyChannel?.setStreamHandler(null)
         methodChannel = null
         eventChannel = null
+        noisyChannel = null
         sink = null
     }
 
@@ -189,6 +242,7 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
     companion object {
         const val METHOD_CHANNEL = "com.hermesagent.hermes_android/voice"
         const val EVENT_CHANNEL = "com.hermesagent.hermes_android/voice/events"
+        const val NOISY_CHANNEL = "com.hermesagent.hermes_android/audio/becoming-noisy"
         private const val PERMISSION_REQUEST = 14201
         private val STOP_REASONS = setOf(
             "user", "background", "routeChanged", "connectionChanged", "sessionChanged", "accountMutation",

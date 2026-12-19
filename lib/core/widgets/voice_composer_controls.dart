@@ -48,9 +48,10 @@ class VoiceComposerIndicator extends StatelessWidget {
     final l10n = context.sharedL10n;
     final elapsed = _formatElapsed(controller.elapsed);
     final scheme = Theme.of(context).colorScheme;
+    // Not a liveRegion: the label carries elapsed seconds, so a live
+    // region would re-announce every second and drown other status.
     return Semantics(
       container: true,
-      liveRegion: true,
       label: l10n.listening_elapsed(elapsed),
       child: Container(
         key: indicatorKey,

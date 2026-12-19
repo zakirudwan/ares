@@ -21,6 +21,9 @@ its owner and settles it once. Stop/pause revoke before native stop and cancel
 queued initialization/retry speaks; a later explicit speak uses a fresh epoch.
 Registration precedes native start. Engine initialization is separately fenced;
 speech/file/silence callbacks cannot borrow another owner's completion or focus.
+Audio-focus loss (LOSS/TRANSIENT/CAN_DUCK) stops speech through a listener
+capturing its exact owner+epoch; a stale loss cannot stop a replacement.
+A `focus:false` speak releases any previous utterance's audio focus.
 
 Native regression command: `gradle -p android :flutter_tts:testDebugUnitTest`.
 The committed Robolectric tests instantiate the actual shipping plugin and invoke

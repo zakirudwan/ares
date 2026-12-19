@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
 import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/becoming_noisy.dart';
 import 'package:hermes_android/core/services/hands_free_speech.dart';
 import 'package:hermes_android/core/services/ws_client.dart' show StreamEvent;
 import 'package:hermes_android/core/widgets/markdown_code_block.dart';
@@ -31,6 +32,7 @@ class _FakeSpeaker implements VoiceReplySpeaker {
   bool prepareResult = true;
   bool gated = false;
   Completer<HandsFreeSpeechOutcome>? gate;
+  Completer<void>? stopGate;
   HandsFreeSpeechOutcome outcome = HandsFreeSpeechOutcome.completed;
 
   @override
@@ -56,6 +58,8 @@ class _FakeSpeaker implements VoiceReplySpeaker {
   @override
   Future<void> stop() async {
     stops++;
+    final pending = stopGate;
+    if (pending != null) await pending.future;
     final c = gate;
     gate = null;
     if (c != null && !c.isCompleted) {
@@ -81,8 +85,18 @@ void main() {
         _ => 1,
       };
     });
+    // Read-aloud subscribes to becoming-noisy on Android; mock the
+    // stream so its listen/cancel complete instead of erroring as a
+    // missing plugin in fake async.
+    messenger.setMockStreamHandler(
+      becomingNoisyChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
   });
-  tearDown(() => messenger.setMockMethodCallHandler(ttsChannel, null));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(ttsChannel, null);
+    messenger.setMockStreamHandler(becomingNoisyChannel, null);
+  });
 
   Future<void> emitTtsEvent(String method) async {
     final data = const StandardMethodCodec().encodeMethodCall(
@@ -147,6 +161,30 @@ void main() {
       fake.gate!.complete(HandsFreeSpeechOutcome.completed);
       await second;
       expect(controller.readingKey, isNull);
+    });
+
+    test('public stop during a queued claim cancels that read', () async {
+      final fake = _FakeSpeaker()..gated = true;
+      final controller = NgReadAloud(speaker: fake);
+      addTearDown(controller.dispose);
+      var unavailable = 0;
+      controller.onUnavailable = () => unavailable++;
+
+      final first = controller.read('a', 'one');
+      await pumpEventQueue();
+      expect(controller.readingKey, 'a');
+      fake.stopGate = Completer<void>();
+      final second = controller.read('b', 'two');
+      await pumpEventQueue();
+      final stopping = controller.stop();
+      fake.stopGate!.complete();
+      fake.stopGate = null;
+      await stopping;
+      await second;
+      await first;
+      expect(controller.readingKey, isNull);
+      expect(fake.spoken, ['one']);
+      expect(unavailable, 0);
     });
 
     test('failed playback surfaces unavailable and clears state', () async {

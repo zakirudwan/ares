@@ -1,0 +1,11 @@
+# APK size budget gate: baseline/script/workflow changes need maintainer
+# review (effective when branch protection requires code-owner review).
+/scripts/check_apk_size_budget.py @zakirudwan
+/scripts/test_check_apk_size_budget.py @zakirudwan
+/tool/apk_size_baseline.json @zakirudwan
+/.github/workflows/ @zakirudwan
+/.github/workflows/release.yml @zakirudwan
+/.github/workflows/pr-quality.yml @zakirudwan
+/.github/workflows/build-apk-rust.yml @zakirudwan
+/.github/workflows/release-apk-rust.yml @zakirudwan
+/.github/CODEOWNERS @zakirudwan

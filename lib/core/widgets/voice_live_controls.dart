@@ -501,6 +501,7 @@ class VoiceLiveInlineControls extends StatelessWidget {
             Semantics(
               container: true,
               button: true,
+              toggled: muteCode == 1,
               enabled: true,
               label: muteCode == 1
                   ? l10n.voice_live_unmute
