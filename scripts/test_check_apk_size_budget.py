@@ -483,7 +483,13 @@ class WiringTest(unittest.TestCase):
         # Gate B reads the base SHA: checkout must fetch full history
         # and must not persist credentials.
         self.assertIn("fetch-depth: 0", y)
-        self.assertGreaterEqual(y.count("persist-credentials: false"), 3)
+        # Exact count, not >=: flipping one checkout to true (or
+        # adding a credential-persisting checkout) must fail.
+        self.assertEqual(y.count("persist-credentials: false"), 3)
+        self.assertEqual(y.count("persist-credentials:"), 3)
+        # Read-only workflow: no write permission in any spelling.
+        self.assertIsNone(re.search(r":\s*write\b", y))
+        self.assertNotIn("write-all", y)
         self.assertIn("github.event.pull_request.labels", y)
         self.assertIn(
             'git show "$BASE:scripts/check_apk_size_budget.py"', y)
@@ -530,6 +536,21 @@ class WiringTest(unittest.TestCase):
             y.count("          GH_TOKEN: ${{ github.token }}\n"), 1)
         self.assertEqual(y.count("github.token"), 1)
         self.assertNotIn("secrets.GITHUB_TOKEN", y)
+        # Token expression family: github['token'] / github["token"]
+        # spellings count too, as do secrets['GITHUB_TOKEN'] forms.
+        self.assertEqual(
+            len(re.findall(
+                r"github\s*(?:\.\s*token|\[\s*['\"]token['\"]\s*\])", y)), 1)
+        self.assertEqual(
+            len(re.findall(
+                r"secrets\s*(?:\.\s*GITHUB_TOKEN|"
+                r"\[\s*['\"]GITHUB_TOKEN['\"]\s*\])", y)), 0)
+        # Exactly one GITHUB_OUTPUT write in the whole workflow (the
+        # flag line in the token step): persisting anything else --
+        # above all the token -- through step outputs must fail.
+        self.assertEqual(y.count("GITHUB_OUTPUT"), 1)
+        self.assertEqual(
+            y.count('echo "flag=$FLAG" >> "$GITHUB_OUTPUT"'), 1)
         tok_start = y.index(
             "      - name: Gate B merged-PR label lookup (push only)\n")
         chk_start = y.index(
@@ -573,11 +594,20 @@ class WiringTest(unittest.TestCase):
             self.assertGreater(nxt, at, needle)
             at = nxt
         self.assertNotIn("|| true", token_step)
+        # FLAG assignment family: plain/append/:= (incl. ${FLAG:=..}
+        # and ${FLAG=..}), printf -v, read, export/local/declare and
+        # for-loop binding all assign; counting only "FLAG=" left
+        # ${FLAG:=--allow-baseline-increase} after esac as a survivor.
+        flag_assign = re.compile(
+            r"\bFLAG\s*(?:\+?=|:=)"
+            r"|\bprintf\s+-v\s+FLAG\b"
+            r"|\bread\b[^\n]*\bFLAG\b"
+            r"|\b(?:export|local|declare|typeset)\b[^\n]*\bFLAG\s*="
+            r"|\bfor\s+FLAG\s+in\b")
         # Exactly two FLAG assignments in the token slice (empty,
         # then granted on proof): an extra unconditional assignment
         # after the if/else would keep every needle above green.
-        self.assertEqual(
-            len(re.findall(r"\bFLAG\s*\+?=", token_step)), 2)
+        self.assertEqual(len(flag_assign.findall(token_step)), 2)
         # Checker push branch: only the allowlisted flag output is
         # consumed; anything else gates strictly. Pins inside the
         # slice cannot be satisfied by the pull_request branch.
@@ -611,8 +641,37 @@ class WiringTest(unittest.TestCase):
         # Exactly two FLAG assignments in the push slice (empty,
         # then the allowlisted case arm): an extra assignment after
         # esac granting the flag unconditionally must fail.
+        self.assertEqual(len(flag_assign.findall(push)), 2)
+        # PR branch slice, exact needles in order + counts: the grant
+        # must be the exact contains() label check, not a substring
+        # lookalike, and no extra grant may hide after the fi.
+        pr_start = checker_step.index(
+            'if [ "${{ github.event_name }}" = "pull_request" ]; then')
+        pr = checker_step[pr_start:start]
+        pr_needles = [
+            'BASE="${{ github.event.pull_request.base.sha }}"',
+            'FLAG=""',
+            'if [ "${{ contains(github.event.pull_request.labels.*.name, '
+            "'allow-baseline-increase') }}\" = \"true\" ]; then",
+            'FLAG="--allow-baseline-increase"',
+            'git cat-file -e "$BASE:scripts/check_apk_size_budget.py"',
+            'git show "$BASE:scripts/check_apk_size_budget.py"',
+            'python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" '
+            '--baseline-only --base-ref "$BASE" $FLAG',
+            'python3 scripts/check_apk_size_budget.py '
+            '--baseline-only --base-ref "$BASE" $FLAG',
+        ]
+        at = -1
+        for needle in pr_needles:
+            nxt = pr.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        self.assertNotIn("|| true", pr)
+        self.assertEqual(len(flag_assign.findall(pr)), 2)
+        self.assertEqual(pr.count("$FLAG"), 2)
+        self.assertEqual(pr.count("allow-baseline-increase"), 2)
         self.assertEqual(
-            len(re.findall(r"\bFLAG\s*\+?=", push)), 2)
+            pr.count("contains(github.event.pull_request.labels.*.name"), 1)
 
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"
