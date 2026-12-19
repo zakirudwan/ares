@@ -849,6 +849,8 @@ void main() {
     });
   });
 
+  // prompt_cache_ui_preference graduated from this dormant set in
+  // integrate8 (wired end to end; see prompt_cache_status_ui_test).
   group('dormant: no importer outside the adopted set', () {
     test('lib imports of adopted leaves stay inside the adopted set', () {
       const adopted = {
@@ -862,7 +864,6 @@ void main() {
         'lib/nextgen/ui/icon_scale_setting.dart',
         'lib/core/services/read_aloud_preference.dart',
         'lib/core/widgets/read_aloud_settings_card.dart',
-        'lib/core/services/prompt_cache_ui_preference.dart',
         'lib/nextgen/data/sidebar_shortcuts.dart',
         'lib/nextgen/ui/composer_primitives.dart',
         'lib/core/services/voice_error_detail.dart',
