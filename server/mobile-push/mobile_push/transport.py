@@ -46,6 +46,14 @@ def resolve_addresses(host, port):
     return tuple(dict.fromkeys(addresses))
 
 
+def _is_ip_literal(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 def validate_endpoint(endpoint: str, policy: Policy) -> Target:
     try:
         parts = urlsplit(endpoint)
@@ -63,7 +71,18 @@ def validate_endpoint(endpoint: str, policy: Policy) -> Target:
             raise ValueError
         host = parts.hostname
         # DNS names are ASCII/IDNA, not arbitrary URI escapes or ambiguous numeric hosts.
-        if "%" in host or host.endswith("."):
+        if (
+            "%" in host
+            or host.endswith(".")
+            # Ambiguous numeric hosts (2130706433, 0x7f000001, 127.1):
+            # platform resolvers disagree, refuse outright. Parity with
+            # ares-push-relay transport (integrate6 security audit).
+            or re.fullmatch(r"[0-9.]+", host)
+            and not _is_ip_literal(host)
+            or re.fullmatch(r"0[xX][0-9a-fA-F]+", host)
+            or re.fullmatch(r"(0[xX][0-9a-fA-F]+|[0-9]+)(\.(0[xX][0-9a-fA-F]+|[0-9]+))+", host)
+            and not _is_ip_literal(host)
+        ):
             raise ValueError
         port = parts.port if parts.port is not None else 443
         if not 1 <= port <= 65535:

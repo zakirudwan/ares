@@ -37,6 +37,12 @@ from mobile_push.transport import PinnedHTTPS, Sender, Target, validate_endpoint
         "https://push.example.test\\@127.0.0.1/push",
         "https://push.example.test:bad/push",
         "https://%31%32%37.0.0.1/push",
+        # Ambiguous numeric hosts: parity with ares-push-relay fence.
+        "https://2130706433/push",
+        "https://0x7f000001/push",
+        "https://127.1/push",
+        "https://0177.0.0.1/push",
+        "https://0x7f.0.0.1/push",
     ],
 )
 def test_malicious_endpoints_rejected(env, endpoint):
