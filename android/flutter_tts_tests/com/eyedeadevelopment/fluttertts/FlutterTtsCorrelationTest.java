@@ -1,5 +1,6 @@
 package com.eyedeadevelopment.fluttertts;
 
+import android.media.AudioManager;
 import android.os.*;
 import android.speech.tts.*;
 import io.flutter.plugin.common.*;
@@ -129,5 +130,29 @@ public class FlutterTtsCorrelationTest {
         Reply b = speak("B"); listener.onStop(engine.lastId, true); drain();
         assertEquals(List.of(0), b.values); call("stop", null);
         assertEquals(List.of(0), b.values);
+    }
+
+    @Test public void focusLossStopsOwnOwnerStaleListenerCannotStopB() throws Exception {
+        Reply a = speakFocus("A");
+        AudioManager.OnAudioFocusChangeListener stale =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
+        assertNotNull(stale);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN); drain();
+        assertTrue("gain must not stop", a.values.isEmpty());
+        call("stop", null); Reply b = speakFocus("B");
+        AudioManager.OnAudioFocusChangeListener current =
+            (AudioManager.OnAudioFocusChangeListener) get(plugin, "audioFocusListener");
+        assertNotSame(stale, current);
+        stale.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS); drain();
+        assertTrue("stale loss cannot stop B", b.values.isEmpty());
+        assertEquals(true, get(plugin, "speaking"));
+        current.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT); drain();
+        assertEquals(List.of(0), b.values);
+        assertEquals(false, get(plugin, "speaking"));
+        assertNull(get(plugin, "audioFocusRequest"));
+        assertNull(get(plugin, "audioFocusListener"));
+    }
+    Reply speakFocus(String text) {
+        return call("speak", Map.of("text", text, "focus", true));
     }
 }

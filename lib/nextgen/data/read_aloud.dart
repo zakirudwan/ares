@@ -19,6 +19,7 @@ import '../../core/parked_automotive.dart';
 import '../../core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
 import '../../core/services/barge_in_monitor.dart';
+import '../../core/services/becoming_noisy.dart';
 import '../../core/services/barge_in_preference.dart' hide BargeInPlanError;
 import '../../core/services/client_direct_voice_speaker.dart';
 import '../../core/services/hands_free_speech.dart';
@@ -45,9 +46,11 @@ class NgReadAloud extends ChangeNotifier {
     Future<SharedPreferences> Function()? prefs,
     bool? android,
     BargeInMonitor Function()? bargeInMonitor,
+    Stream<void> Function()? becomingNoisy,
     VoiceReplySpeaker? Function(VoiceReplySpeaker fallback)?
     directSpeakerFactory,
   }) : _bargeInMonitor = bargeInMonitor ?? SpeechToTextBargeInMonitor.new,
+       _becomingNoisy = becomingNoisy,
        _prefs = prefs ?? SharedPreferences.getInstance,
        _android =
            android ??
@@ -93,6 +96,7 @@ class NgReadAloud extends ChangeNotifier {
 
   late final FlutterTts _tts;
   final BargeInMonitor Function() _bargeInMonitor;
+  final Stream<void> Function()? _becomingNoisy;
   final Future<SharedPreferences> Function() _prefs;
   final bool _android;
   late final VoiceReplySpeaker? _speaker;
@@ -157,12 +161,25 @@ class NgReadAloud extends ChangeNotifier {
     final intent = await _claim(key);
     if (intent == null || _disposed) return;
     BargeInMonitor? monitor;
+    StreamSubscription<void>? noisySubscription;
     HandsFreeSpeechOutcome? outcome;
     var interrupted = false;
     var ended = false;
     try {
       await _configureVoice();
       if (_disposed || intent != _generation) return;
+      // Headset unplug must not reroute this read to the speaker: stop
+      // like an interrupt (not a failure). Android only; the receiver
+      // exists only while this subscription lives.
+      if (_android || _becomingNoisy != null) {
+        noisySubscription = (_becomingNoisy ?? becomingNoisyEvents)().listen((
+          _,
+        ) {
+          if (_disposed || intent != _generation) return;
+          interrupted = true;
+          unawaited(stop());
+        }, onError: (Object _) {});
+      }
       if (bargeInEnabled.value) {
         final listening = monitor = _bargeInMonitor();
         unawaited(
@@ -174,6 +191,13 @@ class NgReadAloud extends ChangeNotifier {
                 },
                 echoText: spoken,
                 isCurrent: () => !_disposed && intent == _generation,
+                onDead: () {
+                  // Mic gave up; playback continues, indicator must not
+                  // keep claiming barge-in is listening.
+                  if (identical(_liveMonitor, listening)) {
+                    _setBargeInMonitor(null);
+                  }
+                },
               )
               .then(
                 (opened) {
@@ -217,6 +241,7 @@ class NgReadAloud extends ChangeNotifier {
       outcome = HandsFreeSpeechOutcome.failed;
     } finally {
       ended = true;
+      await noisySubscription?.cancel();
       await monitor?.stop();
       if (monitor != null && identical(_liveMonitor, monitor)) {
         _setBargeInMonitor(null);

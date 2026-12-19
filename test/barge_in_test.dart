@@ -15,6 +15,7 @@ import 'package:hermes_android/nextgen/data/read_aloud.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_voice_composer_adapter.dart';
+import 'package:hermes_android/core/services/voice_composer_adapter.dart';
 
 class _FakeSpeaker implements VoiceReplySpeaker {
   final spoken = <String>[];
@@ -65,6 +66,7 @@ class _FakeBargeIn implements BargeInMonitor {
     required VoidCallback onInterrupt,
     String? echoText,
     bool Function()? isCurrent,
+    void Function()? onDead,
   }) async {
     started = true;
     _onInterrupt = onInterrupt;
@@ -101,6 +103,17 @@ class _FakeBargeIn implements BargeInMonitor {
   }
 
   bool get consumed => _consumed;
+}
+
+/// Listen never reaches `listening`, so error budget is not reset.
+class _SilentAdapter extends FakeVoiceComposerAdapter {
+  @override
+  Future<void> listen({
+    required VoiceResultCallback onResult,
+    String? localeId,
+  }) async {
+    listenCount += 1;
+  }
 }
 
 void main() {
@@ -301,6 +314,133 @@ void main() {
       // A stale monitor must not fire anything.
       expect(fake.stops, 1);
       expect(controller.readingKey, isNull);
+    });
+  });
+
+  group('barge restart epoch/session/onDead', () {
+    SpeechToTextBargeInMonitor monitor(FakeVoiceComposerAdapter adapter) =>
+        SpeechToTextBargeInMonitor(
+          adapter: adapter,
+          restartDelay: Duration.zero,
+          maxConsecutiveErrors: 2,
+        );
+
+    test('session end (60s window) re-arms; interrupt still fires', () async {
+      final adapter = FakeVoiceComposerAdapter();
+      final m = monitor(adapter);
+      var interrupts = 0;
+      var dead = 0;
+      expect(
+        await m.start(
+          onInterrupt: () => interrupts++,
+          echoText: 'long reply being read aloud here',
+          isCurrent: () => true,
+          onDead: () => dead++,
+        ),
+        isTrue,
+      );
+      await pumpEventQueue();
+      expect(adapter.listenCount, 1);
+      adapter.emitStatus('done');
+      await pumpEventQueue();
+      expect(adapter.listenCount, 2, reason: 'restart after session end');
+      adapter.emitPartial('stop');
+      expect(interrupts, 1);
+      await pumpEventQueue();
+      expect(adapter.listenCount, 2, reason: 'no restart after interrupt');
+      expect(dead, 0);
+      await m.stop();
+    });
+
+    test('error sessions restart bounded, then onDead exactly once', () async {
+      final adapter = _SilentAdapter();
+      final m = monitor(adapter);
+      var dead = 0;
+      await m.start(
+        onInterrupt: () {},
+        isCurrent: () => true,
+        onDead: () => dead++,
+      );
+      await pumpEventQueue();
+      expect(adapter.listenCount, 1);
+      adapter.emitError('unavailable');
+      await pumpEventQueue();
+      expect(adapter.listenCount, 2);
+      adapter.emitError('unavailable');
+      await pumpEventQueue();
+      expect(adapter.listenCount, 3);
+      adapter.emitError('unavailable');
+      await pumpEventQueue();
+      expect(dead, 1);
+      expect(adapter.listenCount, 3, reason: 'no hot loop after death');
+      adapter.emitError('unavailable');
+      await pumpEventQueue();
+      expect(dead, 1);
+      await m.stop();
+    });
+
+    test('stop cancels pending restart; stale result ignored', () async {
+      final adapter = FakeVoiceComposerAdapter();
+      final m = SpeechToTextBargeInMonitor(
+        adapter: adapter,
+        restartDelay: const Duration(milliseconds: 50),
+      );
+      var interrupts = 0;
+      var dead = 0;
+      await m.start(
+        onInterrupt: () => interrupts++,
+        isCurrent: () => true,
+        onDead: () => dead++,
+      );
+      await pumpEventQueue();
+      adapter.emitStatus('done');
+      await m.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(adapter.listenCount, 1);
+      adapter.emitPartial('stop');
+      expect(interrupts, 0);
+      expect(dead, 0, reason: 'explicit stop is not death');
+    });
+
+    test('stale isCurrent at restart dies honestly', () async {
+      final adapter = FakeVoiceComposerAdapter();
+      final m = monitor(adapter);
+      var current = true;
+      var dead = 0;
+      await m.start(
+        onInterrupt: () {},
+        isCurrent: () => current,
+        onDead: () => dead++,
+      );
+      await pumpEventQueue();
+      current = false;
+      adapter.emitStatus('done');
+      await pumpEventQueue();
+      expect(dead, 1);
+      expect(adapter.listenCount, 1);
+    });
+  });
+
+  group('becoming-noisy stops read aloud', () {
+    test('noisy event stops playback, not a failure', () async {
+      final fake = _FakeSpeaker()..gated = true;
+      final noisy = StreamController<void>();
+      addTearDown(noisy.close);
+      final controller = NgReadAloud(
+        speaker: fake,
+        becomingNoisy: () => noisy.stream,
+      );
+      addTearDown(controller.dispose);
+      var unavailable = 0;
+      controller.onUnavailable = () => unavailable++;
+      final reading = controller.read('a', 'hello world');
+      await pumpEventQueue();
+      expect(controller.readingKey, 'a');
+      noisy.add(null);
+      await reading;
+      expect(controller.readingKey, isNull);
+      expect(unavailable, 0);
+      expect(fake.stops, greaterThanOrEqualTo(1));
     });
   });
 

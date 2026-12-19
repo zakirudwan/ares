@@ -66,6 +66,8 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
     private var parcelFileDescriptor: ParcelFileDescriptor? = null
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
+    private var audioFocusListener: AudioManager.OnAudioFocusChangeListener? = null
+    private var focusOwner: Playback? = null
 
     companion object {
         private const val SILENCE_PREFIX = "SIL_"
@@ -307,7 +309,7 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
                 val awaited = awaitSpeakCompletion && queueMode == TextToSpeech.QUEUE_FLUSH
                 val owned = register(uuid, if (awaited) result else null, false)
                 speaking = awaited
-                val b = speak(text, focus, uuid)
+                val b = speak(text, focus, uuid, owned)
                 if (!b) {
                     if (ttsStatus != null) {
                         terminal(owned, 0, "speak.onError", "Error from TextToSpeech")
@@ -639,11 +641,11 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
         result.success(data)
     }
 
-    private fun speak(text: String, focus: Boolean, uuid: String): Boolean {
+    private fun speak(text: String, focus: Boolean, uuid: String, owned: Playback): Boolean {
         utterances[uuid] = text
         return if (ismServiceConnectionUsable(tts)) {
             if(focus){
-                requestAudioFocus()
+                requestAudioFocus(owned)
             }
 
             if (silencems > 0) {
@@ -782,16 +784,37 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
         }
     }
 
-    private fun requestAudioFocus() {
+    // Focus loss stops speech: a call/navigation prompt taking focus
+    // must not leave TTS talking over it. The listener captures its
+    // exact owner+epoch, so a stale loss event from a previous utterance
+    // cannot stop its replacement.
+    private fun requestAudioFocus(owned: Playback) {
+        releaseAudioFocus()
         audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-
+        val ownerEpoch = epoch
+        val listener = AudioManager.OnAudioFocusChangeListener { change ->
+            if (change == AudioManager.AUDIOFOCUS_LOSS ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                handler?.post {
+                    if (focusOwner === owned && speechOwner === owned &&
+                        ownerEpoch == epoch) {
+                        stop()
+                        methodChannel?.invokeMethod("speak.onCancel", true)
+                    }
+                }
+            }
+        }
+        audioFocusListener = listener
+        focusOwner = owned
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-                .setOnAudioFocusChangeListener { /* opcional para monitorar mudanças de foco */ }
+                .setOnAudioFocusChangeListener(listener)
                 .build()
             audioManager?.requestAudioFocus(audioFocusRequest!!)
         } else {
-            audioManager?.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            @Suppress("DEPRECATION")
+            audioManager?.requestAudioFocus(listener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         }
     }
 
@@ -799,8 +822,11 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             audioFocusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
         } else {
-            audioManager?.abandonAudioFocus(null)
+            @Suppress("DEPRECATION")
+            audioManager?.abandonAudioFocus(audioFocusListener)
         }
         audioFocusRequest = null
+        audioFocusListener = null
+        focusOwner = null
     }
 }

@@ -74,6 +74,7 @@ class _Monitor implements BargeInMonitor {
     required void Function() onInterrupt,
     String? echoText,
     bool Function()? isCurrent,
+    void Function()? onDead,
   }) async {
     live = opens;
     return opens;
