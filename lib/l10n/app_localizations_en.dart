@@ -17056,4 +17056,158 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => 'Showing part of the catalog.';
+
+  @override
+  String get attachment_not_found => 'File not found on the gateway.';
+
+  @override
+  String get attachment_unauthorized => 'Not authorized to download this file.';
+
+  @override
+  String get ng_agent_status_error => 'Last turn failed';
+
+  @override
+  String get ng_agent_status_waiting => 'Waiting for you';
+
+  @override
+  String get ng_agent_status_working => 'Working';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Ares is open on this phone.';
+
+  @override
+  String get ng_auto_notifications_title =>
+      'Android Auto message notifications';
+
+  @override
+  String get ng_bubbles_copy_all => 'Copy all';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'Show each message the assistant sends between tool calls in its own bubble, with its own Copy. Copy all stays in the reply\'s ⋯ menu.';
+
+  @override
+  String get ng_bubbles_setting_title => 'Separate bubble for each message';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'Add to chat';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return 'Remove $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'Jump to prompt: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'Prompt $index of $total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'Conversation timeline';
+
+  @override
+  String get ng_message_asks_you => 'Asking you';
+
+  @override
+  String get ng_render_session_not_available =>
+      'This session isn\'t available yet. If it\'s still running, try again when it finishes.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'This session is in the $profile profile. Switch to that profile to open it.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'The gateway denied this room message. Check your connection permissions and selected account, then recheck.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'The room is waiting for approval. Review its pending actions, then recheck.';
+
+  @override
+  String get ng_room_send_denied =>
+      'The gateway denied this room message. Check your connection permissions, then recheck.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'This attempt was not admitted. Your draft and files are kept.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'The gateway that owns this room did not answer. Check its availability, then recheck.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'This room is no longer available. Recheck the room before sending.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'The room worker is unavailable. Ask the gateway operator to check the worker, then recheck.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'The gateway could not confirm this room message. Recheck the room before retrying.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'Delivery is unconfirmed. Your draft and files are kept. Retry uses the same message ID, not a new message.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'This gateway does not support room messages. Update the gateway, then recheck.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'The room worker is unavailable. Ask the gateway operator to check the worker, then recheck. The room control status is not worker readiness.';
+
+  @override
+  String get ng_shell_gateway_label => 'Name';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'Another gateway already has this name. You can keep it, but they will look the same.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'Enter a name';
+
+  @override
+  String get ng_shell_gateway_rename => 'Rename gateway';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'Couldn\'t save the new name. Try again.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'Rename gateway';
+
+  @override
+  String get ng_shell_toolbar_customisable => 'Customisable chat toolbar';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'Choose the icons below. Off shows every available tool as an icon while it fits, as before.';
+
+  @override
+  String get ng_shell_toolbar_show_title => 'Show chat title in the toolbar';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'Keeps room for the title before tool icons are added. Off lets icons use that space.';
 }

@@ -17255,4 +17255,161 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => 'Wyświetlana jest część katalogu.';
+
+  @override
+  String get attachment_not_found => 'Nie znaleziono pliku w bramce.';
+
+  @override
+  String get attachment_unauthorized =>
+      'Brak uprawnień do pobrania tego pliku.';
+
+  @override
+  String get ng_agent_status_error => 'Ostatnia tura nie powiodła się';
+
+  @override
+  String get ng_agent_status_waiting => 'Czeka na ciebie';
+
+  @override
+  String get ng_agent_status_working => 'Pracuje';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'Gdy Android Auto jest połączone, odpowiedzi trafiają do samochodu, są odczytywane na głos i można na nie odpowiedzieć głosem — nawet gdy Ares jest otwarty na tym telefonie.';
+
+  @override
+  String get ng_auto_notifications_title =>
+      'Powiadomienia o wiadomościach w Android Auto';
+
+  @override
+  String get ng_bubbles_copy_all => 'Kopiuj wszystko';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'Pokazuj każdą wiadomość wysłaną przez asystenta między wywołaniami narzędzi w osobnym dymku z własnym przyciskiem Kopiuj. Kopiuj wszystko zostaje w menu ⋯ odpowiedzi.';
+
+  @override
+  String get ng_bubbles_setting_title => 'Osobny dymek dla każdej wiadomości';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'Dodaj do czatu';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return 'Usuń $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'Przejdź do polecenia: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'Polecenie $index z $total: $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'Oś czasu rozmowy';
+
+  @override
+  String get ng_message_asks_you => 'Pyta ciebie';
+
+  @override
+  String get ng_render_session_not_available =>
+      'Ta sesja nie jest jeszcze dostępna. Jeśli nadal trwa, spróbuj ponownie po jej zakończeniu.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'Ta sesja jest w profilu $profile. Przełącz się na ten profil, aby ją otworzyć.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'Brama odrzuciła tę wiadomość do pokoju. Sprawdź uprawnienia połączenia i wybrane konto, a następnie sprawdź ponownie.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'Pokój czeka na zatwierdzenie. Przejrzyj oczekujące działania i sprawdź ponownie.';
+
+  @override
+  String get ng_room_send_denied =>
+      'Brama odrzuciła tę wiadomość do pokoju. Sprawdź uprawnienia połączenia i spróbuj ponownie.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'Ta próba nie została przyjęta. Zachowano szkic i pliki.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'Brama będąca właścicielem tego pokoju nie odpowiedziała. Sprawdź jej dostępność, a następnie sprawdź ponownie.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'Ten pokój nie jest już dostępny. Sprawdź go ponownie przed wysłaniem.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'Proces roboczy pokoju jest niedostępny. Poproś operatora bramy o jego sprawdzenie i spróbuj ponownie.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'Brama nie mogła potwierdzić tej wiadomości do pokoju. Sprawdź pokój przed ponowną próbą.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'Dostarczenie nie zostało potwierdzone. Zachowano szkic i pliki. Ponowna próba użyje tego samego identyfikatora wiadomości, a nie nowej wiadomości.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'Ta brama nie obsługuje wiadomości w pokojach. Zaktualizuj bramę, a następnie sprawdź ponownie.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'Proces roboczy pokoju jest niedostępny. Poproś operatora bramy o jego sprawdzenie i spróbuj ponownie. Stan sterowania pokojem nie oznacza gotowości procesu roboczego.';
+
+  @override
+  String get ng_shell_gateway_label => 'Nazwa';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'Inna brama ma już tę nazwę. Możesz ją zostawić, ale będą wyglądać tak samo.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'Wpisz nazwę';
+
+  @override
+  String get ng_shell_gateway_rename => 'Zmień nazwę bramy';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'Nie udało się zapisać nowej nazwy. Spróbuj ponownie.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'Zmień nazwę bramy';
+
+  @override
+  String get ng_shell_toolbar_customisable =>
+      'Konfigurowalny pasek narzędzi czatu';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'Wybierz ikony poniżej. Po wyłączeniu każde dostępne narzędzie jest ikoną, dopóki się mieści, jak wcześniej.';
+
+  @override
+  String get ng_shell_toolbar_show_title =>
+      'Pokazuj tytuł czatu na pasku narzędzi';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'Zostawia miejsce na tytuł przed dodaniem ikon narzędzi. Po wyłączeniu ikony mogą zająć to miejsce.';
 }

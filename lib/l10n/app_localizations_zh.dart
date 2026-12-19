@@ -16239,6 +16239,147 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => '正在显示目录的一部分。';
+
+  @override
+  String get attachment_not_found => '在网关上未找到该文件。';
+
+  @override
+  String get attachment_unauthorized => '无权下载此文件。';
+
+  @override
+  String get ng_agent_status_error => '上一轮失败';
+
+  @override
+  String get ng_agent_status_waiting => '等待你处理';
+
+  @override
+  String get ng_agent_status_working => '工作中';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      '连接 Android Auto 时，即使在此手机上打开了 Ares，回复也会发送到车上朗读，并可语音回复。';
+
+  @override
+  String get ng_auto_notifications_title => 'Android Auto 消息通知';
+
+  @override
+  String get ng_bubbles_copy_all => '全部复制';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      '将助手在工具调用之间发送的每条消息显示在单独的气泡中，并各自带有复制按钮。“全部复制”仍在回复的 ⋯ 菜单中。';
+
+  @override
+  String get ng_bubbles_setting_title => '每条消息使用单独气泡';
+
+  @override
+  String get ng_h1cr_add_to_chat => '添加到对话';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return '移除 $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return '跳转至提问：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return '第 $index/$total 条提问：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => '对话时间线';
+
+  @override
+  String get ng_message_asks_you => '在问你';
+
+  @override
+  String get ng_render_session_not_available => '此会话暂不可用。如果它仍在运行，请在结束后重试。';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return '此会话属于 $profile 配置文件。请切换到该配置文件后再打开。';
+  }
+
+  @override
+  String get ng_room_send_account_denied => '网关拒绝了这条房间消息。请检查连接权限和所选账号，然后重新检查。';
+
+  @override
+  String get ng_room_send_approval_pending => '房间正在等待批准。请查看待处理操作，然后重新检查。';
+
+  @override
+  String get ng_room_send_denied => '网关拒绝了这条房间消息。请检查连接权限，然后重新检查。';
+
+  @override
+  String get ng_room_send_not_admitted => '此次尝试未被接收处理。草稿和文件均已保留。';
+
+  @override
+  String get ng_room_send_owner_unreachable => '管理此房间的网关没有响应。请检查其可用状态，然后重新检查。';
+
+  @override
+  String get ng_room_send_room_missing => '此房间已不可用。请在发送前重新检查房间。';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation（RPC $code）';
+  }
+
+  @override
+  String get ng_room_send_runtime_required => '房间执行进程不可用。请让网关管理员检查该进程，然后重新检查。';
+
+  @override
+  String get ng_room_send_unconfirmed => '网关无法确认这条房间消息。请在重试前重新检查房间。';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      '尚未确认送达。草稿和文件均已保留。重试会使用相同的消息 ID，而不会新建消息。';
+
+  @override
+  String get ng_room_send_unsupported => '此网关不支持房间消息。请更新网关，然后重新检查。';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      '房间执行进程不可用。请让网关管理员检查该进程，然后重新检查。房间的控制状态并不代表执行进程已就绪。';
+
+  @override
+  String get ng_shell_gateway_label => '名称';
+
+  @override
+  String get ng_shell_gateway_label_duplicate => '已有其他网关使用此名称。可以保留，但它们看起来会一样。';
+
+  @override
+  String get ng_shell_gateway_label_required => '请输入名称';
+
+  @override
+  String get ng_shell_gateway_rename => '重命名网关';
+
+  @override
+  String get ng_shell_gateway_rename_failed => '无法保存新名称。请重试。';
+
+  @override
+  String get ng_shell_gateway_rename_title => '重命名网关';
+
+  @override
+  String get ng_shell_toolbar_customisable => '可自定义的聊天工具栏';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      '在下方选择图标。关闭后，只要放得下，每个可用工具都会像以前一样显示为图标。';
+
+  @override
+  String get ng_shell_toolbar_show_title => '在工具栏中显示聊天标题';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      '在添加工具图标前为标题保留空间。关闭后图标可以使用该空间。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32476,6 +32617,147 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_discover_truncated => '正在显示目录的一部分。';
+
+  @override
+  String get attachment_not_found => '在网关上未找到该文件。';
+
+  @override
+  String get attachment_unauthorized => '无权下载此文件。';
+
+  @override
+  String get ng_agent_status_error => '上一轮失败';
+
+  @override
+  String get ng_agent_status_waiting => '等待你处理';
+
+  @override
+  String get ng_agent_status_working => '工作中';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      '连接 Android Auto 时，即使在此手机上打开了 Ares，回复也会发送到车上朗读，并可语音回复。';
+
+  @override
+  String get ng_auto_notifications_title => 'Android Auto 消息通知';
+
+  @override
+  String get ng_bubbles_copy_all => '全部复制';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      '将助手在工具调用之间发送的每条消息显示在单独的气泡中，并各自带有复制按钮。“全部复制”仍在回复的 ⋯ 菜单中。';
+
+  @override
+  String get ng_bubbles_setting_title => '每条消息使用单独气泡';
+
+  @override
+  String get ng_h1cr_add_to_chat => '添加到对话';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return '移除 $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return '跳转至提问：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return '第 $index/$total 条提问：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => '对话时间线';
+
+  @override
+  String get ng_message_asks_you => '在问你';
+
+  @override
+  String get ng_render_session_not_available => '此会话暂不可用。如果它仍在运行，请在结束后重试。';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return '此会话属于 $profile 配置文件。请切换到该配置文件后再打开。';
+  }
+
+  @override
+  String get ng_room_send_account_denied => '网关拒绝了这条房间消息。请检查连接权限和所选账号，然后重新检查。';
+
+  @override
+  String get ng_room_send_approval_pending => '房间正在等待批准。请查看待处理操作，然后重新检查。';
+
+  @override
+  String get ng_room_send_denied => '网关拒绝了这条房间消息。请检查连接权限，然后重新检查。';
+
+  @override
+  String get ng_room_send_not_admitted => '此次尝试未被接收处理。草稿和文件均已保留。';
+
+  @override
+  String get ng_room_send_owner_unreachable => '管理此房间的网关没有响应。请检查其可用状态，然后重新检查。';
+
+  @override
+  String get ng_room_send_room_missing => '此房间已不可用。请在发送前重新检查房间。';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation（RPC $code）';
+  }
+
+  @override
+  String get ng_room_send_runtime_required => '房间执行进程不可用。请让网关管理员检查该进程，然后重新检查。';
+
+  @override
+  String get ng_room_send_unconfirmed => '网关无法确认这条房间消息。请在重试前重新检查房间。';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      '尚未确认送达。草稿和文件均已保留。重试会使用相同的消息 ID，而不会新建消息。';
+
+  @override
+  String get ng_room_send_unsupported => '此网关不支持房间消息。请更新网关，然后重新检查。';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      '房间执行进程不可用。请让网关管理员检查该进程，然后重新检查。房间的控制状态并不代表执行进程已就绪。';
+
+  @override
+  String get ng_shell_gateway_label => '名称';
+
+  @override
+  String get ng_shell_gateway_label_duplicate => '已有其他网关使用此名称。可以保留，但它们看起来会一样。';
+
+  @override
+  String get ng_shell_gateway_label_required => '请输入名称';
+
+  @override
+  String get ng_shell_gateway_rename => '重命名网关';
+
+  @override
+  String get ng_shell_gateway_rename_failed => '无法保存新名称。请重试。';
+
+  @override
+  String get ng_shell_gateway_rename_title => '重命名网关';
+
+  @override
+  String get ng_shell_toolbar_customisable => '可自定义的聊天工具栏';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      '在下方选择图标。关闭后，只要放得下，每个可用工具都会像以前一样显示为图标。';
+
+  @override
+  String get ng_shell_toolbar_show_title => '在工具栏中显示聊天标题';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      '在添加工具图标前为标题保留空间。关闭后图标可以使用该空间。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -48721,4 +49003,147 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_discover_truncated => '正在顯示目錄的一部分。';
+
+  @override
+  String get attachment_not_found => '在閘道上找不到此檔案。';
+
+  @override
+  String get attachment_unauthorized => '無權下載此檔案。';
+
+  @override
+  String get ng_agent_status_error => '上一輪失敗';
+
+  @override
+  String get ng_agent_status_waiting => '等待你處理';
+
+  @override
+  String get ng_agent_status_working => '工作中';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      '連接 Android Auto 時，即使在這支手機上開啟了 Ares，回覆也會傳送到車上朗讀，並可語音回覆。';
+
+  @override
+  String get ng_auto_notifications_title => 'Android Auto 訊息通知';
+
+  @override
+  String get ng_bubbles_copy_all => '全部複製';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      '將助理在工具呼叫之間傳送的每則訊息顯示在獨立的氣泡中，並各自附有複製按鈕。「全部複製」仍在回覆的 ⋯ 選單中。';
+
+  @override
+  String get ng_bubbles_setting_title => '每則訊息使用獨立氣泡';
+
+  @override
+  String get ng_h1cr_add_to_chat => '新增至對話';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return '移除 $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return '跳轉至提問：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return '第 $index/$total 則提問：$preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => '對話時間軸';
+
+  @override
+  String get ng_message_asks_you => '在問你';
+
+  @override
+  String get ng_render_session_not_available =>
+      '此工作階段暫時無法使用。如果它仍在執行，請在結束後再試一次。';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return '此工作階段屬於 $profile 設定檔。請切換到該設定檔後再開啟。';
+  }
+
+  @override
+  String get ng_room_send_account_denied => '閘道拒絕了這則聊天室訊息。請檢查連線權限和所選帳號，然後重新檢查。';
+
+  @override
+  String get ng_room_send_approval_pending => '聊天室正在等待核准。請查看待處理操作，然後重新檢查。';
+
+  @override
+  String get ng_room_send_denied => '閘道拒絕了這則聊天室訊息。請檢查連線權限，然後重新檢查。';
+
+  @override
+  String get ng_room_send_not_admitted => '此次嘗試未被接收處理。草稿和檔案均已保留。';
+
+  @override
+  String get ng_room_send_owner_unreachable => '管理此聊天室的閘道沒有回應。請檢查其可用狀態，然後重新檢查。';
+
+  @override
+  String get ng_room_send_room_missing => '此聊天室已無法使用。請在傳送前重新檢查聊天室。';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation（RPC $code）';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      '聊天室執行程序無法使用。請讓閘道管理員檢查該程序，然後重新檢查。';
+
+  @override
+  String get ng_room_send_unconfirmed => '閘道無法確認這則聊天室訊息。請在重試前重新檢查聊天室。';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      '尚未確認送達。草稿和檔案均已保留。重試會使用相同的訊息 ID，而不會建立新訊息。';
+
+  @override
+  String get ng_room_send_unsupported => '此閘道不支援聊天室訊息。請更新閘道，然後重新檢查。';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      '聊天室執行程序無法使用。請讓閘道管理員檢查該程序，然後重新檢查。聊天室的控制狀態並不代表執行程序已就緒。';
+
+  @override
+  String get ng_shell_gateway_label => '名稱';
+
+  @override
+  String get ng_shell_gateway_label_duplicate => '已有其他閘道使用此名稱。可以保留，但它們看起來會一樣。';
+
+  @override
+  String get ng_shell_gateway_label_required => '請輸入名稱';
+
+  @override
+  String get ng_shell_gateway_rename => '重新命名閘道';
+
+  @override
+  String get ng_shell_gateway_rename_failed => '無法儲存新名稱。請再試一次。';
+
+  @override
+  String get ng_shell_gateway_rename_title => '重新命名閘道';
+
+  @override
+  String get ng_shell_toolbar_customisable => '可自訂的聊天工具列';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      '在下方選擇圖示。關閉後，只要放得下，每個可用工具都會像以前一樣顯示為圖示。';
+
+  @override
+  String get ng_shell_toolbar_show_title => '在工具列中顯示聊天標題';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      '在加入工具圖示前為標題保留空間。關閉後圖示可以使用該空間。';
 }

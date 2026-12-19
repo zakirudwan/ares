@@ -27913,6 +27913,252 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Showing part of the catalog.'**
   String get ng_discover_truncated;
+
+  /// No description provided for @attachment_not_found.
+  ///
+  /// In en, this message translates to:
+  /// **'File not found on the gateway.'**
+  String get attachment_not_found;
+
+  /// No description provided for @attachment_unauthorized.
+  ///
+  /// In en, this message translates to:
+  /// **'Not authorized to download this file.'**
+  String get attachment_unauthorized;
+
+  /// No description provided for @ng_agent_status_error.
+  ///
+  /// In en, this message translates to:
+  /// **'Last turn failed'**
+  String get ng_agent_status_error;
+
+  /// No description provided for @ng_agent_status_waiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for you'**
+  String get ng_agent_status_waiting;
+
+  /// No description provided for @ng_agent_status_working.
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get ng_agent_status_working;
+
+  /// No description provided for @ng_auto_notifications_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'While Android Auto is connected, replies are sent to the car to be read aloud, with voice reply, even when Ares is open on this phone.'**
+  String get ng_auto_notifications_hint;
+
+  /// No description provided for @ng_auto_notifications_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Android Auto message notifications'**
+  String get ng_auto_notifications_title;
+
+  /// Reply overflow menu item: copy the whole assistant turn (every message) to the clipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy all'**
+  String get ng_bubbles_copy_all;
+
+  /// Settings > Appearance: explanation under the separate-bubble switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Show each message the assistant sends between tool calls in its own bubble, with its own Copy. Copy all stays in the reply\'s ⋯ menu.'**
+  String get ng_bubbles_setting_subtitle;
+
+  /// Settings > Appearance switch: show each message the assistant sends between tool calls in its own bubble.
+  ///
+  /// In en, this message translates to:
+  /// **'Separate bubble for each message'**
+  String get ng_bubbles_setting_title;
+
+  /// No description provided for @ng_h1cr_add_to_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to chat'**
+  String get ng_h1cr_add_to_chat;
+
+  /// No description provided for @ng_h1cr_remove_reference.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {label}'**
+  String ng_h1cr_remove_reference(String label);
+
+  /// No description provided for @ng_h1tt_sticky_prompt_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump to prompt: {preview}'**
+  String ng_h1tt_sticky_prompt_label(String preview);
+
+  /// No description provided for @ng_h1tt_timeline_marker_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt {index} of {total}: {preview}'**
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview);
+
+  /// No description provided for @ng_h1tt_timeline_position.
+  ///
+  /// In en, this message translates to:
+  /// **'{index} / {total}'**
+  String ng_h1tt_timeline_position(int index, int total);
+
+  /// No description provided for @ng_h1tt_timeline_rail_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Conversation timeline'**
+  String get ng_h1tt_timeline_rail_label;
+
+  /// Label on a message that asks the reader a question.
+  ///
+  /// In en, this message translates to:
+  /// **'Asking you'**
+  String get ng_message_asks_you;
+
+  /// No description provided for @ng_render_session_not_available.
+  ///
+  /// In en, this message translates to:
+  /// **'This session isn\'t available yet. If it\'s still running, try again when it finishes.'**
+  String get ng_render_session_not_available;
+
+  /// Toast when a tapped session link names another server profile. The app never switches profile on its own. profile is the raw profile name.
+  ///
+  /// In en, this message translates to:
+  /// **'This session is in the {profile} profile. Switch to that profile to open it.'**
+  String ng_render_session_other_profile(String profile);
+
+  /// No description provided for @ng_room_send_account_denied.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway denied this room message. Check your connection permissions and selected account, then recheck.'**
+  String get ng_room_send_account_denied;
+
+  /// No description provided for @ng_room_send_approval_pending.
+  ///
+  /// In en, this message translates to:
+  /// **'The room is waiting for approval. Review its pending actions, then recheck.'**
+  String get ng_room_send_approval_pending;
+
+  /// No description provided for @ng_room_send_denied.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway denied this room message. Check your connection permissions, then recheck.'**
+  String get ng_room_send_denied;
+
+  /// No description provided for @ng_room_send_not_admitted.
+  ///
+  /// In en, this message translates to:
+  /// **'This attempt was not admitted. Your draft and files are kept.'**
+  String get ng_room_send_not_admitted;
+
+  /// No description provided for @ng_room_send_owner_unreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway that owns this room did not answer. Check its availability, then recheck.'**
+  String get ng_room_send_owner_unreachable;
+
+  /// No description provided for @ng_room_send_room_missing.
+  ///
+  /// In en, this message translates to:
+  /// **'This room is no longer available. Recheck the room before sending.'**
+  String get ng_room_send_room_missing;
+
+  /// No description provided for @ng_room_send_rpc_code.
+  ///
+  /// In en, this message translates to:
+  /// **'{explanation} (RPC {code})'**
+  String ng_room_send_rpc_code(String explanation, int code);
+
+  /// No description provided for @ng_room_send_runtime_required.
+  ///
+  /// In en, this message translates to:
+  /// **'The room worker is unavailable. Ask the gateway operator to check the worker, then recheck.'**
+  String get ng_room_send_runtime_required;
+
+  /// No description provided for @ng_room_send_unconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'The gateway could not confirm this room message. Recheck the room before retrying.'**
+  String get ng_room_send_unconfirmed;
+
+  /// No description provided for @ng_room_send_unknown_kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery is unconfirmed. Your draft and files are kept. Retry uses the same message ID, not a new message.'**
+  String get ng_room_send_unknown_kept;
+
+  /// No description provided for @ng_room_send_unsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This gateway does not support room messages. Update the gateway, then recheck.'**
+  String get ng_room_send_unsupported;
+
+  /// No description provided for @ng_room_send_worker_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The room worker is unavailable. Ask the gateway operator to check the worker, then recheck. The room control status is not worker readiness.'**
+  String get ng_room_send_worker_unavailable;
+
+  /// Label of the text field holding a saved gateway's display name (Add a gateway, sign-in, rename prompt).
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get ng_shell_gateway_label;
+
+  /// Warning (not an error) when another saved gateway already has the same name.
+  ///
+  /// In en, this message translates to:
+  /// **'Another gateway already has this name. You can keep it, but they will look the same.'**
+  String get ng_shell_gateway_label_duplicate;
+
+  /// Error under the gateway name field when it is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a name'**
+  String get ng_shell_gateway_label_required;
+
+  /// Tooltip / menu action that renames a saved gateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename gateway'**
+  String get ng_shell_gateway_rename;
+
+  /// Toast when renaming a saved gateway could not be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the new name. Try again.'**
+  String get ng_shell_gateway_rename_failed;
+
+  /// Title of the rename-gateway prompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Rename gateway'**
+  String get ng_shell_gateway_rename_title;
+
+  /// Settings > Chat switch: let the user choose which chat tools appear as toolbar icons. Off shows every available tool as an icon, as earlier versions did.
+  ///
+  /// In en, this message translates to:
+  /// **'Customisable chat toolbar'**
+  String get ng_shell_toolbar_customisable;
+
+  /// Subtitle for the 'Customisable chat toolbar' switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the icons below. Off shows every available tool as an icon while it fits, as before.'**
+  String get ng_shell_toolbar_customisable_hint;
+
+  /// Settings > Chat switch: keep room for the chat title in the chat toolbar before tool icons are placed.
+  ///
+  /// In en, this message translates to:
+  /// **'Show chat title in the toolbar'**
+  String get ng_shell_toolbar_show_title;
+
+  /// Subtitle for the 'Show chat title in the toolbar' switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps room for the title before tool icons are added. Off lets icons use that space.'**
+  String get ng_shell_toolbar_show_title_hint;
 }
 
 class _AppLocalizationsDelegate

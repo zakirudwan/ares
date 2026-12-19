@@ -17355,4 +17355,162 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get ng_discover_truncated => 'Affichage d\'une partie du catalogue.';
+
+  @override
+  String get attachment_not_found => 'Fichier introuvable sur la passerelle.';
+
+  @override
+  String get attachment_unauthorized =>
+      'Non autorisé à télécharger ce fichier.';
+
+  @override
+  String get ng_agent_status_error => 'Le dernier tour a échoué';
+
+  @override
+  String get ng_agent_status_waiting => 'Vous attend';
+
+  @override
+  String get ng_agent_status_working => 'Au travail';
+
+  @override
+  String get ng_auto_notifications_hint =>
+      'Tant qu’Android Auto est connecté, les réponses sont envoyées à la voiture pour être lues à voix haute, avec réponse vocale, même quand Ares est ouvert sur ce téléphone.';
+
+  @override
+  String get ng_auto_notifications_title =>
+      'Notifications de messages Android Auto';
+
+  @override
+  String get ng_bubbles_copy_all => 'Tout copier';
+
+  @override
+  String get ng_bubbles_setting_subtitle =>
+      'Affiche chaque message envoyé par l’assistant entre deux appels d’outils dans sa propre bulle, avec son propre bouton Copier. Tout copier reste dans le menu ⋯ de la réponse.';
+
+  @override
+  String get ng_bubbles_setting_title =>
+      'Une bulle séparée pour chaque message';
+
+  @override
+  String get ng_h1cr_add_to_chat => 'Ajouter à la discussion';
+
+  @override
+  String ng_h1cr_remove_reference(String label) {
+    return 'Retirer $label';
+  }
+
+  @override
+  String ng_h1tt_sticky_prompt_label(String preview) {
+    return 'Aller à la requête : $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_marker_label(int index, int total, String preview) {
+    return 'Requête $index sur $total : $preview';
+  }
+
+  @override
+  String ng_h1tt_timeline_position(int index, int total) {
+    return '$index / $total';
+  }
+
+  @override
+  String get ng_h1tt_timeline_rail_label => 'Chronologie de la conversation';
+
+  @override
+  String get ng_message_asks_you => 'Vous demande';
+
+  @override
+  String get ng_render_session_not_available =>
+      'Cette session n’est pas encore disponible. Si elle est toujours en cours, réessayez quand elle sera terminée.';
+
+  @override
+  String ng_render_session_other_profile(String profile) {
+    return 'Cette session se trouve dans le profil $profile. Passez à ce profil pour l’ouvrir.';
+  }
+
+  @override
+  String get ng_room_send_account_denied =>
+      'La passerelle a refusé ce message de salon. Vérifiez les autorisations de connexion et le compte sélectionné, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_approval_pending =>
+      'Le salon attend une approbation. Examinez ses actions en attente, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_denied =>
+      'La passerelle a refusé ce message de salon. Vérifiez les autorisations de connexion, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_not_admitted =>
+      'Cette tentative n’a pas été admise au traitement. Votre brouillon et vos fichiers sont conservés.';
+
+  @override
+  String get ng_room_send_owner_unreachable =>
+      'La passerelle responsable de ce salon n’a pas répondu. Vérifiez sa disponibilité, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_room_missing =>
+      'Ce salon n’est plus disponible. Vérifiez à nouveau le salon avant d’envoyer.';
+
+  @override
+  String ng_room_send_rpc_code(String explanation, int code) {
+    return '$explanation (RPC $code)';
+  }
+
+  @override
+  String get ng_room_send_runtime_required =>
+      'Le processus d’exécution du salon est indisponible. Demandez à l’opérateur de la passerelle de le vérifier, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_unconfirmed =>
+      'La passerelle n’a pas pu confirmer ce message de salon. Vérifiez à nouveau le salon avant de réessayer.';
+
+  @override
+  String get ng_room_send_unknown_kept =>
+      'La remise n’est pas confirmée. Votre brouillon et vos fichiers sont conservés. Réessayer utilise le même identifiant de message, sans créer de nouveau message.';
+
+  @override
+  String get ng_room_send_unsupported =>
+      'Cette passerelle ne prend pas en charge les messages de salon. Mettez-la à jour, puis vérifiez à nouveau.';
+
+  @override
+  String get ng_room_send_worker_unavailable =>
+      'Le processus d’exécution du salon est indisponible. Demandez à l’opérateur de la passerelle de le vérifier, puis vérifiez à nouveau. L’état de contrôle du salon ne garantit pas que le processus est prêt.';
+
+  @override
+  String get ng_shell_gateway_label => 'Nom';
+
+  @override
+  String get ng_shell_gateway_label_duplicate =>
+      'Une autre passerelle porte déjà ce nom. Vous pouvez le garder, mais elles se ressembleront.';
+
+  @override
+  String get ng_shell_gateway_label_required => 'Saisissez un nom';
+
+  @override
+  String get ng_shell_gateway_rename => 'Renommer la passerelle';
+
+  @override
+  String get ng_shell_gateway_rename_failed =>
+      'Impossible d\'enregistrer le nouveau nom. Réessayez.';
+
+  @override
+  String get ng_shell_gateway_rename_title => 'Renommer la passerelle';
+
+  @override
+  String get ng_shell_toolbar_customisable =>
+      'Barre de discussion personnalisable';
+
+  @override
+  String get ng_shell_toolbar_customisable_hint =>
+      'Choisissez les icônes ci-dessous. Désactivé, chaque outil disponible s\'affiche en icône tant qu\'il y a de la place, comme avant.';
+
+  @override
+  String get ng_shell_toolbar_show_title =>
+      'Afficher le titre de la discussion dans la barre';
+
+  @override
+  String get ng_shell_toolbar_show_title_hint =>
+      'Garde de la place pour le titre avant d\'ajouter les icônes d\'outils. Désactivé, les icônes peuvent utiliser cet espace.';
 }
