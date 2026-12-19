@@ -44,6 +44,7 @@ import 'nextgen_scope.dart';
 import 'parallel_workspace_page.dart';
 import 'projects_page.dart';
 import 'scheduled_page.dart';
+import 'session_housekeeping_page.dart';
 import 'sessions_sidebar.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
@@ -96,12 +97,17 @@ class NgMorePage extends StatelessWidget {
     required this.onOpenSession,
     this.onNewProjectChat,
     this.onOpenDashboard,
+    this.onSessionsMutated,
   });
   final ValueChanged<Session> onOpenSession;
   final ValueChanged<HermesProject>? onNewProjectChat;
 
   @visibleForTesting
   final Future<void> Function(String url)? onOpenDashboard;
+
+  /// Refresh the session list after housekeeping mutates sessions
+  /// (upstream Ares v5.5.2 wiring).
+  final VoidCallback? onSessionsMutated;
 
   @override
   Widget build(BuildContext context) {
@@ -499,16 +505,31 @@ class NgMorePage extends StatelessWidget {
           NgSectionLabel(context.l10n.system),
           NgCard(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: NgRow(
-              key: const Key('ng-more-open-dashboard'),
-              icon: Icons.open_in_new,
-              title: context.l10n.open_the_hermes_dashboard,
-              subtitle: context
-                  .l10n
-                  .everything_not_yet_native_in_the_authenticated_web_dashboard,
-              onTap: () => unawaited(
-                _openDashboard(context, scope.gateway.dashboard.baseUrl),
-              ),
+            child: Column(
+              children: [
+                NgRow(
+                  key: const ValueKey('ng-more-session-housekeeping'),
+                  icon: Icons.cleaning_services_outlined,
+                  title: ngL.ng_h1se_hk_title,
+                  subtitle: ngL.ng_h1se_hk_subtitle,
+                  onTap: () => push(
+                    NgSessionHousekeepingPage(
+                      onSessionsMutated: onSessionsMutated,
+                    ),
+                  ),
+                ),
+                NgRow(
+                  key: const Key('ng-more-open-dashboard'),
+                  icon: Icons.open_in_new,
+                  title: context.l10n.open_the_hermes_dashboard,
+                  subtitle: context
+                      .l10n
+                      .everything_not_yet_native_in_the_authenticated_web_dashboard,
+                  onTap: () => unawaited(
+                    _openDashboard(context, scope.gateway.dashboard.baseUrl),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
