@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../composer/agent_mentions.dart';
 import '../controllers/slash_command_controller.dart';
 import '../l10n/l10n.dart';
 import '../models/slash_command.dart';
@@ -292,6 +293,17 @@ class SlashCommandHighlightController extends TextEditingController {
 
   /// Decides which names are highlighted. Without one nothing is styled.
   SlashCommandTokenResolver? resolver;
+
+  /// Only canonical mentions known to the current owner receive accent ink.
+  bool Function(String handle)? mentionResolver;
+
+  void refreshMentionHighlights() => notifyListeners();
+
+  List<TextRange> get mentionRanges => [
+    for (final token in agentMentionTokens(text))
+      if (mentionResolver?.call(token.handle) == true)
+        TextRange(start: token.start, end: token.end),
+  ];
 
   /// Style for the highlighted token, resolved against the field's context.
   TextStyle Function(BuildContext context)? highlightStyleOf;

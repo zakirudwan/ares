@@ -448,6 +448,26 @@ class NgAssistantItem extends NgItem {
   bool get isEmpty => text.isEmpty && reasoning.isEmpty && tools.isEmpty;
 }
 
+/// One human prompt entry in the unified conversation timeline (server-backed
+/// when `/api/sessions/{id}/timeline` is available, otherwise derived from
+/// currently loaded [NgUserItem]s). Adopted dormant with the timeline
+/// scrubber/sticky header leaf; no production caller yet.
+class NgTimelinePrompt {
+  final String? itemKey;
+  final int? rowId;
+  final String preview;
+  final double? timestamp;
+
+  const NgTimelinePrompt({
+    this.itemKey,
+    this.rowId,
+    required this.preview,
+    this.timestamp,
+  });
+
+  bool get isLoaded => itemKey != null;
+}
+
 class NgNoticeItem extends NgItem {
   final String text;
   final bool error;

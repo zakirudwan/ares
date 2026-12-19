@@ -13,6 +13,7 @@ import '../core/theme/hermes_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
+import 'data/session_links.dart';
 
 /// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
 /// Dart keeps only documented declines.
@@ -41,6 +42,21 @@ final ValueNotifier<NgOpenRequest?> nextGenOpenRequest = ValueNotifier(null);
 /// notification) must be shown there: NextGen switches to that connection and
 /// clears it.
 final ValueNotifier<String?> nextGenConnectionRequest = ValueNotifier(null);
+
+/// Whether an assistant reply shows one bubble per message it sent between
+/// tool calls (with its own Copy) instead of one bubble per turn. Default
+/// OFF; loaded at startup by [NextGenPreferences.load].
+final ValueNotifier<bool> nextGenSeparateReplyBubbles = ValueNotifier(false);
+
+enum NgHistoryLinePosition { right, left, off }
+
+/// Physical side of the conversation history rail; presentation only.
+final ValueNotifier<NgHistoryLinePosition> nextGenHistoryLinePosition =
+    ValueNotifier(NgHistoryLinePosition.right);
+
+/// Whether a streaming reply stops at its first line once that line reaches
+/// the top of the chat, instead of following the newest text. Default ON.
+final ValueNotifier<bool> nextGenReplyStartInView = ValueNotifier(true);
 
 /// Routes a notification tap to NextGen. Returns false when the payload names
 /// no connection or chat.
@@ -156,6 +172,65 @@ abstract final class NextGenPreferences {
   static const starredModelsKey = 'nextgen_starred_models';
   static const recentModelsKey = 'nextgen_recent_models';
   static const lastSessionKeyPrefix = 'nextgen_last_session.';
+  static const chatToolbarActionsKey = 'nextgen_chat_toolbar_actions';
+  static const chatToolbarCustomisableKey = 'nextgen_chat_toolbar_customisable';
+  static bool chatToolbarCustomisable(SharedPreferences prefs) =>
+      prefs.getBool(chatToolbarCustomisableKey) ?? true;
+  static const chatToolbarShowTitleKey = 'nextgen_chat_toolbar_show_title';
+  static bool chatToolbarShowTitle(SharedPreferences prefs) =>
+      prefs.getBool(chatToolbarShowTitleKey) ?? true;
+  static const separateReplyBubblesKey = 'nextgen_separate_reply_bubbles';
+  static const historyLinePositionKey = 'nextgen_history_line_position';
+
+  static NgHistoryLinePosition historyLinePosition(SharedPreferences prefs) {
+    final raw = prefs.get(historyLinePositionKey);
+    return NgHistoryLinePosition.values
+            .where((position) => position.name == raw)
+            .firstOrNull ??
+        NgHistoryLinePosition.right;
+  }
+
+  static Future<void> setHistoryLinePosition(
+    SharedPreferences prefs,
+    NgHistoryLinePosition position,
+  ) async {
+    nextGenHistoryLinePosition.value = position;
+    await prefs.setString(historyLinePositionKey, position.name);
+  }
+
+  static const replyStartInViewKey = 'nextgen_reply_start_in_view';
+
+  static bool replyStartInView(SharedPreferences prefs) {
+    try {
+      return prefs.getBool(replyStartInViewKey) ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> setReplyStartInView(
+    SharedPreferences prefs,
+    bool value,
+  ) async {
+    nextGenReplyStartInView.value = value;
+    await prefs.setBool(replyStartInViewKey, value);
+  }
+
+  static bool separateReplyBubbles(SharedPreferences prefs) {
+    try {
+      return prefs.getBool(separateReplyBubblesKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> setSeparateReplyBubbles(
+    SharedPreferences prefs,
+    bool value,
+  ) async {
+    nextGenSeparateReplyBubbles.value = value;
+    await prefs.setBool(separateReplyBubblesKey, value);
+  }
 
   /// The connection manager's saved-connection list.
   static const savedConnectionsKey = 'saved_connections';
@@ -235,6 +310,10 @@ abstract final class NextGenPreferences {
     }
     look.pureBlack = prefs.getBool(pureBlackKey) ?? false;
     look.glow = prefs.getBool(glowKey) ?? true;
+    nextGenSeparateReplyBubbles.value = separateReplyBubbles(prefs);
+    nextGenHistoryLinePosition.value = historyLinePosition(prefs);
+    nextGenReplyStartInView.value = replyStartInView(prefs);
+    NgSessionLinksPreference.loadFromPrefs(prefs);
   }
 
   static String? currentConnectionId(SharedPreferences prefs) =>
