@@ -68,35 +68,38 @@ class _MnPlanError implements Exception {
   String toString() => 'main entry Rust plan failed';
 }
 
-bool _mnBool(bool Function() c) {
+bool _mnBool(bool Function() c, {bool Function()? fallback}) {
   try {
     return c();
   } catch (_) {
+    if (fallback != null) return fallback();
     throw const _MnPlanError();
   }
 }
 
-int _mnCode(int Function() c, int max) {
+int _mnCode(int Function() c, int max, {int Function()? fallback}) {
   final int v;
   try {
     v = c();
   } catch (_) {
+    if (fallback != null) return fallback();
     throw const _MnPlanError();
   }
-  if (v < 0 || v > max) throw const _MnPlanError();
+  if (v < 0 || v > max) {
+    if (fallback != null) return fallback();
+    throw const _MnPlanError();
+  }
   return v;
 }
 
 Future<void> main([List<String> args = const []]) async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Jalur cepat: Rust-only decision modules have no Dart fallback, so the
-  // native core must be loaded before first use instead of racing it.
-  // A failed init is not swallowed into a silent Dart degrade for those
-  // modules; remaining fallback modules still catch their own failures.
+  // Load the native core before first use; entry/startup/theme keep the
+  // upstream Dart fallback if init fails, so the app still reaches runApp.
   try {
     await RustLib.init();
   } catch (_) {
-    // Rust-only modules will throw on use; fallback modules degrade.
+    // Entry fallback below routes as upstream Dart did.
   }
   CompletionCuePlayer.instance.useDeviceAudio();
   final entryCode = _mnCode(
@@ -106,6 +109,14 @@ Future<void> main([List<String> args = const []]) async {
       quickEntry: args.contains(quickEntryMarker),
     ),
     3,
+    // Dart fallback as upstream: popout > pet > quick-entry > normal.
+    fallback: () => args.contains(workspacePopoutMarker)
+        ? 0
+        : args.contains(petWindowMarker)
+        ? 1
+        : args.contains(quickEntryMarker)
+        ? 2
+        : 3,
   );
   if (entryCode == 0) {
     runWorkspacePopoutChild(args);
@@ -247,6 +258,11 @@ class _StartupAppState extends State<StartupApp> {
         managerPresent: connManager != null && _startupError == null,
       ),
       2,
+      fallback: () => prefs == null
+          ? 0
+          : (connManager != null && _startupError == null)
+          ? 1
+          : 2,
     );
     if (startupCode != 0) {
       if (startupCode == 1) {
@@ -423,6 +439,13 @@ class HermesApp extends StatefulWidget {
         isDark: ng == 'dark',
       ),
       3,
+      fallback: () => ng == null
+          ? 0
+          : ng == 'light'
+          ? 1
+          : ng == 'dark'
+          ? 2
+          : 3,
     );
     if (themeCode != 0) {
       return switch (themeCode) {

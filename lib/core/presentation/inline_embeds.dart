@@ -606,7 +606,6 @@ Future<Uint8List> fetchCappedHttps(
           !hostEmpty &&
           !userinfoNonempty &&
           !isPrivateHost(target.host) &&
-          (!target.hasPort || target.port == 443) &&
           allowed(target);
       final targetPlan = _iemPlan(
         () => rust_iem.iemFetchTargetGate(

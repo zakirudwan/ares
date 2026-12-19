@@ -27,6 +27,10 @@ void main() {
         'x.localhost',
         'printer.local',
         'svc.internal',
+        'host.ts.net',
+        'nas.lan',
+        'box.home.arpa',
+        'singlelabel',
         '2130706433',
         '0x7f000001',
         '127.1',
@@ -54,6 +58,24 @@ void main() {
   group('isPublicHttpsUrl (push relay fence)', () {
     test('only public https passes', () {
       expect(isPublicHttpsUrl('https://relay.example.com'), isTrue);
+      // Non-443 public https is upstream-normal, not refused.
+      expect(isPublicHttpsUrl('https://relay.example.com:8443'), isTrue);
+      // allowed_private: exact-host opt-in only, default refused.
+      expect(isPublicHttpsUrl('https://192.168.1.10/relay'), isFalse);
+      expect(
+        isPublicHttpsUrl(
+          'https://192.168.1.10/relay',
+          allowedPrivateHosts: {'192.168.1.10'},
+        ),
+        isTrue,
+      );
+      expect(
+        isPublicHttpsUrl(
+          'https://192.168.1.11/relay',
+          allowedPrivateHosts: {'192.168.1.10'},
+        ),
+        isFalse,
+      );
       for (final url in [
         'http://relay.example.com',
         'https://192.168.1.10/relay',
@@ -97,16 +119,24 @@ void main() {
       }
     });
 
-    test('loopback arbitrary port/path refused', () {
+    test('loopback arbitrary port/path passes as upstream', () {
       for (final url in [
         'http://127.0.0.1:2375/v1',
-        'http://127.0.0.1:8651/',
+        'http://127.0.0.1:5000/api/v1',
         'http://localhost:22/v1',
-        'http://127.0.0.1:8000/admin',
         'http://127.0.0.1/v1',
       ]) {
-        expect(secureDirectVoiceBaseUrl(url), isFalse, reason: url);
+        expect(secureDirectVoiceBaseUrl(url), isTrue, reason: url);
       }
+      // Private https only via exact allowed_private opt-in.
+      expect(secureDirectVoiceBaseUrl('https://192.168.1.10/v1'), isFalse);
+      expect(
+        secureDirectVoiceBaseUrl(
+          'https://192.168.1.10/v1',
+          allowedPrivateHosts: {'192.168.1.10'},
+        ),
+        isTrue,
+      );
     });
 
     test('plaintext non-loopback and tricks refused', () {
@@ -190,6 +220,7 @@ void main() {
     test('server loopback and public https pass, private refused', () {
       expect(isRelayUrlAllowed('http://127.0.0.1:8651'), isTrue);
       expect(isRelayUrlAllowed('https://relay.example.com'), isTrue);
+      expect(isRelayUrlAllowed('https://relay.example.com:8443'), isFalse);
       for (final url in [
         'http://192.168.1.10:8651',
         'https://169.254.169.254/',
@@ -203,7 +234,6 @@ void main() {
         'http://127.0.0.1:8651?x=1',
         'http://127.0.0.1',
         'http://127.0.0.1:8652',
-        'https://relay.example.com:2375/',
       ]) {
         expect(isRelayUrlAllowed(url), isFalse, reason: url);
       }

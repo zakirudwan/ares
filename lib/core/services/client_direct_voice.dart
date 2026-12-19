@@ -331,7 +331,10 @@ class ClientDirectVoiceException implements Exception {
 /// Direct-voice base URLs carry a provider API key: https only, except
 /// exact loopback for a local provider. LAN/private http is refused
 /// (plaintext key + client-side SSRF); such providers must relay.
-bool secureDirectVoiceBaseUrl(String base) {
+bool secureDirectVoiceBaseUrl(
+  String base, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   if (base.isEmpty ||
       base.length > 4096 ||
       RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(base)) {
@@ -349,16 +352,17 @@ bool secureDirectVoiceBaseUrl(String base) {
   const loopback = {'localhost', '127.0.0.1', '::1'};
   final host = uri.host.toLowerCase();
   if (loopback.contains(host)) {
-    // Exact local-provider ports only: a server-reported base must not
-    // POST the key/audio to arbitrary local services (Docker, relay...).
-    return (uri.scheme == 'https' || uri.scheme == 'http') &&
-        uri.hasPort &&
-        const {8000, 8080, 8880, 11434, 1234}.contains(uri.port) &&
-        (uri.path.isEmpty || uri.path == '/' || uri.path == '/v1');
+    // Loopback port/path free, as upstream local providers vary.
+    return uri.scheme == 'https' || uri.scheme == 'http';
   }
-  // https to a private/LAN host still leaks the key to that host and
-  // probes the phone's network; such providers must relay.
-  return uri.scheme == 'https' && !isPrivateHost(uri.host);
+  // Private/LAN https only for an exact host the user opted in
+  // (allowed_private pattern, default empty); never server-granted.
+  return uri.scheme == 'https' &&
+      (!isPrivateHost(uri.host) ||
+          allowedPrivateHosts.any(
+            (entry) =>
+                entry.toLowerCase().replaceAll(RegExp(r'\.$'), '') == host,
+          ));
 }
 
 String _trim(Object? value) => value?.toString().trim() ?? '';
@@ -377,7 +381,10 @@ double? _positiveSeconds(Object? value) {
       : null;
 }
 
-DirectSttConfig? _parseStt(Object? raw) {
+DirectSttConfig? _parseStt(
+  Object? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = raw is Map ? raw : null;
   final modeDirect = map != null && map['mode'] == 'direct';
   final wire = modeDirect ? _trim(map['wire']) : '';
@@ -393,7 +400,12 @@ DirectSttConfig? _parseStt(Object? raw) {
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
           baseEmpty:
-              wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
+              wireKnown &&
+              (base.isEmpty ||
+                  !secureDirectVoiceBaseUrl(
+                    base,
+                    allowedPrivateHosts: allowedPrivateHosts,
+                  )),
         ),
         1,
       ) ==
@@ -439,7 +451,10 @@ DirectSttConfig? _parseStt(Object? raw) {
   );
 }
 
-DirectTtsConfig? _parseTts(Object? raw) {
+DirectTtsConfig? _parseTts(
+  Object? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = raw is Map ? raw : null;
   final modeDirect = map != null && map['mode'] == 'direct';
   final wire = modeDirect ? _trim(map['wire']) : '';
@@ -454,7 +469,12 @@ DirectTtsConfig? _parseTts(Object? raw) {
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
           baseEmpty:
-              wireKnown && (base.isEmpty || !secureDirectVoiceBaseUrl(base)),
+              wireKnown &&
+              (base.isEmpty ||
+                  !secureDirectVoiceBaseUrl(
+                    base,
+                    allowedPrivateHosts: allowedPrivateHosts,
+                  )),
         ),
         1,
       ) ==
@@ -480,7 +500,10 @@ DirectTtsConfig? _parseTts(Object? raw) {
 
 /// Parses a `GET /api/audio/voice-config` response. A malformed or absent
 /// direction is a relay verdict, never a reason to surface provider details.
-VoiceClientConfig? parseVoiceClientConfig(Object? body) {
+VoiceClientConfig? parseVoiceClientConfig(
+  Object? body, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = body is Map ? body : null;
   if (_cdvPlan(
         () => rust_cdv.cdvParseConfigGate(
@@ -493,8 +516,8 @@ VoiceClientConfig? parseVoiceClientConfig(Object? body) {
     return null;
   }
   return VoiceClientConfig(
-    stt: _parseStt(map!['stt']),
-    tts: _parseTts(map['tts']),
+    stt: _parseStt(map!['stt'], allowedPrivateHosts: allowedPrivateHosts),
+    tts: _parseTts(map['tts'], allowedPrivateHosts: allowedPrivateHosts),
   );
 }
 

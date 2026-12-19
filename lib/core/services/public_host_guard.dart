@@ -114,7 +114,13 @@ bool isPrivateHost(String host) {
   if (lower == 'localhost' ||
       lower.endsWith('.localhost') ||
       lower.endsWith('.local') ||
-      lower.endsWith('.internal')) {
+      lower.endsWith('.lan') ||
+      lower.endsWith('.home.arpa') ||
+      lower.endsWith('.ts.net') ||
+      lower == 'ts.net' ||
+      lower == 'home.arpa' ||
+      lower.endsWith('.internal') ||
+      (!lower.contains('.') && !lower.contains(':'))) {
     return true;
   }
   // Numeric-only host forms (2130706433, 0x7f000001, 127.1) resolve
@@ -147,8 +153,27 @@ bool isPrivateHost(String host) {
   return isPrivateAddress(address);
 }
 
-/// True only for an https URL on a public host without credentials.
-bool isPublicHttpsUrl(String? raw) {
+bool _allowedPrivate(Set<String> allowed, String host) {
+  String norm(String h) {
+    var v = h.toLowerCase();
+    while (v.endsWith('.')) {
+      v = v.substring(0, v.length - 1);
+    }
+    return v;
+  }
+
+  final target = norm(host);
+  return allowed.any((entry) => norm(entry) == target);
+}
+
+/// True only for an https URL without credentials on a public host
+/// (any port, as upstream), or on an exact host the operator opted in
+/// via [allowedPrivateHosts] (allowed_private pattern: default empty,
+/// exact host only, https still required).
+bool isPublicHttpsUrl(
+  String? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   if (raw == null || raw.isEmpty || raw.length > 4096) return false;
   if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
   final uri = Uri.tryParse(raw);
@@ -156,8 +181,8 @@ bool isPublicHttpsUrl(String? raw) {
       uri.scheme == 'https' &&
       uri.host.isNotEmpty &&
       uri.userInfo.isEmpty &&
-      (!uri.hasPort || uri.port == 443) &&
-      !isPrivateHost(uri.host);
+      (!isPrivateHost(uri.host) ||
+          _allowedPrivate(allowedPrivateHosts, uri.host));
 }
 
 /// Relay URL fence: public https, or the exact server loopback relay
@@ -191,6 +216,7 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
   String? proxyHost,
   int? proxyPort, {
   bool allowLoopback = false,
+  Set<String> allowedPrivateHosts = const {},
   Duration timeout = const Duration(seconds: 10),
 }) async {
   if (timeout <= Duration.zero) {
@@ -204,7 +230,8 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
   if (uri.scheme != 'https' && !(allowLoopback && isLoopback)) {
     throw const SocketException('public fetch requires https');
   }
-  if (!isLoopback && isPrivateHost(uri.host)) {
+  final allowedPrivate = _allowedPrivate(allowedPrivateHosts, uri.host);
+  if (!isLoopback && isPrivateHost(uri.host) && !allowedPrivate) {
     throw const SocketException('private host refused');
   }
   final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
@@ -227,7 +254,7 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
     if (addresses.isEmpty ||
         (allowLoopback && isLoopback
             ? addresses.any((a) => !a.isLoopback)
-            : addresses.any(isPrivateAddress))) {
+            : !allowedPrivate && addresses.any(isPrivateAddress))) {
       throw const SocketException('private address refused');
     }
     final seen = <String>{};
@@ -295,4 +322,30 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
     attempt?.cancel();
     raw?.destroy();
   });
+}
+
+/// Push relay URL fence: the relay legitimately runs on the server's
+/// loopback (connector fetches it server-side), so exact loopback is
+/// allowed; anything else must be public https. Private/LAN/metadata
+/// hosts are refused either way.
+bool isRelayUrlAllowed(String? raw) {
+  if (raw == null || raw.isEmpty || raw.length > 4096) return false;
+  if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
+  final uri = Uri.tryParse(raw);
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    return false;
+  }
+  // Exact pin: only legitimate loopback relay is http://127.0.0.1:8651
+  // no path/query/fragment; other loopback = SSRF to local services.
+  if (uri.host == '127.0.0.1') {
+    return uri.scheme == 'http' &&
+        uri.hasPort &&
+        uri.port == 8651 &&
+        (uri.path.isEmpty || uri.path == '/') &&
+        !uri.hasQuery &&
+        !uri.hasFragment;
+  }
+  if (uri.host == 'localhost' || uri.host == '::1') return false;
+  // Public relay branch keeps a40dce31 semantics: https port 443 only.
+  return (!uri.hasPort || uri.port == 443) && isPublicHttpsUrl(raw);
 }
