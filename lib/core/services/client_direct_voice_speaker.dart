@@ -162,6 +162,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   final VoiceReplySpeaker fallback;
 
   bool _paused = false;
+  bool _speaking = false;
   Completer<void>? _resumeGate;
 
   bool get supportsPause => _sink is PausableDirectVoiceAudioSink;
@@ -212,6 +213,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     }
     // One segment: the whole reply, as upstream with segmenting off.
     onSegment?.call(text.trim(), 0, 1);
+    _speaking = true;
     try {
       await _waitIfPaused();
       if (!isCurrent()) return HandsFreeSpeechOutcome.canceled;
@@ -224,6 +226,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
       // A pause tapped in the completion window (playback done, caller
       // still clearing progress) must not leak into the next read:
       // reset pause state and release any gate waiter.
+      _speaking = false;
       _paused = false;
       final gate = _resumeGate;
       _resumeGate = null;
@@ -239,7 +242,9 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   }
 
   Future<void> pause() async {
-    if (_paused) return;
+    // A pause tapped after speak() finished (teardown window) must not
+    // latch state that parks the next read.
+    if (!_speaking || _paused) return;
     _paused = true;
     final sink = _sink;
     if (sink is PausableDirectVoiceAudioSink) {

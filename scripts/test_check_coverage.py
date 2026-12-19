@@ -250,28 +250,41 @@ class CoverageWorkflowCouplingTest(unittest.TestCase):
             block.append(line)
         job = "".join(block)
         # Job-level continue-on-error only (four-space indent), never a
-        # step-level key or a comment containing the string.
+        # step-level key or a comment containing the string. In ratchet
+        # phase NO continue-on-error may appear anywhere in the job.
         non_blocking = any(
             line == "    continue-on-error: true\n" for line in block)
-        # The gate must actually run: pinned invocation, baseline and
-        # shard requirement, no bypasses.
-        self.assertIn("python3 scripts/check_coverage.py", job)
+        coe_lines = [line for line in block
+                     if "continue-on-error" in line
+                     and not line.lstrip().startswith("#")]
+        # The gate must actually run: invocation anchored at a run-line
+        # start (not echo/comment), baseline and shard requirement
+        # pinned, no bypasses in any spelling.
+        self.assertRegex(
+            job, r"(?m)^\s+python3 scripts/check_coverage\.py\b")
         self.assertIn("--baseline scripts/coverage_baseline.json", job)
         self.assertIn("--require-shards 8", job)
-        self.assertNotIn("|| true", job)
-        self.assertNotIn("if: false", job)
+        self.assertNotIn("||", job)
+        self.assertNotRegex(job, r"if:\s*(\$\{\{\s*)?false")
         if baseline["floor_percent"] is None:
             self.assertEqual(baseline["phase"], "measure")
             self.assertTrue(
                 non_blocking,
                 "measure phase must stay non-blocking until a floor lands")
             self.assertIn("measure phase, non-blocking", job)
+            self.assertEqual(
+                coe_lines, ["    continue-on-error: true\n"],
+                "measure phase: exactly the job-level key, no step-level")
         else:
             self.assertEqual(baseline["phase"], "ratchet")
             self.assertFalse(
                 non_blocking,
                 "ratchet floor set but job still continue-on-error: "
                 "gate cannot block")
+            self.assertEqual(
+                coe_lines, [],
+                "ratchet phase: step-level continue-on-error also "
+                "makes the gate non-blocking")
             self.assertNotIn("measure phase, non-blocking", job)
 
 

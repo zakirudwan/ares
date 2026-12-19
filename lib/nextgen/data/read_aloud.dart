@@ -273,6 +273,17 @@ class NgReadAloud extends ChangeNotifier {
       if (noisy != null) {
         unawaited(noisy.cancel().catchError((Object _) {}));
       }
+      // Terminal state clears BEFORE the monitor teardown await: during
+      // that window canPause must already be false, or a Pause tap
+      // latches speaker pause state into the next read.
+      if (intent == _generation &&
+          !interrupted &&
+          outcome != null &&
+          !_disposed) {
+        _readingKey = null;
+        _clearProgress();
+        notifyListeners();
+      }
       await monitor?.stop();
     }
     // A user interrupt is not a failure: stop() already cleaned the state.

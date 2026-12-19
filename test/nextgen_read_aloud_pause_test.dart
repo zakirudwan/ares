@@ -174,6 +174,22 @@ void main() {
       expect(controller.segmentCount, 0);
     });
 
+    test('pause after completion does not park the next read', () async {
+      final first = controller.read('a', _longReply);
+      await _settle();
+      sink.finish();
+      await first;
+      // Teardown window tap: playback already ended.
+      await controller.pause();
+      expect(controller.paused, isFalse);
+      expect(sink.pauses, 0);
+      final second = controller.read('b', _longReply);
+      await _settle();
+      expect(sink.plays, 2, reason: 'next read must not wait on a gate');
+      sink.finish();
+      await second.timeout(const Duration(seconds: 1));
+    });
+
     test('Stop while paused ends the read and clears pause', () async {
       final reading = controller.read('a', _longReply);
       await _settle();
