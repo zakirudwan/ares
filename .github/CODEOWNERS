@@ -3,6 +3,7 @@
 /scripts/check_apk_size_budget.py @zakirudwan
 /scripts/test_check_apk_size_budget.py @zakirudwan
 /tool/apk_size_baseline.json @zakirudwan
+/.github/workflows/ @zakirudwan
 /.github/workflows/release.yml @zakirudwan
 /.github/workflows/pr-quality.yml @zakirudwan
 /.github/workflows/build-apk-rust.yml @zakirudwan

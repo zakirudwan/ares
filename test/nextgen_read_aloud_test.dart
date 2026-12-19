@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/controllers/hands_free_conversation_controller.dart'
     show HandsFreeSpeechOutcome;
 import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/becoming_noisy.dart';
 import 'package:hermes_android/core/services/hands_free_speech.dart';
 import 'package:hermes_android/core/services/ws_client.dart' show StreamEvent;
 import 'package:hermes_android/core/widgets/markdown_code_block.dart';
@@ -84,8 +85,18 @@ void main() {
         _ => 1,
       };
     });
+    // Read-aloud subscribes to becoming-noisy on Android; without a mock
+    // stream handler its cancel never lands in fake async and the
+    // reading state cannot clear.
+    messenger.setMockStreamHandler(
+      becomingNoisyChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
   });
-  tearDown(() => messenger.setMockMethodCallHandler(ttsChannel, null));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(ttsChannel, null);
+    messenger.setMockStreamHandler(becomingNoisyChannel, null);
+  });
 
   Future<void> emitTtsEvent(String method) async {
     final data = const StandardMethodCodec().encodeMethodCall(

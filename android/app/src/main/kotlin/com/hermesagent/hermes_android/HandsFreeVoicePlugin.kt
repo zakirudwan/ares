@@ -28,6 +28,7 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
     private var eventChannel: EventChannel? = null
     private var noisyChannel: EventChannel? = null
     private var noisyReceiver: BroadcastReceiver? = null
+    private val noisySinks = mutableMapOf<String, EventChannel.EventSink>()
     private var sink: EventChannel.EventSink? = null
     private var binding: ActivityPluginBinding? = null
     private var resumed = false
@@ -48,25 +49,36 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
     // ACTION_AUDIO_BECOMING_NOISY: receiver exists only while Dart
     // subscribes (during read-aloud), so headset unplug stops playback
     // instead of rerouting it to the speaker.
+    // Token/refcount fence: each Dart subscription carries a unique
+    // token. A stale cancel (previous read tearing down after a newer
+    // read armed) removes only its own sink; the shared receiver stays
+    // registered while any token remains.
     private val noisyHandler = object : EventChannel.StreamHandler {
         override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
-            unregisterNoisy()
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
-                        events.success(null)
+            val token = arguments as? String ?: ""
+            noisySinks[token] = events
+            if (noisyReceiver == null) {
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                            noisySinks.values.toList().forEach { it.success(null) }
+                        }
                     }
                 }
+                noisyReceiver = receiver
+                context.registerReceiver(
+                    receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
             }
-            noisyReceiver = receiver
-            context.registerReceiver(
-                receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         }
 
-        override fun onCancel(arguments: Any?) = unregisterNoisy()
+        override fun onCancel(arguments: Any?) {
+            noisySinks.remove(arguments as? String ?: "")
+            if (noisySinks.isEmpty()) unregisterNoisy()
+        }
     }
 
     private fun unregisterNoisy() {
+        noisySinks.clear()
         noisyReceiver?.let {
             try { context.unregisterReceiver(it) } catch (_: IllegalArgumentException) {}
         }

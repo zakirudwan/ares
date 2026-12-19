@@ -65,6 +65,11 @@ jobs:
               else
                 python3 scripts/check_apk_size_budget.py --baseline-only --base-ref "$BEFORE"
               fi
+            else
+              # Fail closed: an empty/zero/unreachable before SHA (force
+              # push, rewritten history) must not silently skip Gate B.
+              echo "::error::push before SHA '$BEFORE' is empty, zero, or unreachable; APK budget Gate B cannot run"
+              exit 1
             fi
           fi
 

@@ -152,6 +152,17 @@ public class FlutterTtsCorrelationTest {
         assertNull(get(plugin, "audioFocusRequest"));
         assertNull(get(plugin, "audioFocusListener"));
     }
+    @Test public void speakWithoutFocusReleasesPreviousAudioFocus() throws Exception {
+        speakFocus("A");
+        assertNotNull(get(plugin, "audioFocusRequest"));
+        assertNotNull(get(plugin, "audioFocusListener"));
+        Reply b = speak("B");
+        assertNull(get(plugin, "audioFocusRequest"));
+        assertNull(get(plugin, "audioFocusListener"));
+        assertNull(get(plugin, "focusOwner"));
+        listener.onDone(engine.lastId); drain();
+        assertEquals(List.of(1), b.values);
+    }
     Reply speakFocus(String text) {
         return call("speak", Map.of("text", text, "focus", true));
     }

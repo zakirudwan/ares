@@ -2,7 +2,7 @@
 // elapsed time that must NOT be a live region (re-announced per second).
 import 'dart:async';
 import 'dart:typed_data';
-import 'dart:ui' show SemanticsAction, SemanticsFlag;
+import 'dart:ui' show SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +14,7 @@ import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/core/widgets/gateway_wake_controls.dart';
 import 'package:hermes_android/core/widgets/voice_composer_controls.dart';
 import 'package:hermes_android/core/widgets/voice_live_controls.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
 
 import 'support/fake_voice_composer_adapter.dart';
 
@@ -63,6 +64,7 @@ class _FakeTransport implements GptLiveTransport {
 }
 
 class _WakeHarness {
+  final calls = <String>[];
   final events = StreamController<StreamEvent>.broadcast();
   final ready = StreamController<void>.broadcast();
   GatewayWakeTransport get transport => GatewayWakeTransport(
@@ -72,6 +74,7 @@ class _WakeHarness {
     ready: ready.stream,
     isConnected: () => true,
     call: (method, params, {timeout = const Duration(seconds: 30)}) async {
+      calls.add(method);
       if (method == 'wake.status') {
         return const {
           'available': true,
@@ -109,6 +112,9 @@ class _NoFrames implements WakeClientPcmSession {
 }
 
 Widget _host(Widget child) => MaterialApp(
+  locale: const Locale('en'),
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
   home: Scaffold(body: Center(child: child)),
 );
 
@@ -137,17 +143,17 @@ void main() {
     await tester.pump();
 
     var node = tester.getSemantics(find.bySemanticsLabel('Mute microphone'));
-    expect(node.hasFlag(SemanticsFlag.isButton), isTrue);
-    expect(node.hasFlag(SemanticsFlag.hasToggledState), isTrue);
-    expect(node.hasFlag(SemanticsFlag.isToggled), isFalse);
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(node.flagsCollection.isToggled, isNot(Tristate.none));
+    expect(node.flagsCollection.isToggled, Tristate.isFalse);
     expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
 
-    await tester.tap(find.byKey(const ValueKey('voice-live-mute')));
+    node.owner!.performAction(node.id, SemanticsAction.tap);
     await tester.pump();
-    expect(toggles, 1);
+    expect(toggles, 1, reason: 'semantics tap invokes the mute toggle');
     expect(engine.muted, isTrue);
     node = tester.getSemantics(find.bySemanticsLabel('Unmute microphone'));
-    expect(node.hasFlag(SemanticsFlag.isToggled), isTrue);
+    expect(node.flagsCollection.isToggled, Tristate.isTrue);
     handle.dispose();
   });
 
@@ -171,13 +177,34 @@ void main() {
     final node = tester.getSemantics(
       find.bySemanticsLabel('Listening for wake word "hey hermes"'),
     );
-    expect(node.hasFlag(SemanticsFlag.isButton), isTrue);
-    expect(node.hasFlag(SemanticsFlag.hasToggledState), isTrue);
-    expect(node.hasFlag(SemanticsFlag.isToggled), isTrue);
+    expect(node.flagsCollection.isButton, isTrue);
+    expect(node.flagsCollection.isToggled, isNot(Tristate.none));
+    expect(node.flagsCollection.isToggled, Tristate.isTrue);
     expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     expect(
       node.getSemanticsData().hasAction(SemanticsAction.longPress),
       isTrue,
+    );
+
+    node.owner!.performAction(node.id, SemanticsAction.longPress);
+    await tester.pumpAndSettle();
+    expect(find.text('Wake word'), findsWidgets,
+        reason: 'semantics long-press opens the wake sheet');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Wake word'), findsNothing);
+
+    final callsBefore = harness.calls.length;
+    final fresh = tester.getSemantics(
+      find.bySemanticsLabel('Listening for wake word "hey hermes"'),
+    );
+    fresh.owner!.performAction(fresh.id, SemanticsAction.tap);
+    await tester.pump();
+    await tester.pump();
+    expect(
+      harness.calls.sublist(callsBefore),
+      contains('wake.stop'),
+      reason: 'semantics tap toggles listening off via wake.stop',
     );
     handle.dispose();
   });
@@ -203,11 +230,11 @@ void main() {
     final node = tester.getSemantics(
       find.bySemanticsLabel('Listening, elapsed 00:00'),
     );
-    expect(node.hasFlag(SemanticsFlag.isLiveRegion), isFalse);
+    expect(node.flagsCollection.isLiveRegion, isFalse);
     // Stop/Cancel stay reachable as named buttons beside it.
     for (final label in ['Stop voice input', 'Cancel voice input']) {
       final action = tester.getSemantics(find.bySemanticsLabel(label));
-      expect(action.hasFlag(SemanticsFlag.isButton), isTrue, reason: label);
+      expect(action.flagsCollection.isButton, isTrue, reason: label);
       expect(
         action.getSemanticsData().hasAction(SemanticsAction.tap),
         isTrue,

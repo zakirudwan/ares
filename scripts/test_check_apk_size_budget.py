@@ -425,6 +425,9 @@ class WiringTest(unittest.TestCase):
         self.assertIn("git show", y)
         self.assertIn("scripts/check_apk_size_budget.py", y)
         self.assertIn("github.event.before", y)
+        # Push gate fails closed when before is unreachable, never skips.
+        self.assertIn("unreachable; APK budget Gate B cannot run", y)
+        self.assertIn("exit 1", y)
 
     def test_codeowners_gate_files(self):
         owners = self.read(".github/CODEOWNERS")
@@ -433,6 +436,7 @@ class WiringTest(unittest.TestCase):
                      "tool/apk_size_baseline.json",
                      ".github/workflows/release.yml",
                      ".github/workflows/pr-quality.yml",
+                     ".github/workflows/",
                      ".github/CODEOWNERS"):
             self.assertIn(path, owners)
 

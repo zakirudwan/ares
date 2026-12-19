@@ -12,6 +12,7 @@ import 'package:hermes_android/core/controllers/hands_free_conversation_controll
     show HandsFreeSpeechOutcome;
 import 'package:hermes_android/core/services/auto_speak_replies.dart';
 import 'package:hermes_android/core/services/barge_in_monitor.dart';
+import 'package:hermes_android/core/services/becoming_noisy.dart';
 import 'package:hermes_android/core/services/barge_in_preference.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/hands_free_speech.dart';
@@ -106,12 +107,20 @@ void main() {
       ttsChannel,
       (call) async => call.method == 'getMaxSpeechInputLength' ? 4000 : 1,
     );
+    // Read-aloud subscribes to becoming-noisy on Android; without a mock
+    // stream handler its cancel never lands in fake async and the live
+    // mic indicator cannot clear.
+    messenger.setMockStreamHandler(
+      becomingNoisyChannel,
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
   });
 
   tearDown(() {
     bargeInEnabled.value = false;
     autoSpeakRepliesEnabled.value = false;
     messenger.setMockMethodCallHandler(ttsChannel, null);
+    messenger.setMockStreamHandler(becomingNoisyChannel, null);
   });
 
   group('NgReadAloud', () {

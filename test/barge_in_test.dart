@@ -105,6 +105,16 @@ class _FakeBargeIn implements BargeInMonitor {
   bool get consumed => _consumed;
 }
 
+/// Adapter stop blocks on a gate, to prove stop() is a real barrier.
+class _GatedStopAdapter extends FakeVoiceComposerAdapter {
+  Completer<void>? stopGate;
+  @override
+  Future<void> stop() async {
+    stopCount += 1;
+    await stopGate?.future;
+  }
+}
+
 /// Listen never reaches `listening`, so error budget is not reset.
 class _SilentAdapter extends FakeVoiceComposerAdapter {
   @override
@@ -400,6 +410,47 @@ void main() {
       adapter.emitPartial('stop');
       expect(interrupts, 0);
       expect(dead, 0, reason: 'explicit stop is not death');
+    });
+
+    test('stop is a barrier; start waits and keeps its callbacks', () async {
+      final adapter = _GatedStopAdapter();
+      final m = monitor(adapter);
+      var interrupts = 0;
+      await m.start(
+        onInterrupt: () => interrupts++,
+        echoText: 'long reply being read aloud here',
+        isCurrent: () => true,
+      );
+      await pumpEventQueue();
+      adapter.stopGate = Completer<void>();
+      var stopDone = false;
+      final stopping = m.stop().then((_) => stopDone = true);
+      var secondStopDone = false;
+      final stopping2 = m.stop().then((_) => secondStopDone = true);
+      await pumpEventQueue();
+      expect(stopDone, isFalse, reason: 'barrier holds until adapter stops');
+      expect(secondStopDone, isFalse, reason: 'concurrent stop shares it');
+      var restarted = false;
+      final restarting = m
+          .start(
+            onInterrupt: () => interrupts++,
+            echoText: 'long reply being read aloud here',
+            isCurrent: () => true,
+          )
+          .then((ok) => restarted = ok);
+      await pumpEventQueue();
+      expect(restarted, isFalse, reason: 'start waits for the stop barrier');
+      adapter.stopGate!.complete();
+      adapter.stopGate = null;
+      await stopping;
+      await stopping2;
+      await restarting;
+      expect(stopDone, isTrue);
+      expect(restarted, isTrue);
+      await pumpEventQueue();
+      adapter.emitPartial('stop');
+      expect(interrupts, 1, reason: 'old stop did not clear new callbacks');
+      await m.stop();
     });
 
     test('stale isCurrent at restart dies honestly', () async {

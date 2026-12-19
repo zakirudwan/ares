@@ -46,11 +46,10 @@ class NgReadAloud extends ChangeNotifier {
     Future<SharedPreferences> Function()? prefs,
     bool? android,
     BargeInMonitor Function()? bargeInMonitor,
-    Stream<void> Function()? becomingNoisy,
+    this._becomingNoisy,
     VoiceReplySpeaker? Function(VoiceReplySpeaker fallback)?
     directSpeakerFactory,
   }) : _bargeInMonitor = bargeInMonitor ?? SpeechToTextBargeInMonitor.new,
-       _becomingNoisy = becomingNoisy,
        _prefs = prefs ?? SharedPreferences.getInstance,
        _android =
            android ??
@@ -241,11 +240,19 @@ class NgReadAloud extends ChangeNotifier {
       outcome = HandsFreeSpeechOutcome.failed;
     } finally {
       ended = true;
-      await noisySubscription?.cancel();
-      await monitor?.stop();
+      // Clear the live-mic claim first: neither the noisy-receiver
+      // cancel nor the monitor teardown may gate the indicator (or the
+      // reading state cleared below) after playback already ended.
+      // The cancel is token-fenced natively, so a late cancel cannot
+      // unregister a newer read's receiver.
       if (monitor != null && identical(_liveMonitor, monitor)) {
         _setBargeInMonitor(null);
       }
+      final noisy = noisySubscription;
+      if (noisy != null) {
+        unawaited(noisy.cancel().catchError((Object _) {}));
+      }
+      await monitor?.stop();
     }
     // A user interrupt is not a failure: stop() already cleaned the state.
     // A null outcome means the side-channel handlers own the terminal state.

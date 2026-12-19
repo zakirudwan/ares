@@ -646,6 +646,10 @@ class FlutterTtsPlugin : MethodCallHandler, FlutterPlugin {
         return if (ismServiceConnectionUsable(tts)) {
             if(focus){
                 requestAudioFocus(owned)
+            } else {
+                // A focus:false speak must not keep a previous
+                // utterance's focus/listener alive over it.
+                releaseAudioFocus()
             }
 
             if (silencems > 0) {

@@ -80,6 +80,7 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
   bool _sessionLive = false;
   int _consecutiveErrors = 0;
   bool _deadNotified = false;
+  Future<void>? _stopBarrier;
   Timer? _restartTimer;
 
   bool _shouldRun(int epoch) =>
@@ -96,6 +97,14 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
     bool Function()? isCurrent,
     void Function()? onDead,
   }) async {
+    // Barrier: a start issued while a previous stop is still tearing
+    // the adapter down waits for it, so the old stop/cancel cannot kill
+    // the new session or clear its callbacks.
+    final barrier = _stopBarrier;
+    if (barrier != null) {
+      await barrier;
+      if (identical(_stopBarrier, barrier)) _stopBarrier = null;
+    }
     final epoch = ++_epoch;
     _restartTimer?.cancel();
     _restartTimer = null;
@@ -258,11 +267,17 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
   }
 
   @override
-  Future<void> stop() async {
-    if (_stopping) return;
+  Future<void> stop() {
+    // Barrier: concurrent callers share one teardown future; awaiting
+    // stop() means the adapter really stopped, not just that stopping
+    // began.
+    return _stopBarrier ??= _stop();
+  }
+
+  Future<void> _stop() async {
     _stopping = true;
     _active = false;
-    ++_epoch;
+    final epoch = ++_epoch;
     _sessionLive = false;
     _restartTimer?.cancel();
     _restartTimer = null;
@@ -276,9 +291,13 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
     } catch (_) {
       // Best effort.
     }
-    _onInterrupt = null;
-    _isCurrent = null;
-    _echoText = null;
-    _onDead = null;
+    // Epoch fence: if a newer start superseded this stop while the
+    // adapter was tearing down, its callbacks are not ours to clear.
+    if (epoch == _epoch) {
+      _onInterrupt = null;
+      _isCurrent = null;
+      _echoText = null;
+      _onDead = null;
+    }
   }
 }
