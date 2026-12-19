@@ -1,8 +1,8 @@
-// Tests for the dormant Routines Inbox (`inbox.list`, `inbox.read`),
-// adopted standalone from Ares v5.5.2: upstream tests 1-5 ported
-// (model wire/-32601/rollback, page open+mark-read, empty->Scheduled),
-// upstream test 6 (sidebar tile) deliberately NOT ported -- no sink
-// is wired in this batch. A11y tests added for the folded fixes.
+// Tests for the Routines Inbox (`inbox.list`, `inbox.read`), adopted
+// from Ares v5.5.2 (upstream c256a3ba): tests 1-5 ported standalone,
+// test 6 (sidebar tile) ported in integrate7 when the sinks were wired
+// (sidebar tile, Scheduled action, palette, /inbox deeplink -- every
+// sink gates on model.available). A11y tests added for the folded fixes.
 //
 // Wire shapes pinned against:
 // - `hermes-agent/tui_gateway/contracts/canonical.py` lines 517-554
@@ -16,8 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/connection.dart';
 import 'package:hermes_android/core/models/session.dart';
-import 'package:hermes_android/core/services/connection_manager.dart'
-    show DashboardClient;
+import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
@@ -27,8 +26,12 @@ import 'package:hermes_android/nextgen/nextgen_preferences.dart'
     show NextGenLook;
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
 import 'package:hermes_android/nextgen/ui/inbox_page.dart';
+import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
+import 'package:hermes_android/nextgen/ui/scheduled_page.dart';
+import 'package:hermes_android/nextgen/ui/sessions_sidebar.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 SavedConnection _connection() => SavedConnection(
   id: 'conn-inbox',
@@ -110,6 +113,50 @@ Map<String, dynamic> _inboxListPayload({
         unreadCount ?? list.where((item) => item['unread'] == true).length,
   };
 }
+
+NgScope _scope({
+  required ConnectionManager connManager,
+  required NextGenGateway gateway,
+  required Widget child,
+}) => NgScope(
+  connManager: connManager,
+  gateway: gateway,
+  connections: [gateway.connection],
+  switchTo: (_) async {},
+  addGateway: () async {},
+  signOut: (_) async {},
+  reload: () async {},
+  signInAgain: () async {},
+  child: child,
+);
+
+Widget _sidebarApp({
+  required ConnectionManager connManager,
+  required NextGenGateway gateway,
+  required NgSessionsModel sessions,
+  required NgRoutinesInboxModel inbox,
+  required List<NgDestination> destinations,
+}) => MaterialApp(
+  theme: nextGenTheme(Brightness.dark, NextGenLook()),
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  builder: (context, child) => NgLocalizationScope(child: child!),
+  home: _scope(
+    connManager: connManager,
+    gateway: gateway,
+    child: Scaffold(
+      body: NgSessionsSidebar(
+        model: sessions,
+        inboxModel: inbox,
+        currentSessionId: null,
+        onOpen: (_) {},
+        onNewChat: () {},
+        onDestination: destinations.add,
+        docked: true,
+      ),
+    ),
+  ),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -249,7 +296,7 @@ void main() {
     );
   });
 
-  group('NgInboxPage widget tests', () {
+  group('NgInboxPage and sidebar widget tests', () {
     Future<void> pumpInboxPage(
       WidgetTester tester, {
       required NgRoutinesInboxModel model,
@@ -516,6 +563,193 @@ void main() {
       gate.complete(_inboxListPayload());
       await tester.pump(const Duration(milliseconds: 50));
       semantics.dispose();
+    });
+
+    // Upstream test 6, adapted to this fork's sidebar (inboxModel only;
+    // no agentsModel): tile only when the gateway answers inbox.list.
+    testWidgets(
+      'sidebar shows Inbox tile only when available and hides on older gateway',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(const {});
+        final prefs = await SharedPreferences.getInstance();
+        final connManager = ConnectionManager(prefs);
+        final destinations = <NgDestination>[];
+
+        final oldGateway = _FakeGateway((method, params) {
+          throw JsonRpcError(method, 'Method not found', code: -32601);
+        });
+        addTearDown(oldGateway.dispose);
+        final oldInbox = NgRoutinesInboxModel(oldGateway);
+        addTearDown(oldInbox.dispose);
+        await oldInbox.refresh();
+        final oldSessions = NgSessionsModel(
+          _scope(
+            connManager: connManager,
+            gateway: oldGateway,
+            child: const SizedBox.shrink(),
+          ),
+        );
+        addTearDown(oldSessions.dispose);
+        await tester.pumpWidget(
+          _sidebarApp(
+            connManager: connManager,
+            gateway: oldGateway,
+            sessions: oldSessions,
+            inbox: oldInbox,
+            destinations: destinations,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(
+          find.byKey(const ValueKey('ng-sidebar-inbox-tile')),
+          findsNothing,
+        );
+
+        final v1Gateway = _FakeGateway((method, params) {
+          if (method == 'inbox.list') return _inboxListPayload();
+          return const {};
+        });
+        addTearDown(v1Gateway.dispose);
+        final v1Inbox = NgRoutinesInboxModel(v1Gateway);
+        addTearDown(v1Inbox.dispose);
+        await v1Inbox.refresh();
+        final v1Sessions = NgSessionsModel(
+          _scope(
+            connManager: connManager,
+            gateway: v1Gateway,
+            child: const SizedBox.shrink(),
+          ),
+        );
+        addTearDown(v1Sessions.dispose);
+        await tester.pumpWidget(
+          _sidebarApp(
+            connManager: connManager,
+            gateway: v1Gateway,
+            sessions: v1Sessions,
+            inbox: v1Inbox,
+            destinations: destinations,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+        final tile = find.byKey(const ValueKey('ng-sidebar-inbox-tile'));
+        expect(tile, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('ng-sidebar-inbox-unread')),
+          findsOneWidget,
+        );
+        expect(
+          tester.getRect(tile).height,
+          greaterThanOrEqualTo(48),
+          reason: 'inbox tile keeps the 48dp floor',
+        );
+        await tester.tap(tile);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(destinations, [NgDestination.inbox]);
+      },
+    );
+
+    // Gateway switch: the main page is keyed by gateway, so a switch
+    // rebuilds the sinks on the new gateway's model. Both directions
+    // must re-gate: a stale available tile must not survive a switch
+    // to an older gateway, and the Scheduled sink follows the same gate.
+    testWidgets('gateway switch re-gates sidebar and scheduled sinks', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues(const {});
+      final prefs = await SharedPreferences.getInstance();
+      final connManager = ConnectionManager(prefs);
+      final destinations = <NgDestination>[];
+
+      Future<(NextGenGateway, NgRoutinesInboxModel, NgSessionsModel)> rig(
+        bool supported,
+      ) async {
+        final gateway = _FakeGateway((method, params) {
+          if (!supported) {
+            throw JsonRpcError(method, 'Method not found', code: -32601);
+          }
+          if (method == 'inbox.list') return _inboxListPayload();
+          return const {};
+        });
+        addTearDown(gateway.dispose);
+        final inbox = NgRoutinesInboxModel(gateway);
+        addTearDown(inbox.dispose);
+        await inbox.refresh();
+        final sessions = NgSessionsModel(
+          _scope(
+            connManager: connManager,
+            gateway: gateway,
+            child: const SizedBox.shrink(),
+          ),
+        );
+        addTearDown(sessions.dispose);
+        return (gateway, inbox, sessions);
+      }
+
+      final (v1Gateway, v1Inbox, v1Sessions) = await rig(true);
+      await tester.pumpWidget(
+        _sidebarApp(
+          connManager: connManager,
+          gateway: v1Gateway,
+          sessions: v1Sessions,
+          inbox: v1Inbox,
+          destinations: destinations,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.byKey(const ValueKey('ng-sidebar-inbox-tile')),
+        findsOneWidget,
+      );
+
+      // Switch to an older gateway: tile disappears, no stale unread.
+      final (oldGateway, oldInbox, oldSessions) = await rig(false);
+      await tester.pumpWidget(
+        _sidebarApp(
+          connManager: connManager,
+          gateway: oldGateway,
+          sessions: oldSessions,
+          inbox: oldInbox,
+          destinations: destinations,
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byKey(const ValueKey('ng-sidebar-inbox-tile')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('ng-sidebar-inbox-unread')),
+        findsNothing,
+      );
+
+      // Scheduled sink: same available gate, tap opens the inbox.
+      var opened = 0;
+      Widget scheduled(NextGenGateway gateway, NgRoutinesInboxModel inbox) =>
+          MaterialApp(
+            theme: nextGenTheme(Brightness.dark, NextGenLook()),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => NgLocalizationScope(child: child!),
+            home: _scope(
+              connManager: connManager,
+              gateway: gateway,
+              child: NgScheduledPage(
+                onOpenSession: (_) {},
+                inboxModel: inbox,
+                onOpenInbox: () => opened++,
+              ),
+            ),
+          );
+      await tester.pumpWidget(scheduled(oldGateway, oldInbox));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        find.byKey(const ValueKey('ng-scheduled-open-inbox')),
+        findsNothing,
+      );
+      await tester.pumpWidget(scheduled(v1Gateway, v1Inbox));
+      await tester.pump(const Duration(milliseconds: 50));
+      final action = find.byKey(const ValueKey('ng-scheduled-open-inbox'));
+      expect(action, findsOneWidget);
+      await tester.tap(action);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(opened, 1);
     });
   });
 }

@@ -23,6 +23,7 @@ import '../../core/services/server_profile_switcher.dart';
 import '../../core/widgets/server_profile_sheet.dart';
 import '../data/nextgen_gateway.dart';
 import '../data/chat_controller.dart';
+import '../data/routines_inbox.dart';
 import '../nextgen_preferences.dart';
 import '../theme/nextgen_theme.dart';
 import '../../core/screens/bots_screen.dart';
@@ -33,6 +34,7 @@ import 'discover_page.dart';
 import 'local_runtime_screen.dart';
 import 'brand.dart';
 import 'chat_view.dart';
+import 'inbox_page.dart';
 import 'insights_page.dart';
 import 'more_page.dart';
 import 'nextgen_scope.dart';
@@ -150,6 +152,7 @@ class _NgMainPageState extends State<_NgMainContent>
   VoidCallback? _quickEntryTargets;
 
   NgSessionsModel? _sessions;
+  NgRoutinesInboxModel? _inbox;
   NgChatController? _chat;
 
   /// The launch landing is dismissed permanently for this main-page visit
@@ -235,6 +238,7 @@ class _NgMainPageState extends State<_NgMainContent>
     }
     _sessions?.removeListener(_onSessionsChanged);
     _sessions?.dispose();
+    _inbox?.dispose();
     super.dispose();
   }
 
@@ -376,6 +380,7 @@ class _NgMainPageState extends State<_NgMainContent>
     final sessions = _sessions;
     if (sessions == null) {
       _sessions = NgSessionsModel(scope)..addListener(_onSessionsChanged);
+      _inbox = NgRoutinesInboxModel(scope.gateway);
       final parked = scope.gateway.takeParkedChats();
       for (final entry in parked.cached.entries) {
         final chat = entry.value;
@@ -1237,6 +1242,16 @@ class _NgMainPageState extends State<_NgMainContent>
           icon: Icons.schedule,
           keywords: const ['cron', 'scheduled', 'jobs'],
         ),
+        if (_inbox?.available == true)
+          PaletteAction(
+            id: 'nav-inbox',
+            label: ngL.ng_h1se_inbox_title,
+            hint: (_inbox?.unreadCount ?? 0) > 0
+                ? ngL.ng_h1se_inbox_unread_count(_inbox!.unreadCount)
+                : null,
+            icon: Icons.inbox_outlined,
+            keywords: const ['inbox', 'routines', 'cron', 'scheduled', 'runs'],
+          ),
         PaletteAction(
           id: 'nav-insights',
           label: ngL.palette_insights_usage,
@@ -1339,6 +1354,8 @@ class _NgMainPageState extends State<_NgMainContent>
             unawaited(_openQuickEntry());
           case 'nav-scheduled':
             _go(NgDestination.scheduled);
+          case 'nav-inbox':
+            _go(NgDestination.inbox);
           case 'nav-insights':
             _go(NgDestination.insights);
           case 'nav-capabilities':
@@ -1417,6 +1434,8 @@ class _NgMainPageState extends State<_NgMainContent>
             path == '/crons' ||
             path == '/cron') {
           _go(NgDestination.scheduled);
+        } else if (path == '/inbox' && _inbox?.available == true) {
+          _go(NgDestination.inbox);
         } else if (path == '/insights' || path == '/activity') {
           _go(NgDestination.insights);
         } else if (path == '/capabilities' ||
@@ -1537,6 +1556,7 @@ class _NgMainPageState extends State<_NgMainContent>
         _openLocal();
         return;
       case NgDestination.scheduled ||
+          NgDestination.inbox ||
           NgDestination.insights ||
           NgDestination.capabilities ||
           NgDestination.archived ||
@@ -1544,9 +1564,21 @@ class _NgMainPageState extends State<_NgMainContent>
           NgDestination.settings:
         break;
     }
+    // Inbox sink guard: every entry point gates on available, but a
+    // stale destination must never dereference a missing model.
+    if (d == NgDestination.inbox && _inbox == null) return;
     _scaffold.currentState?.closeDrawer();
     final Widget page = switch (d) {
-      NgDestination.scheduled => NgScheduledPage(onOpenSession: _open),
+      NgDestination.scheduled => NgScheduledPage(
+        onOpenSession: _open,
+        inboxModel: _inbox,
+        onOpenInbox: _inbox == null ? null : () => _go(NgDestination.inbox),
+      ),
+      NgDestination.inbox => NgInboxPage(
+        model: _inbox!,
+        onOpenSession: _open,
+        onOpenScheduled: () => _go(NgDestination.scheduled),
+      ),
       NgDestination.insights => const NgInsightsPage(),
       NgDestination.capabilities => const NgCapabilitiesPage(),
       NgDestination.archived => NgArchivedPage(onOpenSession: _open),
@@ -1580,6 +1612,7 @@ class _NgMainPageState extends State<_NgMainContent>
     final sidebar = NgSessionsSidebar(
       key: _sidebarKey,
       model: _sessions!,
+      inboxModel: _inbox,
       currentSessionId: chat?.storedId,
       onOpen: _open,
       onNewChat: _newChat,
