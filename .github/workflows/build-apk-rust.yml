@@ -147,7 +147,13 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
-          python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
+          # Budget variant is the signed release APK; never measure an
+          # unsigned compile-proof build against it (signed != unsigned).
+          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
+            python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
+          else
+            echo "Unsigned build: size budget not measured (signed variant only)."
+          fi
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
 
 

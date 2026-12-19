@@ -9,3 +9,6 @@
 /.github/workflows/build-apk-rust.yml @zakirudwan
 /.github/workflows/release-apk-rust.yml @zakirudwan
 /.github/CODEOWNERS @zakirudwan
+/android/app/build.gradle.kts @zakirudwan
+/scripts/publish_github_release.py @zakirudwan
+/scripts/verify_play_bundle.py @zakirudwan
