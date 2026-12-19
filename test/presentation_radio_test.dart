@@ -94,6 +94,7 @@ void main() {
   late SharedPreferences prefs;
   late List<_Player> players;
   late List<_Metadata> clients;
+  late List<_Metadata> preflights;
   AresRadio create({_Player Function()? factory}) => AresRadio.fromPreferences(
     prefs,
     createPlayer: () {
@@ -106,12 +107,18 @@ void main() {
       clients.add(client);
       return client;
     },
+    createPreflightClient: () {
+      final client = _Metadata();
+      preflights.add(client);
+      return client;
+    },
   );
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     players = [];
     clients = [];
+    preflights = [];
   });
 
   test(

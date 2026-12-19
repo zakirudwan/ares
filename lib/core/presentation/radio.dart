@@ -157,6 +157,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     SharedPreferences prefs, {
     AudioPlayer Function() createPlayer = _newPlayer,
     http.Client Function() createMetadataClient = _pinnedRadioClient,
+    http.Client Function() createPreflightClient = _pinnedRadioClient,
   }) {
     final storedPins = prefs.get('${_prefix}pins');
     final savedVolume = prefs.get('${_prefix}volume');
@@ -194,6 +195,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       prefs,
       createPlayer,
       createMetadataClient,
+      createPreflightClient,
       prefs.get('${_prefix}enabled') == true,
       byId(prefs.get('${_prefix}station')) ?? AresRadioStation.chillsynth,
       {if (storedPins is List) ...storedPins.map(byId).nonNulls},
@@ -205,6 +207,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     this._prefs,
     this._createPlayer,
     this._createMetadataClient,
+    this._createPreflightClient,
     this._enabled,
     this._station,
     this._pins,
@@ -216,6 +219,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences _prefs;
   final AudioPlayer Function() _createPlayer;
   final http.Client Function() _createMetadataClient;
+  final http.Client Function() _createPreflightClient;
   final Set<AresRadioStation> _pins;
   bool _enabled;
   AresRadioStation _station;
@@ -471,7 +475,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       // after a pause while its initial volume/creation call was still held.
       await player.setVolume(volume);
       if (!_current(generation)) return;
-      final client = _createMetadataClient();
+      final client = _createPreflightClient();
       final Uri resolved;
       try {
         resolved = await resolveRadioStream(
