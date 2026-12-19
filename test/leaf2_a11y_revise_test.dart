@@ -193,6 +193,104 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('AgentRow trailing IconButton is its own semantics node, '
+      'row label intact', (tester) async {
+    final handle = tester.ensureSemantics();
+    var taps = 0;
+    var trailingTaps = 0;
+    await tester.pumpWidget(
+      _app(
+        AgentRow(
+          face: const SizedBox(width: 20, height: 20),
+          name: 'Alpha',
+          subtitle: 'Agent',
+          preview: 'last line',
+          when: '09:00',
+          selected: true,
+          onTap: () => taps++,
+          onLongPress: () {},
+          trailing: IconButton(
+            tooltip: 'More actions for Alpha',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () => trailingTaps++,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // Row node: composed label untouched by the trailing control.
+    final rowFinder = find.bySemanticsLabel('Alpha, Agent, last line, 09:00');
+    expect(rowFinder, findsOneWidget);
+    final rowNode = tester.getSemantics(rowFinder);
+    expect(
+      rowNode,
+      matchesSemantics(
+        label: 'Alpha, Agent, last line, 09:00',
+        isButton: true,
+        hasSelectedState: true,
+        isSelected: true,
+        hasTapAction: true,
+        hasLongPressAction: true,
+      ),
+    );
+
+    // Trailing control: a separate button node, not merged into the row.
+    // (IconButton tooltip lands in the node's tooltip, not its label.)
+    final trailingFinder = find.byTooltip('More actions for Alpha');
+    expect(trailingFinder, findsOneWidget);
+    final trailingNode = tester.getSemantics(trailingFinder);
+    expect(trailingNode.id, isNot(rowNode.id));
+    expect(
+      trailingNode,
+      matchesSemantics(
+        tooltip: 'More actions for Alpha',
+        isButton: true,
+        hasTapAction: true,
+        hasFocusAction: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        isFocusable: true,
+      ),
+    );
+    // Not nested inside the row button: no ancestor is the row node, and
+    // the row node has no child nodes (no phantom InkWell focus node).
+    var ancestor = trailingNode.parent;
+    while (ancestor != null) {
+      expect(ancestor.id, isNot(rowNode.id));
+      ancestor = ancestor.parent;
+    }
+    expect(rowNode.hasChildren, isFalse);
+    expect(
+      tester.getSize(find.byType(IconButton)).width,
+      greaterThanOrEqualTo(48),
+    );
+    expect(
+      tester.getSize(find.byType(IconButton)).height,
+      greaterThanOrEqualTo(48),
+    );
+
+    // Semantics tap on trailing fires only the trailing action.
+    final owner = tester.binding.renderViews.single.owner!.semanticsOwner!;
+    owner.performAction(trailingNode.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(trailingTaps, 1);
+    expect(taps, 0);
+
+    // Semantics tap on the row fires only the row action.
+    owner.performAction(rowNode.id, SemanticsAction.tap);
+    await tester.pump();
+    expect(taps, 1);
+    expect(trailingTaps, 1);
+
+    // Physical tap on the trailing button does not trigger the row.
+    await tester.tap(find.byType(IconButton));
+    await tester.pump();
+    expect(trailingTaps, 2);
+    expect(taps, 1);
+    handle.dispose();
+  });
+
   testWidgets('AgentOverview face is a change-avatar button >=48dp', (
     tester,
   ) async {

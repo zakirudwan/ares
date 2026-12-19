@@ -226,96 +226,130 @@ class AgentRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = NgColors.of(context);
     final line = preview;
-    // One button node naming the whole row; the face and texts are
-    // excluded so they are not announced twice. A trailing control
-    // keeps its own semantics.
+    // One button node naming the row; the face and texts are excluded
+    // so they are not announced twice. container + explicitChildNodes
+    // pin that node, and the trailing control sits OUTSIDE both the
+    // Semantics and the InkWell: nested inside, its node would be a
+    // button within a button (and a non-container trailing widget
+    // would merge into the row node). ExcludeSemantics on the InkWell
+    // drops its unlabeled focusable node; the row node carries the
+    // tap/long-press actions, the InkWell still handles the touch.
     final label = [
       name,
       subtitle,
       ?line,
       when,
     ].where((part) => part.trim().isNotEmpty).join(', ');
+    final trailingWidget = trailing;
+    final radius = NgRadii.md - 2;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      child: Semantics(
-        button: onTap != null,
-        selected: selected,
-        label: label,
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Material(
-          color: selected ? c.accentSoft : c.background.withValues(alpha: 0),
-          borderRadius: BorderRadius.circular(NgRadii.md - 2),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(NgRadii.md - 2),
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                  10,
-                  8,
-                  trailing == null ? 10 : 0,
-                  8,
-                ),
-                child: Row(
-                  children: [
-                    ExcludeSemantics(child: face),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: ExcludeSemantics(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
+      child: Material(
+        color: selected ? c.accentSoft : c.background.withValues(alpha: 0),
+        borderRadius: BorderRadius.circular(radius),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                button: onTap != null,
+                selected: selected,
+                label: label,
+                onTap: onTap,
+                onLongPress: onLongPress,
+                child: ExcludeSemantics(
+                  child: InkWell(
+                    borderRadius: trailingWidget == null
+                        ? BorderRadius.circular(radius)
+                        : BorderRadius.horizontal(
+                            left:
+                                Directionality.of(context) == TextDirection.ltr
+                                ? Radius.circular(radius)
+                                : Radius.zero,
+                            right:
+                                Directionality.of(context) == TextDirection.rtl
+                                ? Radius.circular(radius)
+                                : Radius.zero,
+                          ),
+                    onTap: onTap,
+                    onLongPress: onLongPress,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          10,
+                          8,
+                          trailingWidget == null ? 10 : 0,
+                          8,
+                        ),
+                        child: Row(
                           children: [
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: NgType.label.copyWith(
-                                color: c.text,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
+                            face,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: NgType.label.copyWith(
+                                      color: c.text,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (subtitle.isNotEmpty)
+                                    Text(
+                                      subtitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text2,
+                                      ),
+                                    ),
+                                  if (line != null && line.isNotEmpty)
+                                    Text(
+                                      line,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.text3,
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
-                            if (subtitle.isNotEmpty)
-                              Text(
-                                subtitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.caption.copyWith(color: c.text2),
-                              ),
-                            if (line != null && line.isNotEmpty)
-                              Text(
-                                line,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: NgType.caption.copyWith(color: c.text3),
+                            if (when.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsetsDirectional.only(
+                                  start: 8,
+                                ),
+                                child: Text(
+                                  when,
+                                  style: NgType.caption.copyWith(
+                                    color: c.text3,
+                                    fontSize: 11,
+                                  ),
+                                ),
                               ),
                           ],
                         ),
                       ),
                     ),
-                    if (when.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 8),
-                        child: ExcludeSemantics(
-                          child: Text(
-                            when,
-                            style: NgType.caption.copyWith(
-                              color: c.text3,
-                              fontSize: 11,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ?trailing,
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
+            if (trailingWidget != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: trailingWidget,
+              ),
+          ],
         ),
       ),
     );
