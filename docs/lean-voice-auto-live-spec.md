@@ -11,44 +11,74 @@ nothing here claims live behavior.
 - Sherpa-ONNX wake-word AAR download: 49,441,341 B for 4 ABIs; KWS model
   in every APK: 5,253,530 B, stored uncompressed (`noCompress onnx`).
   Split-per-ABI already ships one ABI per APK; the model is the floor.
-- Flutter assets packaged: ~1,837,105 B (providers 418,867; brand marks
-  405,618; 6 font files 804,892; licence/docs 207,728). Simulated PNG
-  trim (provider logos 256->128, brand 1024->512) saves ~463 KB
-  uncompressed; not yet applied, needs visual check.
+- Flutter assets packaged at basis: ~1,837,105 B (providers 418,867;
+  brand marks 405,618; 6 font files 804,892; licence/docs 207,728).
+  PNG trim plan A applied: brand marks 1024->512 and provider logos
+  256->128 (premultiplied resize, fireworks + icon.png untouched),
+  measured saving 483,468 B across 21 files (820,547 -> 337,079 B).
+  Visual check on device still open.
 - Fork lockfile 203 packages at basis (198 after this batch) vs upstream 209; fork already dropped the
   WebView stack. Unused deps removed in this batch: cupertino_icons
   (font 257,628 B, verify in FontManifest of a real build) and
-  flutter_riverpod (lock -5 packages). go_router removal lives on the
-  deps branch; material_ui/cupertino_ui leave only after that merges.
+  flutter_riverpod (lock -5 packages). json_annotation demoted from
+  direct to transitive (0 references; still in lock via
+  json_serializable dev). go_router removal lives on the deps branch
+  (untouched here); build_runner untouched; material_ui/cupertino_ui
+  leave only after that merges.
 - Dead Dart: 63 files unreachable from main (55 test-referenced, 8
   orphans). AOT already excludes them; deleting saves ~0 APK bytes.
 - Budget gate: scripts/check_apk_size_budget.py, baseline+5 MiB per
-  variant in tool/apk_size_baseline.json. Today every baseline is null
-  (measure phase: reports only, never fails on size) and only the Rust
-  arm64 lane calls it; upstream split/AAB variants are not gated yet.
-  Gate B runs on PRs against the base SHA: raising/clearing baseline or
-  tolerance, removing a variant, or adding a measured variant fails
-  without an explicit out-of-repo flag. Sudden shrink >5 MiB also fails
-  once a baseline exists. Filling measured baselines is the open step.
+  variant in tool/apk_size_baseline.json, wired into every lane
+  (upstream 3 split APKs + Play AAB signed-only before upload,
+  Automotive AAB, Rust arm64; SHA256SUMS beside each upload).
+  **Measure-only, not active**: today every baseline is still null, so
+  the gate reports sizes and never fails on size; it only becomes a
+  size gate after measured baselines land in a reviewed PR. No fake
+  numbers were seeded. Gate B runs on PRs against the base SHA using
+  the script as it exists at the base ref (push: pre-push SHA):
+  seeding null->measured, raising/clearing baseline or tolerance,
+  removing a variant or the baseline file, or a measured bootstrap
+  fails without the maintainer `allow-baseline-increase` label flag.
+  Parser caps baseline <=512 MiB and tolerance <=5 MiB; --update
+  validates ZIP/AndroidManifest/lib-ABI, refuses any CI env, needs
+  --allow-partial-update for subsets and the maintainer flag for
+  seeding/overwrite-raise. CODEOWNERS covers gate files (effective
+  only if branch protection requires code-owner review).
 
 ## Voice facts
 
-- Pause/resume read-aloud does not exist (interface prepare/speak/stop);
-  native pseudo-pause is dormant and unsafe to wire naively (chunk
-  mismatch). Adding pause is a product decision with per-path semantics.
-- Fixed here: public Stop cancels a queued claim; barge-in monitor error
-  no longer clears reading state; stop plan failure falls back to direct
-  engine stop.
-- Known open: audio-focus loss ignored by TTS plugin, no becoming-noisy
-  receiver, barge-in monitor dies after 60 s listen window, client-direct
-  synthesize timeout/redirect gating lives on the httpgate branch.
+- Pause/resume read-aloud: decision stays with the upstream/pause lane
+  (interface prepare/speak/stop here, unchanged; native pseudo-pause is
+  dormant and unsafe to wire naively — chunk mismatch). This branch
+  does not implement or claim pause.
+- Fixed earlier: public Stop cancels a queued claim; barge-in monitor
+  error no longer clears reading state; stop plan failure falls back
+  to direct engine stop.
+- Barge-in restart (Dart-only deviation from the Rust-plan pattern:
+  session/epoch/onDead logic lives in Dart, no new Rust plan): listen
+  sessions re-arm after the 60 s window/session end while the read is
+  current, fenced by epoch+session; error sessions restart bounded
+  (3) then onDead fires once and the indicator clears while playback
+  continues. Explicit stop/interrupt never fires onDead.
+- Audio-focus loss now stops TTS in the pinned flutter_tts patch:
+  LOSS/TRANSIENT/CAN_DUCK listener captures exact owner+epoch, so a
+  stale loss cannot stop a replacement utterance. Manifest SHA regen.
+- Becoming-noisy: EventChannel receiver (registered only while Dart
+  subscribes during a read) stops NgReadAloud on headset unplug
+  instead of rerouting to speaker. Scope is read-aloud only;
+  hands-free/live/settings-preview playback is not covered.
+- Still open: client-direct synthesize timeout/redirect gating lives
+  on the httpgate branch; no live device evidence for any of the
+  above yet.
 
 ## Android Auto facts
 
 - Notification-only messaging; no CarAppService/media session in fork or
   upstream. Play variant strips Auto declarations; parked AAOS is a
   separate standalone build.
-- Missing vs v5.5.2: projection detection + user toggle bundle
+- Android Auto remains deferred for Play: the Play variant strips
+  Auto declarations and no CarAppService is claimed. Missing vs
+  v5.5.2: projection detection + user toggle bundle
   (CarProjection.kt, android_auto_notifications.dart, settings card,
   manifest provider, 5 tests) and voice_error_detail.dart leaf. Adopt as
   one leaf batch with Semantics added; decide the Play `<queries>`
@@ -75,10 +105,11 @@ the named adoption and must not be reported as tested.
    5/30/70 s, incoming call, navigation prompt, headset unplug,
    background/lock, mic permission revoked. Pass: Stop silences TTS
    within 500 ms (waveform), barge-in at 5/30 s stops TTS within 1 s;
-   70 s is a known-defect probe (monitor dies at 60 s) — record only,
-   blocker if claimed fixed. Headset unplug must not route TTS to
-   speaker. Audio-focus loss is a known defect: record, blocker if
-   claimed fixed.
+   70 s must still interrupt (session restart) — blocker if the
+   monitor is dead after the 60 s window. Headset unplug must stop
+   read-aloud, not route TTS to speaker. Audio-focus loss (call /
+   navigation) must stop TTS; a stale loss must not stop the next
+   utterance.
 3. TalkBack: voice composer elapsed not re-announced per second, mute
    toggled state spoken, wake tap + long-press actions reachable,
    Start/Stop hands-free and Stop response labels in traversal order,
