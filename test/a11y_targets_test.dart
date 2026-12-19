@@ -24,10 +24,18 @@ void main() {
     expect(banner, isNot(contains('Size(0, 32)')));
     expect(banner, isNot(contains('shrinkWrap')));
     expect('minimumSize: const Size(0, 48)'.allMatches(banner).length, 2);
-    expect(banner, contains('liveRegion: true'));
+    // liveRegion must wrap the error text, not just exist in the file.
+    expect(
+      banner,
+      contains(
+        'Semantics(\n              liveRegion: true,\n              child: Text(\n                error!,',
+      ),
+    );
     final code = read('lib/core/widgets/markdown_code_block.dart');
     expect(code, isNot(contains('width: 40')));
-    expect('width: 48'.allMatches(code).length, 3);
+    expect(code, isNot(contains('height: 40')));
+    // Paired width+height, so a height-only mutant cannot survive.
+    expect(RegExp(r'width: 48,\s*height: 48').allMatches(code).length, 3);
     final dock = read('lib/core/widgets/kanban_dock.dart');
     expect(dock, contains('tightFor(width: 48, height: 48)'));
     expect(dock, isNot(contains('width: 36')));

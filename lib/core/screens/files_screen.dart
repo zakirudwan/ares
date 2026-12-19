@@ -474,6 +474,12 @@ class _FilesScreenState extends State<FilesScreen> {
           },
         );
       } on DownloadSizeLimitException {
+        // Over the 1 GiB streaming budget: honest too-large message,
+        // not a generic download failure (parity with the attachment
+        // controller's overPhoneLimit mapping).
+        if (mounted) {
+          throw StateError(context.l10n.assets_file_too_large);
+        }
         rethrow;
       }
       if (_downloadStale(generation, route)) return null;
@@ -507,9 +513,10 @@ class _FilesScreenState extends State<FilesScreen> {
   }
 
   /// Save an already-streamed cache file to the user's destination
-  /// through the shared saver (channel on Android/Windows, desktop
-  /// picker + atomic stream copy, iOS bounded bytes picker with an
-  /// honest too-large refusal). Null means Cancel.
+  /// through the shared saver (channel on Android/Windows and the
+  /// Apple attachment_save channel on iOS/macOS, desktop picker +
+  /// atomic stream copy; bounded bytes picker only if the Apple
+  /// channel is missing). Null means Cancel.
   Future<String?> _saveStreamedFile(
     File target,
     String filename,

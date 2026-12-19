@@ -627,12 +627,12 @@ Future<String?> _pickSaveDestination({
 ///   [copyFileAtomically] — the previous file at the destination
 ///   survives any mid-copy error/cancel (except the macOS sandbox
 ///   direct-copy fallback documented there).
-/// - iOS (channel missing): only a file within the 25 MiB preview
-///   budget may go through the bytes picker; larger files are
-///   refused with [tooLargeMessage] as a [StateError] when the
-///   caller supplies a localized message, else
-///   [DownloadSizeLimitException]. Callers cap the download stream
-///   at 25 MiB on iOS so this refusal is early, not after 1 GiB.
+/// - iOS/macOS: the native attachment_save channel exports the
+///   cached file (UIDocumentPicker asCopy on iOS), so callers stream
+///   the full budget. Only if that channel is missing does iOS fall
+///   back to the bytes picker, bounded to the 25 MiB preview budget;
+///   larger files are then refused with [tooLargeMessage] as a
+///   [StateError] when supplied, else [DownloadSizeLimitException].
 /// - Any other platform (Android/Fuchsia) with a missing channel:
 ///   the [MissingPluginException] is rethrown honestly. The picker
 ///   there returns a content URI, not a filesystem path, so feeding

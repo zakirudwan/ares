@@ -38,4 +38,17 @@ void main() {
       contains("'$channel'"),
     );
   });
+
+  test('method and argument contract matches Dart invokeMethod', () {
+    final apple = read('apple/AresApple.swift');
+    // Handler dispatches exactly the method Dart invokes, reading the
+    // same argument keys Dart sends.
+    expect(apple, contains('guard call.method == "saveFile" else'));
+    expect(apple, contains('args?["path"]'));
+    expect(apple, contains('args?["filename"]'));
+    final dart = read('lib/core/services/attachment_controller.dart');
+    expect(dart, contains(".invokeMethod<String>('saveFile', {"));
+    expect(dart, contains("'path': file.path"));
+    expect(dart, contains("'filename': filename"));
+  });
 }

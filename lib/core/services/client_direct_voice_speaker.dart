@@ -82,6 +82,8 @@ class FlutterDirectVoiceAudioSink
     _active = completer;
     _subscription = player.onPlayerComplete.listen((_) {
       // Plain fence: listener completion is cleanup, never plan-gated.
+      if (identical(_active, completer)) _active = null;
+      _paused = false;
       if (!completer.isCompleted) {
         completer.complete(HandsFreeSpeechOutcome.completed);
       }
@@ -210,14 +212,22 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     }
     // One segment: the whole reply, as upstream with segmenting off.
     onSegment?.call(text.trim(), 0, 1);
-    await _waitIfPaused();
-    if (!isCurrent()) return HandsFreeSpeechOutcome.canceled;
     try {
+      await _waitIfPaused();
+      if (!isCurrent()) return HandsFreeSpeechOutcome.canceled;
       return await _sink.play(bytes!);
     } on _ScPlanError {
       rethrow;
     } catch (_) {
       return HandsFreeSpeechOutcome.failed;
+    } finally {
+      // A pause tapped in the completion window (playback done, caller
+      // still clearing progress) must not leak into the next read:
+      // reset pause state and release any gate waiter.
+      _paused = false;
+      final gate = _resumeGate;
+      _resumeGate = null;
+      gate?.complete();
     }
   }
 
@@ -262,6 +272,11 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   /// Ends playback and releases the player this speaker opened. The relay
   /// fallback is the caller's: its flutter_tts engine outlives this speaker.
   Future<void> dispose() async {
+    // Release a speak() parked in _waitIfPaused; dispose must settle it.
+    _paused = false;
+    final gate = _resumeGate;
+    _resumeGate = null;
+    gate?.complete();
     try {
       // Plain fence: releasing the owned sink is cleanup, never plan-gated.
       if (_injectedSink == null) await _ownedSink?.dispose();

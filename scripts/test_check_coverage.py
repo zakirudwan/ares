@@ -237,10 +237,29 @@ class CoverageWorkflowCouplingTest(unittest.TestCase):
         baseline = json.loads(
             (root / "scripts/coverage_baseline.json").read_text())
         workflow = (root / ".github/workflows/pr-quality.yml").read_text()
-        # Isolate the coverage job block.
-        start = workflow.index("\n  coverage:\n")
-        job = workflow[start:]
-        non_blocking = "continue-on-error: true" in job
+        # Isolate the coverage job block: from its header to the next
+        # top-level job (two-space indent key), not the rest of file.
+        start = workflow.index("\n  coverage:\n") + 1
+        rest = workflow[start:]
+        lines = rest.splitlines(keepends=True)
+        block = [lines[0]]
+        for line in lines[1:]:
+            if line.startswith("  ") and not line.startswith("    ") \
+                    and line.strip().endswith(":"):
+                break
+            block.append(line)
+        job = "".join(block)
+        # Job-level continue-on-error only (four-space indent), never a
+        # step-level key or a comment containing the string.
+        non_blocking = any(
+            line == "    continue-on-error: true\n" for line in block)
+        # The gate must actually run: pinned invocation, baseline and
+        # shard requirement, no bypasses.
+        self.assertIn("python3 scripts/check_coverage.py", job)
+        self.assertIn("--baseline scripts/coverage_baseline.json", job)
+        self.assertIn("--require-shards 8", job)
+        self.assertNotIn("|| true", job)
+        self.assertNotIn("if: false", job)
         if baseline["floor_percent"] is None:
             self.assertEqual(baseline["phase"], "measure")
             self.assertTrue(

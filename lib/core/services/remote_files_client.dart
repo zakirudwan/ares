@@ -23,8 +23,8 @@ abstract class RemoteFileStreamingSource {
   /// when this source can't stream that path (e.g. an external URL).
   /// Public https URLs stream under the pinned redirect/private-host
   /// rules. [maxBytes] caps the stream (default
-  /// [maxLargeAttachmentBytes]); iOS save passes the 25 MiB preview
-  /// budget so an over-cap file is refused during the download.
+  /// [maxLargeAttachmentBytes] on every platform, iOS included: the
+  /// native saver exports the cached file).
   Future<String?> downloadToFile(
     String path,
     File target, {
