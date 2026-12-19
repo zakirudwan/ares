@@ -19,3 +19,4 @@
 /scripts/test_native_ci_config.py @zakirudwan
 /scripts/check_coverage.py @zakirudwan
 /scripts/coverage_baseline.json @zakirudwan
+/scripts/test_check_coverage.py @zakirudwan

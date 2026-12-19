@@ -226,5 +226,35 @@ class CheckCoverageTest(unittest.TestCase):
             self.run_gate(files, self.baseline(), require_shards=8), 0)
 
 
+class CoverageWorkflowCouplingTest(unittest.TestCase):
+    """Ratchet transition needs TWO flips in one commit: floor+phase in
+    the baseline AND continue-on-error off in the workflow. Either flip
+    alone leaves a gate that looks active but cannot block (or blocks
+    before a floor exists). Pin the coupling (integrate6 audit)."""
+
+    def test_baseline_phase_matches_workflow_blocking(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        baseline = json.loads(
+            (root / "scripts/coverage_baseline.json").read_text())
+        workflow = (root / ".github/workflows/pr-quality.yml").read_text()
+        # Isolate the coverage job block.
+        start = workflow.index("\n  coverage:\n")
+        job = workflow[start:]
+        non_blocking = "continue-on-error: true" in job
+        if baseline["floor_percent"] is None:
+            self.assertEqual(baseline["phase"], "measure")
+            self.assertTrue(
+                non_blocking,
+                "measure phase must stay non-blocking until a floor lands")
+            self.assertIn("measure phase, non-blocking", job)
+        else:
+            self.assertEqual(baseline["phase"], "ratchet")
+            self.assertFalse(
+                non_blocking,
+                "ratchet floor set but job still continue-on-error: "
+                "gate cannot block")
+            self.assertNotIn("measure phase, non-blocking", job)
+
+
 if __name__ == "__main__":
     unittest.main()
