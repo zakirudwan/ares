@@ -7,6 +7,8 @@
 // keys unchanged. The upstream prompt_cache_screenshots_test is NOT
 // ported: screenshot/golden capture stays skipped, declared explicitly
 // in the skipped test at the end of this file.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/composer/context_status.dart';
@@ -756,6 +758,109 @@ void main() {
       }
     },
   );
+
+  test('deadline callsites: _withInfo (session.info) and message.complete '
+      'set, move and clear promptCacheWarmUntil', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final connection = SavedConnection(
+      id: 'cache-callsites',
+      label: 'Demo',
+      host: 'demo.invalid',
+      port: 8642,
+      apiKey: 'demo',
+      dashboardProxied: true,
+      singleLogin: true,
+      signInMethod: 'none',
+    );
+    final gateway = _ConnectedGateway(
+      connection,
+      DashboardClient(
+        host: 'demo.invalid',
+        port: 8642,
+        httpClient: MockClient((_) async => http.Response('{}', 503)),
+      ),
+    );
+    final chat = NgChatController(gateway, sessionId: 's-callsites')
+      ..runtimeId = 'rt-callsites';
+    addTearDown(() {
+      chat.dispose();
+      gateway.dispose();
+    });
+    expect(prefs, isNotNull);
+    final t1 = DateTime.now().add(const Duration(minutes: 3));
+    final t2 = DateTime.now().add(const Duration(minutes: 6));
+    double epoch(DateTime d) => d.millisecondsSinceEpoch / 1000.0;
+
+    // _withInfo path: session.info carries usage.cache_warm_until.
+    gateway.debugEmit(
+      StreamEvent(
+        type: 'session.info',
+        sessionId: 'rt-callsites',
+        data: {
+          'usage': {'calls': 1, 'cache_warm_until': epoch(t1)},
+        },
+      ),
+    );
+    await pumpEventQueue();
+    expect(
+      chat.promptCacheWarmUntil?.millisecondsSinceEpoch,
+      t1.millisecondsSinceEpoch,
+    );
+
+    // message.complete path moves the deadline.
+    gateway.debugEmit(
+      StreamEvent(
+        type: 'message.complete',
+        sessionId: 'rt-callsites',
+        data: {
+          'text': 'done',
+          'usage': {'calls': 2, 'cache_warm_until': epoch(t2)},
+        },
+      ),
+    );
+    await pumpEventQueue();
+    expect(
+      chat.promptCacheWarmUntil?.millisecondsSinceEpoch,
+      t2.millisecondsSinceEpoch,
+    );
+
+    // A complete reading without a deadline clears it (not stale).
+    gateway.debugEmit(
+      StreamEvent(
+        type: 'message.complete',
+        sessionId: 'rt-callsites',
+        data: {
+          'text': 'done again',
+          'usage': {'calls': 3},
+        },
+      ),
+    );
+    await pumpEventQueue();
+    expect(chat.promptCacheWarmUntil, isNull);
+  });
+
+  test('main hydrates prompt-cache prefs on first frame', () {
+    final main = File('lib/main.dart').readAsStringSync();
+    expect(
+      "import 'core/services/prompt_cache_ui_preference.dart';"
+          .allMatches(main)
+          .length,
+      1,
+    );
+    expect('PromptCacheUiPreferenceStore.load()'.allMatches(main).length, 1);
+    final frame = main.indexOf(
+      'WidgetsBinding.instance.addPostFrameCallback((_) async {',
+    );
+    expect(frame, isNonNegative);
+    final hydrate = main.indexOf(
+      'unawaited(PromptCacheUiPreferenceStore.load());',
+      frame,
+    );
+    final restore = main.indexOf('_restoreNormalSessions();', frame);
+    expect(hydrate, greaterThan(frame));
+    expect(restore, greaterThan(hydrate));
+  });
 
   test(
     'prompt cache screenshots (upstream prompt_cache_screenshots_test)',

@@ -107,9 +107,11 @@ void main() {
     );
     inOrder(delegate, [
       'didPickDocumentsAt urls: [URL]',
-      'settle(urls.first?.path)',
+      'guard controller === pendingPicker, let saveID = pendingSaveID else { return }',
+      'settle(urls.first?.path, id: saveID)',
       'documentPickerWasCancelled',
-      'settle(nil)',
+      'guard controller === pendingPicker, let saveID = pendingSaveID else { return }',
+      'settle(nil, id: saveID)',
     ]);
   });
 
@@ -128,11 +130,16 @@ void main() {
     expect(saver, isNot(contains('nameFieldStringValue = filename')));
     inOrder(saver, [
       'static func safeFilename(_ filename: String) -> String {',
+      r'\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}',
+      r'\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}',
+      'filename.unicodeScalars.filter { !bidiAndZeroWidth.contains(\$0) }',
       'CharacterSet(charactersIn: "/\\\\:")',
       '.union(.controlCharacters)',
       'while name.hasPrefix(".")',
       'return "attachment"',
-      'name.count > 180',
+      'name.utf8.count > 180',
+      'truncatingUTF8(name, maxBytes: 180)',
+      '179 - ext.utf8.count',
     ]);
     final mac = slice(saver, '#if os(macOS)', '#elseif os(iOS)');
     inOrder(mac, [
@@ -157,12 +164,15 @@ void main() {
       'let staged = staging.appendingPathComponent(Self.safeFilename(filename))',
       'try FileManager.default.linkItem(at: source, to: staged)',
       'try FileManager.default.copyItem(at: source, to: staged)',
+      'let saveID = UUID()',
       'busy = true',
       'pendingResult = result',
       'stagingDirectory = staging',
+      'pendingSaveID = saveID',
       'forExporting: [staged], asCopy: true',
+      'pendingPicker = picker',
       'presenter.present(picker, animated: true) { [weak self, weak picker] in',
-      'guard let self = self, self.pendingResult != nil else { return }',
+      'guard let self = self, self.pendingSaveID == saveID else { return }',
       'if picker?.presentingViewController == nil {',
       'self.settle(',
       'code: "unavailable"',
@@ -170,10 +180,13 @@ void main() {
     // Settle funnel is the only busy/pending/staging clear on iOS.
     final settle = slice(
       ios,
-      'private func settle(_ value: Any?) {',
+      'private func settle(_ value: Any?, id: UUID) {',
       'func saveFile(',
     );
     inOrder(settle, [
+      'guard pendingSaveID == id else { return }',
+      'pendingSaveID = nil',
+      'pendingPicker = nil',
       'let callback = pendingResult',
       'pendingResult = nil',
       'busy = false',
@@ -183,6 +196,8 @@ void main() {
     ]);
     expect('busy = false'.allMatches(ios).length, 1);
     expect('pendingResult = nil'.allMatches(ios).length, 1);
+    expect('pendingSaveID = nil'.allMatches(ios).length, 1);
+    expect('pendingPicker = nil'.allMatches(ios).length, 1);
   });
 
   test('handler is bound to the retained saver and channel', () {

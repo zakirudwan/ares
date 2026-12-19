@@ -247,15 +247,27 @@ private final class AresAttachmentSaver: NSObject {
   private var busy = false
 
   /// The one filename sanitizer both platforms use: a caller-supplied
-  /// name must never become a path. Separators, colons and control
-  /// characters become "-", leading dots (hidden files, "."/"..") are
-  /// stripped, an empty result falls back to "attachment", and the
-  /// name is capped at 180 characters keeping its extension.
+  /// name must never become a path or spoof one. Separators, colons
+  /// and control characters become "-"; bidi controls and zero-width
+  /// characters (extension spoofing, e.g. U+202E) are removed;
+  /// leading dots (hidden files, "."/"..") are stripped; an empty
+  /// result falls back to "attachment"; and the name is capped at
+  /// 180 UTF-8 bytes (filesystem limit is bytes, not characters)
+  /// keeping its extension, never splitting a unicode scalar.
   static func safeFilename(_ filename: String) -> String {
+    let bidiAndZeroWidth = CharacterSet(
+      charactersIn:
+        "\u{00AD}\u{061C}\u{180E}\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}"
+        + "\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}"
+        + "\u{2060}\u{2061}\u{2062}\u{2063}\u{2064}"
+        + "\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}")
+    let visible = String(
+      String.UnicodeScalarView(
+        filename.unicodeScalars.filter { !bidiAndZeroWidth.contains($0) }))
     let invalid = CharacterSet(charactersIn: "/\\:")
       .union(.controlCharacters)
       .union(.newlines)
-    var name = filename
+    var name = visible
       .components(separatedBy: invalid)
       .joined(separator: "-")
       .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -266,15 +278,39 @@ private final class AresAttachmentSaver: NSObject {
     if name.isEmpty {
       return "attachment"
     }
-    if name.count > 180 {
+    if name.utf8.count > 180 {
       let ext = (name as NSString).pathExtension
-      if ext.isEmpty || ext.count > 16 {
-        name = String(name.prefix(180))
+      if ext.isEmpty || ext.utf8.count > 16 {
+        name = truncatingUTF8(name, maxBytes: 180)
       } else {
-        name = String(name.prefix(179 - ext.count)) + "." + ext
+        var base = truncatingUTF8(name, maxBytes: 179 - ext.utf8.count)
+        while base.hasSuffix(".") {
+          base.removeLast()
+        }
+        name = base + "." + ext
+      }
+      while name.hasSuffix(".") {
+        name.removeLast()
+      }
+      if name.isEmpty {
+        return "attachment"
       }
     }
     return name
+  }
+
+  private static func truncatingUTF8(_ value: String, maxBytes: Int) -> String {
+    var result = ""
+    var bytes = 0
+    for scalar in value.unicodeScalars {
+      let width = String(scalar).utf8.count
+      if bytes + width > maxBytes {
+        break
+      }
+      result.unicodeScalars.append(scalar)
+      bytes += width
+    }
+    return result
   }
 
   private static func isCachedFile(_ url: URL) -> Bool {
@@ -337,6 +373,8 @@ private final class AresAttachmentSaver: NSObject {
   #elseif os(iOS)
   private var pendingResult: FlutterResult?
   private var stagingDirectory: URL?
+  private var pendingSaveID: UUID?
+  private weak var pendingPicker: UIDocumentPickerViewController?
 
   /// Settle funnel: the only place busy/pendingResult/staging are
   /// cleared. Delegate pick/cancel and the presentation-failure
@@ -344,7 +382,12 @@ private final class AresAttachmentSaver: NSObject {
   /// once and the staging hardlink never outlives the save. Removing
   /// the staging directory removes only the link, never the cached
   /// source file.
-  private func settle(_ value: Any?) {
+  private func settle(_ value: Any?, id: UUID) {
+    // Identity: a stale picker/completion from an earlier save must
+    // never settle the save that replaced it.
+    guard pendingSaveID == id else { return }
+    pendingSaveID = nil
+    pendingPicker = nil
     let callback = pendingResult
     pendingResult = nil
     busy = false
@@ -396,22 +439,26 @@ private final class AresAttachmentSaver: NSObject {
       result(FlutterError(code: "write_failed", message: error.localizedDescription, details: nil))
       return
     }
+    let saveID = UUID()
     busy = true
     pendingResult = result
     stagingDirectory = staging
+    pendingSaveID = saveID
     let picker = UIDocumentPickerViewController(forExporting: [staged], asCopy: true)
+    pendingPicker = picker
     picker.delegate = self
     presenter.present(picker, animated: true) { [weak self, weak picker] in
       // Completion check: presentation silently no-ops when the
       // presenter left the hierarchy mid-flight; without this the
       // parked result (and busy) would never settle.
-      guard let self = self, self.pendingResult != nil else { return }
+      guard let self = self, self.pendingSaveID == saveID else { return }
       if picker?.presentingViewController == nil {
         self.settle(
           FlutterError(
             code: "unavailable",
             message: "Document picker could not be presented",
-            details: nil))
+            details: nil),
+          id: saveID)
       }
     }
   }
@@ -431,11 +478,13 @@ private final class AresAttachmentSaver: NSObject {
 #if os(iOS)
 extension AresAttachmentSaver: UIDocumentPickerDelegate {
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    settle(urls.first?.path)
+    guard controller === pendingPicker, let saveID = pendingSaveID else { return }
+    settle(urls.first?.path, id: saveID)
   }
 
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    settle(nil)
+    guard controller === pendingPicker, let saveID = pendingSaveID else { return }
+    settle(nil, id: saveID)
   }
 }
 #endif

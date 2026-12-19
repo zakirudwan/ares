@@ -504,38 +504,81 @@ class WiringTest(unittest.TestCase):
 
     def test_push_gate_b_label_lookup_fail_closed_slice(self):
         y = self.read(".github/workflows/pr-quality.yml")
-        # Anchored trigger block: labeled re-runs Gate B, and the PR
-        # lookup permission is read-only.
+        # Anchored trigger block: labeled AND unlabeled re-run Gate B
+        # (removing the label must not leave a stale green), and the
+        # PR lookup permission is read-only.
         self.assertIn(
             "  pull_request:\n"
             "    branches: [main]\n",
             y)
         self.assertIn(
-            "    types: [opened, synchronize, reopened, labeled]\n", y)
+            "    types: [opened, synchronize, reopened, labeled, "
+            "unlabeled]\n", y)
         self.assertIn(
             "permissions:\n"
             "  contents: read\n",
             y)
         self.assertIn("  pull-requests: read\n", y)
-        self.assertIn("          GH_TOKEN: ${{ github.token }}\n", y)
-        # Slice: only the push branch, from its elif to the
-        # unreachable-before fail-closed else. Pins inside the slice
-        # cannot be satisfied by the pull_request branch above it.
-        start = y.index('elif [ "${{ github.event_name }}" = "push" ]; then')
-        end = y.index("# Fail closed: an empty/zero/unreachable", start)
-        push = y[start:end]
+        # Token step is separate and push-only: GH_TOKEN is defined
+        # exactly once in the whole workflow, inside that step, is
+        # unset before the flag output is written, and never reaches
+        # the checker step (which runs PR/base scripts).
+        self.assertEqual(
+            y.count("          GH_TOKEN: ${{ github.token }}\n"), 1)
+        tok_start = y.index(
+            "      - name: Gate B merged-PR label lookup (push only)\n")
+        chk_start = y.index(
+            "      - name: Verify README release window\n")
+        self.assertLess(tok_start, chk_start)
+        token_step = y[tok_start:chk_start]
+        checker_step = y[chk_start:y.index(
+            "      - name: Set up Flutter\n", chk_start)]
+        self.assertNotIn("GH_TOKEN", checker_step)
+        self.assertIn(
+            "          GATE_B_PUSH_FLAG: "
+            "${{ steps.gate_b_label.outputs.flag }}\n", checker_step)
         needles = [
-            'BEFORE="${{ github.event.before }}"',
+            "        if: github.event_name == 'push'\n",
+            "        id: gate_b_label\n",
+            "          GH_TOKEN: ${{ github.token }}\n",
             'FLAG=""',
-            'curl -fsS -H "Authorization: Bearer $GH_TOKEN"',
+            'curl -fsS --connect-timeout 5 --max-time 15 '
+            '-H "Authorization: Bearer $GH_TOKEN"',
             "https://api.github.com/repos/$GITHUB_REPOSITORY"
-            "/commits/$GITHUB_SHA/pulls",
+            "/commits/$GITHUB_SHA/pulls?per_page=100",
             'pr.get("merged_at")',
             '(pr.get("base") or {}).get("ref") == "main"',
             'label.get("name") == "allow-baseline-increase"',
             'FLAG="--allow-baseline-increase"',
             "flag granted on push",
             "gating strictly",
+            "          unset GH_TOKEN\n",
+            '          echo "flag=$FLAG" >> "$GITHUB_OUTPUT"\n',
+        ]
+        at = -1
+        for needle in needles:
+            nxt = token_step.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        self.assertNotIn("|| true", token_step)
+        # Checker push branch: only the allowlisted flag output is
+        # consumed; anything else gates strictly. Pins inside the
+        # slice cannot be satisfied by the pull_request branch.
+        start = checker_step.index(
+            'elif [ "${{ github.event_name }}" = "push" ]; then')
+        end = checker_step.index(
+            "# Fail closed: an empty/zero/unreachable", start)
+        push = checker_step[start:end]
+        needles = [
+            'BEFORE="${{ github.event.before }}"',
+            'FLAG=""',
+            'case "$GATE_B_PUSH_FLAG" in',
+            '--allow-baseline-increase) '
+            'FLAG="--allow-baseline-increase" ;;',
+            '"") ;;',
+            '*) echo "::error::unexpected Gate B flag output; '
+            'gating strictly" ;;',
+            "esac",
             'python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" '
             '--baseline-only --base-ref "$BEFORE" $FLAG',
             "python3 scripts/check_apk_size_budget.py "
@@ -546,11 +589,6 @@ class WiringTest(unittest.TestCase):
             nxt = push.index(needle, at + 1)
             self.assertGreater(nxt, at, needle)
             at = nxt
-        # Fail-closed shape: FLAG starts empty before the lookup and
-        # is set only in the proven branch; the strict else branch
-        # must not grant it, and no `|| true`-style bypass exists.
-        strict = push[push.index("gating strictly"):]
-        self.assertNotIn('FLAG="--allow-baseline-increase"', strict)
         self.assertNotIn("|| true", push)
         self.assertEqual(push.count("$FLAG"), 2)
 
