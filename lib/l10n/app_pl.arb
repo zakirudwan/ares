@@ -13795,5 +13795,18 @@
   "ng_shell_toolbar_show_title": "Pokazuj tytuł czatu na pasku narzędzi",
   "ng_shell_toolbar_show_title_hint": "Zostawia miejsce na tytuł przed dodaniem ikon narzędzi. Po wyłączeniu ikony mogą zająć to miejsce.",
   "ng_discover_dropped": "{count, plural, =1{Pominięto 1 nieprawidłowy wpis katalogu.} other{Pominięto {count} nieprawidłowych wpisów katalogu.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Tura: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Pamięć podręczna aktywna · {time}",
+  "@ng_cacheui_warm": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_cold": "Pamięć podręczna nieaktywna",
+  "ng_cacheui_warm_semantics": "Pamięć podręczna polecenia aktywna, pozostało {time}",
+  "@ng_cacheui_warm_semantics": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_cold_semantics": "Pamięć podręczna polecenia nieaktywna",
+  "ng_cacheui_setting_status_title": "Stan pamięci podręcznej polecenia",
+  "ng_cacheui_setting_status_subtitle": "Pokaż nad wskaźnikiem kontekstu, czy pamięć podręczna polecenia jest aktywna",
+  "ng_cacheui_setting_animate_title": "Animuj ikonę pamięci podręcznej",
+  "ng_cacheui_setting_animate_subtitle": "Odtwarzaj subtelny ruch płomienia i płatka śniegu na ikonie pamięci podręcznej",
+  "ng_cacheui_setting_animate_disabled_hint": "Włącz stan pamięci podręcznej polecenia, aby animować ikonę"
 }

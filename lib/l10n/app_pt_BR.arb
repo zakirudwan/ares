@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "Mostrar o título do chat na barra",
   "ng_shell_toolbar_show_title_hint": "Reserva espaço para o título antes de adicionar ícones de ferramentas. Desligado, os ícones podem usar esse espaço.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Tempo do turno: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Cache ativo · {time}",
+  "ng_cacheui_cold": "Cache frio",
+  "ng_cacheui_warm_semantics": "Cache do prompt ativo, {time} restantes",
+  "ng_cacheui_cold_semantics": "Cache do prompt frio",
+  "ng_cacheui_setting_status_title": "Status do cache do prompt",
+  "ng_cacheui_setting_status_subtitle": "Mostrar acima do medidor de contexto se o cache do prompt está ativo ou frio",
+  "ng_cacheui_setting_animate_title": "Animar ícone do cache",
+  "ng_cacheui_setting_animate_subtitle": "Exibir movimento sutil de chama e floco de neve no ícone do cache",
+  "ng_cacheui_setting_animate_disabled_hint": "Ative o status do cache do prompt para animar o ícone"
 }

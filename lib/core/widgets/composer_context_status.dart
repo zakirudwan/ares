@@ -7,6 +7,7 @@ import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import '../composer/context_status.dart';
 import 'generation_speed.dart';
+import 'prompt_cache_status.dart';
 
 import '../../src/rust/api/composer_context_status.dart' as rust_ccst;
 
@@ -79,6 +80,12 @@ class ContextUsageBar extends StatelessWidget {
 /// meter stays visible above the composer; optional diagnostic items stay off
 /// until chosen.
 ///
+/// The prompt-cache row ([cacheStatus], or [promptCacheWarmUntil] built
+/// here) sits immediately above the meter, governed by its own
+/// preference. Deviation from upstream v5.5.2: its showMeter gating and
+/// collapse-to-zero-height status bar are NOT imported -- this fork's
+/// meter is always shown, so [cacheStatus] is simply the first row.
+///
 /// It sits above the composer, so its height is bounded by [maxHeight]
 /// (the caller passes its keyboard-aware share) and it scrolls inside. With
 /// [showMenu] false the Status control lives in the composer's own menu
@@ -97,6 +104,9 @@ class ComposerContextStatus extends StatefulWidget {
     this.sessionSinceMs,
     this.nowMs,
     this.compact = false,
+    this.cacheStatus,
+    this.promptCacheWarmUntil,
+    this.cacheNow = DateTime.now,
     this.showMenu = true,
     this.maxHeight = double.infinity,
   });
@@ -111,6 +121,9 @@ class ComposerContextStatus extends StatefulWidget {
   final int? nowMs;
   final ValueChanged<StatusBarLayout> onLayout;
   final bool compact;
+  final Widget? cacheStatus;
+  final DateTime? promptCacheWarmUntil;
+  final DateTime Function() cacheNow;
   final bool showMenu;
   final double maxHeight;
 
@@ -597,10 +610,19 @@ class _ComposerContextStatusState extends State<ComposerContextStatus> {
         compact: widget.compact,
       ),
     );
+    final above =
+        widget.cacheStatus ??
+        (widget.promptCacheWarmUntil != null
+            ? PromptCacheStatus(
+                until: widget.promptCacheWarmUntil,
+                now: widget.cacheNow,
+              )
+            : null);
     final bar = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?above,
         MergeSemantics(
           child: Semantics(
             button: true,

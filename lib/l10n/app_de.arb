@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "Chat-Titel in der Symbolleiste anzeigen",
   "ng_shell_toolbar_show_title_hint": "Hält Platz für den Titel frei, bevor Werkzeugsymbole hinzukommen. Aus: Symbole dürfen diesen Platz nutzen.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "Dauer der Runde: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "Cache warm · {time}",
+  "ng_cacheui_cold": "Cache kalt",
+  "ng_cacheui_warm_semantics": "Prompt-Cache warm, noch {time}",
+  "ng_cacheui_cold_semantics": "Prompt-Cache kalt",
+  "ng_cacheui_setting_status_title": "Prompt-Cache-Status",
+  "ng_cacheui_setting_status_subtitle": "Über der Kontextanzeige einblenden, ob der Prompt-Cache warm oder kalt ist",
+  "ng_cacheui_setting_animate_title": "Cache-Symbol animieren",
+  "ng_cacheui_setting_animate_subtitle": "Dezente Flammen- und Schneeflockenbewegung am Cache-Symbol abspielen",
+  "ng_cacheui_setting_animate_disabled_hint": "Prompt-Cache-Status aktivieren, um das Symbol zu animieren"
 }

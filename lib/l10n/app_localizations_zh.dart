@@ -16414,6 +16414,42 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return '本轮耗时：$time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return '缓存预热 · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => '缓存已冷';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return '提示词缓存预热中，剩余 $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => '提示词缓存已冷';
+
+  @override
+  String get ng_cacheui_setting_status_title => '提示词缓存状态';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle => '在上下文用量条上方显示提示词缓存的预热或冷却状态';
+
+  @override
+  String get ng_cacheui_setting_animate_title => '缓存图标动画';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle => '为缓存图标播放柔和的火焰与雪花动画';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint => '开启提示词缓存状态以启用图标动画';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32826,6 +32862,42 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return '本轮耗时：$time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return '缓存预热 · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => '缓存已冷';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return '提示词缓存预热中，剩余 $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => '提示词缓存已冷';
+
+  @override
+  String get ng_cacheui_setting_status_title => '提示词缓存状态';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle => '在上下文用量条上方显示提示词缓存的预热或冷却状态';
+
+  @override
+  String get ng_cacheui_setting_animate_title => '缓存图标动画';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle => '为缓存图标播放柔和的火焰与雪花动画';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint => '开启提示词缓存状态以启用图标动画';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49249,4 +49321,40 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
     );
     return '$_temp0';
   }
+
+  @override
+  String ng_h1pa_turn_time(String time) {
+    return '本輪耗時：$time';
+  }
+
+  @override
+  String ng_cacheui_warm(String time) {
+    return '快取預熱 · $time';
+  }
+
+  @override
+  String get ng_cacheui_cold => '快取已冷';
+
+  @override
+  String ng_cacheui_warm_semantics(String time) {
+    return '提示詞快取預熱中，剩餘 $time';
+  }
+
+  @override
+  String get ng_cacheui_cold_semantics => '提示詞快取已冷';
+
+  @override
+  String get ng_cacheui_setting_status_title => '提示詞快取狀態';
+
+  @override
+  String get ng_cacheui_setting_status_subtitle => '在上下文用量條上方顯示提示詞快取的預熱或冷卻狀態';
+
+  @override
+  String get ng_cacheui_setting_animate_title => '快取圖示動畫';
+
+  @override
+  String get ng_cacheui_setting_animate_subtitle => '為快取圖示播放柔和的火焰與雪花動畫';
+
+  @override
+  String get ng_cacheui_setting_animate_disabled_hint => '開啟提示詞快取狀態以啟用圖示動畫';
 }

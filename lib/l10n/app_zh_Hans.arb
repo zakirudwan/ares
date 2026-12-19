@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "在工具栏中显示聊天标题",
   "ng_shell_toolbar_show_title_hint": "在添加工具图标前为标题保留空间。关闭后图标可以使用该空间。",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "本轮耗时：{time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "缓存预热 · {time}",
+  "ng_cacheui_cold": "缓存已冷",
+  "ng_cacheui_warm_semantics": "提示词缓存预热中，剩余 {time}",
+  "ng_cacheui_cold_semantics": "提示词缓存已冷",
+  "ng_cacheui_setting_status_title": "提示词缓存状态",
+  "ng_cacheui_setting_status_subtitle": "在上下文用量条上方显示提示词缓存的预热或冷却状态",
+  "ng_cacheui_setting_animate_title": "缓存图标动画",
+  "ng_cacheui_setting_animate_subtitle": "为缓存图标播放柔和的火焰与雪花动画",
+  "ng_cacheui_setting_animate_disabled_hint": "开启提示词缓存状态以启用图标动画"
 }

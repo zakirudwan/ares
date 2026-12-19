@@ -41,6 +41,7 @@ import 'core/services/connector_push.dart';
 import 'core/services/mobile_push_service.dart';
 import 'core/services/notification_approval_authority.dart';
 import 'core/services/notification_prefs.dart';
+import 'core/services/prompt_cache_ui_preference.dart';
 import 'core/services/notification_tap_routing.dart';
 import 'core/services/retired_preferences.dart';
 import 'core/services/server_profile_switcher.dart';
@@ -620,6 +621,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       unawaited(HandsFreePreferenceStore.load());
       unawaited(AutoSpeakRepliesStore.load());
       unawaited(BargeInPreferenceStore.load());
+      unawaited(PromptCacheUiPreferenceStore.load());
       _restoreNormalSessions();
       unawaited(
         _mobilePush.initialize(widget.connManager).catchError((Object error) {

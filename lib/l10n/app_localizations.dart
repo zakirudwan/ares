@@ -28207,6 +28207,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}'**
   String ng_discover_dropped(int count);
+
+  /// No description provided for @ng_h1pa_turn_time.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn: {time}'**
+  String ng_h1pa_turn_time(String time);
+
+  /// No description provided for @ng_cacheui_warm.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache warm · {time}'**
+  String ng_cacheui_warm(String time);
+
+  /// No description provided for @ng_cacheui_cold.
+  ///
+  /// In en, this message translates to:
+  /// **'Cache cold'**
+  String get ng_cacheui_cold;
+
+  /// No description provided for @ng_cacheui_warm_semantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt cache warm, {time} remaining'**
+  String ng_cacheui_warm_semantics(String time);
+
+  /// No description provided for @ng_cacheui_cold_semantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt cache cold'**
+  String get ng_cacheui_cold_semantics;
+
+  /// No description provided for @ng_cacheui_setting_status_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Prompt cache status'**
+  String get ng_cacheui_setting_status_title;
+
+  /// No description provided for @ng_cacheui_setting_status_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Show whether the prompt cache is warm or cold above the context meter'**
+  String get ng_cacheui_setting_status_subtitle;
+
+  /// No description provided for @ng_cacheui_setting_animate_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Animate cache icon'**
+  String get ng_cacheui_setting_animate_title;
+
+  /// No description provided for @ng_cacheui_setting_animate_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Play subtle flame and snowflake motion on the cache icon'**
+  String get ng_cacheui_setting_animate_subtitle;
+
+  /// No description provided for @ng_cacheui_setting_animate_disabled_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Prompt cache status to animate the icon'**
+  String get ng_cacheui_setting_animate_disabled_hint;
 }
 
 class _AppLocalizationsDelegate

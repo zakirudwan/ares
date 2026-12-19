@@ -56,6 +56,7 @@ import 'markdown_runs.dart';
 export 'markdown_runs.dart' show ngSplitCodeFences, ngCodeFenceParts;
 import '../../core/composer/failure_recovery.dart';
 import '../../core/widgets/composer_context_status.dart';
+import 'status_clock.dart';
 import '../../core/widgets/composer_drop_surface.dart';
 import '../../core/widgets/composer_reference_assist.dart';
 import '../../core/widgets/failure_recovery_card.dart';
@@ -4716,6 +4717,16 @@ class _NgChatViewState extends State<NgChatView>
                       key: ObjectKey(chat),
                       layout: _status,
                       usage: _usageReading,
+                      cacheStatus: chat.promptCacheWarmUntil != null
+                          ? PromptCacheStatus(
+                              until: chat.promptCacheWarmUntil,
+                              turnStartedAt:
+                                  chat.running &&
+                                      !_status.visible('running-timer')
+                                  ? chat.turnStartedAt
+                                  : null,
+                            )
+                          : null,
                       breakdown: _breakdown,
                       breakdownLoading: _breakdownLoading,
                       preferUsageContext:

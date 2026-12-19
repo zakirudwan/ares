@@ -7930,5 +7930,16 @@
   "ng_shell_toolbar_show_title": "도구 모음에 채팅 제목 표시",
   "ng_shell_toolbar_show_title_hint": "도구 아이콘을 추가하기 전에 제목 공간을 확보합니다. 끄면 아이콘이 그 공간을 사용할 수 있습니다.",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "턴 경과 시간: {time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "캐시 활성 · {time}",
+  "ng_cacheui_cold": "캐시 만료",
+  "ng_cacheui_warm_semantics": "프롬프트 캐시 활성, {time} 남음",
+  "ng_cacheui_cold_semantics": "프롬프트 캐시 만료",
+  "ng_cacheui_setting_status_title": "프롬프트 캐시 상태",
+  "ng_cacheui_setting_status_subtitle": "컨텍스트 미터 위에 프롬프트 캐시 활성 또는 만료 상태를 표시합니다",
+  "ng_cacheui_setting_animate_title": "캐시 아이콘 애니메이션",
+  "ng_cacheui_setting_animate_subtitle": "캐시 아이콘에 은은한 불꽃과 눈꽃 움직임을 표시합니다",
+  "ng_cacheui_setting_animate_disabled_hint": "아이콘을 애니메이션하려면 프롬프트 캐시 상태를 켜세요"
 }

@@ -8888,5 +8888,16 @@
   "ng_shell_toolbar_show_title": "在工具列中顯示聊天標題",
   "ng_shell_toolbar_show_title_hint": "在加入工具圖示前為標題保留空間。關閉後圖示可以使用該空間。",
   "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
-  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "ng_h1pa_turn_time": "本輪耗時：{time}",
+  "@ng_h1pa_turn_time": {"placeholders": {"time": {"type": "String"}}},
+  "ng_cacheui_warm": "快取預熱 · {time}",
+  "ng_cacheui_cold": "快取已冷",
+  "ng_cacheui_warm_semantics": "提示詞快取預熱中，剩餘 {time}",
+  "ng_cacheui_cold_semantics": "提示詞快取已冷",
+  "ng_cacheui_setting_status_title": "提示詞快取狀態",
+  "ng_cacheui_setting_status_subtitle": "在上下文用量條上方顯示提示詞快取的預熱或冷卻狀態",
+  "ng_cacheui_setting_animate_title": "快取圖示動畫",
+  "ng_cacheui_setting_animate_subtitle": "為快取圖示播放柔和的火焰與雪花動畫",
+  "ng_cacheui_setting_animate_disabled_hint": "開啟提示詞快取狀態以啟用圖示動畫"
 }

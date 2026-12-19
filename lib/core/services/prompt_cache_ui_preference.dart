@@ -1,5 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
-// contributors (see upstream LICENSE).
+// Ported from Ares v5.5.2; wired end to end (integrate8): settings card,
+// startup hydration in main + NextGenPreferences, composer cache row.
+// MIT, Sam Russell and contributors (see upstream LICENSE).
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
