@@ -6074,7 +6074,10 @@ class _ActionIcon extends StatelessWidget {
   final String tooltip;
   final VoidCallback onTap;
 
-  /// Kept for callers; every action icon now has a 48 dp target (#541).
+  /// Kept for callers; every action icon now has a 48 dp target (#541),
+  /// so this is a no-op -- including the per-bubble Copy in
+  /// reply_bubbles_view.dart, which passes no fullTarget and still
+  /// renders 48dp. Upstream bubbles (d9b4a02a) had no such flag.
   final bool fullTarget;
 
   @override

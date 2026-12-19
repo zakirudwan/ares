@@ -18,6 +18,21 @@ extension _SeparateReplyBubbles on _AssistantBlockState {
   /// a recorded deviation from upstream e372d6c7.
   /// Deviation: no per-bubble reactions (upstream ebbdd0ba); the turn's
   /// existing MessageReaction row stays as the only reaction sink.
+  /// Deviation: no upstream _separateToolRow -- that helper wires the
+  /// tool-expansion seam (isToolOpen/onToggleTool/
+  /// toolExpansionListenable) and truncated-row onShowAllTool, none of
+  /// which this fork's _ToolRow has; fork rows keep their own _open
+  /// state, so bubbles render _ToolRow directly and a truncated tool
+  /// row has no Show-all here.
+  /// Deviation: plain SelectionArea, not upstream
+  /// TranscriptSelectionArea -- this fork's chat_view never adopted
+  /// the transcript-selection-to-composer toolbar (the single-bubble
+  /// layout uses plain SelectionArea too), so bubbles get no
+  /// "Add to chat" selection action; adopting it is a separate batch.
+  /// Deviation: per-bubble Copy passes no fullTarget -- fork
+  /// _ActionIcon already gives every action icon a 48dp target, so
+  /// fullTarget is a kept no-op (see _ActionIcon); upstream's compact
+  /// IconButton had no such flag.
   _ReplyBubbles _replyBubbles(
     NgColors c,
     NgAssistantItem item,

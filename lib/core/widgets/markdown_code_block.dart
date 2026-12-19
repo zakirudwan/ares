@@ -384,26 +384,24 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                       1,
                     ) ==
                     1)
-                  Tooltip(
-                    message: context.l10n.scroll_horizontally,
-                    child: IconButton(
-                      icon: const Icon(Icons.swap_horiz, size: 18),
-                      onPressed: () => setState(() => _wrap = false),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 48,
-                        height: 48,
-                      ),
-                    ),
-                  ),
-                Tooltip(
-                  message: context.l10n.wrap_lines,
-                  child: IconButton(
-                    icon: const Icon(Icons.wrap_text, size: 18),
-                    onPressed: () => setState(() => _wrap = true),
+                  // tooltip: (not a Tooltip wrapper) so the accessible
+                  // name reaches the button's semantics node.
+                  IconButton(
+                    tooltip: context.l10n.scroll_horizontally,
+                    icon: const Icon(Icons.swap_horiz, size: 18),
+                    onPressed: () => setState(() => _wrap = false),
                     constraints: const BoxConstraints.tightFor(
                       width: 48,
                       height: 48,
                     ),
+                  ),
+                IconButton(
+                  tooltip: context.l10n.wrap_lines,
+                  icon: const Icon(Icons.wrap_text, size: 18),
+                  onPressed: () => setState(() => _wrap = true),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
                   ),
                 ),
                 // The labelled variant gets Flexible so a long localized
@@ -439,15 +437,13 @@ class _MarkdownCodeBlockState extends State<MarkdownCodeBlock> {
                     ),
                   )
                 else
-                  Tooltip(
-                    message: context.l10n.copy_code,
-                    child: IconButton(
-                      icon: const Icon(Icons.copy_outlined, size: 18),
-                      onPressed: _copy,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 48,
-                        height: 48,
-                      ),
+                  IconButton(
+                    tooltip: context.l10n.copy_code,
+                    icon: const Icon(Icons.copy_outlined, size: 18),
+                    onPressed: _copy,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
                     ),
                   ),
               ],

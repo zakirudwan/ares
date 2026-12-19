@@ -38,7 +38,9 @@ class DiscoverOperation {
   /// strings and lists are length-capped so a hostile or buggy gateway
   /// cannot park unbounded text in the UI, an unknown stage is
   /// [DiscoverOperationStage.outcomeUnknown] (blocks mutation), and an
-  /// unknown verb is not honoured as an action.
+  /// unknown (or missing/non-string) verb decodes to '' -- neutral,
+  /// never a real action such as 'install' -- so no consumer can
+  /// honour it as one. Only install/update/uninstall survive.
   factory DiscoverOperation.fromJson(Map<String, dynamic> value) {
     String str(String key, int cap) {
       final v = value[key];
@@ -65,7 +67,7 @@ class DiscoverOperation {
       itemName: str('itemName', 256),
       verb: const {'install', 'update', 'uninstall'}.contains(rawVerb)
           ? rawVerb
-          : 'install',
+          : '',
       stage: DiscoverOperationStage.values.firstWhere(
         (stage) => stage.name == value['stage'],
         orElse: () => DiscoverOperationStage.outcomeUnknown,

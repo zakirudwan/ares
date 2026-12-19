@@ -1,7 +1,8 @@
-// DORMANT (Hermes Prime leaf batch, Ares v5.5.2): adopted standalone with
-// NO sink wired -- no sidebar tile, palette entry, deeplink, Scheduled
-// link, or an inbox destination. Nothing constructs NgRoutinesInboxModel
-// yet; wiring is a later, separately reviewed batch.
+// WIRED (integrate7, upstream c256a3ba): main_page owns the
+// NgRoutinesInboxModel (created with the gateway scope, disposed with
+// the page) and every sink gates on model.available -- sidebar tile,
+// palette nav-inbox, /inbox deeplink, Scheduled action, and the
+// NgDestination.inbox page. Adopted from Ares v5.5.2.
 // Routines / cron Inbox (`inbox.list`, `inbox.read`): lists scheduled-job runs
 // delivered with `deliver=inbox`, newest first, with shared read state and
 // live running status.

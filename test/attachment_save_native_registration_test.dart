@@ -154,9 +154,19 @@ void main() {
     ]);
     final app = read('macos/Runner/AppDelegate.swift');
     expect(app, contains('private var aresChannels: AresAppleChannels?'));
+    // Once-only on BOTH paths: the async retry checks before calling,
+    // and attachChannels itself guards before assigning (the sync path
+    // reaches it unguarded otherwise), in that order, before the
+    // tray/hotkey/deep-link attach that must also happen once.
     inOrder(app, [
+      'private func registerAresChannels() {',
+      'self.aresChannels == nil,',
+      'self.attachChannels(controller)',
       'private func attachChannels(_ controller: FlutterViewController) {',
+      'guard aresChannels == nil else { return }',
       'aresChannels = AresAppleChannels(messenger: controller.engine.binaryMessenger)',
+      'desktopOS = AresDesktopOS(',
+      'deepLinks.attach(messenger: controller.engine.binaryMessenger)',
     ]);
   });
 

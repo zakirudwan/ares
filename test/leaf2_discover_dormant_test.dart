@@ -51,7 +51,11 @@ void main() {
     });
     expect(op.keyId.length, 256);
     expect(op.itemName, isEmpty, reason: 'maps are not stringified');
-    expect(op.verb, 'install', reason: 'unknown verb not honoured');
+    expect(
+      op.verb,
+      '',
+      reason: 'unknown verb decodes neutral, never a real action',
+    );
     expect(op.updatedAtMs, 0);
     expect(op.source, isEmpty);
     expect(op.error, isNull);
@@ -72,6 +76,25 @@ void main() {
     expect(huge.updatedAtMs, 4102444800000);
     expect(huge.stage, DiscoverOperationStage.outcomeUnknown);
     expect(huge.blocksMutation, isTrue);
+  });
+
+  test('DiscoverOperation verb: only install/update/uninstall survive', () {
+    for (final verb in ['install', 'update', 'uninstall']) {
+      expect(DiscoverOperation.fromJson({'verb': verb}).verb, verb);
+    }
+    for (final bad in <Map<String, dynamic>>[
+      {'verb': 'rm-rf'},
+      {'verb': 'INSTALL'},
+      {'verb': ''},
+      {'verb': 42},
+      {},
+    ]) {
+      expect(
+        DiscoverOperation.fromJson(bad).verb,
+        '',
+        reason: 'unknown verb must stay neutral: $bad',
+      );
+    }
   });
 
   test('filter and classify are pure leaf logic', () {
