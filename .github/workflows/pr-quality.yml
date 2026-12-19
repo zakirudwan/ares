@@ -49,6 +49,8 @@ jobs:
     name: Analyze & Test (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      HERMES_RUST_LIB: ${{ github.workspace }}/rust/target/release/libares_rust.so
     strategy:
       fail-fast: false
       matrix:
@@ -107,8 +109,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-${{ runner.os }}-
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/src/**/*.rs') }}
 
       - name: Build Rust core for tests
         run: cargo build --release --manifest-path rust/Cargo.toml
