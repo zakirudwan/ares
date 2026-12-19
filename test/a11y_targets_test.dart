@@ -1,6 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/chat_kanban_dock.dart';
 import 'package:hermes_android/core/theme/hermes_theme.dart';
@@ -360,4 +363,78 @@ void main() {
     final dock = read('lib/core/widgets/kanban_dock.dart');
     expect(dock, isNot(contains('width: 36')));
   });
+
+  // SegmentedButton (hermes theme): each segment is a >=48x48dp tap
+  // target with button+selected semantics, tappable, at 1x and 2x text.
+  for (final brightness in Brightness.values) {
+    for (final scaler in [1.0, 2.0]) {
+      testWidgets('hermes ${brightness.name} segmented >=48dp scaler=$scaler', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        var selected = <int>{0};
+        await tester.pumpWidget(
+          _app(
+            hermesTheme(brightness),
+            MediaQuery(
+              data: MediaQueryData(textScaler: TextScaler.linear(scaler)),
+              child: StatefulBuilder(
+                builder: (context, setState) => SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('Day')),
+                    ButtonSegment(value: 1, label: Text('Week')),
+                  ],
+                  selected: selected,
+                  onSelectionChanged: (next) => setState(() => selected = next),
+                ),
+              ),
+            ),
+          ),
+        );
+        final theme = Theme.of(
+          tester.element(find.byType(SegmentedButton<int>)),
+        );
+        final min = theme.segmentedButtonTheme.style?.minimumSize?.resolve(
+          <WidgetState>{},
+        );
+        expect(min, const Size(48, 48), reason: 'segmented minimumSize');
+        final rect = tester.getRect(find.byType(SegmentedButton<int>));
+        expect(rect.height, greaterThanOrEqualTo(48), reason: '$rect');
+        for (final (label, isSelected) in [('Day', true), ('Week', false)]) {
+          final node = tester.getSemantics(find.text(label));
+          expect(
+            node.rect.height,
+            greaterThanOrEqualTo(48),
+            reason: '$label semantics rect ${node.rect}',
+          );
+          expect(
+            node.rect.width,
+            greaterThanOrEqualTo(48),
+            reason: '$label semantics rect ${node.rect}',
+          );
+          expect(
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+            reason: '$label tap action',
+          );
+          expect(
+            node.flagsCollection.isSelected,
+            isSelected ? Tristate.isTrue : Tristate.isFalse,
+            reason: '$label selected=$isSelected',
+          );
+          expect(
+            node.flagsCollection.isInMutuallyExclusiveGroup,
+            isTrue,
+            reason: '$label mutually exclusive group',
+          );
+        }
+        await tester.tap(find.text('Week'));
+        await tester.pump();
+        expect(selected, {1});
+        final node = tester.getSemantics(find.text('Week'));
+        expect(node.flagsCollection.isSelected, Tristate.isTrue);
+        handle.dispose();
+      });
+    }
+  }
 }
