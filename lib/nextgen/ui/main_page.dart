@@ -24,6 +24,7 @@ import '../../core/widgets/server_profile_sheet.dart';
 import '../data/nextgen_gateway.dart';
 import '../data/chat_controller.dart';
 import '../data/routines_inbox.dart';
+import '../data/silent_reply.dart';
 import '../nextgen_preferences.dart';
 import '../theme/nextgen_theme.dart';
 import '../../core/screens/bots_screen.dart';
@@ -969,6 +970,29 @@ class _NgMainPageState extends State<_NgMainContent>
         'skipped',
         detail: 'the turn was stopped',
       );
+      return;
+    }
+    if (ngTurnEndedSilently(chat)) {
+      // `[SILENT]` means nothing to report: no alert, no unread mark
+      // (upstream 91891a41). Guarded before the server-push check so the
+      // keep-seen still runs when the server would have pushed.
+      TurnNotificationService.recordAttempt(
+        'reply',
+        label,
+        'skipped',
+        detail: 'silent reply',
+      );
+      final sessions = _sessions;
+      final id = chat.storedId;
+      if (sessions != null && id != null && id.isNotEmpty) {
+        final row = sessions.sessions.where((s) => s.id == id).firstOrNull;
+        ngKeepSilentTurnSeen(
+          sessions.seen,
+          id,
+          row: row,
+          wasUnread: row != null && sessions.isUnread(row),
+        );
+      }
       return;
     }
     if (ConnectorPush.instance.state.value.deliversRepliesFor(

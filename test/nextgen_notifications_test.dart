@@ -154,4 +154,20 @@ void main() {
     expect(sink.shown.map((n) => n.body), contains('Provider down'));
     await unmount(tester);
   });
+
+  testWidgets('a silent turn out of sight does not notify', (tester) async {
+    await pumpMain(tester);
+    gateway.debugEmit(ev('message.start'));
+    await background(tester);
+    gateway.debugEmit(ev('message.delta', {'text': '[SILENT]'}));
+    gateway.debugEmit(ev('message.complete', {'status': 'complete'}));
+    await tester.pump();
+    await tester.pump();
+    expect(sink.shown, isEmpty);
+    expect(
+      TurnNotificationService.recentAttempts.value.first.detail,
+      'silent reply',
+    );
+    await unmount(tester);
+  });
 }

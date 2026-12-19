@@ -33,6 +33,7 @@ import 'data/local_background_controller.dart';
 import 'data/local_background_work.dart';
 import 'data/model_capabilities.dart';
 import 'data/nextgen_gateway.dart';
+import 'data/silent_reply.dart';
 import 'nextgen_preferences.dart';
 import 'theme/nextgen_theme.dart';
 import 'ui/connect_screen.dart';
@@ -1375,6 +1376,17 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         label,
         'skipped',
         detail: 'the turn was stopped',
+      );
+      return;
+    }
+    if (ngTurnEndedSilently(chat)) {
+      // `[SILENT]` means nothing to report (upstream 91891a41). Parked
+      // chats get no keep-seen here; the main page owns the seen store.
+      TurnNotificationService.recordAttempt(
+        'reply',
+        label,
+        'skipped',
+        detail: 'silent reply',
       );
       return;
     }
