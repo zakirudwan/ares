@@ -200,3 +200,7 @@ jobs:
               --notes "APK arm64 dengan port Rust (redaksi transkrip + sanitasi gambar lampiran) via flutter_rust_bridge. APK terverifikasi apksigner sebelum rilis; tanpa keystore rilis tidak ada fallback debug key dan signer adalah keputusan pemilik. SHA256SUMS terlampir untuk cek integritas unduhan; belum siap Play Store."
           fi
           gh release view "$TAG" --json url,assets
+
+      - name: Remove release keystore material
+        if: always()
+        run: rm -f release.keystore key.properties

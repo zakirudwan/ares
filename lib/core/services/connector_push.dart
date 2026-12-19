@@ -309,7 +309,9 @@ class ConnectorPush {
     }
     // SSRF fence: relay_url is server-reported and is handed to the
     // connector, which fetches it server-side; public https or exact
-    // server loopback (the relay binds loopback) may pass.
+    // server loopback (the relay binds loopback) may pass. The phone
+    // user's private-host opt-in deliberately does not apply: it must
+    // never authorize the server to reach its own private network.
     if (!isRelayUrlAllowed(relayUrl)) {
       throw ConnectorPairingException(
         'The relay reported an unsafe relay URL.',
@@ -386,6 +388,8 @@ class ConnectorPush {
 
     // 5. Tell the relay where to deliver this install's notifications.
     final latest = await refresh();
+    // Endpoint delivery is server-side too (the relay POSTs to it),
+    // so the phone opt-in does not apply here either.
     if (!isPublicHttpsUrl(latest.endpoint)) {
       throw ConnectorPairingException(
         'The push distributor reported an unsafe endpoint.',

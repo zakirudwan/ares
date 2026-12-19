@@ -8499,6 +8499,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ng_slash_bots => 'ボットを開く';
 
   @override
+  String get ng_slash_catalog => 'Discover カタログを開く';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -16319,6 +16322,24 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       '返信内の \$…\$ と \$\$…\$\$ を整形された数式で表示します。オフにするとソースをそのまま表示します。';
+
+  @override
+  String get ng_render_session_links => 'チャットでセッションリンクを開く';
+
+  @override
+  String get ng_render_session_links_hint =>
+      '返信内の @session: チップとセッションリンクを、ここでそのセッションを開くタップ可能なリンクとして表示します。オフではプレーンテキストで表示します。';
+
+  @override
+  String get ng_allowed_private_hosts => '許可するプライベートホスト';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '直接音声とリーダーで許可するプライベートまたはLANホスト（完全一致）。HTTPSは引き続き必要です。空欄の場合は許可しません。';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'ホストのみをカンマ区切りで入力してください（スキーム、ポート、パスは不可）。';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => 'いいね';

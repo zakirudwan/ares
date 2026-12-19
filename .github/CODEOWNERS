@@ -12,3 +12,10 @@
 /android/app/build.gradle.kts @zakirudwan
 /scripts/publish_github_release.py @zakirudwan
 /scripts/verify_play_bundle.py @zakirudwan
+/scripts/verify_release_apks.py @zakirudwan
+/scripts/test_verify_release_apks.py @zakirudwan
+/scripts/test_verify_play_bundle.py @zakirudwan
+/scripts/check_parked_automotive.py @zakirudwan
+/scripts/test_native_ci_config.py @zakirudwan
+/scripts/check_coverage.py @zakirudwan
+/scripts/coverage_baseline.json @zakirudwan

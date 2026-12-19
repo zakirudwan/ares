@@ -36,6 +36,7 @@ import 'phone_use_settings.dart';
 import 'models_page.dart';
 import '../../src/rust/api/settings_page.dart' as rust_sp;
 import 'nextgen_scope.dart';
+import 'render_settings.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../core/widgets/a11y_controls.dart';
@@ -469,6 +470,18 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                   ),
                 ),
               ),
+            ),
+            SettingsItem(
+              id: 'ng.chat.sessionLinks',
+              category: SettingsCategory.chat,
+              title: (l) => l.ng_render_session_links,
+              builder: (_) => NgSessionLinksSetting(prefs: scope.prefs),
+            ),
+            SettingsItem(
+              id: 'ng.chat.allowedPrivateHosts',
+              category: SettingsCategory.chat,
+              title: (l) => l.ng_allowed_private_hosts,
+              builder: (_) => NgAllowedPrivateHostsSetting(prefs: scope.prefs),
             ),
             SettingsItem(
               id: 'ng.notifications',

@@ -8814,6 +8814,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ng_slash_bots => 'Ouvrir vos bots';
 
   @override
+  String get ng_slash_catalog => 'Ouvrir le catalogue Discover';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -17095,6 +17098,25 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       'Affiche \$…\$ et \$\$…\$\$ dans les réponses sous forme d’équations mises en forme. Désactivé, la source s’affiche telle quelle.';
+
+  @override
+  String get ng_render_session_links =>
+      'Ouvrir les liens de session dans le chat';
+
+  @override
+  String get ng_render_session_links_hint =>
+      'Affiche les puces @session: et les liens de session dans les réponses comme des liens tactiles qui ouvrent cette session ici. Désactivé, ils s\'affichent en texte brut.';
+
+  @override
+  String get ng_allowed_private_hosts => 'Hôtes privés autorisés';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Hôtes privés ou LAN exacts que vous autorisez pour la voix directe et le lecteur. HTTPS reste requis. Laissez vide pour n\'en autoriser aucun.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Saisissez uniquement des hôtes, séparés par des virgules — ni schéma, ni port, ni chemin.';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => 'Pouce levé';

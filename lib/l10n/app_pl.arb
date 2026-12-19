@@ -4330,6 +4330,7 @@
   "ng_more_bots_subtitle": "Lista botów, pokoje, rutyny i Bot Desktop",
   "ng_slash_kanban": "Otwórz tablicę Kanban",
   "ng_slash_bots": "Otwórz swoje boty",
+  "ng_slash_catalog": "Otwórz katalog Discover",
   "ng_board_card_count": "{count, plural, one{{count} karta} few{{count} karty} many{{count} kart} other{{count} karty}}",
   "@ng_board_card_count": {
     "placeholders": {
@@ -13556,6 +13557,11 @@
   "ng_h1tt_jump_to_latest": "Przejdź do najnowszych",
   "ng_render_typeset_maths": "Składaj wzory matematyczne (LaTeX)",
   "ng_render_typeset_maths_hint": "Pokazuje $…$ i $$…$$ w odpowiedziach jako sformatowane wzory. Po wyłączeniu widać kod źródłowy bez zmian.",
+  "ng_render_session_links": "Otwieraj linki sesji na czacie",
+  "ng_render_session_links_hint": "Pokazuje chipy @session: i linki sesji w odpowiedziach jako dotykalne linki otwierające tę sesję tutaj. Wyłączone pokazuje je jako zwykły tekst.",
+  "ng_allowed_private_hosts": "Dozwolone hosty prywatne",
+  "ng_allowed_private_hosts_hint": "Dokładne hosty prywatne lub LAN, które dopuszczasz dla głosu bezpośredniego i czytnika. HTTPS jest nadal wymagane. Pozostaw puste, aby nie dopuszczać żadnego.",
+  "ng_allowed_private_hosts_invalid": "Wpisz tylko hosty, oddzielone przecinkami — bez schematu, portu ani ścieżki.",
   "ng_bubbles_reaction_thumbs_up": "Kciuk w górę",
   "ng_bubbles_reaction_thumbs_down": "Kciuk w dół",
   "ng_bubbles_reaction_done": "Załatwione",

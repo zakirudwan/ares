@@ -188,3 +188,7 @@ jobs:
           path: |
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/flutter-apk/SHA256SUMS
+
+      - name: Remove release keystore material
+        if: always()
+        run: rm -f release.keystore key.properties

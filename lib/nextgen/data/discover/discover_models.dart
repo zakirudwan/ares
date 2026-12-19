@@ -31,7 +31,10 @@ class DiscoverSectionState {
 }
 
 /// The three kinds of extensions shown in Discover.
-enum DiscoverKind { plugin, tool, skill }
+/// Dormant directory taxonomy (plugin/tool/skill). Distinct from the
+/// bundled catalog's DiscoverKind (skill/plugin/connector) in
+/// core/models/discover_catalog.dart, which the Discover page renders.
+enum DiscoverDirectoryKind { plugin, tool, skill }
 
 /// The public or gateway-backed directory an entry came from.
 enum DiscoverDirectory { hermesCatalogue, clawhub, browseSh, hermesHub }
@@ -193,7 +196,7 @@ class DiscoverItem {
   final String title;
   final String summary;
   final String description;
-  final DiscoverKind kind;
+  final DiscoverDirectoryKind kind;
   final DiscoverDirectory directory;
   final DiscoverTier tier;
   final DiscoverInstallRequest installRequest;

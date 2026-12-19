@@ -1432,7 +1432,7 @@ class _NgMainPageState extends State<_NgMainContent>
           _openAgents();
         } else if (path == '/fleet') {
           _openFleet();
-        } else if (path == '/discover') {
+        } else if (path == '/discover' || path == '/catalog') {
           _openDiscover();
         } else if (path == '/local') {
           // No-op on unsupported platforms (gate inside _openLocal).

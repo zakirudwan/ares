@@ -8512,6 +8512,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_slash_bots => '봇 열기';
 
   @override
+  String get ng_slash_catalog => 'Discover 카탈로그 열기';
+
+  @override
   String ng_board_card_count(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -16324,6 +16327,24 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get ng_render_typeset_maths_hint =>
       '답장의 \$…\$ 및 \$\$…\$\$를 서식 있는 수식으로 표시합니다. 끄면 원본을 그대로 표시합니다.';
+
+  @override
+  String get ng_render_session_links => '채팅에서 세션 링크 열기';
+
+  @override
+  String get ng_render_session_links_hint =>
+      '답장의 @session: 칩과 세션 링크를 여기서 해당 세션을 여는 탭 가능한 링크로 표시합니다. 끄면 일반 텍스트로 표시됩니다.';
+
+  @override
+  String get ng_allowed_private_hosts => '허용된 프라이빗 호스트';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '직접 음성 및 리더에서 허용할 프라이빗 또는 LAN 호스트(정확히 일치). HTTPS는 여전히 필요합니다. 비워 두면 허용하지 않습니다.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      '호스트만 쉼표로 구분해 입력하세요. 스킴, 포트, 경로는 넣지 마세요.';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => '좋아요';

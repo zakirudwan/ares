@@ -615,6 +615,8 @@ void main() {
   });
 
   group('dormant: no importer outside the adopted set', () {
+    // render_settings is deliberately wired into Settings (session links
+    // + allowed-private hosts, integrate5); it is the one allowed importer.
     test('lib imports of adopted leaves stay inside the adopted set', () {
       const adopted = {
         'lib/core/render/latex_math.dart',
@@ -639,7 +641,14 @@ void main() {
               !trimmed.startsWith('export ')) {
             continue;
           }
-          if (needles.any(trimmed.contains)) {
+          // The one wired importer may import render_settings only;
+          // every other leaf needle still offends from it too.
+          final allowedHere = entity.path == 'lib/nextgen/ui/settings_page.dart'
+              ? const ['render_settings.dart']
+              : const <String>[];
+          if (needles
+              .where((n) => !allowedHere.contains(n))
+              .any(trimmed.contains)) {
             offenders.add('${entity.path}: $trimmed');
           }
         }

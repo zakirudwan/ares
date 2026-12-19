@@ -60,22 +60,10 @@ void main() {
       expect(isPublicHttpsUrl('https://relay.example.com'), isTrue);
       // Non-443 public https is upstream-normal, not refused.
       expect(isPublicHttpsUrl('https://relay.example.com:8443'), isTrue);
-      // allowed_private: exact-host opt-in only, default refused.
+      // Server-side fence: no phone opt-in exists here at all, so a
+      // LAN host is refused however the phone user listed it.
       expect(isPublicHttpsUrl('https://192.168.1.10/relay'), isFalse);
-      expect(
-        isPublicHttpsUrl(
-          'https://192.168.1.10/relay',
-          allowedPrivateHosts: {'192.168.1.10'},
-        ),
-        isTrue,
-      );
-      expect(
-        isPublicHttpsUrl(
-          'https://192.168.1.11/relay',
-          allowedPrivateHosts: {'192.168.1.10'},
-        ),
-        isFalse,
-      );
+      expect(isPublicHttpsUrl('https://192.168.1.11/relay'), isFalse);
       for (final url in [
         'http://relay.example.com',
         'https://192.168.1.10/relay',
@@ -226,6 +214,8 @@ void main() {
         'https://169.254.169.254/',
         'http://relay.example.com',
         'https://10.0.0.1/',
+        'https://192.168.1.10:8443/relay',
+        'https://nas.home.arpa/relay',
         'http://127.0.0.1:2375/v1.24/containers/create',
         'http://localhost:8651',
         'http://[::1]:8651',
@@ -266,6 +256,25 @@ void main() {
         ),
         throwsA(isA<SocketException>()),
       );
+      // Opted-in loopback/link-local/metadata literals still refused
+      // before any DNS: the opt-in can never name them.
+      for (final url in [
+        'https://127.0.0.1/',
+        'https://[::1]/',
+        'https://169.254.169.254/',
+        'https://[fd00:ec2::254]/',
+      ]) {
+        await expectLater(
+          pinnedPublicConnectionFactory(
+            Uri.parse(url),
+            null,
+            null,
+            allowedPrivateHosts: {'127.0.0.1', '::1', '169.254.169.254'},
+          ),
+          throwsA(isA<SocketException>()),
+          reason: url,
+        );
+      }
     });
   });
 }
