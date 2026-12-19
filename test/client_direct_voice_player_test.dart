@@ -101,6 +101,26 @@ class _FakePlayer extends AudioPlayer {
   Future<void> dispose() async => calls.add('dispose');
 }
 
+/// Player whose play() blocks on a gate: the sink's starting window.
+class _GatedPlayer extends _FakePlayer {
+  _GatedPlayer(super.id);
+  final playGate = Completer<void>();
+
+  @override
+  Future<void> play(
+    Source source, {
+    double? volume,
+    double? balance,
+    AudioContext? ctx,
+    Duration? position,
+    PlayerMode? mode,
+  }) async {
+    calls.add('play-start');
+    await playGate.future;
+    calls.add('play');
+  }
+}
+
 class _Relay implements VoiceReplySpeaker {
   @override
   Future<bool> prepare() async => true;
@@ -159,7 +179,12 @@ void main() {
   );
 
   test('real sink pause/resume reach the player exactly once each', () async {
-    final sink = FlutterDirectVoiceAudioSink();
+    // Injected player whose play() resolves at once: pause/resume here
+    // are post-start (the starting window is E1's deferred path).
+    late _FakePlayer player;
+    final sink = FlutterDirectVoiceAudioSink(
+      create: (id) => player = _FakePlayer(id),
+    );
     final bytes = Uint8List.fromList(const [1, 2, 3]);
     sink.play(bytes).ignore();
     await pumpEventQueue();
@@ -169,12 +194,12 @@ void main() {
     await sink.resume(); // second resume is a no-op
     await pumpEventQueue();
     expect(
-      channels.playerCalls.where((m) => m == 'pause'),
+      player.calls.where((m) => m == 'pause'),
       hasLength(1),
       reason: 'mutant dropping _player.pause() must fail here',
     );
     expect(
-      channels.playerCalls.where((m) => m == 'resume'),
+      player.calls.where((m) => m == 'resume'),
       hasLength(1),
       reason: 'mutant dropping _player.resume() must fail here',
     );
@@ -259,4 +284,66 @@ void main() {
       expect(channels.disposed, channels.created);
     },
   );
+
+  group('E1 starting window', () {
+    late _GatedPlayer player;
+    late FlutterDirectVoiceAudioSink sink;
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+
+    setUp(() {
+      sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedPlayer(id),
+      );
+    });
+
+    test('E1a: pause while starting is deferred, applied at start', () async {
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      expect(player.calls, contains('play-start'));
+      await sink.pause();
+      expect(
+        player.calls,
+        isNot(contains('pause')),
+        reason: 'deferred, not sent into the starting player',
+      );
+      player.playGate.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['play-start', 'play', 'pause']);
+      await sink.resume();
+      expect(player.calls.last, 'resume');
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    test('E1b: stop while starting cancels and silences the start', () async {
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.stop();
+      player.playGate.complete();
+      expect(
+        await playing.timeout(const Duration(seconds: 1)),
+        HandsFreeSpeechOutcome.canceled,
+      );
+      await pumpEventQueue();
+      // The start resolved after stop: the player must be stopped
+      // again, never left playing.
+      expect(player.calls.last, 'stop');
+      expect(player.calls.where((m) => m == 'pause'), isEmpty);
+      await sink.dispose();
+    });
+
+    test('E1c: resume while starting cancels the deferred pause', () async {
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause();
+      await sink.resume();
+      player.playGate.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['play-start', 'play']);
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+  });
 }

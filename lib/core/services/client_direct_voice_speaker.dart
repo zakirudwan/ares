@@ -61,6 +61,12 @@ class FlutterDirectVoiceAudioSink
   AudioPlayer? _player;
   bool _disposed = false;
   bool _paused = false;
+  // E1: player.play() is still starting. A pause tapped in this window
+  // is deferred and applied the moment playback actually starts; a
+  // stop/dispose bumps [_generation] so the starting play cannot
+  // resurrect playback after it resolves.
+  bool _starting = false;
+  int _generation = 0;
   Completer<HandsFreeSpeechOutcome>? _active;
   StreamSubscription<void>? _subscription;
 
@@ -80,6 +86,8 @@ class FlutterDirectVoiceAudioSink
     final player = _ensurePlayer();
     final completer = Completer<HandsFreeSpeechOutcome>();
     _active = completer;
+    final generation = ++_generation;
+    _starting = true;
     _subscription = player.onPlayerComplete.listen((_) {
       // Plain fence: listener completion is cleanup, never plan-gated.
       if (identical(_active, completer)) _active = null;
@@ -88,7 +96,21 @@ class FlutterDirectVoiceAudioSink
         completer.complete(HandsFreeSpeechOutcome.completed);
       }
     });
-    await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+    try {
+      await player.play(BytesSource(bytes, mimeType: 'audio/mpeg'));
+    } finally {
+      if (generation == _generation) _starting = false;
+    }
+    if (generation != _generation) {
+      // Stopped/disposed while starting: silence the player the start
+      // just opened; the completer already settled as canceled.
+      await player.stop();
+      return HandsFreeSpeechOutcome.canceled;
+    }
+    if (_paused) {
+      // Deferred pause from the starting window.
+      await player.pause();
+    }
     return completer.future;
   }
 
@@ -96,6 +118,9 @@ class FlutterDirectVoiceAudioSink
   Future<void> pause() async {
     if (_disposed || _active == null || _paused) return;
     _paused = true;
+    // Still starting: play() applies the pause once playback begins;
+    // pausing the player now would be overwritten by the start.
+    if (_starting) return;
     await _player?.pause();
   }
 
@@ -103,11 +128,16 @@ class FlutterDirectVoiceAudioSink
   Future<void> resume() async {
     if (_disposed || _active == null || !_paused) return;
     _paused = false;
+    // Still starting: clearing the flag cancels the deferred pause;
+    // the player was never paused.
+    if (_starting) return;
     await _player?.resume();
   }
 
   @override
   Future<void> stop() async {
+    _generation++;
+    _starting = false;
     _paused = false;
     final active = _active;
     _active = null;
@@ -128,6 +158,8 @@ class FlutterDirectVoiceAudioSink
     // Plain fence: dispose idempotence is cleanup, never plan-gated.
     if (_disposed) return;
     _disposed = true;
+    _generation++;
+    _starting = false;
     final player = _player;
     _player = null;
     final active = _active;
