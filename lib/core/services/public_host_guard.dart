@@ -305,7 +305,10 @@ Future<ConnectionTask<Socket>> pinnedPublicConnectionFactory(
 /// loopback (connector fetches it server-side), so exact loopback is
 /// allowed; anything else must be public https. Private/LAN/metadata
 /// hosts are refused either way.
-bool isRelayUrlAllowed(String? raw) {
+bool isRelayUrlAllowed(
+  String? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   if (raw == null || raw.isEmpty || raw.length > 4096) return false;
   if (RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(raw)) return false;
   final uri = Uri.tryParse(raw);
@@ -323,6 +326,11 @@ bool isRelayUrlAllowed(String? raw) {
         !uri.hasFragment;
   }
   if (uri.host == 'localhost' || uri.host == '::1') return false;
+  // Exact host the user opted in (allowed_private): https, any port,
+  // as a LAN relay legitimately runs on a non-standard port.
+  if (_allowedPrivate(allowedPrivateHosts, uri.host)) {
+    return isPublicHttpsUrl(raw, allowedPrivateHosts: allowedPrivateHosts);
+  }
   // Public relay branch keeps a40dce31 semantics: https port 443 only.
   return (!uri.hasPort || uri.port == 443) && isPublicHttpsUrl(raw);
 }

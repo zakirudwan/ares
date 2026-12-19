@@ -16006,6 +16006,16 @@ class AppLocalizationsZh extends AppLocalizations {
       '将回复中的 @session: 标签和会话链接显示为可点按的链接，在此处打开该会话。关闭后显示为纯文本。';
 
   @override
+  String get ng_allowed_private_hosts => '允许的私有主机';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '您为直接语音、推送和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
+
+  @override
+  String get ng_allowed_private_hosts_invalid => '仅输入主机，用逗号分隔——不要包含协议、端口或路径。';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => '赞';
 
   @override
@@ -32403,6 +32413,16 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get ng_render_session_links_hint =>
       '将回复中的 @session: 标签和会话链接显示为可点按的链接，在此处打开该会话。关闭后显示为纯文本。';
+
+  @override
+  String get ng_allowed_private_hosts => '允许的私有主机';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '您为直接语音、推送和阅读器允许的私有或局域网主机（精确匹配）。仍需 HTTPS。留空则不允许任何主机。';
+
+  @override
+  String get ng_allowed_private_hosts_invalid => '仅输入主机，用逗号分隔——不要包含协议、端口或路径。';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => '赞';
@@ -48810,6 +48830,17 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get ng_render_session_links_hint =>
       '將回覆中的 @session: 標籤和工作階段連結顯示為可點按的連結，在此處開啟該工作階段。關閉後顯示為純文字。';
+
+  @override
+  String get ng_allowed_private_hosts => '允許的私人主機';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '您為直接語音、推播和閱讀器允許的私人或區域網路主機（精確比對）。仍需 HTTPS。留空則不允許任何主機。';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      '僅輸入主機，以逗號分隔——不要包含通訊協定、連接埠或路徑。';
 
   @override
   String get ng_bubbles_reaction_thumbs_up => '讚';

@@ -17021,6 +17021,17 @@ class AppLocalizationsRu extends AppLocalizations {
       'Показывает чипы @session: и ссылки на сессии в ответах как нажимаемые ссылки, открывающие эту сессию здесь. Выключено — обычный текст.';
 
   @override
+  String get ng_allowed_private_hosts => 'Разрешённые частные хосты';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Точные частные или LAN-хосты, которые вы разрешаете для прямого голоса, push и читалки. HTTPS по-прежнему обязателен. Оставьте пустым, чтобы не разрешать ни одного.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Введите только хосты через запятую — без схемы, порта и пути.';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'Нравится';
 
   @override

@@ -478,6 +478,12 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               builder: (_) => NgSessionLinksSetting(prefs: scope.prefs),
             ),
             SettingsItem(
+              id: 'ng.chat.allowedPrivateHosts',
+              category: SettingsCategory.chat,
+              title: (l) => l.ng_allowed_private_hosts,
+              builder: (_) => NgAllowedPrivateHostsSetting(prefs: scope.prefs),
+            ),
+            SettingsItem(
               id: 'ng.notifications',
               category: SettingsCategory.notifications,
               title: (l) => l.ng_notifications,

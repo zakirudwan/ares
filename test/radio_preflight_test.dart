@@ -23,8 +23,11 @@ http.StreamedResponse _resp(
   int status, {
   Map<String, String> headers = const {},
   Stream<List<int>>? body,
-}) => http.StreamedResponse(body ?? const Stream.empty(), status,
-    headers: headers);
+}) => http.StreamedResponse(
+  body ?? const Stream.empty(),
+  status,
+  headers: headers,
+);
 
 void main() {
   group('resolveRadioStream', () {
@@ -40,24 +43,26 @@ void main() {
       expect(client.requests, hasLength(1));
     });
 
-    test('F1: initial private/http/fragment URL refused before any fetch',
-        () async {
-      for (final bad in [
-        'https://192.168.1.10/stream.mp3',
-        'https://localhost/stream.mp3',
-        'http://stream.example.com/stream.mp3',
-        'https://stream.example.com/stream.mp3#frag',
-        'https://user:pass@stream.example.com/stream.mp3',
-      ]) {
-        final client = _Scripted((_) => _resp(200));
-        await expectLater(
-          resolveRadioStream(Uri.parse(bad), client: client),
-          throwsA(isA<SocketException>()),
-          reason: bad,
-        );
-        expect(client.requests, isEmpty, reason: bad);
-      }
-    });
+    test(
+      'F1: initial private/http/fragment URL refused before any fetch',
+      () async {
+        for (final bad in [
+          'https://192.168.1.10/stream.mp3',
+          'https://localhost/stream.mp3',
+          'http://stream.example.com/stream.mp3',
+          'https://stream.example.com/stream.mp3#frag',
+          'https://user:pass@stream.example.com/stream.mp3',
+        ]) {
+          final client = _Scripted((_) => _resp(200));
+          await expectLater(
+            resolveRadioStream(Uri.parse(bad), client: client),
+            throwsA(isA<SocketException>()),
+            reason: bad,
+          );
+          expect(client.requests, isEmpty, reason: bad);
+        }
+      },
+    );
 
     test('redirect to a private host is refused', () async {
       final client = _Scripted(
@@ -78,8 +83,10 @@ void main() {
       final client = _Scripted((_) {
         hop++;
         return hop == 1
-            ? _resp(301,
-                headers: {'location': 'https://cdn.example.com/final.mp3'})
+            ? _resp(
+                301,
+                headers: {'location': 'https://cdn.example.com/final.mp3'},
+              )
             : _resp(200, headers: {'content-type': 'application/ogg'});
       });
       final uri = await resolveRadioStream(
@@ -105,14 +112,15 @@ void main() {
         (_) => _resp(200, headers: {'content-type': 'text/html'}),
       );
       await expectLater(
-        resolveRadioStream(Uri.parse('https://s.example.com/x'),
-            client: html),
+        resolveRadioStream(Uri.parse('https://s.example.com/x'), client: html),
         throwsA(isA<SocketException>()),
       );
       final missing = _Scripted((_) => _resp(404));
       await expectLater(
-        resolveRadioStream(Uri.parse('https://s.example.com/x'),
-            client: missing),
+        resolveRadioStream(
+          Uri.parse('https://s.example.com/x'),
+          client: missing,
+        ),
         throwsA(isA<SocketException>()),
       );
     });
@@ -120,12 +128,16 @@ void main() {
     test('redirect loop beyond 3 hops is refused', () async {
       var n = 0;
       final client = _Scripted(
-        (_) => _resp(302,
-            headers: {'location': 'https://s.example.com/${n++}.mp3'}),
+        (_) => _resp(
+          302,
+          headers: {'location': 'https://s.example.com/${n++}.mp3'},
+        ),
       );
       await expectLater(
-        resolveRadioStream(Uri.parse('https://s.example.com/0.mp3'),
-            client: client),
+        resolveRadioStream(
+          Uri.parse('https://s.example.com/0.mp3'),
+          client: client,
+        ),
         throwsA(isA<SocketException>()),
       );
       expect(client.requests, hasLength(4));
@@ -135,8 +147,11 @@ void main() {
       final controller = StreamController<List<int>>();
       addTearDown(controller.close);
       final client = _Scripted(
-        (_) => _resp(200,
-            headers: {'content-type': 'audio/aac'}, body: controller.stream),
+        (_) => _resp(
+          200,
+          headers: {'content-type': 'audio/aac'},
+          body: controller.stream,
+        ),
       );
       final uri = await resolveRadioStream(
         Uri.parse('https://stream.example.com/live'),

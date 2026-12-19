@@ -16805,6 +16805,17 @@ class AppLocalizationsAr extends AppLocalizations {
       'إظهار رقائق @session: وروابط الجلسات في الردود كروابط قابلة للنقر تفتح تلك الجلسة هنا. عند الإيقاف تظهر كنص عادي.';
 
   @override
+  String get ng_allowed_private_hosts => 'المضيفون الخاصون المسموح بهم';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'المضيفون الخاصون أو مضيفو الشبكة المحلية الذين تسمح بهم للصوت المباشر والإشعارات والقارئ. ما زال HTTPS مطلوبًا. اتركه فارغًا لعدم السماح بأي مضيف.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'أدخل المضيفين فقط، مفصولين بفواصل — دون مخطط أو منفذ أو مسار.';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'إعجاب';
 
   @override

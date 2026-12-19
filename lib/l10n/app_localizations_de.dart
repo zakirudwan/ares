@@ -17038,6 +17038,17 @@ class AppLocalizationsDe extends AppLocalizations {
       'Zeigt @session:-Chips und Sitzungslinks in Antworten als antippbare Links, die diese Sitzung hier öffnen. Aus zeigt sie als Klartext.';
 
   @override
+  String get ng_allowed_private_hosts => 'Erlaubte private Hosts';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Exakte private oder LAN-Hosts, die du für Direktsprache, Push und den Reader erlaubst. HTTPS ist weiterhin erforderlich. Leer lassen, um keine zu erlauben.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Nur Hosts eingeben, durch Kommas getrennt — kein Schema, Port oder Pfad.';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'Daumen hoch';
 
   @override

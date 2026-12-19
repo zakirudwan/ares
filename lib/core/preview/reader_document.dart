@@ -7,13 +7,35 @@ import 'dart:typed_data';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import '../services/allowed_private_hosts.dart' show allowedPrivateHosts;
 import '../services/public_host_guard.dart';
 
 /// The reader has no WebView, cookie jar, script engine, form submission,
 /// gateway client, app URL handler, asset loader or ambient TLS client key.
 class PreviewPolicy {
-  PreviewPolicy(Uri gateway) : _gateway = gateway;
+  PreviewPolicy(Uri gateway, {Set<String>? allowedPrivate})
+    : _gateway = gateway,
+      _allowedPrivate = allowedPrivate;
   final Uri _gateway;
+
+  /// Exact private hosts the user opted in; null reads the live
+  /// Settings set at accept time. Https is still required for them.
+  final Set<String>? _allowedPrivate;
+
+  Set<String> get _optedIn => _allowedPrivate ?? allowedPrivateHosts.value;
+
+  bool _isOptedIn(String host) {
+    String norm(String h) {
+      var v = h.toLowerCase();
+      while (v.endsWith('.')) {
+        v = v.substring(0, v.length - 1);
+      }
+      return v;
+    }
+
+    return _optedIn.any((entry) => norm(entry) == norm(host));
+  }
+
   static const _loopback = {'localhost', '127.0.0.1', '::1'};
 
   Uri accept(String address, {String? requiredOrigin}) {
@@ -28,7 +50,9 @@ class PreviewPolicy {
         !(u.scheme == 'https' ||
             u.scheme == 'http' && _loopback.contains(u.host)) ||
         u.host.endsWith('.') ||
-        (!_loopback.contains(u.host) && isPrivateHost(u.host)) ||
+        (!_loopback.contains(u.host) &&
+            isPrivateHost(u.host) &&
+            !(u.scheme == 'https' && _isOptedIn(u.host))) ||
         u.port == 0 ||
         u.port > 65535 ||
         u.origin == _gateway.origin ||
@@ -308,6 +332,7 @@ class ReaderLoad {
                 proxyHost,
                 proxyPort,
                 allowLoopback: true,
+                allowedPrivateHosts: policy._optedIn,
               );
     final deadline = Timer(
       const Duration(seconds: 12),

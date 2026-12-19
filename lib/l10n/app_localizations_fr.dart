@@ -17108,6 +17108,17 @@ class AppLocalizationsFr extends AppLocalizations {
       'Affiche les puces @session: et les liens de session dans les réponses comme des liens tactiles qui ouvrent cette session ici. Désactivé, ils s\'affichent en texte brut.';
 
   @override
+  String get ng_allowed_private_hosts => 'Hôtes privés autorisés';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Hôtes privés ou LAN exacts que vous autorisez pour la voix directe, le push et le lecteur. HTTPS reste requis. Laissez vide pour n\'en autoriser aucun.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Saisissez uniquement des hôtes, séparés par des virgules — ni schéma, ni port, ni chemin.';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'Pouce levé';
 
   @override

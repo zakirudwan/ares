@@ -16331,6 +16331,17 @@ class AppLocalizationsJa extends AppLocalizations {
       '返信内の @session: チップとセッションリンクを、ここでそのセッションを開くタップ可能なリンクとして表示します。オフではプレーンテキストで表示します。';
 
   @override
+  String get ng_allowed_private_hosts => '許可するプライベートホスト';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      '直接音声、プッシュ、リーダーで許可するプライベートまたはLANホスト（完全一致）。HTTPSは引き続き必要です。空欄の場合は許可しません。';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'ホストのみをカンマ区切りで入力してください（スキーム、ポート、パスは不可）。';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'いいね';
 
   @override

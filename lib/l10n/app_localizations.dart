@@ -27506,6 +27506,24 @@ abstract class AppLocalizations {
   /// **'Show @session: chips and session links in replies as tappable links that open that session here. Off shows them as plain text.'**
   String get ng_render_session_links_hint;
 
+  /// No description provided for @ng_allowed_private_hosts.
+  ///
+  /// In en, this message translates to:
+  /// **'Allowed private hosts'**
+  String get ng_allowed_private_hosts;
+
+  /// No description provided for @ng_allowed_private_hosts_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact private or LAN hosts you allow for direct voice, push and the reader. HTTPS is still required. Leave empty to allow none.'**
+  String get ng_allowed_private_hosts_hint;
+
+  /// No description provided for @ng_allowed_private_hosts_invalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter hosts only, separated by commas — no scheme, port or path.'**
+  String get ng_allowed_private_hosts_invalid;
+
   /// Name of the 👍 reaction (tooltip and screen-reader label).
   ///
   /// In en, this message translates to:

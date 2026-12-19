@@ -17061,6 +17061,17 @@ class AppLocalizationsEs extends AppLocalizations {
       'Muestra los chips @session: y los enlaces de sesión en las respuestas como enlaces tocables que abren esa sesión aquí. Desactivado los muestra como texto sin formato.';
 
   @override
+  String get ng_allowed_private_hosts => 'Hosts privados permitidos';
+
+  @override
+  String get ng_allowed_private_hosts_hint =>
+      'Hosts privados o de LAN exactos que permites para voz directa, push y el lector. HTTPS sigue siendo obligatorio. Déjalo vacío para no permitir ninguno.';
+
+  @override
+  String get ng_allowed_private_hosts_invalid =>
+      'Introduce solo hosts, separados por comas: sin esquema, puerto ni ruta.';
+
+  @override
   String get ng_bubbles_reaction_thumbs_up => 'Me gusta';
 
   @override
