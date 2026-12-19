@@ -49,7 +49,8 @@ class HandsFreeVoicePlugin : FlutterPlugin, ActivityAware, EventChannel.StreamHa
     // ACTION_AUDIO_BECOMING_NOISY: receiver exists only while Dart
     // subscribes (during read-aloud), so headset unplug stops playback
     // instead of rerouting it to the speaker.
-    // Token/refcount fence: each Dart subscription carries a unique
+    // Token/refcount fence: Dart keeps one shared native subscription
+    // (refcounted broadcast) and each native listen carries a unique
     // token. A stale cancel (previous read tearing down after a newer
     // read armed) removes only its own sink; the shared receiver stays
     // registered while any token remains.

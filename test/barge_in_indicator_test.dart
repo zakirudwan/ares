@@ -107,9 +107,9 @@ void main() {
       ttsChannel,
       (call) async => call.method == 'getMaxSpeechInputLength' ? 4000 : 1,
     );
-    // Read-aloud subscribes to becoming-noisy on Android; without a mock
-    // stream handler its cancel never lands in fake async and the live
-    // mic indicator cannot clear.
+    // Read-aloud subscribes to becoming-noisy on Android; mock the
+    // stream so its listen/cancel complete instead of erroring as a
+    // missing plugin in fake async.
     messenger.setMockStreamHandler(
       becomingNoisyChannel,
       MockStreamHandler.inline(onListen: (_, _) {}),

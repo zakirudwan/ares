@@ -9,37 +9,89 @@ const becomingNoisyChannel = EventChannel(
   'com.hermesagent.hermes_android/audio/becoming-noisy',
 );
 
+/// One shared native subscription for every Dart listener, refcounted.
+///
+/// `EventChannel.receiveBroadcastStream` installs a single binary
+/// messenger handler per channel name: a second subscription replaces
+/// the first one's handler, and cancelling the older subscription
+/// nulls the handler the newer one relies on — native token fencing
+/// alone cannot save it. So Dart keeps exactly one native
+/// subscription, broadcasts its events to all listeners, and only
+/// cancels natively when the last listener goes away. A stale cancel
+/// (previous read tearing down after a newer read armed) therefore
+/// just drops the refcount and can never kill the newer handler.
+StreamController<void>? _sharedController;
+StreamSubscription<dynamic>? _nativeSubscription;
+int _listenerRefCount = 0;
 int _noisyTokenCounter = 0;
 
 Stream<void> becomingNoisyEvents() {
-  // Unique token per subscription: native refcounts sinks by token, so a
-  // stale cancel from a previous read can never unregister the receiver
-  // a newer read just armed.
-  final token = 'noisy-${++_noisyTokenCounter}';
+  final shared = _sharedController ??= StreamController<void>.broadcast();
   late StreamController<void> controller;
-  StreamSubscription<dynamic>? subscription;
+  StreamSubscription<void>? forwarding;
+  var cancelled = false;
   controller = StreamController<void>(
     onListen: () {
-      subscription = becomingNoisyChannel.receiveBroadcastStream(token).listen(
+      _retainNative(shared);
+      forwarding = shared.stream.listen(
         (_) {
-          if (!controller.isClosed) controller.add(null);
+          if (!cancelled && !controller.isClosed) controller.add(null);
         },
         onError: (Object error, StackTrace stackTrace) {
-          if (!controller.isClosed) controller.addError(error, stackTrace);
+          if (!cancelled && !controller.isClosed) {
+            controller.addError(error, stackTrace);
+          }
         },
       );
     },
-    // Teardown must not gate the caller: read-aloud awaits this cancel in
-    // its finally before clearing the live-mic indicator and reading
-    // state, so a slow platform-channel cancel would leave the mic
-    // indicator (and Stop) up after playback already ended. Unregister
-    // the native receiver in the background instead; events arriving
-    // after cancel are dropped by the closed controller.
+    // Teardown must not gate the caller: read-aloud clears its
+    // live-mic indicator and reading state without awaiting this
+    // cancel. Dropping the refcount is synchronous; the native
+    // unregister (only when it reaches zero) runs in the background
+    // and events arriving after cancel are dropped above.
     onCancel: () {
-      final current = subscription;
-      subscription = null;
+      cancelled = true;
+      final current = forwarding;
+      forwarding = null;
       if (current != null) unawaited(current.cancel());
+      _releaseNative();
     },
   );
   return controller.stream;
+}
+
+void _retainNative(StreamController<void> shared) {
+  if (++_listenerRefCount > 1) return;
+  // Unique token per native listen: native refcounts sinks by token,
+  // so a late cancel for an earlier token can never unregister the
+  // receiver a newer listen just armed.
+  final token = 'noisy-${++_noisyTokenCounter}';
+  late StreamSubscription<dynamic> subscription;
+  subscription = becomingNoisyChannel
+      .receiveBroadcastStream(token)
+      .listen(
+        (_) {
+          if (!shared.isClosed) shared.add(null);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!shared.isClosed) shared.addError(error, stackTrace);
+        },
+        onDone: () {
+          if (identical(_nativeSubscription, subscription)) {
+            _nativeSubscription = null;
+          }
+        },
+      );
+  _nativeSubscription = subscription;
+}
+
+void _releaseNative() {
+  if (--_listenerRefCount > 0) return;
+  final current = _nativeSubscription;
+  _nativeSubscription = null;
+  // cancel() runs the EventChannel teardown synchronously up to the
+  // platform call (handler nulled, cancel(token) sent), so a retain
+  // right after this installs its handler and listen(newToken) after
+  // them, never before.
+  if (current != null) unawaited(current.cancel());
 }

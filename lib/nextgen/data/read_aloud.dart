@@ -243,7 +243,8 @@ class NgReadAloud extends ChangeNotifier {
       // Clear the live-mic claim first: neither the noisy-receiver
       // cancel nor the monitor teardown may gate the indicator (or the
       // reading state cleared below) after playback already ended.
-      // The cancel is token-fenced natively, so a late cancel cannot
+      // The noisy stream is one refcount-shared native subscription
+      // (token-fenced natively), so this late cancel cannot
       // unregister a newer read's receiver.
       if (monitor != null && identical(_liveMonitor, monitor)) {
         _setBargeInMonitor(null);

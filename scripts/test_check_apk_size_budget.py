@@ -422,23 +422,37 @@ class WiringTest(unittest.TestCase):
         y = self.read(".github/workflows/pr-quality.yml")
         self.assertIn("allow-baseline-increase", y)
         self.assertIn("github.event.pull_request.labels", y)
-        self.assertIn("git show", y)
-        self.assertIn("scripts/check_apk_size_budget.py", y)
-        self.assertIn("github.event.before", y)
-        # Push gate fails closed when before is unreachable, never skips.
-        self.assertIn("unreachable; APK budget Gate B cannot run", y)
-        self.assertIn("exit 1", y)
+        self.assertIn(
+            'git show "$BASE:scripts/check_apk_size_budget.py"', y)
+        self.assertIn(
+            'git show "$BEFORE:scripts/check_apk_size_budget.py"', y)
+        self.assertIn('BEFORE="${{ github.event.before }}"', y)
+        # Push gate fails closed when before is unreachable, never
+        # skips: the guard, the error, and the exit must be this exact
+        # block, not an "exit 1" borrowed from elsewhere in the file.
+        self.assertIn(
+            'if [ -n "$BEFORE" ] && [ "$BEFORE" != '
+            '"0000000000000000000000000000000000000000" ] && '
+            'git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then', y)
+        self.assertIn(
+            "              echo \"::error::push before SHA '$BEFORE' is "
+            "empty, zero, or unreachable; APK budget Gate B cannot "
+            "run\"\n"
+            "              exit 1\n", y)
 
     def test_codeowners_gate_files(self):
-        owners = self.read(".github/CODEOWNERS")
-        for path in ("scripts/check_apk_size_budget.py",
-                     "scripts/test_check_apk_size_budget.py",
-                     "tool/apk_size_baseline.json",
-                     ".github/workflows/release.yml",
-                     ".github/workflows/pr-quality.yml",
-                     ".github/workflows/",
-                     ".github/CODEOWNERS"):
-            self.assertIn(path, owners)
+        # Whole owner lines, not substrings: ".github/workflows/"
+        # alone would still match the release.yml line below even if
+        # the directory-wide rule were deleted.
+        lines = self.read(".github/CODEOWNERS").splitlines()
+        for path in ("/scripts/check_apk_size_budget.py",
+                     "/scripts/test_check_apk_size_budget.py",
+                     "/tool/apk_size_baseline.json",
+                     "/.github/workflows/release.yml",
+                     "/.github/workflows/pr-quality.yml",
+                     "/.github/workflows/",
+                     "/.github/CODEOWNERS"):
+            self.assertIn(f"{path} @zakirudwan", lines)
 
     def test_baseline_multiline_all_null_with_automotive(self):
         text = self.read("tool/apk_size_baseline.json")

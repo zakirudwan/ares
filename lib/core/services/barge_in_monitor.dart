@@ -81,6 +81,13 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
   int _consecutiveErrors = 0;
   bool _deadNotified = false;
   Future<void>? _stopBarrier;
+
+  /// Bumped by every [stop] call, even one that shares an in-flight
+  /// teardown barrier. A [start] queued behind that barrier compares
+  /// the counter before/after waiting: a stop issued after the start
+  /// (stop-start-stop) is newer intent and must abort the queued
+  /// start instead of letting it arm the mic once the barrier lifts.
+  int _stopIntent = 0;
   Timer? _restartTimer;
 
   bool _shouldRun(int epoch) =>
@@ -99,11 +106,15 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
   }) async {
     // Barrier: a start issued while a previous stop is still tearing
     // the adapter down waits for it, so the old stop/cancel cannot kill
-    // the new session or clear its callbacks.
+    // the new session or clear its callbacks. But a stop issued while
+    // this start waits is newer intent (stop-start-stop): abort
+    // without arming, or the mic would open after the user stopped it.
+    final intentAtStart = _stopIntent;
     final barrier = _stopBarrier;
     if (barrier != null) {
       await barrier;
       if (identical(_stopBarrier, barrier)) _stopBarrier = null;
+      if (_stopIntent != intentAtStart) return false;
     }
     final epoch = ++_epoch;
     _restartTimer?.cancel();
@@ -268,6 +279,10 @@ class SpeechToTextBargeInMonitor implements BargeInMonitor {
 
   @override
   Future<void> stop() {
+    // Every stop counts as intent, even when it shares the teardown
+    // barrier below: a start queued behind that barrier must abort
+    // if this stop came after it (see _stopIntent).
+    _stopIntent++;
     // Barrier: concurrent callers share one teardown future; awaiting
     // stop() means the adapter really stopped, not just that stopping
     // began.

@@ -453,6 +453,57 @@ void main() {
       await m.stop();
     });
 
+    test('stop-start-stop: queued start aborts on newer stop intent', () async {
+      final adapter = _GatedStopAdapter();
+      final m = monitor(adapter);
+      var interrupts = 0;
+      await m.start(
+        onInterrupt: () => interrupts++,
+        echoText: 'long reply being read aloud here',
+        isCurrent: () => true,
+      );
+      await pumpEventQueue();
+      expect(adapter.listenCount, 1);
+      adapter.stopGate = Completer<void>();
+      final stopping = m.stop();
+      var restarted = true;
+      final restarting = m
+          .start(
+            onInterrupt: () => interrupts++,
+            echoText: 'long reply being read aloud here',
+            isCurrent: () => true,
+          )
+          .then((ok) => restarted = ok);
+      await pumpEventQueue();
+      // Newer stop intent while the start waits behind the barrier:
+      // it shares the same teardown future, but must still win.
+      final stoppingAgain = m.stop();
+      adapter.stopGate!.complete();
+      adapter.stopGate = null;
+      await stopping;
+      await stoppingAgain;
+      await restarting;
+      expect(
+        restarted,
+        isFalse,
+        reason: 'start queued before the second stop must not arm',
+      );
+      await pumpEventQueue();
+      expect(adapter.listenCount, 1, reason: 'mic never reopened');
+      adapter.emitPartial('stop');
+      expect(interrupts, 0);
+      // A start issued after that stop is fresh intent and arms again.
+      final ok = await m.start(
+        onInterrupt: () => interrupts++,
+        echoText: 'long reply being read aloud here',
+        isCurrent: () => true,
+      );
+      expect(ok, isTrue);
+      await pumpEventQueue();
+      expect(adapter.listenCount, 2);
+      await m.stop();
+    });
+
     test('stale isCurrent at restart dies honestly', () async {
       final adapter = FakeVoiceComposerAdapter();
       final m = monitor(adapter);

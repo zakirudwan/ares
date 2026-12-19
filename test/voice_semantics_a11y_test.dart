@@ -1,5 +1,6 @@
-// Voice semantics: mute toggled state, wake toggle tap+long-press, and
-// elapsed time that must NOT be a live region (re-announced per second).
+// Voice semantics: mute toggled state, wake toggle tap+long-press,
+// elapsed time that must NOT be a live region (re-announced per
+// second), and Stop/Cancel invoked through their semantics actions.
 import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' show SemanticsAction, Tristate;
@@ -209,19 +210,23 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('elapsed is labelled but not a live region', (tester) async {
+  testWidgets('elapsed not a live region; Stop/Cancel semantics invoke', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     final controller = VoiceComposerController(
       textController: TextEditingController(),
       adapter: FakeVoiceComposerAdapter(),
     );
     addTearDown(controller.dispose);
+    var stops = 0;
+    var cancels = 0;
     await tester.pumpWidget(
       _host(
         VoiceComposerIndicator(
           controller: controller,
-          onStop: () {},
-          onCancel: () {},
+          onStop: () => stops++,
+          onCancel: () => cancels++,
         ),
       ),
     );
@@ -231,7 +236,9 @@ void main() {
       find.bySemanticsLabel('Listening, elapsed 00:00'),
     );
     expect(node.flagsCollection.isLiveRegion, isFalse);
-    // Stop/Cancel stay reachable as named buttons beside it.
+    // Stop/Cancel stay reachable as named buttons beside it, and the
+    // semantics tap action really invokes each callback (not just a
+    // tap action advertised on the node).
     for (final label in ['Stop voice input', 'Cancel voice input']) {
       final action = tester.getSemantics(find.bySemanticsLabel(label));
       expect(action.flagsCollection.isButton, isTrue, reason: label);
@@ -240,7 +247,11 @@ void main() {
         isTrue,
         reason: label,
       );
+      action.owner!.performAction(action.id, SemanticsAction.tap);
+      await tester.pump();
     }
+    expect(stops, 1, reason: 'semantics tap invokes Stop');
+    expect(cancels, 1, reason: 'semantics tap invokes Cancel');
     handle.dispose();
   });
 }
