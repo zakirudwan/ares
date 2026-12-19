@@ -1,8 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 
+import '../services/connection_manager.dart' show DownloadSizeLimitException;
+import '../services/attachment_controller.dart'
+    show attachmentMimeType, saveCachedFileToDestination;
 import '../services/remote_files_client.dart';
 import '../services/remote_workspace.dart';
 import '../theme/hermes_theme.dart';
@@ -91,6 +98,10 @@ class _FilesScreenState extends State<FilesScreen> {
   Object? _error;
   bool _loading = true;
   bool _downloading = false;
+
+  /// Streamed-download progress for the honest large-file path.
+  int? _downloadReceived;
+  int? _downloadTotal;
 
   @override
   void initState() {
@@ -288,6 +299,19 @@ class _FilesScreenState extends State<FilesScreen> {
     Navigator.maybePop(context);
   }
 
+  bool _downloadStale(int generation, ModalRoute<dynamic>? route) => _fscrBool(
+    () => rust_fscr.fscrDownloadStale(
+      mounted: mounted,
+      generationEqual: generation == _generation,
+      routeInactive: route?.isActive == false,
+    ),
+  );
+
+  static String _safeBasename(String name) {
+    final base = name.split('/').last.split('\\').last.trim();
+    return base.isEmpty || base == '.' || base == '..' ? 'download' : base;
+  }
+
   Future<void> _download() async {
     final generation = _generation;
     final route = ModalRoute.of(context);
@@ -300,41 +324,32 @@ class _FilesScreenState extends State<FilesScreen> {
     )) {
       return;
     }
-    setState(() => _downloading = true);
+    setState(() {
+      _downloading = true;
+      _downloadReceived = null;
+      _downloadTotal = null;
+    });
     try {
-      final download = await widget.files.download(selected!.path);
-      if (_fscrBool(
-        () => rust_fscr.fscrDownloadStale(
-          mounted: mounted,
-          generationEqual: generation == _generation,
-          routeInactive: route?.isActive == false,
-        ),
-      )) {
-        return;
-      }
-      if (!mounted) return;
-      final saver = widget.onSaveDownload;
-      if (_fscrCode(
-            () => rust_fscr.fscrSaverCode(saverPresent: saver != null),
-            1,
-          ) ==
-          1) {
-        await saver!(download);
-      } else {
-        final destination = await FilePicker.saveFile(
-          dialogTitle: context.l10n.save_2(download.filename),
-          fileName: download.filename,
-          bytes: download.bytes,
+      // Production path: a streaming source writes straight to a cache
+      // file under the 1 GiB Save budget, so files over the 25 MiB
+      // in-memory preview cap keep their Save feature without ever
+      // being buffered whole. The bytes seam (onSaveDownload) and
+      // non-streaming sources keep the bounded in-memory path.
+      final source = widget.files;
+      final String? filename;
+      if (widget.onSaveDownload == null &&
+          source is RemoteFileStreamingSource) {
+        filename = await _downloadStreaming(
+          source as RemoteFileStreamingSource,
+          selected!,
+          generation,
+          route,
         );
-        if (_fscrBool(
-          () => rust_fscr.fscrDestinationMissing(
-            destinationIsNull: destination == null,
-            destinationEmpty: destination?.isEmpty ?? false,
-          ),
-        )) {
-          return;
-        }
+      } else {
+        filename = await _downloadBytes(selected!, generation, route);
       }
+      // Null means Cancel or a stale route: no success message.
+      if (filename == null) return;
       if (!_fscrBool(
         () => rust_fscr.fscrSnackAllowed(
           mounted: mounted,
@@ -345,7 +360,7 @@ class _FilesScreenState extends State<FilesScreen> {
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.downloaded(download.filename))),
+        SnackBar(content: Text(context.l10n.downloaded(filename))),
       );
     } catch (error) {
       if (error is _FscrPlanError || error is RemoteWorkspacePlanError) {
@@ -366,14 +381,165 @@ class _FilesScreenState extends State<FilesScreen> {
         return;
       }
       if (!mounted) return;
+      // A cancelled/stale transfer is not a failure to announce.
+      if (route?.isActive == false) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(context.l10n.download_failed(error))),
       );
     } finally {
       if (mounted && generation == _generation) {
-        setState(() => _downloading = false);
+        setState(() {
+          _downloading = false;
+          _downloadReceived = null;
+          _downloadTotal = null;
+        });
       }
     }
+  }
+
+  /// Bounded in-memory download (25 MiB preview cap, fail-closed in
+  /// the client) through the save seam or the bytes picker. Returns
+  /// the saved filename, or null on Cancel/stale.
+  Future<String?> _downloadBytes(
+    RemoteFileEntry selected,
+    int generation,
+    ModalRoute<dynamic>? route,
+  ) async {
+    final download = await widget.files.download(selected.path);
+    if (_downloadStale(generation, route)) return null;
+    if (!mounted) return null;
+    final saver = widget.onSaveDownload;
+    if (_fscrCode(
+          () => rust_fscr.fscrSaverCode(saverPresent: saver != null),
+          1,
+        ) ==
+        1) {
+      await saver!(download);
+    } else {
+      final destination = await FilePicker.saveFile(
+        dialogTitle: context.l10n.save_2(download.filename),
+        fileName: download.filename,
+        bytes: download.bytes,
+      );
+      if (_fscrBool(
+        () => rust_fscr.fscrDestinationMissing(
+          destinationIsNull: destination == null,
+          destinationEmpty: destination?.isEmpty ?? false,
+        ),
+      )) {
+        return null;
+      }
+    }
+    return download.filename;
+  }
+
+  /// Stream-to-disk download under [maxLargeAttachmentBytes] (1 GiB),
+  /// then save the cache file to the user's destination without
+  /// loading it into memory. Returns the saved filename, or null on
+  /// Cancel/stale. A source that cannot stream this path (external
+  /// URL) falls back to the bounded bytes path, whose cap error is
+  /// reported honestly instead of buffering unbounded.
+  Future<String?> _downloadStreaming(
+    RemoteFileStreamingSource source,
+    RemoteFileEntry selected,
+    int generation,
+    ModalRoute<dynamic>? route,
+  ) async {
+    final root = await getTemporaryDirectory();
+    final directory = await root.createTemp('hermes-files-download-');
+    try {
+      final target = File('${directory.path}/${_safeBasename(selected.name)}');
+      var lastShown = -1;
+      // iOS cannot save over the 25 MiB preview budget (no saver
+      // channel): cap the stream itself so refusal is early.
+      final iosCap = defaultTargetPlatform == TargetPlatform.iOS
+          ? maxAttachmentDownloadBytes
+          : null;
+      final String? serverName;
+      try {
+        serverName = await source.downloadToFile(
+          selected.path,
+          target,
+          maxBytes: iosCap,
+          // Plain fence: a cancellation probe must never throw a plan
+          // error into the transfer.
+          isCancelled: () =>
+              !mounted || generation != _generation || route?.isActive == false,
+          onProgress: (received, total) {
+            if (!mounted || generation != _generation) return;
+            final shown = total != null && total > 0
+                ? (received * 100 ~/ total)
+                : received ~/ (1024 * 1024);
+            if (shown == lastShown) return;
+            lastShown = shown;
+            setState(() {
+              _downloadReceived = received;
+              _downloadTotal = total;
+            });
+          },
+        );
+      } on DownloadSizeLimitException {
+        // On iOS the 25 MiB stream cap is the save limit: report the
+        // honest too-large message, not a generic download failure.
+        if (iosCap != null && mounted) {
+          throw StateError(context.l10n.assets_file_too_large);
+        }
+        rethrow;
+      }
+      if (_downloadStale(generation, route)) return null;
+      if (serverName == null) {
+        return _downloadBytes(selected, generation, route);
+      }
+      if (!mounted) return null;
+      final filename = _safeBasename(serverName);
+      final destination = await _saveStreamedFile(
+        target,
+        filename,
+        generation,
+        route,
+      );
+      if (_fscrBool(
+        () => rust_fscr.fscrDestinationMissing(
+          destinationIsNull: destination == null,
+          destinationEmpty: destination?.isEmpty ?? false,
+        ),
+      )) {
+        return null;
+      }
+      return filename;
+    } finally {
+      try {
+        await directory.delete(recursive: true);
+      } catch (_) {
+        // Cache cleanup is best effort; the OS also trims the cache.
+      }
+    }
+  }
+
+  /// Save an already-streamed cache file to the user's destination
+  /// through the shared saver (channel on Android/Windows, desktop
+  /// picker + atomic stream copy, iOS bounded bytes picker with an
+  /// honest too-large refusal). Null means Cancel.
+  Future<String?> _saveStreamedFile(
+    File target,
+    String filename,
+    int generation,
+    ModalRoute<dynamic>? route,
+  ) async {
+    if (!mounted) return null;
+    final l10n = context.l10n;
+    final extension = filename.contains('.')
+        ? filename.split('.').last.toLowerCase()
+        : '';
+    return saveCachedFileToDestination(
+      file: target,
+      filename: filename,
+      mimeType: attachmentMimeType(extension),
+      dialogTitle: l10n.save_2(filename),
+      tooLargeMessage: l10n.assets_file_too_large,
+      isCancelled: () =>
+          !mounted || generation != _generation || route?.isActive == false,
+    );
   }
 
   Widget _directoryBody() {
@@ -474,6 +640,7 @@ class _FilesScreenState extends State<FilesScreen> {
                   : await source.download(selected.path);
               return result.bytes;
             },
+            filename: selected.name,
           ),
         ),
       );
@@ -604,6 +771,49 @@ class _FilesScreenState extends State<FilesScreen> {
               ],
             ],
           ),
+          if (_downloading && _downloadReceived != null) ...[
+            const SizedBox(height: HermesSpacing.md),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              label: _downloadTotal != null && _downloadTotal! > 0
+                  ? context.l10n.attachment_downloading_percent(
+                      (_downloadReceived! * 100 ~/ _downloadTotal!).clamp(
+                        0,
+                        100,
+                      ),
+                    )
+                  : context.l10n.attachment_downloading_mb(
+                      _downloadReceived! ~/ (1024 * 1024),
+                    ),
+              child: ExcludeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    LinearProgressIndicator(
+                      value: _downloadTotal != null && _downloadTotal! > 0
+                          ? (_downloadReceived! / _downloadTotal!).clamp(
+                              0.0,
+                              1.0,
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: HermesSpacing.sm),
+                    Text(
+                      _downloadTotal != null && _downloadTotal! > 0
+                          ? context.l10n.attachment_downloading_percent(
+                              (_downloadReceived! * 100 ~/ _downloadTotal!)
+                                  .clamp(0, 100),
+                            )
+                          : context.l10n.attachment_downloading_mb(
+                              _downloadReceived! ~/ (1024 * 1024),
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

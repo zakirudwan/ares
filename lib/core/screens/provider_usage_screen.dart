@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../services/tailnet_runtime.dart';
 import '../l10n/l10n.dart';
 import '../models/provider_account_usage.dart';
 import '../services/connection_manager.dart';
@@ -93,6 +94,9 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
           clientCertificate: widget.connection.clientCertificate,
           deploymentToken: widget.connection.deploymentToken,
           customHeaders: widget.connection.customHeaders,
+          tlsClientFactory: TailnetRuntime.factoryForConnection(
+            widget.connection,
+          ),
         );
   }
 

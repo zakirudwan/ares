@@ -2,6 +2,7 @@
 // answering `/api/status`, the stored sign-in (`/api/auth/me`), and the live
 // chat connection (a WS ticket, the `/api/ws` upgrade and `gateway.ready`).
 import 'dart:async';
+import '../../core/services/tailnet_runtime.dart';
 import 'dart:convert';
 
 import '../../core/services/connection_manager.dart';
@@ -138,6 +139,7 @@ Future<ConnectionReport> runConnectionCheck(
     url,
     certificate: connection.clientCertificate,
     customHeaders: connection.customHeaders,
+    tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
   );
   switch (probe) {
     case ProbeReachable(:final status):
@@ -320,6 +322,7 @@ Future<ConnectionReport> runConnectionCheck(
           profile: connection.gatewayProfile,
           clientCertificate: connection.clientCertificate,
           customHeaders: connection.customHeaders,
+          tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
         );
       } else {
         final ticketRes = await dashboard.apiRequest(
@@ -347,6 +350,7 @@ Future<ConnectionReport> runConnectionCheck(
           profile: connection.gatewayProfile,
           clientCertificate: connection.clientCertificate,
           customHeaders: connection.customHeaders,
+          tlsClientFactory: TailnetRuntime.factoryForConnection(connection),
           ticketInSubprotocol: true,
         );
       }

@@ -5,6 +5,7 @@
 library;
 
 import '../../src/rust/api/failure_rewind.dart' as rust_failure;
+import '../history/transcript_redaction.dart';
 
 /// Rust failure plan failed or was malformed.
 final class FailureRecoveryPlanError extends StateError {
@@ -191,7 +192,9 @@ class FailureSurface {
     final failed = raw['failed_at'];
     return FailureSurface(
       layer: layer,
-      code: code is String && code.isNotEmpty ? code : 'unknown',
+      code: code is String && kKnownFailureCodes.contains(code)
+          ? code
+          : 'unknown',
       retryable: raw['retryable'] != false,
       provider: provider is String && provider.isNotEmpty ? provider : null,
       model: model is String && model.isNotEmpty ? model : null,
@@ -454,8 +457,8 @@ String formatErrorDiagnostics({
       'time: ${DateTime.fromMillisecondsSinceEpoch(surface!.failedAt! * 1000, isUtc: true).toIso8601String()}',
     );
   }
-  add(surface == null ? null : 'layer: ${surface.layer}');
-  add(surface == null ? null : 'code: ${surface.code}');
+  add(surface == null ? null : 'layer: ${redactSecrets(surface.layer)}');
+  add(surface == null ? null : 'code: ${redactSecrets(surface.code)}');
   add(surface == null ? null : 'retryable: ${surface.retryable}');
   if (surface?.resetsAt != null) {
     add(
@@ -464,9 +467,31 @@ String formatErrorDiagnostics({
   }
   final who = surface?.provider ?? provider;
   final which = surface?.model ?? model;
-  add(who == null || who.isEmpty ? null : 'provider: $who');
-  add(which == null || which.isEmpty ? null : 'model: $which');
-  add(appVersion == null || appVersion.isEmpty ? null : 'app: $appVersion');
-  lines.add('error: $errorText');
-  return lines.join('\n');
+  // Redact per field BEFORE the label prefix: the keyed rule anchors at
+  // line start, so 'error: api_key: x' would slip past it unredacted.
+  add(who == null || who.isEmpty ? null : 'provider: ${redactSecrets(who)}');
+  add(which == null || which.isEmpty ? null : 'model: ${redactSecrets(which)}');
+  add(
+    appVersion == null || appVersion.isEmpty
+        ? null
+        : 'app: ${redactSecrets(appVersion)}',
+  );
+  final trimmed = errorText.trim();
+  if (trimmed.isNotEmpty) {
+    // Cap before redacting: this runs in build(), and diagnostics are
+    // for bug reports, not whole transcripts.
+    const cap = 16 * 1024;
+    // Redact a bounded window (cap + margin so a secret straddling the
+    // cap is still whole), then cut the redacted text to the cap.
+    final window = trimmed.length > cap * 2
+        ? trimmed.substring(0, cap * 2)
+        : trimmed;
+    final redacted = redactSecrets(window);
+    final capped = redacted.length > cap
+        ? '${redacted.substring(0, cap)}\n[truncated]'
+        : redacted;
+    lines.add('error: $capped');
+  }
+  // Belt and braces: idempotent second pass over the joined text.
+  return redactSecrets(lines.join('\n'));
 }

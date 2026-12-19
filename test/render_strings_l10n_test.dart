@@ -56,6 +56,11 @@ const _keys = [
 /// Words a locale writes as English does.
 const _sameAsEnglish = {
   'fr': {'render_contributions', 'render_plugin_notes'},
+  // Polish keeps the loanword: upstream pl writes 'Widget {file}' exactly
+  // as English does, so the adopted catalog (batch A) legitimately matches
+  // en for this key. Only this key is exempt; every other pl render
+  // string must still differ from English.
+  'pl': {'render_widget_file'},
 };
 
 Widget _classic(Widget child) => MaterialApp(

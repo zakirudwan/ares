@@ -1,6 +1,11 @@
 {
   "attachment_audio_failed": "This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.",
+  "ng_shell_scale_icons": "Scale icons with text size",
+  "@ng_shell_scale_icons": {"description": "Settings > Appearance switch: icons (and their touch targets) grow with the text size setting, up to 1.3x."},
+  "ng_shell_scale_icons_hint": "Larger text also makes icons and their tap areas bigger, up to 1.3 times.",
+  "@ng_shell_scale_icons_hint": {"description": "Subtitle for the 'Scale icons with text size' switch."},
   "attachment_audio_seek": "Audio position",
+  "attachment_audio_seek_failed": "Could not seek in this audio. Playback continues from the previous position.",
   "workspace_workers": "Live workers",
   "workers_unattached": "Counts only. To steer a worker, choose Live workers in its attached parent chat.",
   "slash_local_arguments": "This shortcut does not accept arguments here. Use the app controls; your draft was kept.",
@@ -187,6 +192,7 @@
   "attachment_video_mute": "Mute",
   "attachment_video_unmute": "Unmute",
   "attachment_video_seek": "Video position",
+  "attachment_video_seek_failed": "Could not seek in this video. Playback continues from the previous position.",
   "attachment_close": "Close preview",
   "attachment_retry": "Retry",
   "@attachment_pdf_page": {
@@ -2894,6 +2900,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Image from {host}. Tap to open it.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Preview unavailable",
   "appearance_emoji_reactions": "Emoji reactions",
   "appearance_celebration_hearts": "Celebration hearts",
@@ -3522,6 +3536,10 @@
       }
     }
   },
+  "ng_voice_stream_segments_title": "Start speaking sooner",
+  "ng_voice_stream_segments_subtitle": "Read long replies in segments, so playback starts while the rest is still being prepared",
+  "ng_voice_highlight_title": "Highlight the sentence being read",
+  "ng_voice_highlight_subtitle": "While a long reply is read aloud, show the part being read under it",
   "ng_wake_status_listening": "Listening (\"{phrase}\")",
   "@ng_wake_status_listening": {
     "placeholders": {
@@ -3822,6 +3840,14 @@
   "ng_kanban_block_insecure": "Kanban needs HTTPS or a local connection, so card status is not live and the board cannot open.",
   "ng_kanban_block_unreachable": "Could not reach Kanban on this gateway. Card status may be out of date.",
   "ng_kanban_block_stale": "The connection changed. Reopen this chat to see live card status.",
+  "ng_cards_kanban_notice_setting_title": "Warn when Kanban is unavailable",
+  "@ng_cards_kanban_notice_setting_title": {"description": "Settings switch title: show a line in chats when Kanban card status cannot be read."},
+  "ng_cards_kanban_notice_setting_subtitle": "Show a line in chats explaining why Kanban card status is not live.",
+  "@ng_cards_kanban_notice_setting_subtitle": {"description": "Settings switch subtitle for ng_cards_kanban_notice_setting_title."},
+  "ng_sidebar_attention_first_title": "Show chats that need you first",
+  "@ng_sidebar_attention_first_title": {"description": "Settings switch title: list chats waiting for the user first in the sessions sidebar."},
+  "ng_sidebar_attention_first_subtitle": "In the sidebar, list chats waiting for an approval or an answer first and say what each one needs.",
+  "@ng_sidebar_attention_first_subtitle": {"description": "Settings switch subtitle for ng_sidebar_attention_first_title."},
   "ng_bots_tab_roster": "Roster",
   "ng_bots_tab_rooms": "Rooms",
   "ng_bots_tab_screen": "Screen",
@@ -13348,5 +13374,218 @@
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{Copy {count} character to the clipboard} other{Copy {count} characters to the clipboard}}",
   "@ng_phone_use_desc_clipboard_write": {"placeholders": {"count": {"type": "int"}}},
   "ng_phone_use_desc_generic": "Run {tool}",
-  "@ng_phone_use_desc_generic": {"placeholders": {"tool": {"type": "String"}}}
+  "@ng_phone_use_desc_generic": {"placeholders": {"tool": {"type": "String"}}},
+  "ng_h1tt_show_all": "Show all",
+  "ng_h1tt_show_all_with_size": "Show all ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Loading full message…",
+  "ng_h1tt_retry": "Retry",
+  "ng_h1tt_viewing_earlier_history": "Viewing earlier history",
+  "ng_h1tt_jump_to_latest": "Jump to latest",
+  "ng_render_typeset_maths": "Typeset maths (LaTeX)",
+  "ng_render_typeset_maths_hint": "Show $…$ and $$…$$ in replies as formatted equations. Off shows the source as written.",
+  "ng_bubbles_reaction_thumbs_up": "Thumbs up",
+  "@ng_bubbles_reaction_thumbs_up": {"description": "Name of the 👍 reaction (tooltip and screen-reader label)."},
+  "ng_bubbles_reaction_thumbs_down": "Thumbs down",
+  "@ng_bubbles_reaction_thumbs_down": {"description": "Name of the 👎 reaction (tooltip and screen-reader label)."},
+  "ng_bubbles_reaction_done": "Done",
+  "@ng_bubbles_reaction_done": {"description": "Name of the ✅ reaction: the reply resolved the request (tooltip and screen-reader label)."},
+  "ng_bubbles_reaction_looking": "Looking at it",
+  "@ng_bubbles_reaction_looking": {"description": "Name of the 👀 reaction: parked, will look at it (tooltip and screen-reader label)."},
+  "ng_bubbles_reaction_question": "Question",
+  "@ng_bubbles_reaction_question": {"description": "Name of the ❓ reaction: please explain again (tooltip and screen-reader label)."},
+  "ng_h1se_inbox_title": "Inbox",
+  "ng_h1se_inbox_running": "Running",
+  "ng_h1se_inbox_unread": "Unread",
+  "ng_h1se_inbox_unread_count": "{count} unread",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "No preview available",
+  "ng_h1se_inbox_empty_title": "Inbox is empty",
+  "ng_h1se_inbox_empty_body": "Scheduled jobs set to deliver to your Inbox will appear here.",
+  "ng_h1se_inbox_load_failed": "Could not load Inbox",
+  "ng_h1se_inbox_mark_read": "Mark as read",
+  "ng_h1se_inbox_mark_unread": "Mark as unread",
+  "ng_h1se_inbox_mark_read_failed": "Could not update read state",
+  "ng_h1se_inbox_search_hint": "Filter inbox runs",
+  "ng_h1se_inbox_refresh": "Refresh inbox",
+  "ng_h1se_hk_title": "Session housekeeping",
+  "ng_h1se_hk_subtitle": "Stats, bulk delete, prune, export and import",
+  "ng_h1se_hk_stats_section": "Store stats",
+  "ng_h1se_hk_stat_total": "Total",
+  "ng_h1se_hk_stat_active": "Active",
+  "ng_h1se_hk_stat_archived": "Archived",
+  "ng_h1se_hk_stat_messages": "Messages",
+  "ng_h1se_hk_actions_section": "Maintenance",
+  "ng_h1se_hk_delete_empty": "Delete empty chats ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "No empty chats to delete",
+  "ng_h1se_hk_delete_empty_confirm_title": "Delete {count} empty chats?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "This permanently removes {count} ended empty chats. Active and archived chats are kept.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "Deleted {count} empty chats.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Prune old chats",
+  "ng_h1se_hk_prune_subtitle": "Remove ended chats older than a set number of days",
+  "ng_h1se_hk_prune_days_label": "Older than (days)",
+  "ng_h1se_hk_prune_include_archived": "Include archived chats",
+  "ng_h1se_hk_prune_preview": "Check how many match",
+  "ng_h1se_hk_prune_invalid_days": "Enter at least 1 day.",
+  "ng_h1se_hk_prune_none_matched": "No ended chats match that age cutoff.",
+  "ng_h1se_hk_prune_confirm_title": "Prune {count} chats?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} ended chats older than {days} days will be permanently deleted.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} active chats will be skipped.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "Pruned {count} chats.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Import chats (JSON)",
+  "ng_h1se_hk_import_subtitle": "Restore exported session JSON files into this profile",
+  "ng_h1se_hk_import_done": "Imported {imported} chats ({skipped} skipped).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "That file is not a valid session JSON export.",
+  "ng_h1se_hk_export_chat": "Export chat as JSON",
+  "ng_h1se_hk_export_saved": "Chat exported as JSON.",
+  "ng_h1se_hk_chats_section": "Chats",
+  "ng_h1se_hk_select_all": "Select all",
+  "ng_h1se_hk_clear_selection": "Clear",
+  "ng_h1se_hk_delete_selected": "Delete selected ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Delete {count} chats?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} selected chats will be permanently deleted.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "Deleted {count} chats.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "Deleted {deleted} chats ({skipped} active skipped).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Session housekeeping unavailable",
+  "ng_h1se_hk_unavailable_body": "This Hermes server does not support session housekeeping endpoints.",
+  "ng_h1se_hk_load_failed": "Could not load session housekeeping data",
+  "ng_discover_title": "Discover",
+  "@ng_discover_title": {"description": "Discover read-only catalog."},
+  "ng_discover_read_only_notice": "Browsing only. Nothing is installed from this page.",
+  "@ng_discover_read_only_notice": {"description": "Discover read-only catalog."},
+  "ng_discover_search_hint": "Search skills, plugins and connectors",
+  "@ng_discover_search_hint": {"description": "Discover read-only catalog."},
+  "ng_discover_empty": "The catalog is empty right now.",
+  "@ng_discover_empty": {"description": "Discover read-only catalog."},
+  "ng_discover_no_results": "Nothing matches your search.",
+  "@ng_discover_no_results": {"description": "Discover read-only catalog."},
+  "ng_discover_load_failed": "Could not load Discover.",
+  "@ng_discover_load_failed": {"description": "Discover read-only catalog."},
+  "ng_discover_unavailable": "Discover is not available yet.",
+  "@ng_discover_unavailable": {"description": "Discover read-only catalog."},
+  "ng_discover_kind_skill": "Skill",
+  "@ng_discover_kind_skill": {"description": "Discover read-only catalog."},
+  "ng_discover_kind_plugin": "Plugin",
+  "@ng_discover_kind_plugin": {"description": "Discover read-only catalog."},
+  "ng_discover_kind_connector": "Connector",
+  "@ng_discover_kind_connector": {"description": "Discover read-only catalog."},
+  "ng_discover_source_label": "Source: {source}",
+  "@ng_discover_source_label": {"description": "Discover read-only catalog.", "placeholders": {"source": {"type": "String"}}},
+  "ng_discover_truncated": "Showing part of the catalog.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}},
+  "@ng_discover_truncated": {"description": "Discover read-only catalog."}
 }

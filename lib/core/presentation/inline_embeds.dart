@@ -24,6 +24,7 @@ import '../../nextgen/theme/nextgen_theme.dart';
 import '../../src/rust/api/embeds.dart' as rust_embeds;
 import '../../src/rust/api/inline_embeds.dart' as rust_iem;
 import '../l10n/l10n.dart';
+import '../services/public_host_guard.dart';
 import '../theme/hermes_theme.dart';
 import 'reading_controls.dart';
 
@@ -591,6 +592,8 @@ Future<Uint8List> fetchCappedHttps(
   final client = HttpClient()
     ..connectionTimeout = const Duration(seconds: 10)
     ..idleTimeout = const Duration(seconds: 5)
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = pinnedPublicConnectionFactory
     ..autoUncompress = true;
   try {
     var target = uri;
@@ -599,7 +602,11 @@ Future<Uint8List> fetchCappedHttps(
       final hostEmpty = target.host.isEmpty;
       final userinfoNonempty = target.userInfo.isNotEmpty;
       final allowedOk =
-          schemeHttps && !hostEmpty && !userinfoNonempty && allowed(target);
+          schemeHttps &&
+          !hostEmpty &&
+          !userinfoNonempty &&
+          !isPrivateHost(target.host) &&
+          allowed(target);
       final targetPlan = _iemPlan(
         () => rust_iem.iemFetchTargetGate(
           schemeHttps: schemeHttps,
@@ -1073,7 +1080,11 @@ class _ImageEmbed extends StatelessWidget {
 }
 
 /// A tappable link for an embed that is not shown inline, in [color] or
-/// else the layout's link colour.
+/// else the layout's link colour. One semantics node (container +
+/// link + label + onTap); the visual text is excluded so it is never
+/// announced twice. The tap target is always at least 48x48dp —
+/// width included, so a standalone one-character alt is still a full
+/// target — standalone or inside the consent placeholder.
 class _EmbedLink extends StatelessWidget {
   const _EmbedLink({required this.uri, required this.label, this.color});
 
@@ -1084,17 +1095,30 @@ class _EmbedLink extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = color ?? embedLinkColor(context);
+    final text = Text(
+      label,
+      style: TextStyle(
+        color: ink,
+        decoration: TextDecoration.underline,
+        decorationColor: ink,
+      ),
+    );
     return Semantics(
+      container: true,
       link: true,
-      child: InkWell(
-        key: ValueKey('embed-link-$uri'),
-        onTap: () => _open(uri),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: ink,
-            decoration: TextDecoration.underline,
-            decorationColor: ink,
+      label: label,
+      onTap: () => _open(uri),
+      child: ExcludeSemantics(
+        child: InkWell(
+          key: ValueKey('embed-link-$uri'),
+          onTap: () => _open(uri),
+          // The hit area itself is 48x48dp, not just the semantics
+          // rect — also inside the consent placeholder (where the
+          // Expanded host link already exceeds the minimum width).
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            alignment: AlignmentDirectional.centerStart,
+            child: text,
           ),
         ),
       ),
@@ -1102,7 +1126,7 @@ class _EmbedLink extends StatelessWidget {
   }
 }
 
-class _RemoteImage extends StatelessWidget {
+class _RemoteImage extends StatefulWidget {
   const _RemoteImage({required this.uri, required this.alt, this.linkColor});
 
   final Uri uri;
@@ -1110,8 +1134,22 @@ class _RemoteImage extends StatelessWidget {
   final Color? linkColor;
 
   @override
+  State<_RemoteImage> createState() => _RemoteImageState();
+}
+
+class _RemoteImageState extends State<_RemoteImage> {
+  var _failed = false;
+
+  @override
+  void didUpdateWidget(_RemoteImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uri != widget.uri) _failed = false;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l = context.sharedL10n;
+    final uri = widget.uri;
     // The reader chose this host (Load, Always allow, or Always). A redirect
     // may stay on it or go to a host that is itself allowed, never to an
     // unknown one: Always allow for one image host is not consent to the
@@ -1123,27 +1161,65 @@ class _RemoteImage extends StatelessWidget {
         target.host == uri.host ||
         always ||
         allowedHosts.contains(imageEmbedService(target.host));
+    final ink = widget.linkColor ?? embedLinkColor(context);
+    // One semantics node for the whole image link (container + link +
+    // label + onTap), including the error state: the failed label
+    // replaces the alt text on the same node instead of adding a
+    // second link node from the error builder. Everything visual is
+    // excluded so nothing is announced twice.
     return Semantics(
+      container: true,
       link: true,
-      label: alt ?? uri.host,
-      child: GestureDetector(
-        onTap: () => _open(uri),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
-          child: Image(
-            key: ValueKey('embed-remote-image-$uri'),
-            image: CappedHttpsImage(uri, allowed: follows),
-            fit: BoxFit.scaleDown,
-            alignment: AlignmentDirectional.centerStart,
-            gaplessPlayback: true,
-            frameBuilder: (context, child, frame, sync) =>
-                frame == null && !sync
-                ? _EmbedNote(text: l.appearance_embed_loading)
-                : child,
-            errorBuilder: (context, _, _) => _EmbedLink(
-              uri: uri,
-              label: l.appearance_embed_image_failed(uri.host),
-              color: linkColor,
+      label: _failed
+          ? l.appearance_embed_image_failed(uri.host)
+          : widget.alt ?? l.appearance_embed_image_link(uri.host),
+      onTap: () => _open(uri),
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onTap: () => _open(uri),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
+              maxHeight: 320,
+            ),
+            child: Image(
+              key: ValueKey('embed-remote-image-$uri'),
+              image: CappedHttpsImage(uri, allowed: follows),
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              gaplessPlayback: true,
+              frameBuilder: (context, child, frame, sync) =>
+                  frame == null && !sync
+                  ? _EmbedNote(text: l.appearance_embed_loading)
+                  : child,
+              errorBuilder: (context, _, _) {
+                if (!_failed) {
+                  // Relabel the single node after this frame; the
+                  // visual fallback is plain text, not a second link.
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && !_failed) {
+                      setState(() => _failed = true);
+                    }
+                  });
+                }
+                return Align(
+                  // Same key the old error link carried, so finders and
+                  // styling checks still locate the fallback; it is
+                  // plain excluded text under the one semantics node.
+                  key: ValueKey('embed-link-$uri'),
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: 1,
+                  child: Text(
+                    l.appearance_embed_image_failed(uri.host),
+                    style: TextStyle(
+                      color: ink,
+                      decoration: TextDecoration.underline,
+                      decorationColor: ink,
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
@@ -1324,24 +1400,58 @@ class _EmbedGateState extends State<EmbedGate> {
             spacing: 8,
             runSpacing: 4,
             children: [
-              FilledButton.tonalIcon(
-                key: ValueKey('embed-load-${widget.service}'),
-                onPressed: () => setState(() => _once = true),
-                icon: const Icon(Icons.play_arrow, size: 18),
-                label: Text(l.appearance_embed_load),
+              Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                label:
+                    '${l.appearance_embed_load} · ${widget.serviceLabel} '
+                    '· ${widget.host}',
+                onTap: () => setState(() => _once = true),
+                child: ExcludeSemantics(
+                  child: FilledButton.tonalIcon(
+                    key: ValueKey('embed-load-${widget.service}'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: () => setState(() => _once = true),
+                    icon: const Icon(Icons.play_arrow, size: 18),
+                    label: Text(l.appearance_embed_load),
+                  ),
+                ),
               ),
               if (gatePlan == 3)
-                OutlinedButton(
-                  key: ValueKey('embed-allow-${widget.service}'),
-                  onPressed: () => unawaited(
+                Semantics(
+                  container: true,
+                  button: true,
+                  enabled: true,
+                  label:
+                      '${l.appearance_embed_always_allow(widget.serviceLabel)} '
+                      '· ${widget.host}',
+                  onTap: () => unawaited(
                     reading!.allowEmbedService(widget.service).catchError((
                       Object e,
                     ) {
                       if (e is! ReadingControlsPlanError) throw e;
                     }),
                   ),
-                  child: Text(
-                    l.appearance_embed_always_allow(widget.serviceLabel),
+                  child: ExcludeSemantics(
+                    child: OutlinedButton(
+                      key: ValueKey('embed-allow-${widget.service}'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => unawaited(
+                        reading!.allowEmbedService(widget.service).catchError((
+                          Object e,
+                        ) {
+                          if (e is! ReadingControlsPlanError) throw e;
+                        }),
+                      ),
+                      child: Text(
+                        l.appearance_embed_always_allow(widget.serviceLabel),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -1391,77 +1501,85 @@ class _ProviderCardState extends State<_ProviderCard> {
         final thumbnail = preview?.thumbnail;
         final provider = embed.provider;
         return Semantics(
+          container: true,
           link: true,
+          // Once the preview settles (title or honest failure), the
+          // label change from "Loading…" is announced as a live
+          // region instead of silently replacing the loading title.
+          liveRegion: preview != null || snapshot.hasError,
           label: '${provider.label}: $title',
-          child: Card(
-            key: ValueKey('embed-card-${embed.id}'),
-            margin: const EdgeInsets.symmetric(vertical: 6),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => _open(embed.source),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (thumbnail != null)
-                      AspectRatio(
-                        aspectRatio: provider == EmbedProvider.spotify
-                            ? 1
-                            : provider == EmbedProvider.tiktok
-                            ? 3 / 4
-                            : 16 / 9,
-                        child: Image(
-                          image: CappedHttpsImage(
-                            thumbnail,
-                            maxBytes: _thumbnailMaxBytes,
-                            maxEdge: 960,
-                            allowed: (uri) =>
-                                embedRequestAllowed(provider, uri),
+          onTap: () => _open(embed.source),
+          child: ExcludeSemantics(
+            child: Card(
+              key: ValueKey('embed-card-${embed.id}'),
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => _open(embed.source),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (thumbnail != null)
+                        AspectRatio(
+                          aspectRatio: provider == EmbedProvider.spotify
+                              ? 1
+                              : provider == EmbedProvider.tiktok
+                              ? 3 / 4
+                              : 16 / 9,
+                          child: Image(
+                            image: CappedHttpsImage(
+                              thumbnail,
+                              maxBytes: _thumbnailMaxBytes,
+                              maxEdge: 960,
+                              allowed: (uri) =>
+                                  embedRequestAllowed(provider, uri),
+                            ),
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, _, _) =>
+                                ColoredBox(color: scheme.surfaceContainerHigh),
                           ),
-                          fit: BoxFit.cover,
-                          errorBuilder: (context, _, _) =>
-                              ColoredBox(color: scheme.surfaceContainerHigh),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      provider.label,
+                                      ?preview?.byline,
+                                      embed.host,
+                                    ].join(' · '),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.open_in_new,
+                                  size: 16,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  [
-                                    provider.label,
-                                    ?preview?.byline,
-                                    embed.host,
-                                  ].join(' · '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                              ),
-                              Icon(
-                                Icons.open_in_new,
-                                size: 16,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

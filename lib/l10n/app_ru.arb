@@ -1,6 +1,9 @@
 {
   "attachment_audio_failed": "Не удалось воспроизвести аудио. Возможно, формат или кодек не поддерживается либо превышен размер предпросмотра. Повторите попытку, сохраните исходный файл или поделитесь им.",
+  "ng_shell_scale_icons": "Масштабировать значки вместе с текстом",
+  "ng_shell_scale_icons_hint": "Крупный текст также увеличивает значки и области нажатия, до 1,3 раза.",
   "attachment_audio_seek": "Позиция аудио",
+  "attachment_audio_seek_failed": "Не удалось перемотать это аудио. Воспроизведение продолжается с прежней позиции.",
   "@@locale": "ru",
   "workspace_workers": "Активные субагенты",
   "workers_unattached": "Показано только количество. Чтобы дать указание, выберите «Активные субагенты» в подключённом родительском чате.",
@@ -124,6 +127,7 @@
   "attachment_video_mute": "Выключить звук",
   "attachment_video_unmute": "Включить звук",
   "attachment_video_seek": "Позиция видео",
+  "attachment_video_seek_failed": "Не удалось перемотать это видео. Воспроизведение продолжается с прежней позиции.",
   "attachment_close": "Закрыть предпросмотр",
   "attachment_retry": "Повторить",
   "saved_history_heading": "Сохранённая история",
@@ -1933,6 +1937,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Изображение с {host}. Нажмите, чтобы открыть.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Превью недоступно",
   "appearance_emoji_reactions": "Реакции эмодзи",
   "appearance_celebration_hearts": "Праздничные сердечки",
@@ -2217,6 +2229,10 @@
   "voice_direct_stt_error": "Ошибка STT {provider} (HTTP {status})",
   "voice_direct_tts_failed": "Запрос TTS к {provider} не выполнен",
   "voice_direct_tts_error": "Ошибка TTS {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Начинать говорить раньше",
+  "ng_voice_stream_segments_subtitle": "Читать длинные ответы частями, чтобы воспроизведение начиналось, пока готовится остальное",
+  "ng_voice_highlight_title": "Выделять читаемое предложение",
+  "ng_voice_highlight_subtitle": "Во время чтения длинного ответа показывать под ним читаемую часть",
   "ng_wake_status_listening": "Слушает («{phrase}»)",
   "ng_wake_status_off": "Выкл. («{phrase}»)",
   "ng_wire_setting_unavailable": "Изменение параметра {setting} пока недоступно на общем шлюзе",
@@ -2329,6 +2345,10 @@
   "ng_kanban_block_insecure": "Для Kanban нужен HTTPS или локальное подключение, поэтому статус карточек не обновляется в реальном времени, а доску открыть нельзя.",
   "ng_kanban_block_unreachable": "Не удалось связаться с Kanban на этом шлюзе. Статус карточек может быть устаревшим.",
   "ng_kanban_block_stale": "Подключение изменилось. Откройте этот чат заново, чтобы видеть статус карточек в реальном времени.",
+  "ng_cards_kanban_notice_setting_title": "Предупреждать, когда Kanban недоступен",
+  "ng_cards_kanban_notice_setting_subtitle": "Показывать в чатах строку с объяснением, почему статус карточек Kanban не обновляется в реальном времени.",
+  "ng_sidebar_attention_first_title": "Сначала чаты, которые ждут вас",
+  "ng_sidebar_attention_first_subtitle": "В боковой панели сначала показывает чаты, ожидающие подтверждения или ответа, и указывает, что нужно каждому.",
   "ng_bots_tab_roster": "Состав",
   "ng_bots_tab_rooms": "Комнаты",
   "ng_bots_tab_screen": "Экран",
@@ -7661,5 +7681,201 @@
   "ng_phone_use_desc_show_alarms": "Показать будильники",
   "ng_phone_use_desc_set_alarm": "Поставить будильник на {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, one{Скопировать {count} символ в буфер обмена} few{Скопировать {count} символа в буфер обмена} many{Скопировать {count} символов в буфер обмена} other{Скопировать {count} символов в буфер обмена}}",
-  "ng_phone_use_desc_generic": "Выполнить {tool}"
+  "ng_phone_use_desc_generic": "Выполнить {tool}",
+  "ng_h1tt_show_all": "Показать всё",
+  "ng_h1tt_show_all_with_size": "Показать всё ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "Загрузка полного сообщения…",
+  "ng_h1tt_retry": "Повторить",
+  "ng_h1tt_viewing_earlier_history": "Просмотр более ранней истории",
+  "ng_h1tt_jump_to_latest": "Перейти к последнему",
+  "ng_render_typeset_maths": "Вёрстка формул (LaTeX)",
+  "ng_render_typeset_maths_hint": "Показывает $…$ и $$…$$ в ответах как свёрстанные формулы. Если выключено, виден исходный текст.",
+  "ng_bubbles_reaction_thumbs_up": "Нравится",
+  "ng_bubbles_reaction_thumbs_down": "Не нравится",
+  "ng_bubbles_reaction_done": "Готово",
+  "ng_bubbles_reaction_looking": "Смотрю",
+  "ng_bubbles_reaction_question": "Вопрос",
+  "ng_h1se_inbox_title": "Входящие",
+  "ng_h1se_inbox_running": "Выполняется",
+  "ng_h1se_inbox_unread": "Непрочитано",
+  "ng_h1se_inbox_unread_count": "Непрочитано: {count}",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Предпросмотр недоступен",
+  "ng_h1se_inbox_empty_title": "Входящие пусты",
+  "ng_h1se_inbox_empty_body": "Здесь появятся запланированные задачи с доставкой во входящие.",
+  "ng_h1se_inbox_load_failed": "Не удалось загрузить входящие",
+  "ng_h1se_inbox_mark_read": "Отметить как прочитанное",
+  "ng_h1se_inbox_mark_unread": "Отметить как непрочитанное",
+  "ng_h1se_inbox_mark_read_failed": "Не удалось обновить статус прочтения",
+  "ng_h1se_inbox_search_hint": "Фильтр входящих",
+  "ng_h1se_inbox_refresh": "Обновить входящие",
+  "ng_h1se_hk_title": "Обслуживание сессий",
+  "ng_h1se_hk_subtitle": "Статистика, массовое удаление, очистка, экспорт и импорт",
+  "ng_h1se_hk_stats_section": "Статистика хранилища",
+  "ng_h1se_hk_stat_total": "Всего",
+  "ng_h1se_hk_stat_active": "Активные",
+  "ng_h1se_hk_stat_archived": "В архиве",
+  "ng_h1se_hk_stat_messages": "Сообщения",
+  "ng_h1se_hk_actions_section": "Обслуживание",
+  "ng_h1se_hk_delete_empty": "Удалить пустые чаты ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Нет пустых чатов для удаления",
+  "ng_h1se_hk_delete_empty_confirm_title": "Удалить пустые чаты ({count})?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Будет безвозвратно удалено завершённых пустых чатов: {count}. Активные и архивные чаты сохранятся.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "Удалено пустых чатов: {count}.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Очистить старые чаты",
+  "ng_h1se_hk_prune_subtitle": "Удалить завершённые чаты старше указанного числа дней",
+  "ng_h1se_hk_prune_days_label": "Старше (дней)",
+  "ng_h1se_hk_prune_include_archived": "Включать архивные чаты",
+  "ng_h1se_hk_prune_preview": "Проверить количество",
+  "ng_h1se_hk_prune_invalid_days": "Укажите минимум 1 день.",
+  "ng_h1se_hk_prune_none_matched": "Нет завершённых чатов старше указанного срока.",
+  "ng_h1se_hk_prune_confirm_title": "Очистить чаты ({count})?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "Завершённых чатов старше {days} дн. будет удалено безвозвратно: {count}.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "Активных чатов будет пропущено: {skipped}.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "Очищено чатов: {count}.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Импорт чатов (JSON)",
+  "ng_h1se_hk_import_subtitle": "Восстановить экспортированные JSON-файлы сессий в этот профиль",
+  "ng_h1se_hk_import_done": "Импортировано чатов: {imported} (пропущено: {skipped}).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Этот файл не является корректным JSON-экспортом сессии.",
+  "ng_h1se_hk_export_chat": "Экспортировать чат в JSON",
+  "ng_h1se_hk_export_saved": "Чат экспортирован в JSON.",
+  "ng_h1se_hk_chats_section": "Чаты",
+  "ng_h1se_hk_select_all": "Выбрать все",
+  "ng_h1se_hk_clear_selection": "Сбросить",
+  "ng_h1se_hk_delete_selected": "Удалить выбранные ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Удалить чаты ({count})?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "Выбранных чатов будет удалено безвозвратно: {count}.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "Удалено чатов: {count}.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "Удалено чатов: {deleted} (активных пропущено: {skipped}).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Обслуживание сессий недоступно",
+  "ng_h1se_hk_unavailable_body": "Этот сервер Hermes не поддерживает маршруты обслуживания сессий.",
+  "ng_h1se_hk_load_failed": "Не удалось загрузить данные обслуживания сессий",
+  "ng_discover_title": "Обзор",
+  "ng_discover_read_only_notice": "Только просмотр. С этой страницы ничего не устанавливается.",
+  "ng_discover_search_hint": "Поиск навыков, плагинов и коннекторов",
+  "ng_discover_empty": "Каталог сейчас пуст.",
+  "ng_discover_no_results": "Ничего не соответствует поиску.",
+  "ng_discover_load_failed": "Не удалось загрузить обзор.",
+  "ng_discover_unavailable": "Обзор пока недоступен.",
+  "ng_discover_kind_skill": "Навык",
+  "ng_discover_kind_plugin": "Плагин",
+  "ng_discover_kind_connector": "Коннектор",
+  "ng_discover_source_label": "Источник: {source}",
+  "ng_discover_truncated": "Показана часть каталога.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }

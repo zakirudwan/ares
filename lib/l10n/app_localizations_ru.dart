@@ -13,7 +13,18 @@ class AppLocalizationsRu extends AppLocalizations {
       'Не удалось воспроизвести аудио. Возможно, формат или кодек не поддерживается либо превышен размер предпросмотра. Повторите попытку, сохраните исходный файл или поделитесь им.';
 
   @override
+  String get ng_shell_scale_icons => 'Масштабировать значки вместе с текстом';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Крупный текст также увеличивает значки и области нажатия, до 1,3 раза.';
+
+  @override
   String get attachment_audio_seek => 'Позиция аудио';
+
+  @override
+  String get attachment_audio_seek_failed =>
+      'Не удалось перемотать это аудио. Воспроизведение продолжается с прежней позиции.';
 
   @override
   String get workspace_workers => 'Активные субагенты';
@@ -449,6 +460,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Позиция видео';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Не удалось перемотать это видео. Воспроизведение продолжается с прежней позиции.';
 
   @override
   String get attachment_close => 'Закрыть предпросмотр';
@@ -6698,6 +6713,11 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Изображение с $host. Нажмите, чтобы открыть.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Превью недоступно';
 
   @override
@@ -7725,6 +7745,20 @@ class AppLocalizationsRu extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Начинать говорить раньше';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Читать длинные ответы частями, чтобы воспроизведение начиналось, пока готовится остальное';
+
+  @override
+  String get ng_voice_highlight_title => 'Выделять читаемое предложение';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Во время чтения длинного ответа показывать под ним читаемую часть';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Слушает («$phrase»)';
   }
@@ -8148,6 +8182,22 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'Подключение изменилось. Откройте этот чат заново, чтобы видеть статус карточек в реальном времени.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Предупреждать, когда Kanban недоступен';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Показывать в чатах строку с объяснением, почему статус карточек Kanban не обновляется в реальном времени.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Сначала чаты, которые ждут вас';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'В боковой панели сначала показывает чаты, ожидающие подтверждения или ответа, и указывает, что нужно каждому.';
 
   @override
   String get ng_bots_tab_roster => 'Состав';
@@ -16931,5 +16981,298 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String ng_phone_use_desc_generic(String tool) {
     return 'Выполнить $tool';
+  }
+
+  @override
+  String get ng_h1tt_show_all => 'Показать всё';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Показать всё ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Загрузка полного сообщения…';
+
+  @override
+  String get ng_h1tt_retry => 'Повторить';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Просмотр более ранней истории';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Перейти к последнему';
+
+  @override
+  String get ng_render_typeset_maths => 'Вёрстка формул (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Показывает \$…\$ и \$\$…\$\$ в ответах как свёрстанные формулы. Если выключено, виден исходный текст.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Нравится';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Не нравится';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Готово';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Смотрю';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Вопрос';
+
+  @override
+  String get ng_h1se_inbox_title => 'Входящие';
+
+  @override
+  String get ng_h1se_inbox_running => 'Выполняется';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Непрочитано';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return 'Непрочитано: $count';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Предпросмотр недоступен';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'Входящие пусты';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'Здесь появятся запланированные задачи с доставкой во входящие.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => 'Не удалось загрузить входящие';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Отметить как прочитанное';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Отметить как непрочитанное';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Не удалось обновить статус прочтения';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Фильтр входящих';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Обновить входящие';
+
+  @override
+  String get ng_h1se_hk_title => 'Обслуживание сессий';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Статистика, массовое удаление, очистка, экспорт и импорт';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Статистика хранилища';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Всего';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Активные';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'В архиве';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Сообщения';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Обслуживание';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Удалить пустые чаты ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Нет пустых чатов для удаления';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Удалить пустые чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Будет безвозвратно удалено завершённых пустых чатов: $count. Активные и архивные чаты сохранятся.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'Удалено пустых чатов: $count.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Очистить старые чаты';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Удалить завершённые чаты старше указанного числа дней';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Старше (дней)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Включать архивные чаты';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Проверить количество';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Укажите минимум 1 день.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Нет завершённых чатов старше указанного срока.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Очистить чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'Завершённых чатов старше $days дн. будет удалено безвозвратно: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'Активных чатов будет пропущено: $skipped.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'Очищено чатов: $count.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Импорт чатов (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Восстановить экспортированные JSON-файлы сессий в этот профиль';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'Импортировано чатов: $imported (пропущено: $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Этот файл не является корректным JSON-экспортом сессии.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Экспортировать чат в JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Чат экспортирован в JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Чаты';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Выбрать все';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Сбросить';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Удалить выбранные ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Удалить чаты ($count)?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'Выбранных чатов будет удалено безвозвратно: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'Удалено чатов: $count.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'Удалено чатов: $deleted (активных пропущено: $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Обслуживание сессий недоступно';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Этот сервер Hermes не поддерживает маршруты обслуживания сессий.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Не удалось загрузить данные обслуживания сессий';
+
+  @override
+  String get ng_discover_title => 'Обзор';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Только просмотр. С этой страницы ничего не устанавливается.';
+
+  @override
+  String get ng_discover_search_hint => 'Поиск навыков, плагинов и коннекторов';
+
+  @override
+  String get ng_discover_empty => 'Каталог сейчас пуст.';
+
+  @override
+  String get ng_discover_no_results => 'Ничего не соответствует поиску.';
+
+  @override
+  String get ng_discover_load_failed => 'Не удалось загрузить обзор.';
+
+  @override
+  String get ng_discover_unavailable => 'Обзор пока недоступен.';
+
+  @override
+  String get ng_discover_kind_skill => 'Навык';
+
+  @override
+  String get ng_discover_kind_plugin => 'Плагин';
+
+  @override
+  String get ng_discover_kind_connector => 'Коннектор';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Источник: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Показана часть каталога.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
   }
 }

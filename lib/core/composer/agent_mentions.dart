@@ -1,11 +1,31 @@
 /// Ordinary-chat mention tokenisation and exact local roster resolution.
-/// New sends use explicit client-owned bot turns; the legacy annotation helper
+/// Mentions are insert-only today: the picker inserts `@name` text and no
+/// send path dispatches to a mentioned agent (see mention_mode.dart; the
+/// dispatch-mode decision is pending). The legacy annotation helper
 /// remains for decoding and regression coverage of previously saved prompts.
 library;
 
 class AgentMentionResolutionException implements Exception {
   const AgentMentionResolutionException();
 }
+
+/// Valid local profile handle (same grammar as bot profile ids).
+final _validHandle = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$');
+
+/// A roster row is local only when provenance is explicitly local:
+/// `remoteSource` must be absent/false (a string "true" is not local)
+/// and no connection id may be attached.
+bool _isLocalRow(Map row) =>
+    (row['remoteSource'] == null || row['remoteSource'] == false) &&
+    row['connectionId'] == null;
+
+/// Fan-out cap: one message never resolves to more mentioned agents
+/// than the picker can show, however many handles were pasted.
+const maxResolvedMentions = 4;
+
+/// Roster rows kept for the picker; a hostile/broken server cannot make
+/// the client retain an unbounded name list.
+const maxMentionRosterNames = 256;
 
 String publicAgentMentionText(String text) {
   const marker =
@@ -27,7 +47,7 @@ String publicAgentMentionText(String text) {
 /// mention rows. Case-insensitive duplicates are ambiguous and dropped.
 List<String> filterMentionNames(List<String> names, String query) {
   if (query.contains(':') || query.contains('/')) return const [];
-  final valid = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$');
+  final valid = _validHandle;
   final counts = <String, int>{};
   for (final name in names) {
     if (valid.hasMatch(name)) {
@@ -44,6 +64,39 @@ List<String> filterMentionNames(List<String> names, String query) {
   ].take(4).toList();
 }
 
+/// Picker names from a `profiles.list` roster payload: local profiles only
+/// (remote/connection rows are not mentionable here), valid handles only,
+/// `default` shown as `@hermes` when no real `hermes` profile exists, and
+/// case-insensitive duplicates dropped as ambiguous. Order is roster order.
+/// A malformed payload yields no names; the picker stays reference-only.
+List<String> mentionNamesFromRoster(Map<String, dynamic> roster) {
+  final raw = roster['profiles'];
+  // Fail closed on a hostile/broken roster instead of truncating:
+  // truncation could hide an ambiguous duplicate in the tail.
+  if (raw is! List || raw.length > 1024) return const [];
+  final rows = raw.whereType<Map>().where(_isLocalRow).toList();
+  final hermesTaken = rows.any(
+    (r) =>
+        r['name'] is String && (r['name'] as String).toLowerCase() == 'hermes',
+  );
+  final valid = _validHandle;
+  final counts = <String, int>{};
+  final names = <String>[];
+  for (final row in rows) {
+    final name = row['name'];
+    if (name is! String || !valid.hasMatch(name)) continue;
+    final shown = name.toLowerCase() == 'default' && !hermesTaken
+        ? 'hermes'
+        : name;
+    names.add(shown);
+    counts[shown.toLowerCase()] = (counts[shown.toLowerCase()] ?? 0) + 1;
+  }
+  return [
+    for (final name in names)
+      if (counts[name.toLowerCase()] == 1) name,
+  ].take(maxMentionRosterNames).toList();
+}
+
 class AgentMentionToken {
   const AgentMentionToken(this.start, this.end, this.handle);
   final int start;
@@ -54,13 +107,29 @@ class AgentMentionToken {
 Iterable<AgentMentionToken> agentMentionTokens(String text) sync* {
   final code = RegExp(r'```[\s\S]*?```|`[^`\n]*`').allMatches(text).toList();
   for (final m in RegExp(
-    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_.:-]*)',
+    r'(^|[\s(\[{])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})',
   ).allMatches(text)) {
     final start = m.start + m.group(1)!.length;
     if (code.any((c) => start >= c.start && start < c.end)) continue;
     // Never treat a qualified/foreign identity or an email as a local tag.
     if (m.end < text.length && text[m.end] == '@') continue;
-    yield AgentMentionToken(start, m.end, m.group(2)!);
+    // Overlong handle: reject whole token, never truncate to a roster name.
+    if (m.end < text.length && RegExp(r'[a-zA-Z0-9_-]').hasMatch(text[m.end])) {
+      continue;
+    }
+    // Sentence punctuation is not part of the handle: "halo @zaki."
+    // mentions zaki. Trim trailing separators the greedy charset ate.
+    var handle = m.group(2)!;
+    var end = m.end;
+    while (handle.length > 1 &&
+        (handle.endsWith('.') ||
+            handle.endsWith(':') ||
+            handle.endsWith('-') ||
+            handle.endsWith('_'))) {
+      handle = handle.substring(0, handle.length - 1);
+      end--;
+    }
+    yield AgentMentionToken(start, end, handle);
   }
 }
 
@@ -70,20 +139,23 @@ List<Map<String, dynamic>> resolveAgentMentionProfiles(
   String? activeProfile,
 }) {
   final raw = roster['profiles'];
-  if (raw is! List) throw const FormatException('Invalid agent roster');
-  final rows = raw
-      .whereType<Map>()
-      .where((r) => r['remoteSource'] != true && r['connectionId'] == null)
-      .toList();
-  final hermesTaken = rows.any((r) => r['name'] == 'hermes');
+  if (raw is! List || raw.length > 1024) {
+    throw const FormatException('Invalid agent roster');
+  }
+  final rows = raw.whereType<Map>().where(_isLocalRow).toList();
+  final hermesTaken = rows.any(
+    (r) =>
+        r['name'] is String && (r['name'] as String).toLowerCase() == 'hermes',
+  );
   final byHandle = <String, Map?>{};
   for (final row in rows) {
     final name = row['name'];
-    if (name is! String ||
-        !RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]*$').hasMatch(name)) {
+    if (name is! String || !_validHandle.hasMatch(name)) {
       continue;
     }
-    final handle = name == 'default' && !hermesTaken ? 'hermes' : name;
+    final handle = name.toLowerCase() == 'default' && !hermesTaken
+        ? 'hermes'
+        : name;
     for (final form in {name.toLowerCase(), handle.toLowerCase()}) {
       if (byHandle.containsKey(form)) {
         byHandle[form] = null;
@@ -94,10 +166,20 @@ List<Map<String, dynamic>> resolveAgentMentionProfiles(
   }
   final seen = <String>{};
   final resolved = <Map<String, dynamic>>[];
+  final active = activeProfile?.toLowerCase();
   for (final token in agentMentionTokens(text)) {
+    if (resolved.length >= maxResolvedMentions) break;
     final row = byHandle[token.handle.toLowerCase()];
     final name = row?['name'];
-    if (name is! String || name == activeProfile || !seen.add(name)) continue;
+    if (name is! String || !seen.add(name)) continue;
+    // Self-mention is excluded case-insensitively and through the
+    // default<->hermes alias, so it can never loop back to the sender.
+    final handle = name.toLowerCase() == 'default' && !hermesTaken
+        ? 'hermes'
+        : name.toLowerCase();
+    if (active != null && (name.toLowerCase() == active || handle == active)) {
+      continue;
+    }
     resolved.add(Map<String, dynamic>.from(row!));
   }
   return resolved;
@@ -114,13 +196,22 @@ String identifyAgentMentions(
     roster,
     activeProfile: activeProfile,
   );
-  final hermesTaken = (roster['profiles'] as List).whereType<Map>().any(
-    (r) => r['name'] == 'hermes',
-  );
+  // Same local-only rule as the resolver: a remote 'hermes' must not
+  // change the handle written for a local 'default'.
+  final hermesTaken = (roster['profiles'] as List)
+      .whereType<Map>()
+      .where(_isLocalRow)
+      .any(
+        (r) =>
+            r['name'] is String &&
+            (r['name'] as String).toLowerCase() == 'hermes',
+      );
   final lines = <String>[];
   for (final row in rows) {
     final name = row['name'] as String;
-    final handle = name == 'default' && !hermesTaken ? 'hermes' : name;
+    final handle = name.toLowerCase() == 'default' && !hermesTaken
+        ? 'hermes'
+        : name;
     lines.add(
       '@$handle = agent profile "$name" (message_agent target: "$handle")',
     );

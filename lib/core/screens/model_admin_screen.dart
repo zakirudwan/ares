@@ -8,6 +8,7 @@ import '../services/connection_manager.dart';
 import '../services/model_admin.dart';
 import '../services/remote_model_admin.dart';
 import '../../src/rust/api/model_admin.dart' as rust_ma;
+import '../widgets/a11y_controls.dart';
 
 /// MA1 model-admin decisions are Rust-only (jalur cepat): no Dart
 /// duplicate, no latch. A native throw is tagged
@@ -1361,11 +1362,13 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
         ],
         onChanged: (value) => setState(() => _presetEffort = value ?? 'medium'),
       ),
-      SwitchListTile(
-        key: const Key('preset-fast'),
-        title: Text(l.rel_admin_fast),
-        value: _presetFast,
-        onChanged: (value) => setState(() => _presetFast = value),
+      A11ySwitchTile(
+        child: SwitchListTile(
+          key: const Key('preset-fast'),
+          title: Text(l.rel_admin_fast),
+          value: _presetFast,
+          onChanged: (value) => setState(() => _presetFast = value),
+        ),
       ),
       FilledButton(
         key: const Key('preset-save'),
@@ -1805,11 +1808,13 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
     final l = context.sharedL10n;
     return [
       if (_mixture == null) Text(l.rel_admin_no_mixture_is_loaded),
-      SwitchListTile(
-        key: const Key('moa-enabled'),
-        title: Text(l.rel_admin_mixture_enabled),
-        value: _mixtureEnabled,
-        onChanged: (value) => setState(() => _mixtureEnabled = value),
+      A11ySwitchTile(
+        child: SwitchListTile(
+          key: const Key('moa-enabled'),
+          title: Text(l.rel_admin_mixture_enabled),
+          value: _mixtureEnabled,
+          onChanged: (value) => setState(() => _mixtureEnabled = value),
+        ),
       ),
       DropdownButton<String>(
         key: const Key('moa-policy'),

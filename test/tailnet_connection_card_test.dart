@@ -278,6 +278,7 @@ void main() {
       authKey: 'tskey-widget-test-secret',
     );
     final enabled = fixture.manager.getConnections().single;
+    await runtime.start(enabled);
     await _pump(
       tester,
       manager: fixture.manager,

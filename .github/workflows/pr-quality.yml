@@ -9,14 +9,48 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
-  checks: write
+
+concurrency:
+  group: pr-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Anti-drift gate: generated localizations must match the committed ARB
+  # sources exactly. Runs in parallel with the test shards (not shard 0)
+  # so drift fails fast without serializing behind the shard matrix.
+  static-gates:
+    name: Static gates (l10n anti-drift)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.44.0'
+          channel: 'stable'
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Regenerate localizations
+        run: flutter gen-l10n
+
+      - name: Fail on generated l10n drift
+        run: |
+          git diff --exit-code -- lib/l10n
+          test -z "$(git status --porcelain -- lib/l10n)"
+
   quality:
     name: Analyze & Test (shard ${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      HERMES_RUST_LIB: ${{ github.workspace }}/rust/target/release/libares_rust.so
     strategy:
       fail-fast: false
       matrix:
@@ -24,7 +58,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Configure test scratch directory
         run: |
@@ -33,39 +69,47 @@ jobs:
 
       - name: Verify README release window
         run: |
-          python3 -m unittest scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle
+          python3 -m unittest scripts.test_check_coverage scripts.test_check_readme_release_window scripts.test_publish_github_release scripts.test_native_ci_config scripts.test_verify_release_apks scripts.test_licence_evidence scripts.test_release_candidate_materials scripts.test_apk_update_guardrails scripts.test_notification_icons scripts.test_verify_play_bundle
           python3 -m unittest discover -s tools -p test_embedded_push_materials.py
           python3 scripts/check_readme_release_window.py
           python3 scripts/push_relay_live_gate.py --self-test
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.44.0'
           channel: 'stable'
 
       - name: Cache Flutter dependencies
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.pub-cache
           key: flutter-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
           restore-keys: flutter-${{ runner.os }}-
 
       - name: Install dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
         id: pub_get
+
+      - name: Verify l10n generated files are up to date
+        if: matrix.shard == 0
+        id: l10n_gate
+        continue-on-error: true
+        run: |
+          flutter gen-l10n
+          git diff --exit-code -- lib/l10n
+          test -z "$(git status --porcelain -- lib/l10n)"
 
       # Rust-only decision modules have no Dart fallback; unit tests load
       # the native core via test/flutter_test_config.dart.
       - name: Cache Rust build
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             rust/target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
-          restore-keys: rust-${{ runner.os }}-
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/src/**/*.rs') }}
 
       - name: Build Rust core for tests
         run: cargo build --release --manifest-path rust/Cargo.toml
@@ -157,6 +201,7 @@ jobs:
                   info[k] = int(v.split()[0]) // 1024
               return f"avail={info.get('MemAvailable')}MB swapfree={info.get('SwapFree')}MB"
           failed = 0
+          os.makedirs("coverage", exist_ok=True)
           with open("test_output.txt", "w") as log:
               for start in range(0, len(files), 3):
                   chunk = files[start:start + 3]
@@ -165,6 +210,9 @@ jobs:
                       print(f"::notice::chunk {idx} {mem()} {chunk}", flush=True)
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
+                       "--coverage",
+                       "--coverage-path",
+                       f"coverage/lcov-shard{shard}-chunk{idx}.info",
                        "--exclude-tags", "perf", "--reporter=expanded", *chunk],
                       stdout=log, stderr=subprocess.STDOUT)
                   log.flush()
@@ -177,6 +225,8 @@ jobs:
                       print(f"::error::chunk {idx} failed rc={proc.returncode} {chunk} {mem()}", flush=True)
                       subprocess.run("sudo dmesg | tail -20; df -h .; ps aux --sort=-%mem | head -8", shell=True)
               if shard == 0:
+                  # No --coverage here: perf tests assert wall-clock
+                  # budgets and coverage instrumentation would skew them.
                   proc = subprocess.run(
                       ["flutter", "test", "--no-pub", "-j1", "--timeout=90s",
                        "--reporter=expanded", *sorted(perf)],
@@ -185,6 +235,15 @@ jobs:
                       failed = proc.returncode
           sys.exit(failed)
           PYEOF
+
+      - name: Upload coverage lcov
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: coverage-lcov-shard-${{ matrix.shard }}
+          path: coverage/*.info
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Run Play distribution tests
         if: matrix.shard == 0
@@ -200,7 +259,7 @@ jobs:
 
       # ── Step 3: Summary & failure report ─────────────────
       - name: Failure summary
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
         run: |
           echo "## Quality checks failed" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -227,6 +286,12 @@ jobs:
             echo "All tests: passing" >> $GITHUB_STEP_SUMMARY
           fi
 
+          if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.l10n_gate.outcome }}" != "success" ]; then
+            echo "### l10n generated files are stale" >> $GITHUB_STEP_SUMMARY
+            echo 'Run flutter gen-l10n and commit the lib/l10n changes.' >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+          fi
+
           if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.play_test.outcome }}" != "success" ]; then
             echo "### Play distribution tests failed" >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
@@ -238,8 +303,8 @@ jobs:
           fi
 
       - name: Upload quality logs
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
-        uses: actions/upload-artifact@v4
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: quality-logs-${{ github.sha }}-shard-${{ matrix.shard }}
           path: |
@@ -251,7 +316,7 @@ jobs:
 
       # ── Step 4: Pass/fail enforcement ────────────────────
       - name: Enforce checks
-        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success')))
+        if: always() && (steps.test.outcome != 'success' || (matrix.shard == 0 && (steps.analyze.outcome != 'success' || steps.play_test.outcome != 'success' || steps.l10n_gate.outcome != 'success')))
         run: |
           echo "──────────────────────────────────────────────"
           echo "Quality gate blocked - see summary above."
@@ -266,6 +331,11 @@ jobs:
           else
             echo "✅ Tests: PASSED" >> $GITHUB_STEP_SUMMARY
           fi
+          if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.l10n_gate.outcome }}" != "success" ]; then
+            echo "   FAILED: l10n generated files up to date"
+          else
+            echo "   PASSED: l10n generated files up to date"
+          fi
           if [ "${{ matrix.shard }}" = "0" ] && [ "${{ steps.play_test.outcome }}" != "success" ]; then
             echo "   FAILED: Play distribution tests"
           else
@@ -275,8 +345,53 @@ jobs:
           exit 1
 
       - name: All checks passed
-        if: always() && steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success'))
+        if: always() && steps.test.outcome == 'success' && (matrix.shard != 0 || (steps.analyze.outcome == 'success' && steps.play_test.outcome == 'success' && steps.l10n_gate.outcome == 'success'))
         run: |
           echo "## All quality checks passed" >> $GITHUB_STEP_SUMMARY
           echo "- Static analysis: clean" >> $GITHUB_STEP_SUMMARY
           echo "- All tests: passing" >> $GITHUB_STEP_SUMMARY
+
+  # Measure phase: merges shard lcov and reports authored-code coverage.
+  # Non-blocking while floor_percent is null in
+  # scripts/coverage_baseline.json; flip continue-on-error off and set a
+  # floor to ratchet (see docs/test-gate-smoke-journal.md).
+  coverage:
+    name: Coverage (measure phase, non-blocking)
+    needs: quality
+    if: always() && needs.quality.result != 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download shard lcov artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-lcov-shard-*
+          path: coverage
+          merge-multiple: true
+
+      - name: Merge and report coverage
+        run: |
+          ls -la coverage/
+          base_args=""
+          if [ -n "${{ github.base_ref }}" ]; then
+            # A failed fetch must never silently skip gate B. Baseline
+            # absent on the base ref is the only legitimate skip
+            # (bootstrap PR that introduces the baseline itself).
+            if ! git fetch --depth=1 origin "${{ github.base_ref }}"; then
+              echo "::error::fetch of base ref ${{ github.base_ref }} failed; gate B cannot run"
+              exit 1
+            fi
+            if git cat-file -e "FETCH_HEAD:scripts/coverage_baseline.json" 2>/dev/null; then
+              git show "FETCH_HEAD:scripts/coverage_baseline.json" > /tmp/base_coverage_baseline.json
+              base_args="--base-baseline /tmp/base_coverage_baseline.json"
+            else
+              echo "::warning::no coverage baseline on base ref yet (bootstrap); gate B skipped this once"
+            fi
+          fi
+          python3 scripts/check_coverage.py coverage/*.info \
+            --baseline scripts/coverage_baseline.json \
+            --require-shards 8 $base_args

@@ -10,6 +10,7 @@ import '../../core/screens/nous_portal_screen.dart';
 import '../../core/screens/provider_oauth_screen.dart';
 import '../../core/services/connection_manager.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
+import '../../core/services/ws_client.dart' show StreamEvent;
 import '../data/model_catalog.dart';
 import '../data/model_capabilities.dart';
 import '../data/model_settings_controller.dart';
@@ -118,9 +119,13 @@ class NgModelsPage extends StatefulWidget {
     super.key,
     required this.connection,
     required this.client,
+    this.events,
+    this.reconnected,
   });
 
   final SavedConnection connection;
+  final Stream<StreamEvent>? events;
+  final Stream<void>? reconnected;
 
   /// The gateway's own dashboard client. The page never closes it.
   final DashboardClient client;
@@ -135,7 +140,11 @@ class _NgModelsPageState extends State<NgModelsPage> {
   @override
   void initState() {
     super.initState();
-    _c = NgModelSettingsController(widget.client)..load();
+    _c = NgModelSettingsController(
+      widget.client,
+      events: widget.events,
+      reconnected: widget.reconnected,
+    )..load();
   }
 
   @override
@@ -149,7 +158,11 @@ class _NgModelsPageState extends State<NgModelsPage> {
     )) {
       // Answers still on their way for the old gateway die with its controller.
       _c.dispose();
-      _c = NgModelSettingsController(widget.client)..load();
+      _c = NgModelSettingsController(
+        widget.client,
+        events: widget.events,
+        reconnected: widget.reconnected,
+      )..load();
     }
   }
 

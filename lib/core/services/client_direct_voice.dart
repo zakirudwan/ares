@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpClient;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' show IOClient;
 
 import '../l10n/service_strings.dart';
 import 'connection_manager.dart';
 import 'connection_mutation_barrier.dart';
+import 'hermes_sign_in.dart' show NoGatewayRedirects;
+import 'public_host_guard.dart'
+    show isPrivateHost, pinnedPublicConnectionFactory;
 import '../../src/rust/api/client_direct_voice.dart' as rust_cdv;
 
 final class _CdvPlanError extends StateError {
@@ -323,6 +328,43 @@ class ClientDirectVoiceException implements Exception {
   String toString() => message;
 }
 
+/// Direct-voice base URLs carry a provider API key: https only, except
+/// exact loopback for a local provider. LAN/private http is refused
+/// (plaintext key + client-side SSRF); such providers must relay.
+bool secureDirectVoiceBaseUrl(
+  String base, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
+  if (base.isEmpty ||
+      base.length > 4096 ||
+      RegExp(r'[\s\\\x00-\x1f\x7f]').hasMatch(base)) {
+    return false;
+  }
+  final uri = Uri.tryParse(base);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty ||
+      uri.hasQuery ||
+      uri.hasFragment) {
+    return false;
+  }
+  const loopback = {'localhost', '127.0.0.1', '::1'};
+  final host = uri.host.toLowerCase();
+  if (loopback.contains(host)) {
+    // Loopback port/path free, as upstream local providers vary.
+    return uri.scheme == 'https' || uri.scheme == 'http';
+  }
+  // Private/LAN https only for an exact host the user opted in
+  // (allowed_private pattern, default empty); never server-granted.
+  return uri.scheme == 'https' &&
+      (!isPrivateHost(uri.host) ||
+          allowedPrivateHosts.any(
+            (entry) =>
+                entry.toLowerCase().replaceAll(RegExp(r'\.$'), '') == host,
+          ));
+}
+
 String _trim(Object? value) => value?.toString().trim() ?? '';
 
 double? _positiveSeconds(Object? value) {
@@ -339,7 +381,10 @@ double? _positiveSeconds(Object? value) {
       : null;
 }
 
-DirectSttConfig? _parseStt(Object? raw) {
+DirectSttConfig? _parseStt(
+  Object? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = raw is Map ? raw : null;
   final modeDirect = map != null && map['mode'] == 'direct';
   final wire = modeDirect ? _trim(map['wire']) : '';
@@ -354,7 +399,13 @@ DirectSttConfig? _parseStt(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && base.isEmpty,
+          baseEmpty:
+              wireKnown &&
+              (base.isEmpty ||
+                  !secureDirectVoiceBaseUrl(
+                    base,
+                    allowedPrivateHosts: allowedPrivateHosts,
+                  )),
         ),
         1,
       ) ==
@@ -400,7 +451,10 @@ DirectSttConfig? _parseStt(Object? raw) {
   );
 }
 
-DirectTtsConfig? _parseTts(Object? raw) {
+DirectTtsConfig? _parseTts(
+  Object? raw, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = raw is Map ? raw : null;
   final modeDirect = map != null && map['mode'] == 'direct';
   final wire = modeDirect ? _trim(map['wire']) : '';
@@ -414,7 +468,13 @@ DirectTtsConfig? _parseTts(Object? raw) {
           modeDirect: modeDirect,
           wireKnown: wireKnown,
           keyEmpty: wireKnown && key.isEmpty,
-          baseEmpty: wireKnown && base.isEmpty,
+          baseEmpty:
+              wireKnown &&
+              (base.isEmpty ||
+                  !secureDirectVoiceBaseUrl(
+                    base,
+                    allowedPrivateHosts: allowedPrivateHosts,
+                  )),
         ),
         1,
       ) ==
@@ -440,7 +500,10 @@ DirectTtsConfig? _parseTts(Object? raw) {
 
 /// Parses a `GET /api/audio/voice-config` response. A malformed or absent
 /// direction is a relay verdict, never a reason to surface provider details.
-VoiceClientConfig? parseVoiceClientConfig(Object? body) {
+VoiceClientConfig? parseVoiceClientConfig(
+  Object? body, {
+  Set<String> allowedPrivateHosts = const {},
+}) {
   final map = body is Map ? body : null;
   if (_cdvPlan(
         () => rust_cdv.cdvParseConfigGate(
@@ -453,19 +516,33 @@ VoiceClientConfig? parseVoiceClientConfig(Object? body) {
     return null;
   }
   return VoiceClientConfig(
-    stt: _parseStt(map!['stt']),
-    tts: _parseTts(map['tts']),
+    stt: _parseStt(map!['stt'], allowedPrivateHosts: allowedPrivateHosts),
+    tts: _parseTts(map['tts'], allowedPrivateHosts: allowedPrivateHosts),
   );
 }
 
 /// In-memory, scope-keyed config cache. Dropped on sign-out/profile mutation,
 /// connection switch and app background; it has no disk backing whatsoever.
+http.Client _pinnedDirectVoiceClient() {
+  final inner = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10)
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, proxyHost, proxyPort) =>
+        pinnedPublicConnectionFactory(
+          uri,
+          proxyHost,
+          proxyPort,
+          allowLoopback: true,
+        );
+  return IOClient(inner);
+}
+
 class VoiceClientConfigStore {
   VoiceClientConfigStore({
     required this.fetchConfig,
     this.ttl = const Duration(seconds: 60),
     http.Client? httpClient,
-  }) : _http = httpClient ?? http.Client() {
+  }) : _http = NoGatewayRedirects(httpClient ?? _pinnedDirectVoiceClient()) {
     // A plain observer, not an AppLifecycleListener: the listener asserts a
     // strict state order (resumed > inactive > hidden > paused) that some
     // platforms and the app's own tests skip, and one live listener makes
@@ -595,6 +672,11 @@ class VoiceClientConfigStore {
   }) async {
     final stt = config?.stt ?? (await configFor(scopeKey))?.stt;
     if (stt == null) return null;
+    if (!secureDirectVoiceBaseUrl(stt.baseUrl)) {
+      throw const ClientDirectVoiceException(
+        'Direct voice provider URL is not secure.',
+      );
+    }
     final wireXai = stt.wire == 'xai-stt';
     final wireCode = _cdvPlan(
       () => rust_cdv.cdvSttWire(
@@ -682,6 +764,13 @@ class VoiceClientConfigStore {
     String scopeKey = 'local',
   }) async {
     final ttsOrNull = config?.tts ?? (await configFor(scopeKey))?.tts;
+    if (ttsOrNull != null &&
+        text.trim().isNotEmpty &&
+        !secureDirectVoiceBaseUrl(ttsOrNull.baseUrl)) {
+      throw const ClientDirectVoiceException(
+        'Direct voice provider URL is not secure.',
+      );
+    }
     if (_cdvPlan(
           () => rust_cdv.cdvSynthesizeGate(
             hasTts: ttsOrNull != null,

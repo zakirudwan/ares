@@ -5,7 +5,13 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 
 import '../utils/attachment_types.dart';
+import '../utils/latest_wins_throttle.dart';
+
+export '../utils/latest_wins_throttle.dart'
+    show ThrottleDisposedException, ThrottleOutcome, ThrottleResult;
 import 'attachment_video_service.dart';
+
+export 'attachment_video_service.dart' show StagingCancelledException;
 import 'remote_files_client.dart' show maxAttachmentDownloadBytes;
 
 import '../../src/rust/api/audio_voice.dart' as rust_av;
@@ -37,7 +43,12 @@ class AttachmentAudioFileStore extends AttachmentVideoFileStore {
   bool acceptsExtension(String extension) => attachmentIsAudio(extension);
 
   /// Only composer-owned cache paths may call this boundary, never remote refs.
-  /// Read a bounded snapshot so deleting a draft cannot delete a native source.
+  /// Streams the draft cache file into staging (see [stageStream]) so the
+  /// whole file is never held in memory; deleting the draft afterwards
+  /// cannot delete the staged native source.
+  Stream<List<int>> openLocal(String path) => File(path).openRead();
+
+  /// Bounded in-memory snapshot for callers that truly need bytes.
   Future<Uint8List> readLocal(String path) async {
     final builder = BytesBuilder(copy: false);
     await for (final chunk in File(path).openRead()) {
@@ -82,6 +93,28 @@ class AttachmentAudioSession {
   bool _closed = false;
   bool _allowed = true;
   int _epoch = 0;
+  final _cancelStaging = Completer<void>();
+
+  /// Seek coalescing: native seek runs directly from the throttle
+  /// executor (never through [_commands], so a drag cannot queue an
+  /// unbounded chain). Pause/play/background drop only an *uncommitted*
+  /// pending seek as stale and join a committed flush (scrub end /
+  /// semantics step) before their native command, so the final
+  /// position always applies first; close disposes the throttle
+  /// before the player. A failed native seek reports
+  /// [ThrottleOutcome.failed] and does not kill the session; an
+  /// executor that finds the session closed reports disposed, never a
+  /// fake applied.
+  late final LatestWinsThrottle<Duration> _seekThrottle =
+      LatestWinsThrottle<Duration>(
+        execute: (position) async {
+          final player = _player;
+          if (_closed || player == null) {
+            throw const ThrottleDisposedException();
+          }
+          await player.seek(position);
+        },
+      );
   static AttachmentAudioSession? _playing;
   static Future<void>? _playTail;
   static int _latestPlayIntent = 0;
@@ -92,11 +125,37 @@ class AttachmentAudioSession {
   AudioPlayer? get player => _closed ? null : _player;
 
   Future<bool> open(Future<Uint8List?> Function() bytes, String extension) =>
-      _opening ??= _prepare(bytes, extension);
+      _opening ??= _prepare(extension, () async {
+        final data = await bytes();
+        _avCode(
+          () => rust_av.audioDataCode(closed: _closed, hasData: data != null),
+          _closed ? 0 : (data == null ? 1 : 2),
+          'audioDataCode',
+        );
+        if (_closed) return null;
+        if (data == null) {
+          throw const FormatException('Audio unavailable');
+        }
+        return fileStore.stage(data, extension);
+      });
+
+  /// Stream variant of [open] sharing the same preparation: staging
+  /// writes straight to disk under the preview cap.
+  Future<bool> openStream(
+    Stream<List<int>> Function() source,
+    String extension,
+  ) => _opening ??= _prepare(
+    extension,
+    () => fileStore.stageStream(
+      source(),
+      extension,
+      cancelled: _cancelStaging.future,
+    ),
+  );
 
   Future<bool> _prepare(
-    Future<Uint8List?> Function() bytes,
     String extension,
+    Future<AttachmentVideoFile?> Function() stageIt,
   ) async {
     final isAudio = attachmentIsAudio(extension);
     _avCode(
@@ -108,18 +167,8 @@ class AttachmentAudioSession {
     if (!isAudio) {
       throw const FormatException('Unsupported audio container');
     }
-    final data = await bytes();
-    _avCode(
-      () => rust_av.audioDataCode(closed: _closed, hasData: data != null),
-      _closed ? 0 : (data == null ? 1 : 2),
-      'audioDataCode',
-    );
-    if (_closed) return false;
-    if (data == null) {
-      throw const FormatException('Audio unavailable');
-    }
-    _file = await fileStore.stage(data, extension);
-    if (_closed) return false;
+    _file = await stageIt();
+    if (_closed || _file == null) return false;
     final player = _player = createPlayer();
     await player.setReleaseMode(ReleaseMode.stop);
     if (_closed) return false;
@@ -156,10 +205,15 @@ class AttachmentAudioSession {
     if (_closed || !_allowed) {
       return Future<void>.value();
     }
+    // An uncommitted pending seek from before this play intent is
+    // stale; a committed final position is joined inside the command
+    // before resume/replay.
+    _seekThrottle.cancelPending();
     final intent = playIntent ?? claimPlayIntent();
     final epoch = _epoch;
     final command = (_playTail ?? Future<void>.value()).then(
       (_) => _enqueue(() async {
+        await _seekThrottle.joinCommitted();
         if (!_canPlay(epoch, intent)) return;
         final previous = _playing;
         final prevTwin = (previous == null || identical(previous, this))
@@ -239,11 +293,34 @@ class AttachmentAudioSession {
   Future<void> pause() {
     _validateEnqueue();
     _epoch++;
-    return _enqueue(() => _player!.pause());
+    _seekThrottle.cancelPending();
+    return _enqueue(() async {
+      await _seekThrottle.joinCommitted();
+      await _player!.pause();
+    });
   }
 
-  Future<void> seek(Duration position) =>
-      _enqueue(() => _player!.seek(position));
+  /// Throttled latest-wins seek. Negative positions clamp to zero; the
+  /// widget clamps the fraction to the known duration. Never throws for
+  /// a native seek failure: the outcome reports it and the session (and
+  /// its previous position) survives. [flush] makes this a barrier
+  /// (scrub end / semantics step): the value is applied before return
+  /// unless superseded or the session closed meanwhile.
+  Future<ThrottleResult> seek(Duration position, {bool flush = false}) async {
+    if (_closed || _player == null) {
+      return const ThrottleResult(ThrottleOutcome.disposed);
+    }
+    final clamped = position < Duration.zero ? Duration.zero : position;
+    // A flush seek is committed at submit time: no later pause/play/
+    // background intent may drop it before it applies.
+    final result = _seekThrottle.submit(clamped, committed: flush);
+    if (flush) await _seekThrottle.flush();
+    return result;
+  }
+
+  /// Drop an uncommitted pending seek (scrub cancelled). A committed
+  /// final position is never dropped here.
+  void cancelPendingSeek() => _seekThrottle.cancelPending();
 
   Future<void> _enqueue(Future<void> Function() action) {
     _avCode(
@@ -268,6 +345,8 @@ class AttachmentAudioSession {
   Future<void> close() {
     _closed = true;
     _epoch++;
+    // Abort a stuck staging source so close cannot hang joining it.
+    if (!_cancelStaging.isCompleted) _cancelStaging.complete();
     return _closing ??= _release();
   }
 
@@ -278,6 +357,8 @@ class AttachmentAudioSession {
       // The initiating UI owns the sanitized loading/codec error.
     }
     await _commands;
+    // Join/cancel seeks before disposing the player they target.
+    await _seekThrottle.dispose();
     final player = _player;
     if (player != null) {
       try {

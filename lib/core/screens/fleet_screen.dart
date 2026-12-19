@@ -16,6 +16,7 @@ import 'fleet_ssh_screen.dart';
 import 'fleet_updates_screen.dart';
 
 import '../../src/rust/api/fleet_screen.dart' as rust_flt;
+import '../widgets/a11y_controls.dart';
 
 final class _FltPlanError extends StateError {
   _FltPlanError(super.message);
@@ -359,20 +360,22 @@ class _GatewayGroup extends StatelessWidget {
             if (_fltBool(
               () => rust_flt.fltReconnectVisible(childProfile: childProfile),
             ))
-              SwitchListTile(
-                title: Text(
-                  context
-                      .sharedL10n
-                      .release_core_fleet_screen_reconnect_in_fleet_on_launch,
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  title: Text(
+                    context
+                        .sharedL10n
+                        .release_core_fleet_screen_reconnect_in_fleet_on_launch,
+                  ),
+                  value: fleet.remembered(c.id),
+                  onChanged: (v) async {
+                    try {
+                      await fleet.remember(host, v);
+                    } catch (e) {
+                      if (context.mounted) _notice(context, e);
+                    }
+                  },
                 ),
-                value: fleet.remembered(c.id),
-                onChanged: (v) async {
-                  try {
-                    await fleet.remember(host, v);
-                  } catch (e) {
-                    if (context.mounted) _notice(context, e);
-                  }
-                },
               ),
             if (_fltCode(
                   () => rust_flt.fltRosterCode(

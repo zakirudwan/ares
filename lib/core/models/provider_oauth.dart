@@ -2,6 +2,7 @@
 library;
 
 import '../../src/rust/api/oauth_url.dart' as rust_oauth;
+import '../services/public_host_guard.dart' show isPrivateHost;
 
 /// Rust-only plan failure: native throw, decline, or malformed plan.
 /// Fail-loud; no Dart fallback (declines are unreachable from Dart guards).
@@ -105,6 +106,16 @@ bool _oauthCliCommandOk(String value) {
 }
 
 Uri? safeProviderOAuthUrl(String value) {
+  final parsed = Uri.tryParse(value);
+  if (parsed != null &&
+      isPrivateHost(parsed.host) &&
+      !const {
+        'localhost',
+        '127.0.0.1',
+        '::1',
+      }.contains(parsed.host.toLowerCase())) {
+    return null;
+  }
   // No whitespace/control-character normalization or non-HTTPS schemes.
   final uri = Uri.tryParse(value);
   final loopback =
@@ -118,6 +129,7 @@ Uri? safeProviderOAuthUrl(String value) {
       uri.host.isNotEmpty &&
       uri.userInfo.isEmpty &&
       !(uri.hasPort && uri.port != 443 && !loopback) &&
+      !(isPrivateHost(uri.host) && !loopback) &&
       !uri.hasFragment;
   final code = _oauthCode(
     () => rust_oauth.oauthUrlCode(
@@ -183,7 +195,9 @@ class OAuthDeviceSession {
       verificationUrl: uri,
       // Host sessions have a 15-minute TTL. Never outlive it locally.
       lifetime: Duration(milliseconds: (expires.clamp(0, 900) * 1000).ceil()),
-      pollInterval: Duration(milliseconds: (interval * 1000).ceil()),
+      pollInterval: Duration(
+        milliseconds: (interval.clamp(1, 30) * 1000).ceil(),
+      ),
     );
   }
 

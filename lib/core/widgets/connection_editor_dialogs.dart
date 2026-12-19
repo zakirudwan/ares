@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/tailnet_runtime.dart';
 import 'dart:io' as io;
 
 import 'package:file_picker/file_picker.dart';
@@ -13,6 +14,7 @@ import '../services/gateway_headers.dart';
 import '../theme/hermes_theme.dart';
 import 'tailnet_connection_card.dart';
 import '../../src/rust/api/connection_editor.dart' as rust_ce;
+import 'a11y_controls.dart';
 
 final class _CePlanError extends StateError {
   _CePlanError(super.message);
@@ -267,6 +269,9 @@ Future<bool> showApiKeyUpdateDialog(
                         gatewayProfile: connection.gatewayProfile,
                         clientCertificate: connection.clientCertificate,
                         customHeaders: connection.customHeaders,
+                        tlsClientFactory: TailnetRuntime.factoryForConnection(
+                          connection,
+                        ),
                       );
                       final result = await client.checkHealth();
                       client.close();
@@ -519,6 +524,9 @@ Future<bool> showDashboardAuthDialog(
                           pathPrefix: gatewayPrefix,
                           clientCertificate: connection.clientCertificate,
                           customHeaders: connection.customHeaders,
+                          tlsClientFactory: TailnetRuntime.factoryForConnection(
+                            connection,
+                          ),
                         );
                         final result = await apiClient
                             .checkHealth()
@@ -1597,14 +1605,16 @@ class _LegacyConnectionEditorDialogState
                 autocorrect: false,
               ),
               const SizedBox(height: 8),
-              SwitchListTile(
-                value: _dashboardProxied,
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.l10n.dashboard_behind_proxy),
-                subtitle: Text(
-                  context.l10n.nginx_injects_auth_app_sends_clean_requests,
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  value: _dashboardProxied,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(context.l10n.dashboard_behind_proxy),
+                  subtitle: Text(
+                    context.l10n.nginx_injects_auth_app_sends_clean_requests,
+                  ),
+                  onChanged: (v) => setState(() => _dashboardProxied = v),
                 ),
-                onChanged: (v) => setState(() => _dashboardProxied = v),
               ),
               TextField(
                 controller: _dashPort,

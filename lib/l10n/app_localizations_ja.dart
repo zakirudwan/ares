@@ -13,7 +13,17 @@ class AppLocalizationsJa extends AppLocalizations {
       'この音声を再生できませんでした。形式やコーデックが非対応か、プレビューのサイズ制限を超えています。再試行するか、元のファイルを保存または共有してください。';
 
   @override
+  String get ng_shell_scale_icons => '文字サイズに合わせてアイコンを拡大';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      '文字を大きくすると、アイコンとタップ領域も最大 1.3 倍まで大きくなります。';
+
+  @override
   String get attachment_audio_seek => '音声の再生位置';
+
+  @override
+  String get attachment_audio_seek_failed => 'この音声のシークに失敗しました。前の位置から再生を続けます。';
 
   @override
   String get workspace_workers => '実行中のサブエージェント';
@@ -436,6 +446,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get attachment_video_seek => '動画の再生位置';
+
+  @override
+  String get attachment_video_seek_failed => 'この動画のシークに失敗しました。前の位置から再生を続けます。';
 
   @override
   String get attachment_close => 'プレビューを閉じる';
@@ -6486,6 +6499,11 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return '$host の画像。タップして開きます。';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'プレビューを表示できません';
 
   @override
@@ -7467,6 +7485,19 @@ class AppLocalizationsJa extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '早く話し始める';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      '長い返信を区切って読み上げ、残りを準備している間に再生を始めます';
+
+  @override
+  String get ng_voice_highlight_title => '読み上げ中の文を強調表示';
+
+  @override
+  String get ng_voice_highlight_subtitle => '長い返信の読み上げ中、読んでいる部分をその下に表示します';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '待機中（「$phrase」）';
   }
@@ -7877,6 +7908,20 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       '接続が変更されました。カードのリアルタイムの状態を確認するには、このチャットを開き直してください。';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban が利用できないときに警告する';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Kanban カードの状態がライブでない理由をチャット内に表示します。';
+
+  @override
+  String get ng_sidebar_attention_first_title => '対応が必要なチャットを先に表示';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'サイドバーで、承認または回答を待っているチャットを先頭に表示し、それぞれ何が必要かを示します。';
 
   @override
   String get ng_bots_tab_roster => 'ボット一覧';
@@ -16246,5 +16291,290 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String ng_phone_use_desc_generic(String tool) {
     return '$tool を実行';
+  }
+
+  @override
+  String get ng_h1tt_show_all => 'すべて表示';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'すべて表示 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'メッセージ全文を読み込み中…';
+
+  @override
+  String get ng_h1tt_retry => '再試行';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '過去の履歴を表示中';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '最新へ移動';
+
+  @override
+  String get ng_render_typeset_maths => '数式を組版（LaTeX）';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '返信内の \$…\$ と \$\$…\$\$ を整形された数式で表示します。オフにするとソースをそのまま表示します。';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'いいね';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'よくない';
+
+  @override
+  String get ng_bubbles_reaction_done => '解決';
+
+  @override
+  String get ng_bubbles_reaction_looking => '確認中';
+
+  @override
+  String get ng_bubbles_reaction_question => '質問';
+
+  @override
+  String get ng_h1se_inbox_title => '受信トレイ';
+
+  @override
+  String get ng_h1se_inbox_running => '実行中';
+
+  @override
+  String get ng_h1se_inbox_unread => '未読';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '未読 $count 件';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'プレビューはありません';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '受信トレイは空です';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '受信トレイに配信するスケジュールジョブがここに表示されます。';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '受信トレイを読み込めませんでした';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '既読にする';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '未読にする';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '既読状態を更新できませんでした';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '受信トレイを絞り込む';
+
+  @override
+  String get ng_h1se_inbox_refresh => '受信トレイを更新';
+
+  @override
+  String get ng_h1se_hk_title => 'セッション整理';
+
+  @override
+  String get ng_h1se_hk_subtitle => '統計、一括削除、期限削除、エクスポート・インポート';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'ストア統計';
+
+  @override
+  String get ng_h1se_hk_stat_total => '合計';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'アクティブ';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'アーカイブ済み';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'メッセージ';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'メンテナンス';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return '空のチャットを削除 ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => '削除できる空のチャットはありません';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '空のチャット $count 件を削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return '終了済みの空のチャット $count 件を完全に削除します。アクティブおよびアーカイブ済みのチャットは保持されます。';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '空のチャット $count 件を削除しました。';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => '古いチャットを削除';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle => '指定日数より古い終了済みチャットを削除します';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => '経過日数（日以上）';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'アーカイブ済みを含める';
+
+  @override
+  String get ng_h1se_hk_prune_preview => '対象件数を確認';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => '1 日以上を入力してください。';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched => '条件に一致する終了済みチャットはありません。';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '$count 件のチャットを削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$days 日より古い終了済みチャット $count 件を完全に削除します。';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'アクティブなチャット $skipped 件はスキップされます。';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count 件のチャットを削除しました。';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'チャットをインポート (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'エクスポートしたセッション JSON ファイルをこのプロファイルに復元します';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported 件をインポートしました（$skipped 件スキップ）。';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid => '有効なセッション JSON エクスポートファイルではありません。';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'チャットを JSON でエクスポート';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'チャットを JSON としてエクスポートしました。';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'チャット';
+
+  @override
+  String get ng_h1se_hk_select_all => 'すべて選択';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'クリア';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return '選択を削除 ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '$count 件のチャットを削除しますか？';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '選択した $count 件のチャットを完全に削除します。';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count 件のチャットを削除しました。';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted 件を削除しました（アクティブ $skipped 件はスキップ）。';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'セッション整理は利用できません';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'この Hermes サーバーはセッション整理エンドポイントに対応していません。';
+
+  @override
+  String get ng_h1se_hk_load_failed => 'セッション整理データを読み込めませんでした';
+
+  @override
+  String get ng_discover_title => '見つける';
+
+  @override
+  String get ng_discover_read_only_notice => '閲覧のみです。このページから何もインストールされません。';
+
+  @override
+  String get ng_discover_search_hint => 'スキル、プラグイン、コネクタを検索';
+
+  @override
+  String get ng_discover_empty => 'カタログは現在空です。';
+
+  @override
+  String get ng_discover_no_results => '検索に一致するものがありません。';
+
+  @override
+  String get ng_discover_load_failed => '見つけるを読み込めませんでした。';
+
+  @override
+  String get ng_discover_unavailable => '見つけるはまだ利用できません。';
+
+  @override
+  String get ng_discover_kind_skill => 'スキル';
+
+  @override
+  String get ng_discover_kind_plugin => 'プラグイン';
+
+  @override
+  String get ng_discover_kind_connector => 'コネクタ';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'ソース: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'カタログの一部を表示しています。';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
   }
 }

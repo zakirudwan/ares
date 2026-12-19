@@ -77,3 +77,14 @@ Batch B dst v5.5.2 (NgField minLines) belum; first-run+SSH
 installer tetap defer; signing gate/apksigner, smoke HP/
 TalkBack, jurnal atomik terakhir, rilis bertag — per urutan
 audit. Tes HP asli nol.
+
+## Catatan integrasi-2 (18 Des 2026)
+
+Dokumen di atas adalah spec batch c658 di atas 79ec9db1. Di branch
+helper/hermes-integrate2-20261218, c658 di-merge (bukan cherry-pick)
+ke atas integrasi 5 branch helper: latest-wins katalog p1
+(`_catalogLoad`, termasuk jalur error + re-issue saat rotasi client)
+dipertahankan, gate Rust c658 masuk sebagai `returned: true`, resume
+sesudah Connected tidak membaca ulang, dan NgField minLines sudah
+ada dari lane P1. Bukti compile/tes hijau wajib CI pr-quality
+(VM OOM); tes HP asli tetap nol.

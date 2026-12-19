@@ -9,7 +9,7 @@ import (
 )
 
 func TestControlURLValidation(t *testing.T) {
-	valid := []string{"", "https://headscale.example", "http://127.0.0.1:8080"}
+	valid := []string{"", "https://headscale.example"}
 	for _, value := range valid {
 		if !validControlURL(value) {
 			t.Errorf("valid control URL rejected: %q", value)
@@ -17,7 +17,7 @@ func TestControlURLValidation(t *testing.T) {
 	}
 	invalid := []string{
 		"example.com", "file:///tmp/state", "https://user:password@example.com",
-		"https://example.com/path?auth=secret", "https://example.com/#secret",
+		"https://example.com/path?auth=secret", "https://example.com/#secret", "http://127.0.0.1:8080", "http://headscale.example",
 	}
 	for _, value := range invalid {
 		if validControlURL(value) {

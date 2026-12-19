@@ -13,6 +13,7 @@ import '../services/remote_files_client.dart';
 import '../utils/attachment_types.dart';
 import '../utils/media_tags.dart';
 import '../../src/rust/api/session_files.dart' as rust_sf;
+import 'a11y_controls.dart';
 
 final class _SfPlanError extends StateError {
   _SfPlanError(super.message);
@@ -872,18 +873,19 @@ class _FilesState extends State<SessionFilesView> {
           ),
         ),
         if (chrome & 1 != 0)
-          CheckboxListTile(
-            dense: true,
-            title: Text(
-              context
-                  .sharedL10n
-                  .release_core_session_files_view_show_ignored_files,
-            ),
-            value: _showIgnored,
-            onChanged: (v) => setState(
-              () => _showIgnored = _sfBool(
-                () => rust_sf.sfShowIgnoredValue(
-                  code: v == null ? 0 : (v ? 2 : 1),
+          A11yCheckboxTile(
+            child: CheckboxListTile(
+              title: Text(
+                context
+                    .sharedL10n
+                    .release_core_session_files_view_show_ignored_files,
+              ),
+              value: _showIgnored,
+              onChanged: (v) => setState(
+                () => _showIgnored = _sfBool(
+                  () => rust_sf.sfShowIgnoredValue(
+                    code: v == null ? 0 : (v ? 2 : 1),
+                  ),
                 ),
               ),
             ),

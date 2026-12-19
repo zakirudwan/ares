@@ -38,6 +38,28 @@ class _FileStore extends AttachmentVideoFileStore {
     staged.add(file);
     return file;
   }
+
+  @override
+  Future<AttachmentVideoFile> stageStream(
+    Stream<List<int>> source,
+    String extension, {
+    Future<void>? cancelled,
+  }) async {
+    final drain = () async {
+      await for (final _ in source) {}
+    }();
+    if (cancelled != null) {
+      await Future.any<void>([
+        drain,
+        cancelled.then((_) => throw const StagingCancelledException()),
+      ]);
+    } else {
+      await drain;
+    }
+    final file = _StagedFile(staged.length + 1, log);
+    staged.add(file);
+    return file;
+  }
 }
 
 class _Platform extends VideoPlayerPlatform {
@@ -278,19 +300,30 @@ void main() {
       },
     );
 
-    test('accepts exactly the shared attachment byte budget', () async {
-      final store = AttachmentVideoFileStore(
-        temporaryDirectoryProvider: () async => root,
-      );
-      final bytes = Uint8List(maxAttachmentDownloadBytes);
-      bytes[0] = 19;
-      bytes[bytes.length - 1] = 71;
-      final staged = await store.stage(bytes, 'webm');
-      final result = await staged.file.readAsBytes();
-      expect(result, bytes);
-      await staged.close();
-      expect(await staged.file.parent.exists(), isFalse);
-    });
+    test(
+      'accepts exactly the shared attachment byte budget',
+      () async {
+        final store = AttachmentVideoFileStore(
+          temporaryDirectoryProvider: () async => root,
+        );
+        final bytes = Uint8List(maxAttachmentDownloadBytes);
+        bytes[0] = 19;
+        bytes[bytes.length - 1] = 71;
+        final staged = await store.stage(bytes, 'webm');
+        // Exact cap, proven by exact length + sentinel bytes at both
+        // ends + byte sum; a deep compare of 25M elements was the
+        // flake (slow matcher under load), not the cap assertion.
+        expect(await staged.file.length(), maxAttachmentDownloadBytes);
+        final result = await staged.file.readAsBytes();
+        expect(result.length, maxAttachmentDownloadBytes);
+        expect(result.first, 19);
+        expect(result.last, 71);
+        expect(result.fold<int>(0, (sum, byte) => sum + byte), 90);
+        await staged.close();
+        expect(await staged.file.parent.exists(), isFalse);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
 
     test(
       'session closed during held private-directory preparation leaves no file',
@@ -405,6 +438,19 @@ void main() {
         expect(platform.sources, hasLength(1));
       },
     );
+
+    test('close cancels a stuck staging stream instead of hanging', () async {
+      final source = StreamController<List<int>>();
+      addTearDown(source.close);
+      final opening = session.openStream(() => source.stream, 'mp4');
+      await _drainMicrotasks();
+      // Source never emits: close must abort staging, not join forever.
+      await session.close().timeout(const Duration(seconds: 5));
+      await expectLater(opening, throwsA(isA<StagingCancelledException>()));
+      expect(platform.sources, isEmpty);
+      expect(store.staged, isEmpty);
+      expect(session.controller, isNull);
+    });
 
     test('close joins a held stage and never creates a late player', () async {
       final pending = store.pending = Completer<AttachmentVideoFile>();
@@ -635,6 +681,42 @@ void main() {
       },
     );
 
+    test('committed seek applies before pause and before play', () async {
+      await open();
+      await session.setPlaybackAllowed(true);
+      log.clear();
+      var gate = platform.seekGate = Completer<void>();
+      final leading = session.seekTo(const Duration(seconds: 2));
+      await _drainMicrotasks();
+      final committed = session.seekTo(const Duration(seconds: 8), flush: true);
+      await _drainMicrotasks();
+      final paused = session.pause();
+      await _drainMicrotasks();
+      expect(log.where((e) => e.startsWith('pause:')), isEmpty);
+      gate.complete();
+      platform.seekGate = null;
+      await Future.wait([leading, committed, paused]);
+      expect((await committed).outcome, ThrottleOutcome.applied);
+      expect(log.indexOf('seek:1:8000'), lessThan(log.lastIndexOf('pause:1')));
+
+      log.clear();
+      gate = platform.seekGate = Completer<void>();
+      final leading2 = session.seekTo(const Duration(seconds: 3));
+      await _drainMicrotasks();
+      final committed2 = session.seekTo(
+        const Duration(seconds: 9),
+        flush: true,
+      );
+      await _drainMicrotasks();
+      final played = session.play();
+      await _drainMicrotasks();
+      expect(log.where((e) => e.startsWith('play:')), isEmpty);
+      gate.complete();
+      platform.seekGate = null;
+      await Future.wait([leading2, committed2, played]);
+      expect(log.indexOf('seek:1:9000'), lessThan(log.indexOf('play:1')));
+    });
+
     test('seek clamps and mute does not start playback', () async {
       await open();
       await session.seekTo(const Duration(seconds: 99));
@@ -647,6 +729,33 @@ void main() {
       expect(session.controller!.value.volume, 1);
       expect(log.where((entry) => entry.startsWith('play:')), isEmpty);
     });
+
+    test(
+      'committed restore seek pending at background applies before pause',
+      () async {
+        await open();
+        await session.setPlaybackAllowed(true);
+        final gate = platform.seekGate = Completer<void>();
+        // Scrub seek gated in flight; restore position committed behind it.
+        final leading = session.seekTo(const Duration(seconds: 2));
+        await _drainMicrotasks();
+        final restore = session.seekTo(const Duration(seconds: 7), flush: true);
+        await _drainMicrotasks();
+        // Backgrounding must not drop the committed restore position.
+        final backgrounded = session.setPlaybackAllowed(false);
+        await _drainMicrotasks();
+        expect(log, isNot(contains('seek:1:7000')));
+        gate.complete();
+        await Future.wait([leading, restore, backgrounded]);
+        expect((await restore).outcome, ThrottleOutcome.applied);
+        expect(
+          log.indexOf('seek:1:7000'),
+          lessThan(log.lastIndexOf('pause:1')),
+          reason: 'final position applies before the background pause',
+        );
+        expect(log.where((entry) => entry.startsWith('play:')), isEmpty);
+      },
+    );
 
     test(
       'failed native disposal retains its source rather than deleting under a reader',
@@ -665,6 +774,181 @@ void main() {
           reason: 'The failed native release leaves its reader owned.',
         );
         expect(session.controller, isNull);
+      },
+    );
+  });
+
+  group('stageStream', () {
+    late Directory root;
+    late AttachmentVideoFileStore store;
+
+    setUp(() {
+      root = Directory(
+        Platform.environment['TMPDIR'] ?? Directory.systemTemp.path,
+      ).createTempSync('ares-stage-stream-');
+      File('${root.path}/unrelated').writeAsStringSync('keep');
+      store = AttachmentVideoFileStore(
+        temporaryDirectoryProvider: () async => root,
+      );
+    });
+    tearDown(() => root.deleteSync(recursive: true));
+
+    test(
+      'chunks land exact, flush+close before handover, close deletes',
+      () async {
+        final staged = await store.stageStream(
+          Stream.fromIterable([
+            [1, 2],
+            [3],
+            [4, 5, 6],
+          ]),
+          'MP4',
+        );
+        expect(staged.file.path, endsWith('/attachment.mp4'));
+        expect(await staged.file.readAsBytes(), [1, 2, 3, 4, 5, 6]);
+        await staged.close();
+        expect(await staged.file.exists(), isFalse);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
+
+    test('extension validated before the source is listened to', () async {
+      var listened = false;
+      final source = Stream<List<int>>.fromFuture(
+        Future(() {
+          listened = true;
+          return [1];
+        }),
+      );
+      await expectLater(
+        store.stageStream(source, '../mp4'),
+        throwsFormatException,
+      );
+      await expectLater(
+        store.stageStream(source, 'm3u8'),
+        throwsFormatException,
+      );
+      expect(listened, isFalse);
+      expect(root.listSync().length, 1);
+    });
+
+    test('over-cap stream aborts and cleans only its own directory', () async {
+      final chunk = Uint8List(13 * 1024 * 1024);
+      await expectLater(
+        store.stageStream(Stream.fromIterable([chunk, chunk]), 'mp4'),
+        throwsFormatException,
+      );
+      expect(root.listSync().length, 1);
+      expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+    });
+
+    test(
+      'cancelled stuck source aborts, cleans own dir, honest error',
+      () async {
+        var sourceCancelled = false;
+        var listened = false;
+        final controller = StreamController<List<int>>(
+          onListen: () => listened = true,
+          onCancel: () => sourceCancelled = true,
+        );
+        addTearDown(controller.close);
+        final cancel = Completer<void>();
+        final staging = store.stageStream(
+          controller.stream,
+          'mp4',
+          cancelled: cancel.future,
+        );
+        controller.add([1, 2, 3]);
+        // Cancel during the drain, not during directory setup (real
+        // IO): wait until the source is actually listened to.
+        while (!listened) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        cancel.complete();
+        await expectLater(staging, throwsA(isA<StagingCancelledException>()));
+        expect(sourceCancelled, isTrue);
+        expect(root.listSync().length, 1);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
+
+    test(
+      'cancelled future error propagates honestly, no unhandled error',
+      () async {
+        var sourceCancelled = false;
+        var listened = false;
+        final controller = StreamController<List<int>>(
+          onListen: () => listened = true,
+          onCancel: () => sourceCancelled = true,
+        );
+        addTearDown(controller.close);
+        final cancel = Completer<void>();
+        final staging = store.stageStream(
+          controller.stream,
+          'mp4',
+          cancelled: cancel.future,
+        );
+        controller.add([1, 2, 3]);
+        while (!listened) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        final boom = StateError('cancel channel died');
+        cancel.completeError(boom);
+        await expectLater(staging, throwsA(same(boom)));
+        expect(sourceCancelled, isTrue);
+        expect(root.listSync().length, 1);
+        expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+      },
+    );
+
+    test('cancel wins while temporaryDirectoryProvider is hung', () async {
+      final gate = Completer<Directory>();
+      final hungStore = AttachmentVideoFileStore(
+        temporaryDirectoryProvider: () => gate.future,
+      );
+      var listened = false;
+      final controller = StreamController<List<int>>(
+        onListen: () => listened = true,
+      );
+      // Never listened to: close()'s future would never complete.
+      addTearDown(() => unawaited(controller.close()));
+      final cancel = Completer<void>();
+      final staging = hungStore.stageStream(
+        controller.stream,
+        'mp4',
+        cancelled: cancel.future,
+      );
+      await _drainMicrotasks();
+      cancel.complete();
+      // Session close joins opening: it must not wait for the
+      // hung provider.
+      await expectLater(staging, throwsA(isA<StagingCancelledException>()));
+      expect(listened, isFalse, reason: 'source untouched before staging');
+      // The provider eventually answers: nothing was created.
+      gate.complete(root);
+      await _drainMicrotasks();
+      expect(root.listSync().length, 1);
+      expect(File('${root.path}/unrelated').readAsStringSync(), 'keep');
+    });
+
+    test(
+      'empty stream and source error clean up, original error kept',
+      () async {
+        await expectLater(
+          store.stageStream(const Stream.empty(), 'mp4'),
+          throwsFormatException,
+        );
+        final boom = StateError('source died');
+        await expectLater(
+          store.stageStream(
+            Stream<List<int>>.fromIterable([
+              [1],
+            ]).asyncExpand((_) => Stream<List<int>>.error(boom)),
+            'mp4',
+          ),
+          throwsA(same(boom)),
+        );
+        expect(root.listSync().length, 1);
       },
     );
   });

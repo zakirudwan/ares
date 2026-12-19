@@ -13,7 +13,17 @@ class AppLocalizationsKo extends AppLocalizations {
       '이 오디오를 재생할 수 없습니다. 형식 또는 코덱이 지원되지 않거나 미리 보기 크기 제한을 초과했을 수 있습니다. 다시 시도하거나 원본 파일을 저장 또는 공유하세요.';
 
   @override
+  String get ng_shell_scale_icons => '텍스트 크기에 맞춰 아이콘 크기 조정';
+
+  @override
+  String get ng_shell_scale_icons_hint => '텍스트를 키우면 아이콘과 탭 영역도 최대 1.3배까지 커집니다.';
+
+  @override
   String get attachment_audio_seek => '오디오 재생 위치';
+
+  @override
+  String get attachment_audio_seek_failed =>
+      '이 오디오에서 탐색하지 못했습니다. 이전 위치부터 계속 재생합니다.';
 
   @override
   String get workspace_workers => '실행 중인 하위 에이전트';
@@ -436,6 +446,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get attachment_video_seek => '동영상 재생 위치';
+
+  @override
+  String get attachment_video_seek_failed =>
+      '이 동영상에서 탐색하지 못했습니다. 이전 위치부터 계속 재생합니다.';
 
   @override
   String get attachment_close => '미리 보기 닫기';
@@ -6492,6 +6506,11 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return '$host의 이미지입니다. 탭하여 엽니다.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => '미리보기를 사용할 수 없음';
 
   @override
@@ -7477,6 +7496,20 @@ class AppLocalizationsKo extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => '더 빨리 말하기 시작';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      '긴 답변을 구간별로 읽어 나머지를 준비하는 동안 재생을 시작합니다';
+
+  @override
+  String get ng_voice_highlight_title => '읽고 있는 문장 강조 표시';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      '긴 답변을 소리 내어 읽는 동안 읽고 있는 부분을 그 아래에 표시합니다';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return '듣는 중(\"$phrase\")';
   }
@@ -7885,6 +7918,20 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       '연결이 변경되었습니다. 카드의 실시간 상태를 보려면 이 채팅을 다시 여세요.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title => 'Kanban을 사용할 수 없을 때 경고';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Kanban 카드 상태가 실시간이 아닌 이유를 채팅에 한 줄로 표시합니다.';
+
+  @override
+  String get ng_sidebar_attention_first_title => '내 확인이 필요한 채팅 먼저 표시';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      '사이드바에서 승인이나 답변을 기다리는 채팅을 먼저 표시하고 각 채팅에 무엇이 필요한지 알려 줍니다.';
 
   @override
   String get ng_bots_tab_roster => '봇 목록';
@@ -16249,5 +16296,290 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String ng_phone_use_desc_generic(String tool) {
     return '$tool 실행';
+  }
+
+  @override
+  String get ng_h1tt_show_all => '모두 보기';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return '모두 보기 ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => '전체 메시지를 불러오는 중…';
+
+  @override
+  String get ng_h1tt_retry => '다시 시도';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => '이전 기록 보는 중';
+
+  @override
+  String get ng_h1tt_jump_to_latest => '최신으로 이동';
+
+  @override
+  String get ng_render_typeset_maths => '수식 조판(LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      '답장의 \$…\$ 및 \$\$…\$\$를 서식 있는 수식으로 표시합니다. 끄면 원본을 그대로 표시합니다.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => '좋아요';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => '싫어요';
+
+  @override
+  String get ng_bubbles_reaction_done => '해결됨';
+
+  @override
+  String get ng_bubbles_reaction_looking => '확인 중';
+
+  @override
+  String get ng_bubbles_reaction_question => '질문';
+
+  @override
+  String get ng_h1se_inbox_title => '받은편지함';
+
+  @override
+  String get ng_h1se_inbox_running => '실행 중';
+
+  @override
+  String get ng_h1se_inbox_unread => '읽지 않음';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '읽지 않음 $count개';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => '미리 보기가 없습니다';
+
+  @override
+  String get ng_h1se_inbox_empty_title => '받은편지함이 비어 있습니다';
+
+  @override
+  String get ng_h1se_inbox_empty_body => '받은편지함으로 전달되도록 설정된 예약 작업이 여기에 표시됩니다.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => '받은편지함을 불러오지 못했습니다';
+
+  @override
+  String get ng_h1se_inbox_mark_read => '읽음으로 표시';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => '읽지 않음으로 표시';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => '읽음 상태를 업데이트하지 못했습니다';
+
+  @override
+  String get ng_h1se_inbox_search_hint => '받은편지함 필터링';
+
+  @override
+  String get ng_h1se_inbox_refresh => '받은편지함 새로고침';
+
+  @override
+  String get ng_h1se_hk_title => '세션 정리';
+
+  @override
+  String get ng_h1se_hk_subtitle => '통계, 일괄 삭제, 오래된 채팅 정리, 내보내기 및 가져오기';
+
+  @override
+  String get ng_h1se_hk_stats_section => '저장소 통계';
+
+  @override
+  String get ng_h1se_hk_stat_total => '전체';
+
+  @override
+  String get ng_h1se_hk_stat_active => '활성';
+
+  @override
+  String get ng_h1se_hk_stat_archived => '보관됨';
+
+  @override
+  String get ng_h1se_hk_stat_messages => '메시지';
+
+  @override
+  String get ng_h1se_hk_actions_section => '유지 관리';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return '빈 채팅 삭제 ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => '삭제할 빈 채팅이 없습니다';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return '빈 채팅 $count개를 삭제할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return '종료된 빈 채팅 $count개를 영구 삭제합니다. 활성 및 보관된 채팅은 유지됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '빈 채팅 $count개를 삭제했습니다.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => '오래된 채팅 정리';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle => '지정한 일수보다 오래된 종료 채팅 제거';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => '기준 일수(일 이상)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => '보관된 채팅 포함';
+
+  @override
+  String get ng_h1se_hk_prune_preview => '대상 개수 확인';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => '1일 이상을 입력하세요.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched => '조건에 맞는 종료된 채팅이 없습니다.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return '채팅 $count개를 정리할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$days일보다 오래된 종료 채팅 $count개가 영구 삭제됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '활성 채팅 $skipped개는 건너뜁니다.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '채팅 $count개를 정리했습니다.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => '채팅 가져오기 (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle => '내보낸 세션 JSON 파일을 이 프로필로 복원';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported개 가져옴($skipped개 건너뜀).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid => '올바른 세션 JSON 내보내기 파일이 아닙니다.';
+
+  @override
+  String get ng_h1se_hk_export_chat => '채팅을 JSON으로 내보내기';
+
+  @override
+  String get ng_h1se_hk_export_saved => '채팅을 JSON으로 내보냈습니다.';
+
+  @override
+  String get ng_h1se_hk_chats_section => '채팅';
+
+  @override
+  String get ng_h1se_hk_select_all => '모두 선택';
+
+  @override
+  String get ng_h1se_hk_clear_selection => '지우기';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return '선택 삭제 ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return '채팅 $count개를 삭제할까요?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '선택한 채팅 $count개가 영구 삭제됩니다.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '채팅 $count개를 삭제했습니다.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted개 삭제됨(활성 $skipped개 건너뜀).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => '세션 정리를 사용할 수 없음';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      '이 Hermes 서버는 세션 정리 엔드포인트를 지원하지 않습니다.';
+
+  @override
+  String get ng_h1se_hk_load_failed => '세션 정리 데이터를 불러오지 못했습니다';
+
+  @override
+  String get ng_discover_title => '둘러보기';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      '둘러보기 전용입니다. 이 페이지에서 아무것도 설치되지 않습니다.';
+
+  @override
+  String get ng_discover_search_hint => '스킬, 플러그인, 커넥터 검색';
+
+  @override
+  String get ng_discover_empty => '카탈로그가 현재 비어 있습니다.';
+
+  @override
+  String get ng_discover_no_results => '검색과 일치하는 항목이 없습니다.';
+
+  @override
+  String get ng_discover_load_failed => '둘러보기를 불러오지 못했습니다.';
+
+  @override
+  String get ng_discover_unavailable => '둘러보기는 아직 사용할 수 없습니다.';
+
+  @override
+  String get ng_discover_kind_skill => '스킬';
+
+  @override
+  String get ng_discover_kind_plugin => '플러그인';
+
+  @override
+  String get ng_discover_kind_connector => '커넥터';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return '출처: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => '카탈로그의 일부를 표시 중입니다.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
   }
 }

@@ -549,6 +549,7 @@ class _MediaArtifactCardState extends State<MediaArtifactCard> {
                 extension: widget.ref.extension,
                 loadBytes: _controller.ensureBytes,
                 ownerValidity: widget.ownerValidity,
+                filename: widget.ref.filename,
               ),
             // The ListTile ink needs its own transparent Material even when
             // the card is inside an opaque chat-bubble decoration.

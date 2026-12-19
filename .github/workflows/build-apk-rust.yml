@@ -2,12 +2,13 @@ name: Build APK (Rust)
 
 # Builds the Android APK with the Rust ports (transcript redaction and
 # attachment-image sanitizing) compiled in via flutter_rust_bridge +
-# cargokit, and proves the native library is inside the APK. Signing
-# falls back to the debug key when no key.properties is supplied
-# (installable on a phone, not Play-ready).
+# cargokit, and proves the native library is inside the APK. There is
+# NO debug-key fallback: with the release keystore secret the APK is
+# signed + apksigner-verified (pinned cert) before upload; without it
+# the build is compile-proof only, unsigned, and NO artifact uploads.
 #
-# Push a tag like v1.0.0-rust.1 to also publish the APK to a GitHub
-# Release on this fork. Branch pushes only upload a workflow artifact.
+# Branch pushes only upload a workflow artifact; tag releases live in
+# release-apk-rust.yml.
 # Transient Maven 429s during dependency download are infra noise: rerun.
 
 on:
@@ -27,34 +28,47 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-apk-rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   build-apk:
     name: Build APK with Rust
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
 
       - name: Set up Java
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.44.0'
           channel: 'stable'
           cache: true
 
       - name: Set up Rust (Android targets)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
         with:
           targets: aarch64-linux-android
 
+      - name: Verify pinned Rust
+        run: rustc --version | grep -F 'rustc 1.100.1 '
+
       - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: rust -> target
 
@@ -94,7 +108,7 @@ jobs:
         run: cargo build --release --manifest-path rust/Cargo.toml
 
       - name: Install Flutter dependencies
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Analyze
         run: flutter analyze --no-pub lib/core/services/session_history.dart lib/core/services/remote_workspace.dart lib/core/services/attachment_draft_service.dart lib/src/rust
@@ -105,6 +119,26 @@ jobs:
       - name: Attachment image tests (limits, orientation, animation)
         run: flutter test --no-pub test/attachment_draft_service_test.dart
 
+      - name: Set up release keystore (same secrets as release.yml)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          umask 077
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+          chmod 600 release.keystore
+          echo "storePassword=$STORE_PASSWORD" > key.properties
+          echo "keyPassword=$KEY_PASSWORD" >> key.properties
+          echo "keyAlias=$KEY_ALIAS" >> key.properties
+          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
+          chmod 600 key.properties
+
       - name: Build APK (arm64)
         run: flutter build apk --release --target-platform android-arm64
 
@@ -114,8 +148,32 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
           ls -lh "$APK"
 
+
+      - name: Note unsigned build (no keystore secret)
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        run: |
+          echo "::warning::No KEYSTORE_BASE64 secret: APK is unsigned, cannot install, artifact upload skipped."
+          echo "Unsigned build only (no keystore secret); no artifact uploaded." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify APK signature (fail if unsigned)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "apksigner not found under $ANDROID_HOME/build-tools; refusing to publish an unverified APK"
+            exit 1
+          fi
+          OUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          echo "$OUT"
+          DIGEST="$(echo "$OUT" | grep -oiE 'certificate SHA-256 digest: [0-9a-f]+' | grep -oiE '[0-9a-f]{64}' | tr 'A-F' 'a-f' | sort -u)"
+          if [ "$DIGEST" != "$EXPECTED_RELEASE_CERT_SHA256" ]; then
+            echo "Signer mismatch: expected pinned release cert, found: $DIGEST"
+            exit 1
+          fi
+
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ares-apk-rust
           path: build/app/outputs/flutter-apk/app-release.apk

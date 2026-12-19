@@ -6,6 +6,7 @@ import '../../src/rust/api/completion_sound_settings.dart' as rust_csnd;
 import '../l10n/l10n.dart';
 import '../services/notification_prefs.dart';
 import '../services/turn_notification_service.dart';
+import 'a11y_controls.dart';
 
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
@@ -157,13 +158,15 @@ class CompletionSoundSettings extends StatelessWidget {
     return Column(
       children: [
         if (showShare)
-          SwitchListTile(
-            key: const ValueKey('share-chat-activity'),
-            contentPadding: contentPadding,
-            title: Text(l.chat_activity_share),
-            subtitle: Text(l.chat_activity_share_hint),
-            value: prefs.shareWindowActivity,
-            onChanged: NotificationPrefsStore.setShareWindowActivity,
+          A11ySwitchTile(
+            child: SwitchListTile(
+              key: const ValueKey('share-chat-activity'),
+              contentPadding: contentPadding,
+              title: Text(l.chat_activity_share),
+              subtitle: Text(l.chat_activity_share_hint),
+              value: prefs.shareWindowActivity,
+              onChanged: NotificationPrefsStore.setShareWindowActivity,
+            ),
           ),
         ListTile(
           key: const ValueKey('completion-sound'),
@@ -184,13 +187,15 @@ class CompletionSoundSettings extends StatelessWidget {
           trailing: const Icon(Icons.arrow_drop_down),
           onTap: () => _pick(context),
         ),
-        SwitchListTile(
-          key: const ValueKey('mute-app-sounds'),
-          contentPadding: contentPadding,
-          title: Text(l.app_sounds_mute),
-          subtitle: Text(l.app_sounds_mute_hint),
-          value: prefs.muteAppSounds,
-          onChanged: NotificationPrefsStore.setMuteAppSounds,
+        A11ySwitchTile(
+          child: SwitchListTile(
+            key: const ValueKey('mute-app-sounds'),
+            contentPadding: contentPadding,
+            title: Text(l.app_sounds_mute),
+            subtitle: Text(l.app_sounds_mute_hint),
+            value: prefs.muteAppSounds,
+            onChanged: NotificationPrefsStore.setMuteAppSounds,
+          ),
         ),
       ],
     );

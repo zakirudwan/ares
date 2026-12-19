@@ -13,7 +13,18 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.';
 
   @override
+  String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vezes.';
+
+  @override
   String get attachment_audio_seek => 'Posição do áudio';
+
+  @override
+  String get attachment_audio_seek_failed =>
+      'Não foi possível avançar neste áudio. A reprodução continua da posição anterior.';
 
   @override
   String get workspace_workers => 'Subagentes ativos';
@@ -450,6 +461,10 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'Posição do vídeo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.';
 
   @override
   String get attachment_close => 'Fechar pré-visualização';
@@ -6706,6 +6721,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Imagem de $host. Toque para abrir.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable =>
       'Pré-visualização indisponível';
 
@@ -7733,6 +7753,20 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Começar a falar mais cedo';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Ler respostas longas por partes, para que a reprodução comece enquanto o resto ainda está a ser preparado';
+
+  @override
+  String get ng_voice_highlight_title => 'Destacar a frase que está a ser lida';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Enquanto uma resposta longa é lida em voz alta, mostrar por baixo a parte que está a ser lida';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'A ouvir (\"$phrase\")';
   }
@@ -8157,6 +8191,22 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'A ligação mudou. Reabra esta conversa para ver o estado em direto dos cartões.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avisar quando o Kanban não estiver disponível';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Mostra uma linha nas conversas a explicar porque o estado dos cartões Kanban não está em direto.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Mostrar primeiro as conversas que precisam de si';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Na barra lateral, mostra primeiro as conversas à espera de uma aprovação ou de uma resposta e indica o que cada uma precisa.';
 
   @override
   String get ng_bots_tab_roster => 'Equipa';
@@ -16969,6 +17019,301 @@ class AppLocalizationsPt extends AppLocalizations {
   String ng_phone_use_desc_generic(String tool) {
     return 'Executar $tool';
   }
+
+  @override
+  String get ng_h1tt_show_all => 'Mostrar tudo';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Mostrar tudo ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'A carregar mensagem completa…';
+
+  @override
+  String get ng_h1tt_retry => 'Tentar novamente';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'A ver histórico anterior';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
+
+  @override
+  String get ng_render_typeset_maths => 'Compor matemática (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Mostra \$…\$ e \$\$…\$\$ nas respostas como equações formatadas. Desligado mostra o código tal como foi escrito.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Polegar para cima';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Polegar para baixo';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Resolvido';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'A ver';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Pergunta';
+
+  @override
+  String get ng_h1se_inbox_title => 'Caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_running => 'Em execução';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Não lido';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count por ler';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Sem pré-visualização disponível';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'A caixa de entrada está vazia';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Não foi possível carregar a caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marcar como lido';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marcar como não lido';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Não foi possível atualizar o estado de leitura';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrar caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Atualizar caixa de entrada';
+
+  @override
+  String get ng_h1se_hk_title => 'Limpeza de sessões';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Estatísticas, eliminação múltipla, poda, exportação e importação';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Estatísticas do armazenamento';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Ativas';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Arquivadas';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Mensagens';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Manutenção';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Eliminar chats vazios ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Sem chats vazios para eliminar';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Eliminar $count chats vazios?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Isto remove permanentemente $count chats vazios terminados. Os chats ativos e arquivados mantêm-se.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '$count chats vazios eliminados.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Limpar chats antigos';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Remover chats terminados com mais do que um número de dias';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Mais antigos que (dias)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Incluir chats arquivados';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Ver quantos correspondem';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Introduza pelo menos 1 dia.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Nenhum chat terminado corresponde a este limite.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Limpar $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count chats terminados com mais de $days dias serão eliminados permanentemente.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped chats ativos serão ignorados.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count chats limpos.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Importar chats (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restaurar ficheiros JSON de sessões exportadas neste perfil';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported chats importados ($skipped ignorados).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Esse ficheiro não é uma exportação JSON de sessão válida.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Exportar chat como JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat exportado como JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Selecionar tudo';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Limpar';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Eliminar selecionados ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Eliminar $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count chats selecionados serão eliminados permanentemente.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count chats eliminados.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted chats eliminados ($skipped ativos ignorados).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Limpeza de sessões indisponível';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Este servidor Hermes não suporta os endpoints de limpeza de sessões.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Não foi possível carregar os dados de limpeza';
+
+  @override
+  String get ng_discover_title => 'Descobrir';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Apenas para explorar. Nada é instalado a partir desta página.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Pesquisar habilidades, plugins e conectores';
+
+  @override
+  String get ng_discover_empty => 'O catálogo está vazio agora.';
+
+  @override
+  String get ng_discover_no_results => 'Nada corresponde à sua pesquisa.';
+
+  @override
+  String get ng_discover_load_failed => 'Não foi possível carregar Descobrir.';
+
+  @override
+  String get ng_discover_unavailable => 'Descobrir ainda não está disponível.';
+
+  @override
+  String get ng_discover_kind_skill => 'Habilidade';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Conector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Fonte: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Mostrando parte do catálogo.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -16980,7 +17325,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da prévia foi excedido. Tente novamente, salve ou compartilhe o arquivo original.';
 
   @override
+  String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vez.';
+
+  @override
   String get attachment_audio_seek => 'Posição do áudio';
+
+  @override
+  String get attachment_audio_seek_failed =>
+      'Não foi possível avançar neste áudio. A reprodução continua da posição anterior.';
 
   @override
   String get workspace_workers => 'Subagentes ativos';
@@ -17415,6 +17771,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get attachment_video_seek => 'Posição do vídeo';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.';
 
   @override
   String get attachment_close => 'Fechar prévia';
@@ -23667,6 +24027,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'Imagem de $host. Toque para abrir.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'Prévia indisponível';
 
   @override
@@ -24693,6 +25058,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'Começar a falar mais cedo';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'Ler respostas longas em partes, para que a reprodução comece enquanto o resto ainda está sendo preparado';
+
+  @override
+  String get ng_voice_highlight_title => 'Destacar a frase que está sendo lida';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'Enquanto uma resposta longa é lida em voz alta, mostrar abaixo a parte que está sendo lida';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'Ouvindo (\"$phrase\")';
   }
@@ -25117,6 +25496,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_kanban_block_stale =>
       'A conexão mudou. Reabra este chat para ver o status dos cartões em tempo real.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'Avisar quando o Kanban estiver indisponível';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'Mostra uma linha nas conversas explicando por que o status dos cartões do Kanban não está ao vivo.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'Mostrar primeiro as conversas que precisam de você';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'Na barra lateral, mostra primeiro as conversas que aguardam uma aprovação ou uma resposta e indica o que cada uma precisa.';
 
   @override
   String get ng_bots_tab_roster => 'Equipe';
@@ -33907,5 +34302,300 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String ng_phone_use_desc_generic(String tool) {
     return 'Executar $tool';
+  }
+
+  @override
+  String get ng_h1tt_show_all => 'Mostrar tudo';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'Mostrar tudo ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'Carregando mensagem completa…';
+
+  @override
+  String get ng_h1tt_retry => 'Tentar novamente';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'Vendo histórico anterior';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'Ir para o mais recente';
+
+  @override
+  String get ng_render_typeset_maths => 'Formatar matemática (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'Mostra \$…\$ e \$\$…\$\$ nas respostas como equações formatadas. Desativado mostra o código como foi escrito.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'Joinha';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'Não curti';
+
+  @override
+  String get ng_bubbles_reaction_done => 'Resolvido';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'Vou olhar';
+
+  @override
+  String get ng_bubbles_reaction_question => 'Pergunta';
+
+  @override
+  String get ng_h1se_inbox_title => 'Caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_running => 'Em execução';
+
+  @override
+  String get ng_h1se_inbox_unread => 'Não lido';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count não lidos';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'Nenhuma prévia disponível';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'A caixa de entrada está vazia';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.';
+
+  @override
+  String get ng_h1se_inbox_load_failed =>
+      'Não foi possível carregar a caixa de entrada';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'Marcar como lido';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'Marcar como não lido';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed =>
+      'Não foi possível atualizar o estado de leitura';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'Filtrar execuções';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'Atualizar caixa de entrada';
+
+  @override
+  String get ng_h1se_hk_title => 'Limpeza de sessões';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'Estatísticas, exclusão em massa, limpeza por idade, exportar e importar';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'Estatísticas do armazenamento';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'Total';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'Ativos';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'Arquivados';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'Mensagens';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'Manutenção';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'Excluir chats vazios ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'Nenhum chat vazio para excluir';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'Excluir $count chats vazios?';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'Isso remove permanentemente $count chats vazios encerrados. Chats ativos e arquivados são mantidos.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return '$count chats vazios excluídos.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'Limpar chats antigos';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'Remover chats encerrados mais antigos que um número de dias';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'Mais antigos que (dias)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'Incluir chats arquivados';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'Verificar quantos correspondem';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'Informe pelo menos 1 dia.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'Nenhum chat encerrado corresponde a esse limite.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'Limpar $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return '$count chats encerrados com mais de $days dias serão excluídos permanentemente.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return '$skipped chats ativos serão ignorados.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return '$count chats removidos.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'Importar chats (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'Restaurar arquivos JSON de sessões exportadas neste perfil';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return '$imported chats importados ($skipped ignorados).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'Esse arquivo não é uma exportação JSON de sessão válida.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'Exportar chat como JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'Chat exportado como JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'Chats';
+
+  @override
+  String get ng_h1se_hk_select_all => 'Selecionar tudo';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'Limpar';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'Excluir selecionados ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'Excluir $count chats?';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return '$count chats selecionados serão excluídos permanentemente.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return '$count chats excluídos.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return '$deleted chats excluídos ($skipped ativos ignorados).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'Limpeza de sessões indisponível';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'Este servidor Hermes não oferece suporte aos endpoints de limpeza de sessões.';
+
+  @override
+  String get ng_h1se_hk_load_failed =>
+      'Não foi possível carregar os dados de limpeza';
+
+  @override
+  String get ng_discover_title => 'Descobrir';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'Apenas para explorar. Nada é instalado a partir desta página.';
+
+  @override
+  String get ng_discover_search_hint =>
+      'Pesquisar habilidades, plugins e conectores';
+
+  @override
+  String get ng_discover_empty => 'O catálogo está vazio agora.';
+
+  @override
+  String get ng_discover_no_results => 'Nada corresponde à sua pesquisa.';
+
+  @override
+  String get ng_discover_load_failed => 'Não foi possível carregar Descobrir.';
+
+  @override
+  String get ng_discover_unavailable => 'Descobrir ainda não está disponível.';
+
+  @override
+  String get ng_discover_kind_skill => 'Habilidade';
+
+  @override
+  String get ng_discover_kind_plugin => 'Plugin';
+
+  @override
+  String get ng_discover_kind_connector => 'Conector';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'Fonte: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'Mostrando parte do catálogo.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
   }
 }

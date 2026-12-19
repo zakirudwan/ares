@@ -32,6 +32,7 @@ final class TailnetDialer {
     required String proxyPassword,
     required String allowedHost,
     required int allowedPort,
+    this._allowedScheme = 'https',
     Duration timeout = const Duration(seconds: 20),
   }) : _proxyHost = _validateLoopback(proxyHost),
        _proxyPort = _validatePort(proxyPort),
@@ -60,6 +61,7 @@ final class TailnetDialer {
       proxyPassword: proxyPassword,
       allowedHost: connection.host,
       allowedPort: connection.port,
+      allowedScheme: connection.useHttps ? 'https' : 'http',
       timeout: timeout,
     );
   }
@@ -70,6 +72,7 @@ final class TailnetDialer {
   final String _proxyPassword;
   final String _allowedHost;
   final int _allowedPort;
+  final String _allowedScheme;
   final Duration _timeout;
 
   static String _validateLoopback(String value) {
@@ -109,7 +112,7 @@ final class TailnetDialer {
   }
 
   bool allows(Uri uri) {
-    if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    if (uri.scheme != _allowedScheme) return false;
     if (uri.hasPort && uri.port != _allowedPort) return false;
     final port = uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
     try {

@@ -3,6 +3,7 @@ library;
 
 import 'provider_oauth.dart';
 import '../../src/rust/api/oauth_url.dart' as rust_oauth;
+import '../services/public_host_guard.dart' show isPrivateHost;
 
 class OAuthBrowserSession {
   final String id;
@@ -39,7 +40,9 @@ class OAuthBrowserSession {
       id: id,
       authorizationUrl: uri,
       lifetime: Duration(milliseconds: (expires.clamp(0, 900) * 1000).ceil()),
-      pollInterval: Duration(milliseconds: (interval * 1000).ceil()),
+      pollInterval: Duration(
+        milliseconds: (interval.clamp(1, 30) * 1000).ceil(),
+      ),
     );
   }
 }
@@ -53,7 +56,7 @@ Uri? safeProviderAuthorizationUrl(String value) {
   final int code;
   try {
     code = rust_oauth.oauthUrlCode(
-      allowHttpLoopback: true,
+      allowHttpLoopback: false,
       valueLen: value.length,
       hasBadChars: value.contains(RegExp(r'[\s\x00-\x1f\x7f\\]')),
       parsed: uri != null,
@@ -73,7 +76,11 @@ Uri? safeProviderAuthorizationUrl(String value) {
   if (code < 0 || code > 1) {
     throw OAuthUrlPlanError('oauth_url plan decline/out-of-range: $code');
   }
-  return code == 1 ? uri : null;
+  return code == 1 &&
+          uri != null &&
+          !(isPrivateHost(uri.host) && !_loopbackHost(uri.host))
+      ? uri
+      : null;
 }
 
 class ProviderOAuthReturn {

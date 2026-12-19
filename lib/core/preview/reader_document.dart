@@ -7,6 +7,8 @@ import 'dart:typed_data';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import '../services/public_host_guard.dart';
+
 /// The reader has no WebView, cookie jar, script engine, form submission,
 /// gateway client, app URL handler, asset loader or ambient TLS client key.
 class PreviewPolicy {
@@ -26,6 +28,7 @@ class PreviewPolicy {
         !(u.scheme == 'https' ||
             u.scheme == 'http' && _loopback.contains(u.host)) ||
         u.host.endsWith('.') ||
+        (!_loopback.contains(u.host) && isPrivateHost(u.host)) ||
         u.port == 0 ||
         u.port > 65535 ||
         u.origin == _gateway.origin ||
@@ -193,7 +196,12 @@ class ReaderDocument {
     void visit(Element node, String path, int depth, String tag, Uri? link) {
       if (++visited > 6000 || depth > 48 || blocks.length >= 480) return;
       final name = node.localName ?? '';
-      if (!RegExp(r'^[a-z][a-z0-9-]{0,40}$').hasMatch(name) ||
+      // Foreign content (SVG/MathML, including HTML integration points
+      // inside it) is never reader text: mXSS-shaped nesting stays inert
+      // instead of being reinterpreted as ordinary blocks.
+      if ((node.namespaceUri != null &&
+              node.namespaceUri != 'http://www.w3.org/1999/xhtml') ||
+          !RegExp(r'^[a-z][a-z0-9-]{0,40}$').hasMatch(name) ||
           _excluded.contains(name) ||
           node.attributes.containsKey('hidden') ||
           node.attributes['aria-hidden'] == 'true' ||
@@ -242,7 +250,16 @@ class ReaderDocument {
 
     final body = doc.body;
     if (body != null) visit(body, 'body', 0, 'p', null);
-    final title = doc.querySelector('title')?.text.trim() ?? '';
+    // Only a direct head > title names the page. A body <title> or an
+    // SVG <title> must not spoof it when the head has none.
+    var title = '';
+    for (final child in doc.head?.children ?? const <Element>[]) {
+      if (child.localName == 'title' &&
+          child.namespaceUri == 'http://www.w3.org/1999/xhtml') {
+        title = child.text.trim();
+        break;
+      }
+    }
     return ReaderDocument(
       location,
       title.substring(0, title.length.clamp(0, 160)),
@@ -284,7 +301,14 @@ class ReaderLoad {
     final client = _active =
         HttpClient(context: SecurityContext(withTrustedRoots: true))
           ..connectionTimeout = const Duration(seconds: 8)
-          ..findProxy = (_) => 'DIRECT';
+          ..findProxy = ((_) => 'DIRECT')
+          ..connectionFactory = (uri, proxyHost, proxyPort) =>
+              pinnedPublicConnectionFactory(
+                uri,
+                proxyHost,
+                proxyPort,
+                allowLoopback: true,
+              );
     final deadline = Timer(
       const Duration(seconds: 12),
       () => client.close(force: true),

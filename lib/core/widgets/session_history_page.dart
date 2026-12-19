@@ -6,6 +6,7 @@ import '../l10n/l10n.dart';
 import '../services/remote_workspace.dart';
 import '../services/transcript_export_io.dart';
 import '../../src/rust/api/session_history.dart' as rust_sh;
+import 'a11y_controls.dart';
 
 // SH session-history decisions are Rust-only (jalur cepat): native failure
 // or out-of-range code throws _ShPlanError fail-loud instead of recomputing
@@ -1159,21 +1160,23 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       count: _checkpoints.length,
                     ),
                   )) ...[
-                    CheckboxListTile(
-                      key: const ValueKey('history-restore-own-edits'),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      value: _revertOwnEdits,
-                      title: Text(l10n.history_restore_own_edits),
-                      onChanged: _busy
-                          ? null
-                          : (value) => setState(
-                              () => _revertOwnEdits = _shBool(
-                                () => rust_sh.shCheckboxValue(
-                                  code: value == true ? 1 : 0,
+                    A11yCheckboxTile(
+                      child: CheckboxListTile(
+                        key: const ValueKey('history-restore-own-edits'),
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: _revertOwnEdits,
+                        title: Text(l10n.history_restore_own_edits),
+                        onChanged: _busy
+                            ? null
+                            : (value) => setState(
+                                () => _revertOwnEdits = _shBool(
+                                  () => rust_sh.shCheckboxValue(
+                                    code: value == true ? 1 : 0,
+                                  ),
                                 ),
                               ),
-                            ),
+                      ),
                     ),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -1205,11 +1208,13 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       onSelectionChanged: (value) =>
                           setState(() => _format = value.single),
                     ),
-                    SwitchListTile(
-                      key: const ValueKey('history-redact'),
-                      value: _redact,
-                      title: Text(l10n.history_export_redact),
-                      onChanged: (value) => setState(() => _redact = value),
+                    A11ySwitchTile(
+                      child: SwitchListTile(
+                        key: const ValueKey('history-redact'),
+                        value: _redact,
+                        title: Text(l10n.history_export_redact),
+                        onChanged: (value) => setState(() => _redact = value),
+                      ),
                     ),
                     Align(
                       alignment: AlignmentDirectional.centerStart,

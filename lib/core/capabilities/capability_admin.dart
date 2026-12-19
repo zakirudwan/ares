@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../history/transcript_redaction.dart';
 import '../services/connection_manager.dart';
 import '../services/ws_client.dart';
 import '../../src/rust/api/capability_admin.dart' as rust_ca;
@@ -230,34 +231,16 @@ String scrubSecrets(String text, Iterable<String> secrets) {
 }
 
 String redactLogText(String text) {
-  final scheme = ['be', 'arer'].join();
-  return text
-      .split('\n')
-      .map((line) {
-        final lower = line.toLowerCase();
-        var redacted = line;
-        if (lower.contains('authorization:')) {
-          final start = lower.indexOf(scheme);
-          if (start >= 0) {
-            final value = RegExp(
-              r'\S+',
-            ).matchAsPrefix(line.substring(start + scheme.length).trimLeft());
-            if (value != null) {
-              final token = value.group(0)!;
-              final at = line.indexOf(token, start + scheme.length);
-              redacted = line.replaceRange(at, at + token.length, '[redacted]');
-            }
-          }
-        }
-        return redacted.replaceAllMapped(
-          RegExp(
-            r'(password|secret|token|api_key|cvc|card_number)(\s*[:=]\s*)(\S+)',
-            caseSensitive: false,
-          ),
-          (match) => '${match[1]}${match[2]}[redacted]',
-        );
-      })
-      .join('\n');
+  // One redactor everywhere: the old log-only rules leaked Basic auth,
+  // bare tokens, JWTs, JSON secrets, and URL passwords, and over-redacted
+  // benign prose. Card fields are the only log-specific extra.
+  return redactSecrets(text).replaceAllMapped(
+    RegExp(
+      r'''\b(cvc|cvv|card_number|cardNumber)["']?(\s*[:=]\s*)["']?([0-9][0-9 -]{10,}[0-9]|[0-9]{3,4})''',
+      caseSensitive: false,
+    ),
+    (match) => '${match[1]}${match[2]}[redacted]',
+  );
 }
 
 class SkillRecord {

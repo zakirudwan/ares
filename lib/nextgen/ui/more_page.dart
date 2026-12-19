@@ -416,6 +416,8 @@ class NgMorePage extends StatelessWidget {
                     NgModelsPage(
                       connection: conn,
                       client: scope.gateway.dashboard,
+                      events: scope.gateway.events,
+                      reconnected: scope.gateway.reconnected,
                     ),
                   ),
                 ),

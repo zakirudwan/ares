@@ -163,6 +163,7 @@ TailnetDialer _dialer(_FakeSocksServer server) => TailnetDialer(
   proxyPassword: 'test-proxy-password',
   allowedHost: 'gateway.tailnet.example',
   allowedPort: 8642,
+  allowedScheme: 'http',
   timeout: const Duration(seconds: 2),
 );
 

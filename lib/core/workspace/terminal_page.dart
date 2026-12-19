@@ -904,7 +904,7 @@ class _TerminalPageState extends State<TerminalPage> {
         ),
         if (tabs.isNotEmpty)
           SizedBox(
-            height: 42,
+            height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [

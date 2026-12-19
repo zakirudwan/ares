@@ -1,15 +1,67 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../l10n/l10n.dart';
 import '../theme/hermes_theme.dart';
 import '../../src/rust/api/radio_quick.dart' as rust_rq;
+import '../services/public_host_guard.dart';
+import '../widgets/a11y_controls.dart';
+
+http.Client _pinnedRadioClient() => IOClient(
+  HttpClient()
+    ..findProxy = ((_) => 'DIRECT')
+    ..connectionFactory = (uri, proxyHost, proxyPort) =>
+        pinnedPublicConnectionFactory(uri, proxyHost, proxyPort),
+);
+
+/// Manual redirect preflight: native player must only receive a final
+/// public-https URL. Residual TOCTOU (player refetch) documented in PR;
+/// loopback proxy is the full close, tracked separately.
+Future<Uri> resolveRadioStream(
+  Uri initial, {
+  required http.Client client,
+}) async {
+  var uri = initial;
+  for (var hop = 0; hop <= 3; hop++) {
+    if (hop > 0 && (!isPublicHttpsUrl(uri.toString()) || uri.hasFragment)) {
+      throw const SocketException('radio redirect refused');
+    }
+    final response = await client
+        .send(
+          http.Request('GET', uri)
+            ..followRedirects = false
+            ..headers['Accept'] = 'audio/*',
+        )
+        .timeout(const Duration(seconds: 10));
+    // Headers are the preflight verdict; never await body cancellation
+    // (an audio body is endless, and cancel can stall the start path).
+    unawaited(response.stream.listen((_) {}).cancel());
+    if (response.statusCode == 200) {
+      final type = response.headers['content-type'] ?? '';
+      if (!type.startsWith('audio/') && type != 'application/ogg') {
+        throw const SocketException('radio content-type refused');
+      }
+      return uri;
+    }
+    if (!const {301, 302, 303, 307, 308}.contains(response.statusCode)) {
+      throw const SocketException('radio status refused');
+    }
+    final location = response.headers['location'];
+    if (location == null || location.isEmpty || hop == 3) {
+      throw const SocketException('radio redirect refused');
+    }
+    uri = uri.resolve(location);
+  }
+  throw const SocketException('radio redirect refused');
+}
 
 class RadioPlanError extends StateError {
   RadioPlanError(super.message);
@@ -105,7 +157,8 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   factory AresRadio.fromPreferences(
     SharedPreferences prefs, {
     AudioPlayer Function() createPlayer = _newPlayer,
-    http.Client Function() createMetadataClient = http.Client.new,
+    http.Client Function() createMetadataClient = _pinnedRadioClient,
+    http.Client Function() createPreflightClient = _pinnedRadioClient,
   }) {
     final storedPins = prefs.get('${_prefix}pins');
     final savedVolume = prefs.get('${_prefix}volume');
@@ -143,6 +196,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       prefs,
       createPlayer,
       createMetadataClient,
+      createPreflightClient,
       prefs.get('${_prefix}enabled') == true,
       byId(prefs.get('${_prefix}station')) ?? AresRadioStation.chillsynth,
       {if (storedPins is List) ...storedPins.map(byId).nonNulls},
@@ -154,6 +208,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
     this._prefs,
     this._createPlayer,
     this._createMetadataClient,
+    this._createPreflightClient,
     this._enabled,
     this._station,
     this._pins,
@@ -165,6 +220,7 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences _prefs;
   final AudioPlayer Function() _createPlayer;
   final http.Client Function() _createMetadataClient;
+  final http.Client Function() _createPreflightClient;
   final Set<AresRadioStation> _pins;
   bool _enabled;
   AresRadioStation _station;
@@ -420,7 +476,18 @@ class AresRadio extends ChangeNotifier with WidgetsBindingObserver {
       // after a pause while its initial volume/creation call was still held.
       await player.setVolume(volume);
       if (!_current(generation)) return;
-      await player.setSource(UrlSource(station.streamUrl));
+      final client = _createPreflightClient();
+      final Uri resolved;
+      try {
+        resolved = await resolveRadioStream(
+          Uri.parse(station.streamUrl),
+          client: client,
+        );
+      } finally {
+        client.close();
+      }
+      if (!_current(generation)) return;
+      await player.setSource(UrlSource(resolved.toString()));
       if (!_current(generation)) return;
       await player.resume();
       if (!_current(generation)) return;
@@ -678,15 +745,17 @@ class AresRadioSettingsBody extends StatelessWidget {
     builder: (context, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SwitchListTile(
-          key: const ValueKey('presentation-radio-enabled'),
-          value: radio.enabled,
-          onChanged: radio.setEnabled,
-          title: Text(context.sharedL10n.appearance_radio),
-          // Streams are hard-coded third-party URLs: name the stations.
-          subtitle: Text(
-            context.sharedL10n.appearance_radio_hint(
-              AresRadioStation.broadcasters,
+        A11ySwitchTile(
+          child: SwitchListTile(
+            key: const ValueKey('presentation-radio-enabled'),
+            value: radio.enabled,
+            onChanged: radio.setEnabled,
+            title: Text(context.sharedL10n.appearance_radio),
+            // Streams are hard-coded third-party URLs: name the stations.
+            subtitle: Text(
+              context.sharedL10n.appearance_radio_hint(
+                AresRadioStation.broadcasters,
+              ),
             ),
           ),
         ),
@@ -713,14 +782,30 @@ class AresRadioBar extends StatelessWidget {
           Flexible(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 148),
-              child: Tooltip(
-                message: context.sharedL10n.appearance_choose_a_station,
-                child: TextButton(
-                  onPressed: () => showAresRadioSheet(context, radio),
-                  child: Text(
-                    radio.station.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+              child: Semantics(
+                container: true,
+                button: true,
+                enabled: true,
+                // Action + current station in ONE node: the visible
+                // station name alone never said what tapping does.
+                label:
+                    '${context.sharedL10n.appearance_choose_a_station} · '
+                    '${radio.station.label}',
+                onTap: () => showAresRadioSheet(context, radio),
+                child: ExcludeSemantics(
+                  child: Tooltip(
+                    message: context.sharedL10n.appearance_choose_a_station,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () => showAresRadioSheet(context, radio),
+                      child: Text(
+                        radio.station.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -738,24 +823,51 @@ class _PlayButton extends StatelessWidget {
   const _PlayButton({required this.radio});
   final AresRadio radio;
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: radio.active
+  Widget build(BuildContext context) {
+    final label = radio.active
         ? context.sharedL10n.appearance_pause_radio
-        : context.sharedL10n.appearance_play_radio,
-    onPressed: radio.active ? radio.pause : radio.play,
-    icon: Icon(radio.active ? Icons.pause : Icons.play_arrow),
-  );
+        : context.sharedL10n.appearance_play_radio;
+    final action = radio.active ? radio.pause : radio.play;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: true,
+      label: label,
+      onTap: action,
+      child: ExcludeSemantics(
+        child: IconButton(
+          tooltip: label,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: action,
+          icon: Icon(radio.active ? Icons.pause : Icons.play_arrow),
+        ),
+      ),
+    );
+  }
 }
 
 class _NextButton extends StatelessWidget {
   const _NextButton({required this.radio});
   final AresRadio radio;
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: context.sharedL10n.appearance_next_station,
-    onPressed: radio.next,
-    icon: const Icon(Icons.skip_next),
-  );
+  Widget build(BuildContext context) {
+    final label = context.sharedL10n.appearance_next_station;
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: true,
+      label: label,
+      onTap: radio.next,
+      child: ExcludeSemantics(
+        child: IconButton(
+          tooltip: label,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          onPressed: radio.next,
+          icon: const Icon(Icons.skip_next),
+        ),
+      ),
+    );
+  }
 }
 
 Future<void> showAresRadioSheet(BuildContext context, AresRadio radio) async {
@@ -862,9 +974,15 @@ class _RadioSheetState extends State<_RadioSheet> {
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        radio.station.label,
-                        style: Theme.of(context).textTheme.titleLarge,
+                      // The station name is announced once, in the
+                      // live-region status label below; the visual
+                      // title is excluded so traversal does not read
+                      // the same station twice in a row.
+                      ExcludeSemantics(
+                        child: Text(
+                          radio.station.label,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
                       ),
                       Row(
                         mainAxisSize: MainAxisSize.min,
@@ -876,8 +994,16 @@ class _RadioSheetState extends State<_RadioSheet> {
                     ],
                   ),
                   Semantics(
+                    container: true,
                     liveRegion: true,
-                    child: Text('$status · ${radio.station.provider}'),
+                    // Station name included: switching station with
+                    // the same provider/status must still announce.
+                    label:
+                        '${radio.station.label} · $status · '
+                        '${radio.station.provider}',
+                    child: ExcludeSemantics(
+                      child: Text('$status · ${radio.station.provider}'),
+                    ),
                   ),
                   if (credit != null)
                     Text(context.sharedL10n.appearance_now_playing(credit)),
@@ -896,10 +1022,35 @@ class _RadioSheetState extends State<_RadioSheet> {
                       ),
                       Expanded(
                         child: Semantics(
+                          container: true,
+                          slider: true,
+                          enabled: true,
                           label: context.sharedL10n.appearance_volume,
-                          child: Slider(
-                            value: radio.volume,
-                            onChanged: radio.setVolume,
+                          value: '${(radio.volume * 100).round()}%',
+                          increasedValue: radio.volume < 1
+                              ? '${(((radio.volume + 0.1).clamp(0.0, 1.0)) * 100).round()}%'
+                              : null,
+                          decreasedValue: radio.volume > 0
+                              ? '${(((radio.volume - 0.1).clamp(0.0, 1.0)) * 100).round()}%'
+                              : null,
+                          onIncrease: radio.volume < 1
+                              ? () => radio.setVolume(
+                                  (radio.volume + 0.1).clamp(0.0, 1.0),
+                                )
+                              : null,
+                          onDecrease: radio.volume > 0
+                              ? () => radio.setVolume(
+                                  (radio.volume - 0.1).clamp(0.0, 1.0),
+                                )
+                              : null,
+                          child: ExcludeSemantics(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: Slider(
+                                value: radio.volume,
+                                onChanged: radio.setVolume,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -921,23 +1072,43 @@ class _RadioSheetState extends State<_RadioSheet> {
                   for (final station in results)
                     ListTile(
                       selected: radio.station == station,
+                      minTileHeight: 48,
                       title: Text(station.label),
                       subtitle: Text(station.provider),
                       onTap: () => radio.select(station),
-                      trailing: IconButton(
-                        icon: Icon(
-                          radio.isPinned(station)
-                              ? Icons.push_pin
-                              : Icons.push_pin_outlined,
-                        ),
-                        tooltip: radio.isPinned(station)
+                      trailing: Semantics(
+                        container: true,
+                        button: true,
+                        enabled: true,
+                        label: radio.isPinned(station)
                             ? context.sharedL10n.appearance_unpin_station(
                                 station.label,
                               )
                             : context.sharedL10n.appearance_pin_station(
                                 station.label,
                               ),
-                        onPressed: () => radio.togglePin(station),
+                        onTap: () => radio.togglePin(station),
+                        child: ExcludeSemantics(
+                          child: IconButton(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            icon: Icon(
+                              radio.isPinned(station)
+                                  ? Icons.push_pin
+                                  : Icons.push_pin_outlined,
+                            ),
+                            tooltip: radio.isPinned(station)
+                                ? context.sharedL10n.appearance_unpin_station(
+                                    station.label,
+                                  )
+                                : context.sharedL10n.appearance_pin_station(
+                                    station.label,
+                                  ),
+                            onPressed: () => radio.togglePin(station),
+                          ),
+                        ),
                       ),
                     ),
                   Text(

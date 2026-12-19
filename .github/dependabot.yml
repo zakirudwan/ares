@@ -10,6 +10,9 @@ updates:
       interval: weekly
       time: "06:00"
     open-pull-requests-limit: 10
+    ignore:
+      # Dart/Rust pair must bump together with codegen, never Dependabot alone.
+      - dependency-name: "flutter_rust_bridge"
   # Android build: Gradle plugins, libraries and the wrapper
   - package-ecosystem: "gradle"
     directory: "/android"

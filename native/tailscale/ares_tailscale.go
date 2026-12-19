@@ -71,7 +71,7 @@ func validControlURL(raw string) bool {
 		return true
 	}
 	u, err := url.Parse(raw)
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") &&
+	return err == nil && u.Scheme == "https" &&
 		u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == ""
 }
 

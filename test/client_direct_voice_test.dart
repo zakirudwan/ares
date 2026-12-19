@@ -91,6 +91,47 @@ void main() {
     expect(unknown?.sttIsDirect, isFalse);
   });
 
+  test('insecure direction parses to relay, secure stays', () {
+    final a = parseVoiceClientConfig({
+      'ok': true,
+      'stt': {
+        'mode': 'direct',
+        'wire': 'openai-multipart',
+        'base_url': 'http://192.168.1.10:8000/v1',
+        'api_key': 'k',
+        'model': 'm',
+      },
+      'tts': {
+        'mode': 'direct',
+        'wire': 'openai-speech',
+        'base_url': 'https://tts.invalid/v1',
+        'api_key': 'k',
+        'model': 'm',
+      },
+    });
+    expect(a?.stt, isNull);
+    expect(a?.tts, isNotNull);
+    final b = parseVoiceClientConfig({
+      'ok': true,
+      'stt': {
+        'mode': 'direct',
+        'wire': 'openai-multipart',
+        'base_url': 'https://stt.invalid/v1',
+        'api_key': 'k',
+        'model': 'm',
+      },
+      'tts': {
+        'mode': 'direct',
+        'wire': 'openai-speech',
+        'base_url': 'http://192.168.1.10:8000/v1',
+        'api_key': 'k',
+        'model': 'm',
+      },
+    });
+    expect(b?.stt, isNotNull);
+    expect(b?.tts, isNull);
+  });
+
   test(
     'STT uses the profile wire, normalises JSON bodies and filters silence',
     () async {

@@ -2253,6 +2253,7 @@ class ApiClient {
     String? gatewayProfile,
     ClientCertificateConfig? clientCertificate,
     Map<String, String> customHeaders = const <String, String>{},
+    TlsClientFactory tlsClientFactory = const TlsClientFactory(),
     http.Client? httpClient,
   }) : _apiKey = apiKey,
        _customHeaders = normalizeRemoteHeaders(customHeaders),
@@ -2261,7 +2262,7 @@ class ApiClient {
            : gatewayProfile?.trim(),
        baseUrl = SavedConnection.joinBaseUrl(baseUrl, pathPrefix),
        _http = NoGatewayRedirects(
-         httpClient ?? _freshClient(clientCertificate),
+         httpClient ?? tlsClientFactory.createRestClient(clientCertificate),
        );
 
   /// The session/history client for [connection]: the API server for a
@@ -2292,17 +2293,6 @@ class ApiClient {
                 ).createRestClient(connection.clientCertificate)
               : null),
     );
-  }
-
-  /// Builds a client that does not pool keep-alive sockets.
-  ///
-  /// dart:io's pooled connections go stale silently (the server closed an
-  /// idle connection; the client only notices on the *next* request, which
-  /// then hangs). Home/tablet/LAN gateways are cheap to reconnect to, so a
-  /// fresh TCP connection per request is a fair price for never wedging the
-  /// session list on a stale socket.
-  static http.Client _freshClient(ClientCertificateConfig? clientCertificate) {
-    return const TlsClientFactory().createRestClient(clientCertificate);
   }
 
   Map<String, String> get _headers => {
@@ -4888,11 +4878,21 @@ class DashboardClient {
     ).replace(queryParameters: queryParameters);
     final http.Response res;
     if (maxBytes == null) {
-      res = await _http
-          .get(uri, headers: headers)
-          .timeout(ApiClient.requestTimeout);
+      // Never follow redirects with session credentials attached: a
+      // 3xx from a compromised/misconfigured dashboard must not carry
+      // X-Hermes-Session-Token/Cookie/custom headers to another host
+      // (SSRF from the phone). Ares v5.5.2 forbids this too; the fork
+      // had lost it on the download paths.
+      final request = http.Request('GET', uri)
+        ..headers.addAll(headers)
+        ..followRedirects = false;
+      res = await http.Response.fromStream(
+        await _http.send(request).timeout(ApiClient.requestTimeout),
+      ).timeout(ApiClient.requestTimeout);
     } else {
-      final request = http.Request('GET', uri)..headers.addAll(headers);
+      final request = http.Request('GET', uri)
+        ..headers.addAll(headers)
+        ..followRedirects = false;
       final response = await _http
           .send(request)
           .timeout(ApiClient.requestTimeout);
@@ -5008,6 +5008,7 @@ class DashboardClient {
     final tail = utf8.encode('\r\n--$boundary--\r\n');
     final size = await file.length();
     final request = http.StreamedRequest('POST', uri)
+      ..followRedirects = false
       ..headers.addAll(headers)
       ..headers['Content-Type'] = 'multipart/form-data; boundary=$boundary'
       ..contentLength = head.length + size + tail.length;
@@ -5077,7 +5078,11 @@ class DashboardClient {
     final uri = Uri.parse(
       '$_baseUrl/api/$endpoint',
     ).replace(queryParameters: queryParameters);
-    final request = http.Request('GET', uri)..headers.addAll(headers);
+    // Redirects are never followed with credentials (see apiGetBytes):
+    // a 3xx falls into the non-200 branch and throws honestly.
+    final request = http.Request('GET', uri)
+      ..headers.addAll(headers)
+      ..followRedirects = false;
     final response = await _http
         .send(request)
         .timeout(ApiClient.requestTimeout);
@@ -5116,33 +5121,59 @@ class DashboardClient {
       await response.stream.listen((_) {}).cancel();
       throw const DownloadSizeLimitException();
     }
+    // A download cancelled before the sink opens (including an
+    // empty body that would never trip the per-chunk probe) is a
+    // cancellation, never a success, and never truncates [target].
+    if (isCancelled?.call() == true) {
+      await response.stream.listen((_) {}).cancel();
+      throw StateError('Download cancelled');
+    }
     final sink = target.openWrite();
     var received = 0;
     var complete = false;
     try {
-      await for (final chunk in response.stream.timeout(
-        ApiClient.requestTimeout,
-      )) {
-        if (isCancelled?.call() == true) {
-          throw StateError('Download cancelled');
-        }
-        received += chunk.length;
-        if ((_cm(
-              () => rust_cm.cmDownloadTooLargeCode(
-                size: received,
-                maxBytes: maxBytes,
-              ),
-            )) ==
-            1) {
-          throw const DownloadSizeLimitException();
-        }
-        sink.add(chunk);
-        onProgress?.call(received, total);
+      // addStream applies sink backpressure to the network source: a
+      // slow disk pauses the download instead of queueing up to 1 GiB
+      // of chunks in the heap, and cancellation/error aborts the
+      // subscription promptly. Counting/cap/cancel/progress run per
+      // chunk in the map, before the chunk reaches the sink.
+      await sink.addStream(
+        response.stream.timeout(ApiClient.requestTimeout).map((chunk) {
+          if (isCancelled?.call() == true) {
+            throw StateError('Download cancelled');
+          }
+          received += chunk.length;
+          if ((_cm(
+                () => rust_cm.cmDownloadTooLargeCode(
+                  size: received,
+                  maxBytes: maxBytes,
+                ),
+              )) ==
+              1) {
+            throw const DownloadSizeLimitException();
+          }
+          onProgress?.call(received, total);
+          return chunk;
+        }),
+      );
+      // Empty body + cancelled (or cancelled as the last chunk
+      // landed): the per-chunk probe never ran, so check again
+      // before declaring success; the partial is cleaned below.
+      if (isCancelled?.call() == true) {
+        throw StateError('Download cancelled');
       }
       await sink.flush();
+      if (isCancelled?.call() == true) {
+        throw StateError('Download cancelled');
+      }
       complete = true;
     } finally {
-      await sink.close();
+      // addStream already closed the sink on error; a second close
+      // throws FileSystemException and must not mask the real error
+      // (cancel/cap) the caller branches on.
+      try {
+        await sink.close();
+      } catch (_) {}
       if (!complete) {
         try {
           if (await target.exists()) await target.delete();

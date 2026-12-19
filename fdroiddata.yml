@@ -23,10 +23,10 @@ Builds:
     prebuild:
       - export PATH=$$flutter$$/bin:$$PATH$$
       - flutter config --no-analytics
-      - flutter pub get
+      - flutter pub get --enforce-lockfile
     build:
       - export PATH=$$flutter$$/bin:$$PATH$$
-      - flutter build apk --release
+      - flutter build apk --release --no-pub
     scanignore:
       - build/app/intermediates
       - .dart_tool

@@ -375,11 +375,10 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                   1,
                 ) ==
                 0)
-              const SizedBox(height: 40)
+              const SizedBox(height: 48)
             else
               IconButton(
                 key: const ValueKey('gateway-wake-stop'),
-                visualDensity: VisualDensity.compact,
                 tooltip: l10n.wake_word_stop,
                 icon: const Icon(Icons.stop_circle_outlined, size: 20),
                 onPressed: _stop,
@@ -446,7 +445,6 @@ class GatewayWakeListeningBanner extends StatelessWidget {
     );
     final settings = IconButton(
       key: const ValueKey('gateway-wake-settings'),
-      visualDensity: VisualDensity.compact,
       tooltip: l10n.wake_word_title,
       icon: const Icon(Icons.tune, size: 18),
       onPressed: () => unawaited(
@@ -518,7 +516,6 @@ class GatewayWakeListeningBanner extends StatelessWidget {
                       )
                     : IconButton(
                         key: const ValueKey('gateway-wake-stop'),
-                        visualDensity: VisualDensity.compact,
                         tooltip: l10n.wake_word_stop,
                         icon: const Icon(Icons.stop_circle_outlined, size: 20),
                         onPressed: _stop,

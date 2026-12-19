@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import '../services/tailnet_runtime.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -85,6 +86,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   int _pollTransportFailures = 0;
   Timer? _expiryTimer;
   int _generation = 0;
+  int _catalogLoad = 0;
+  int _busyOwner = 0;
   bool _loading = true;
   bool _busy = false;
   bool _foreground = true;
@@ -139,6 +142,9 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
             clientCertificate: widget.connection.clientCertificate,
             deploymentToken: widget.connection.deploymentToken,
             customHeaders: widget.connection.customHeaders,
+            tlsClientFactory: TailnetRuntime.factoryForConnection(
+              widget.connection,
+            ),
           );
       _unavailable = switch (_client!.providerOAuthUnavailableReason) {
         OAuthTransportUnavailableReason.httpsRequired =>
@@ -208,6 +214,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _pollTimer?.cancel();
         _polling = null;
         _client = widget.dashboardClient;
+        unawaited(_loadCatalog());
       } else if (_posBool(
         () => rust_pos.posBindEndpoint(
           clientAdopted: adoptClient,
@@ -447,6 +454,9 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     if (closePrevious) {
       previous!.close();
     }
+    // Generation bump invalidates any in-flight catalog load; re-issue
+    // so a rotation mid-reload cannot strand a stale row/_loading.
+    if (mounted) unawaited(_loadCatalog());
   }
 
   bool _current(int generation) {
@@ -461,6 +471,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
 
   Future<void> _loadCatalog() async {
     final generation = _generation;
+    final load = ++_catalogLoad;
+    if (_busy) _busyOwner = load;
     try {
       final data = await _client!.getProviderOAuthCatalog();
       final rows = data['providers'];
@@ -471,27 +483,40 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
                 OAuthProvider.fromJson(Map<String, dynamic>.from(row as Map)),
           )
           .toList();
-      if (!_current(generation)) return;
+      if (!_current(generation) || load != _catalogLoad) return;
       setState(() {
         _providers = providers;
         _loading = false;
+        _unavailable = null;
+        if (_busyOwner == load) _busy = false;
       });
       _restorePendingFlow(generation);
     } on _PosPlanError {
-      if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+      if (mounted && generation == _generation && load == _catalogLoad) {
+        setState(() {
+          _loading = false;
+          if (_busyOwner == load) _busy = false;
+        });
       }
       rethrow;
     } on OAuthUrlPlanError {
-      if (mounted && generation == _generation) {
-        setState(() => _loading = false);
+      if (mounted && generation == _generation && load == _catalogLoad) {
+        setState(() {
+          _loading = false;
+          if (_busyOwner == load) _busy = false;
+        });
       }
       rethrow;
     } catch (_) {
-      if (!(mounted && generation == _generation)) return;
+      // Latest-wins on the error path too: a stale failed load must not
+      // overwrite the newest load's state.
+      if (!(mounted && generation == _generation && load == _catalogLoad)) {
+        return;
+      }
       setState(() {
         _loading = false;
         _unavailable = _OAuthNotice.catalogFailed;
+        if (_busyOwner == load) _busy = false;
       });
     }
   }
@@ -557,9 +582,10 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    // Approval is host-owned and can be durable even when the browser
-    // route's readback failed or the user left with Back. Always re-read
-    // the catalogue on return; never leave the pre-sign-in row on screen.
+    // Reload on every browser-route return, connected or not: approval
+    // is host-owned and may already be durable even when the route
+    // result is Back/null or its readback failed. A stale "Signed out"
+    // row must not survive that.
     if (_posBool(() => rust_pos.posConnectedReload(returned: true))) {
       unawaited(_loadCatalog());
     }
@@ -889,14 +915,30 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
   }
 
   Future<void> _refreshAfterApproval(int generation) async {
+    // Latest-wins: approval refresh owns the catalog; invalidate any
+    // in-flight _loadCatalog so its stale snapshot cannot overwrite us.
+    final load = ++_catalogLoad;
     final client = _client!;
     final providerId = _provider!.id;
-    await _finish(
-      _OAuthNotice.checkingAccount,
-      keepBusy: true,
-      preservePending: true,
-    );
-    if (!_current(generation)) return;
+    _busyOwner = load;
+    try {
+      await _finish(
+        _OAuthNotice.checkingAccount,
+        keepBusy: true,
+        preservePending: true,
+      );
+    } catch (_) {
+      if (mounted && generation == _generation && _busyOwner == load) {
+        setState(() => _busy = false);
+      }
+      rethrow;
+    }
+    if (!_current(generation)) {
+      if (mounted && generation == _generation && _busyOwner == load) {
+        setState(() => _busy = false);
+      }
+      return;
+    }
     try {
       // OAuth-scoped transport rejects redirects and retains profile/auth/mTLS.
       // Generic inventory/analytics reads do not establish account identity.
@@ -926,10 +968,27 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // replacement. Replaying one cannot verify the current account, even
       // alongside logged_in:true. Keep approval distinct from identity proof.
       if (!_current(generation)) return;
+      if (load != _catalogLoad) {
+        // Newer load owns UI/catalog, but confirmed approval side
+        // effects must still run exactly once here.
+        final store = widget.flowStore;
+        if (store != null) {
+          _ignorePreferenceWrite(
+            store.clear(widget.connection, providerId: providerId),
+          );
+        }
+        widget.onProviderChanged?.call();
+        if (mounted && generation == _generation && _busyOwner == load) {
+          setState(() => _busy = false);
+        }
+        return;
+      }
       setState(() {
         _providers = providers;
         _message = _OAuthNotice.connected;
         _busy = false;
+        _loading = false;
+        _unavailable = null;
       });
       final store = widget.flowStore;
       if (store != null) {
@@ -941,17 +1000,22 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // but do invalidate model discovery through the account that signed in.
       widget.onProviderChanged?.call();
     } on _PosPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && _busyOwner == load) {
         setState(() => _busy = false);
       }
       rethrow;
     } on OAuthUrlPlanError {
-      if (mounted && generation == _generation) {
+      if (mounted && generation == _generation && _busyOwner == load) {
         setState(() => _busy = false);
       }
       rethrow;
     } catch (_) {
       if (!(mounted && generation == _generation)) return;
+      if (load != _catalogLoad) {
+        // A newer load owns the catalog; release busy only if still ours.
+        if (_busyOwner == load) setState(() => _busy = false);
+        return;
+      }
       // Approval is durable on the host. A transient catalog/readback failure
       // (notably while a local runtime changes its loopback endpoint on
       // resume) must not erase the restorable session before Connected.
@@ -960,6 +1024,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
         _providers = const [];
         _message = _OAuthNotice.verificationUnavailable;
         _busy = false;
+        _loading = false;
       });
     }
   }

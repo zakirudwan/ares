@@ -68,6 +68,7 @@ pub fn locale_name_code(tag: String) -> i32 {
         "zh" => 11,
         "zh-Hans" => 12,
         "zh-Hant" => 13,
+        "pl" => 14,
         _ => -1,
     }
 }
@@ -95,6 +96,7 @@ mod tests {
         assert_eq!(locale_supported_index(Some("xx".into()), tags), -1);
         assert_eq!(locale_name_code("uk".into()), 0);
         assert_eq!(locale_name_code("zh-Hant".into()), 13);
+        assert_eq!(locale_name_code("pl".into()), 14);
         assert_eq!(locale_name_code("id".into()), -1);
         assert_eq!(locale_name_code("é".into()), -2);
     }

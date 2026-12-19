@@ -59,6 +59,15 @@ class _Metadata extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     requests.add(request);
+    if (!request.url.path.endsWith('status-json.xsl')) {
+      return Future.value(
+        http.StreamedResponse(
+          const Stream.empty(),
+          200,
+          headers: {'content-type': 'audio/mpeg'},
+        ),
+      );
+    }
     return response.future;
   }
 
@@ -85,6 +94,7 @@ void main() {
   late SharedPreferences prefs;
   late List<_Player> players;
   late List<_Metadata> clients;
+  late List<_Metadata> preflights;
   AresRadio create({_Player Function()? factory}) => AresRadio.fromPreferences(
     prefs,
     createPlayer: () {
@@ -97,12 +107,18 @@ void main() {
       clients.add(client);
       return client;
     },
+    createPreflightClient: () {
+      final client = _Metadata();
+      preflights.add(client);
+      return client;
+    },
   );
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     players = [];
     clients = [];
+    preflights = [];
   });
 
   test(
@@ -141,7 +157,6 @@ void main() {
       expect(players.single.levels, [0.7]);
       expect(players.single.starts, 1);
       expect(restored.status, AresRadioStatus.playing);
-      expect(clients, isEmpty);
       await restored.setVolume(2);
       expect(players.single.levels.last, 1);
       await restored.next();

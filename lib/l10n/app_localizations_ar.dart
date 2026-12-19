@@ -13,7 +13,18 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذر تشغيل هذا الصوت. قد يكون التنسيق أو الترميز غير مدعوم، أو تم تجاوز حد حجم المعاينة. أعد المحاولة أو احفظ الملف الأصلي أو شاركه.';
 
   @override
+  String get ng_shell_scale_icons => 'تكبير الأيقونات مع حجم النص';
+
+  @override
+  String get ng_shell_scale_icons_hint =>
+      'النص الأكبر يكبّر أيضًا الأيقونات ومناطق النقر عليها، حتى 1.3 مرة.';
+
+  @override
   String get attachment_audio_seek => 'موضع الصوت';
+
+  @override
+  String get attachment_audio_seek_failed =>
+      'تعذّر التقديم في هذا الصوت. يستمر التشغيل من الموضع السابق.';
 
   @override
   String get workspace_workers => 'العمّال النشطون';
@@ -448,6 +459,10 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get attachment_video_seek => 'موضع التشغيل في الفيديو';
+
+  @override
+  String get attachment_video_seek_failed =>
+      'تعذّر التقديم في هذا الفيديو. يستمر التشغيل من الموضع السابق.';
 
   @override
   String get attachment_close => 'إغلاق المعاينة';
@@ -6645,6 +6660,11 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String appearance_embed_image_link(String host) {
+    return 'صورة من $host. انقر لفتحها.';
+  }
+
+  @override
   String get appearance_embed_preview_unavailable => 'المعاينة غير متاحة';
 
   @override
@@ -7649,6 +7669,20 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
+  String get ng_voice_stream_segments_title => 'البدء بالتحدث أسرع';
+
+  @override
+  String get ng_voice_stream_segments_subtitle =>
+      'قراءة الردود الطويلة على أجزاء، ليبدأ التشغيل بينما يُجهَّز الباقي';
+
+  @override
+  String get ng_voice_highlight_title => 'تمييز الجملة التي تُقرأ';
+
+  @override
+  String get ng_voice_highlight_subtitle =>
+      'أثناء قراءة رد طويل بصوت عالٍ، اعرض الجزء الذي يُقرأ أسفله';
+
+  @override
   String ng_wake_status_listening(String phrase) {
     return 'جارٍ الاستماع (\"$phrase\")';
   }
@@ -8070,6 +8104,22 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_kanban_block_stale =>
       'تغيّر الاتصال. أعد فتح هذه المحادثة لعرض الحالة المباشرة للبطاقات.';
+
+  @override
+  String get ng_cards_kanban_notice_setting_title =>
+      'التنبيه عند عدم توفر Kanban';
+
+  @override
+  String get ng_cards_kanban_notice_setting_subtitle =>
+      'عرض سطر في الدردشات يشرح سبب عدم تحديث حالة بطاقات Kanban مباشرة.';
+
+  @override
+  String get ng_sidebar_attention_first_title =>
+      'عرض المحادثات التي تحتاج إليك أولاً';
+
+  @override
+  String get ng_sidebar_attention_first_subtitle =>
+      'في الشريط الجانبي، اعرض أولاً المحادثات التي تنتظر موافقة أو إجابة مع بيان ما تحتاجه كل منها.';
 
   @override
   String get ng_bots_tab_roster => 'قائمة البوتات';
@@ -16715,5 +16765,296 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String ng_phone_use_desc_generic(String tool) {
     return 'تشغيل $tool';
+  }
+
+  @override
+  String get ng_h1tt_show_all => 'عرض الكل';
+
+  @override
+  String ng_h1tt_show_all_with_size(String size) {
+    return 'عرض الكل ($size)';
+  }
+
+  @override
+  String get ng_h1tt_loading_full_message => 'جارٍ تحميل الرسالة الكاملة…';
+
+  @override
+  String get ng_h1tt_retry => 'إعادة المحاولة';
+
+  @override
+  String get ng_h1tt_viewing_earlier_history => 'عرض السجل السابق';
+
+  @override
+  String get ng_h1tt_jump_to_latest => 'الانتقال إلى الأحدث';
+
+  @override
+  String get ng_render_typeset_maths => 'تنسيق المعادلات الرياضية (LaTeX)';
+
+  @override
+  String get ng_render_typeset_maths_hint =>
+      'اعرض ‎\$…\$‎ و‎\$\$…\$\$‎ في الردود كمعادلات منسّقة. عند الإيقاف يظهر النص المصدر كما هو.';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_up => 'إعجاب';
+
+  @override
+  String get ng_bubbles_reaction_thumbs_down => 'عدم إعجاب';
+
+  @override
+  String get ng_bubbles_reaction_done => 'تم';
+
+  @override
+  String get ng_bubbles_reaction_looking => 'قيد الاطلاع';
+
+  @override
+  String get ng_bubbles_reaction_question => 'سؤال';
+
+  @override
+  String get ng_h1se_inbox_title => 'البريد الوارد';
+
+  @override
+  String get ng_h1se_inbox_running => 'قيد التشغيل';
+
+  @override
+  String get ng_h1se_inbox_unread => 'غير مقروء';
+
+  @override
+  String ng_h1se_inbox_unread_count(int count) {
+    return '$count غير مقروء';
+  }
+
+  @override
+  String get ng_h1se_inbox_no_preview => 'لا توجد معاينة متاحة';
+
+  @override
+  String get ng_h1se_inbox_empty_title => 'البريد الوارد فارغ';
+
+  @override
+  String get ng_h1se_inbox_empty_body =>
+      'ستظهر هنا المهام المجدولة المضبوطة للتسليم إلى البريد الوارد.';
+
+  @override
+  String get ng_h1se_inbox_load_failed => 'تعذّر تحميل البريد الوارد';
+
+  @override
+  String get ng_h1se_inbox_mark_read => 'تحديد كمقروء';
+
+  @override
+  String get ng_h1se_inbox_mark_unread => 'تحديد كغير مقروء';
+
+  @override
+  String get ng_h1se_inbox_mark_read_failed => 'تعذّر تحديث حالة القراءة';
+
+  @override
+  String get ng_h1se_inbox_search_hint => 'تصفية عمليات البريد الوارد';
+
+  @override
+  String get ng_h1se_inbox_refresh => 'تحديث البريد الوارد';
+
+  @override
+  String get ng_h1se_hk_title => 'صيانة الجلسات';
+
+  @override
+  String get ng_h1se_hk_subtitle =>
+      'الإحصاءات، الحذف الجماعي، التنظيف، التصدير والاستيراد';
+
+  @override
+  String get ng_h1se_hk_stats_section => 'إحصاءات المخزن';
+
+  @override
+  String get ng_h1se_hk_stat_total => 'الإجمالي';
+
+  @override
+  String get ng_h1se_hk_stat_active => 'نشطة';
+
+  @override
+  String get ng_h1se_hk_stat_archived => 'مؤرشفة';
+
+  @override
+  String get ng_h1se_hk_stat_messages => 'الرسائل';
+
+  @override
+  String get ng_h1se_hk_actions_section => 'الصيانة';
+
+  @override
+  String ng_h1se_hk_delete_empty(int count) {
+    return 'حذف المحادثات الفارغة ($count)';
+  }
+
+  @override
+  String get ng_h1se_hk_delete_empty_none => 'لا توجد محادثات فارغة للحذف';
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_title(int count) {
+    return 'حذف $count محادثات فارغة؟';
+  }
+
+  @override
+  String ng_h1se_hk_delete_empty_confirm_body(int count) {
+    return 'سيؤدي هذا إلى إزالة $count محادثات فارغة منتهية نهائياً. تبقى المحادثات النشطة والمؤرشفة.';
+  }
+
+  @override
+  String ng_h1se_hk_deleted_empty_result(int count) {
+    return 'تم حذف $count محادثات فارغة.';
+  }
+
+  @override
+  String get ng_h1se_hk_prune => 'تنظيف المحادثات القديمة';
+
+  @override
+  String get ng_h1se_hk_prune_subtitle =>
+      'إزالة المحادثات المنتهية الأقدم من عدد أيام محدد';
+
+  @override
+  String get ng_h1se_hk_prune_days_label => 'أقدم من (أيام)';
+
+  @override
+  String get ng_h1se_hk_prune_include_archived => 'تضمين المحادثات المؤرشفة';
+
+  @override
+  String get ng_h1se_hk_prune_preview => 'التحقق من العدد المطابق';
+
+  @override
+  String get ng_h1se_hk_prune_invalid_days => 'أدخل يوماً واحداً على الأقل.';
+
+  @override
+  String get ng_h1se_hk_prune_none_matched =>
+      'لا توجد محادثات منتهية تطابق هذا الحد.';
+
+  @override
+  String ng_h1se_hk_prune_confirm_title(int count) {
+    return 'تنظيف $count محادثات؟';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_body(int count, int days) {
+    return 'سيتم حذف $count محادثات منتهية أقدم من $days يوماً نهائياً.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_confirm_skipped(int skipped) {
+    return 'سيتم تخطي $skipped محادثات نشطة.';
+  }
+
+  @override
+  String ng_h1se_hk_prune_done(int count) {
+    return 'تم تنظيف $count محادثات.';
+  }
+
+  @override
+  String get ng_h1se_hk_import => 'استيراد المحادثات (JSON)';
+
+  @override
+  String get ng_h1se_hk_import_subtitle =>
+      'استعادة ملفات JSON المصدرة إلى هذا الملف الشخصي';
+
+  @override
+  String ng_h1se_hk_import_done(int imported, int skipped) {
+    return 'تم استيراد $imported محادثات (تم تخطي $skipped).';
+  }
+
+  @override
+  String get ng_h1se_hk_import_invalid =>
+      'هذا الملف ليس تصدير JSON صالحاً للجلسات.';
+
+  @override
+  String get ng_h1se_hk_export_chat => 'تصدير المحادثة بصيغة JSON';
+
+  @override
+  String get ng_h1se_hk_export_saved => 'تم تصدير المحادثة بصيغة JSON.';
+
+  @override
+  String get ng_h1se_hk_chats_section => 'المحادثات';
+
+  @override
+  String get ng_h1se_hk_select_all => 'تحديد الكل';
+
+  @override
+  String get ng_h1se_hk_clear_selection => 'مسح';
+
+  @override
+  String ng_h1se_hk_delete_selected(int count) {
+    return 'حذف المحدد ($count)';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_title(int count) {
+    return 'حذف $count محادثات؟';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_confirm_body(int count) {
+    return 'سيتم حذف $count محادثات محددة نهائياً.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted(int count) {
+    return 'تم حذف $count محادثات.';
+  }
+
+  @override
+  String ng_h1se_hk_bulk_deleted_with_skipped(int deleted, int skipped) {
+    return 'تم حذف $deleted محادثات (تم تخطي $skipped نشطة).';
+  }
+
+  @override
+  String get ng_h1se_hk_unavailable => 'صيانة الجلسات غير متوفرة';
+
+  @override
+  String get ng_h1se_hk_unavailable_body =>
+      'لا يدعم خادم Hermes هذا مسارات صيانة الجلسات.';
+
+  @override
+  String get ng_h1se_hk_load_failed => 'تعذّر تحميل بيانات صيانة الجلسات';
+
+  @override
+  String get ng_discover_title => 'اكتشف';
+
+  @override
+  String get ng_discover_read_only_notice =>
+      'للتصفح فقط. لا يتم تثبيت أي شيء من هذه الصفحة.';
+
+  @override
+  String get ng_discover_search_hint => 'ابحث عن المهارات والإضافات والموصلات';
+
+  @override
+  String get ng_discover_empty => 'الكتالوج فارغ حاليًا.';
+
+  @override
+  String get ng_discover_no_results => 'لا شيء يطابق بحثك.';
+
+  @override
+  String get ng_discover_load_failed => 'تعذر تحميل الاكتشاف.';
+
+  @override
+  String get ng_discover_unavailable => 'الاكتشاف غير متاح بعد.';
+
+  @override
+  String get ng_discover_kind_skill => 'مهارة';
+
+  @override
+  String get ng_discover_kind_plugin => 'إضافة';
+
+  @override
+  String get ng_discover_kind_connector => 'موصل';
+
+  @override
+  String ng_discover_source_label(String source) {
+    return 'المصدر: $source';
+  }
+
+  @override
+  String get ng_discover_truncated => 'يتم عرض جزء من الكتالوج.';
+
+  @override
+  String ng_discover_dropped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count invalid catalog entries were skipped.',
+      one: '1 invalid catalog entry was skipped.',
+    );
+    return '$_temp0';
   }
 }

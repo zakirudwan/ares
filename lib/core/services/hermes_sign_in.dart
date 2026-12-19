@@ -721,6 +721,12 @@ class HermesSignInVault extends ChangeNotifier {
           ? base.port
           : (base.scheme == 'https' ? 443 : 80);
       if ('${base.host.toLowerCase()}:$basePort' != authority) continue;
+      final reqScheme = requestUrl.scheme == 'wss'
+          ? 'https'
+          : requestUrl.scheme == 'ws'
+          ? 'http'
+          : requestUrl.scheme;
+      if (base.scheme != reqScheme) continue;
       final prefix = base.path == '/' ? '' : base.path;
       if (!_hsBool(
         () => rust_hs.hsPrefixAllows(
@@ -772,13 +778,28 @@ class HermesSignInVault extends ChangeNotifier {
     notifyListeners();
   }
 
-  AccessToken? accessTokenFor(String host) => _access[_hostKey(host)];
+  static String _originKey(Uri uri) {
+    final scheme = uri.scheme == 'wss' ? 'https' : uri.scheme;
+    final port = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
+    return '$scheme://${_hostKey(uri.host)}:$port';
+  }
+
+  AccessToken? accessTokenFor(String hostOrOrigin) {
+    final uri = Uri.tryParse(hostOrOrigin);
+    if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
+      return _access[_originKey(uri)];
+    }
+    return _access[_hostKey(hostOrOrigin)];
+  }
 
   Future<void> setAccessToken(String host, AccessToken? token) async {
     if (_hsBool(() => rust_hs.hsSetRefused(readOnly: readOnly))) {
       throw StateError(serviceStrings.ng_rel_svc_backup_sign_in_main_window);
     }
-    final key = _hostKey(host);
+    final parsed = Uri.tryParse(host);
+    final key = (parsed != null && parsed.hasScheme && parsed.host.isNotEmpty)
+        ? _originKey(parsed)
+        : _hostKey(host);
     final bool delete;
     if (token == null) {
       final removedMissing = !_access.containsKey(key);
@@ -816,7 +837,12 @@ class HermesSignInVault extends ChangeNotifier {
   /// never cross a network in plain text.
   Map<String, String> accessHeadersFor(Uri uri) {
     final token = (uri.scheme == 'https' || uri.scheme == 'wss')
-        ? accessTokenFor(uri.host)
+        ? (_access[_originKey(uri)] ??
+              // Legacy host-only keys only ever apply to the standard
+              // https port; other ports are a different origin.
+              ((uri.hasPort ? uri.port : 443) == 443
+                  ? _access[_hostKey(uri.host)]
+                  : null))
         : null;
     if (!_hsBool(
       () => rust_hs.hsAccessHeadersAllowed(
@@ -973,8 +999,9 @@ class GatewayProbe {
     GatewayUrl url, {
     ClientCertificateConfig? certificate,
     Map<String, String> customHeaders = const <String, String>{},
+    TlsClientFactory tlsClientFactory = const TlsClientFactory(),
   }) async {
-    final client = _client ?? signInHttpClient(certificate);
+    final client = _client ?? tlsClientFactory.createRestClient(certificate);
     try {
       final uri = Uri.parse(url.resolve('api/status'));
       final accessHeaders = HermesSignInVault.instance.accessHeadersFor(uri);

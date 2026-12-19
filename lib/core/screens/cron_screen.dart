@@ -21,6 +21,7 @@ import '../utils/relative_time.dart';
 
 import 'package:hermes_android/core/l10n/l10n.dart';
 import '../../src/rust/api/cron_screen.dart' as rust_crn;
+import '../widgets/a11y_controls.dart';
 
 final class _CrnPlanError extends StateError {
   _CrnPlanError(super.message);
@@ -658,14 +659,17 @@ class _CronScreenState extends State<CronScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  SwitchListTile(
-                    value: noAgent,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(context.l10n.script_only_no_agent),
-                    subtitle: Text(
-                      context.l10n.use_for_cron_jobs_backed_by_scripts,
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      value: noAgent,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.l10n.script_only_no_agent),
+                      subtitle: Text(
+                        context.l10n.use_for_cron_jobs_backed_by_scripts,
+                      ),
+                      onChanged: (value) =>
+                          setDialogState(() => noAgent = value),
                     ),
-                    onChanged: (value) => setDialogState(() => noAgent = value),
                   ),
                   if (modelClient != null)
                     CronModelPicker(

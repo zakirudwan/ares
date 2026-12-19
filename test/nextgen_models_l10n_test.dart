@@ -77,6 +77,7 @@ const sameAsEnglish = {
     'fr',
     'ja',
     'ko',
+    'pl',
     'pt',
     'pt_BR',
     'ru',

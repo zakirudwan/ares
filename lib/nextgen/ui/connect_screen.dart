@@ -28,6 +28,7 @@ import 'local_runtime_screen.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../src/rust/api/connect_screen.dart' as rust_cs;
+import '../../core/widgets/a11y_controls.dart';
 
 final class _CsPlanError extends StateError {
   _CsPlanError(super.message);
@@ -253,7 +254,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     }
     if (accessCode == 1) {
       await HermesSignInVault.instance.setAccessToken(
-        url.host,
+        url.canonical,
         AccessToken(id, secret),
       );
       _clientId.clear();
@@ -828,17 +829,22 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(ngL.ng_pure_black),
-                    value: look.pureBlack,
-                    onChanged: (v) => NextGenPreferences.setPureBlack(prefs, v),
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(ngL.ng_pure_black),
+                      value: look.pureBlack,
+                      onChanged: (v) =>
+                          NextGenPreferences.setPureBlack(prefs, v),
+                    ),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(ngL.ng_glow),
-                    value: look.glow,
-                    onChanged: (v) => NextGenPreferences.setGlow(prefs, v),
+                  A11ySwitchTile(
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(ngL.ng_glow),
+                      value: look.glow,
+                      onChanged: (v) => NextGenPreferences.setGlow(prefs, v),
+                    ),
                   ),
                 ],
               ),
@@ -1141,7 +1147,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
     final url = GatewayUrl.tryParse(_address.text);
     final saved = url == null
         ? null
-        : HermesSignInVault.instance.accessTokenFor(url.host);
+        : HermesSignInVault.instance.accessTokenFor(url.canonical);
     return NgCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1167,7 +1173,7 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                 TextButton(
                   onPressed: () async {
                     await HermesSignInVault.instance.setAccessToken(
-                      url!.host,
+                      url!.canonical,
                       null,
                     );
                     if (mounted) setState(() {});

@@ -55,21 +55,21 @@ class NativeCiConfigurationTest(unittest.TestCase):
         version = re.search(r"distributionUrl=.*gradle-([\d.]+)-all\.zip", wrapper)
         self.assertIsNotNone(version, "Wrapper must pin a Gradle release")
         assert version is not None
-        self.assertIn("gradle/actions/setup-gradle@v6", workflow)
+        self.assertIn("gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6", workflow)
         self.assertIn(f"gradle-version: '{version.group(1)}'", workflow)
         self.assertIn("run: gradle :app:testDebugUnitTest", workflow)
         self.assertNotIn("run: ./gradlew", workflow)
 
     def test_setup_gradle_never_engages_proprietary_caching(self):
         workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
-        setup = workflow.split("uses: gradle/actions/setup-gradle@v6\n", 1)[1]
+        setup = workflow.split("uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6\n", 1)[1]
         setup = setup.split("      - name:", 1)[0]
         self.assertIn("cache-disabled: true", setup)
         self.assertIn("cache-provider: basic", setup)
         self.assertNotIn("build-scan-terms-of-use-agree", workflow)
         cache = workflow.split("name: Cache open-source Gradle dependencies\n", 1)[1]
         cache = cache.split("      - name:", 1)[0]
-        self.assertIn("uses: actions/cache@v6", cache)
+        self.assertIn("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6", cache)
         paths = cache.split("path: |\n", 1)[1].split("          key:", 1)[0]
         self.assertEqual(
             {line.strip() for line in paths.splitlines() if line.strip()},
@@ -78,6 +78,17 @@ class NativeCiConfigurationTest(unittest.TestCase):
         for build_input in ("android/**/*.gradle*", "android/gradle.properties",
                             "android/gradle/wrapper/gradle-wrapper.properties", "pubspec.lock"):
             self.assertIn(build_input, cache)
+
+    def test_ci_runs_push_relay_transport_regressions(self):
+        workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
+        self.assertIn("server/mobile-push[test]", workflow)
+        pyproject = (ROOT / "server/mobile-push/pyproject.toml").read_text()
+        self.assertIn('"requests>=2.32,<3"', pyproject)
+        self.assertIn(
+            "python -m unittest discover -s server/ares-push-relay/tests",
+            workflow,
+        )
+        self.assertIn("-p test_transport.py", workflow)
 
     def test_ci_runs_tts_correlation_and_retains_both_native_reports(self):
         workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
@@ -128,7 +139,7 @@ class NativeCiConfigurationTest(unittest.TestCase):
         self.assertIn(marker, workflow)
         cache = workflow.split(marker, 1)[1]
         cache = cache.split("      - name:", 1)[0]
-        self.assertIn("uses: actions/cache@v6", cache)
+        self.assertIn("uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6", cache)
         self.assertIn("path: ~/.m2/repository/org/robolectric/android-all-instrumented", cache)
         self.assertIn("key: robolectric-${{ runner.os }}-", cache)
         for source in (

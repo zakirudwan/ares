@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../l10n/l10n.dart';
 import '../composer/failure_recovery.dart';
+import '../history/transcript_redaction.dart';
 import '../../src/rust/api/failure_recovery_card.dart' as rust_frc;
 
 final class _FrcPlanError extends StateError {
@@ -137,9 +138,9 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                     header: true,
                     liveRegion: true,
                     label: omittedText == null
-                        ? widget.message
-                        : '${widget.message} · $omittedText',
-                    child: ExcludeSemantics(child: Text(widget.message)),
+                        ? _safeMessage
+                        : '$_safeMessage · $omittedText',
+                    child: ExcludeSemantics(child: Text(_safeMessage)),
                   ),
                 ),
                 if (_frcCode(
@@ -153,7 +154,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                     container: true,
                     button: true,
                     enabled: true,
-                    label: '${l10n.dismiss} · ${widget.message}',
+                    label: '${l10n.dismiss} · $_safeMessage',
                     onTap: widget.onDismiss,
                     child: ExcludeSemantics(
                       child: IconButton(
@@ -230,14 +231,14 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
               // TIDAK di-Exclude supaya aksi seleksi/copy semantics tetap.
               Semantics(
                 container: true,
-                label: '${l10n.composer_failure_details} · ${widget.message}',
-                child: SelectableText(widget.diagnosticsText),
+                label: '${l10n.composer_failure_details} · $_safeMessage',
+                child: SelectableText(_safeDiagnostics),
               ),
               Semantics(
                 container: true,
                 button: true,
                 enabled: true,
-                label: '${l10n.composer_failure_copy} · ${widget.message}',
+                label: '${l10n.composer_failure_copy} · $_safeMessage',
                 onTap: _copyDiagnostics,
                 child: ExcludeSemantics(
                   child: TextButton(
@@ -262,8 +263,18 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         1,
   );
 
-  void _copyDiagnostics() =>
-      Clipboard.setData(ClipboardData(text: widget.diagnosticsText));
+  /// Diagnostics may arrive raw from a future caller; the card is the
+  /// last gate before display, selection, semantics, and clipboard.
+  String get _safeMessage => redactSecrets(widget.message);
+  String get _safeDiagnostics => redactSecrets(widget.diagnosticsText);
+
+  Future<void> _copyDiagnostics() async {
+    try {
+      await Clipboard.setData(ClipboardData(text: _safeDiagnostics));
+    } on PlatformException {
+      // Clipboard unavailable: details stay visible/selectable above.
+    }
+  }
 
   Widget _scheduledCancel(AppLocalizations l10n) {
     final retryAt = l10n.composer_failure_retry_at(

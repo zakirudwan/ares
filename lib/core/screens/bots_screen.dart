@@ -18,6 +18,7 @@ import '../../nextgen/ui/chat_view.dart';
 import '../../nextgen/ui/nextgen_scope.dart';
 import 'bot_profile_forms.dart';
 import '../../src/rust/api/bots_screen.dart' as rust_bots;
+import '../widgets/a11y_controls.dart';
 
 /// BS1 bots-screen decisions are Rust-only (jalur cepat): no Dart
 /// fallback duplicate, no latch/counter. A native throw is tagged
@@ -3791,15 +3792,17 @@ class _RoutineDialogState extends State<_RoutineDialog> {
                 ? null
                 : (value) => setState(() => _deliverToBotChat = value ?? false),
           ),
-          CheckboxListTile(
-            key: const Key('bots-routine-continuity'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            title: Text(context.sharedL10n.ng_bots_continuity),
-            value: _continuity,
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _continuity = value ?? false),
+          A11yCheckboxTile(
+            child: CheckboxListTile(
+              key: const Key('bots-routine-continuity'),
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(context.sharedL10n.ng_bots_continuity),
+              value: _continuity,
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _continuity = value ?? false),
+            ),
           ),
           if (_error case final error?)
             Text(

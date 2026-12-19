@@ -67,7 +67,7 @@ final class TailnetConnectionSettings {
     final uri = Uri.tryParse(controlUrl);
     final urlOk =
         uri != null &&
-        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.scheme == 'https' &&
         uri.host.isNotEmpty &&
         uri.userInfo.isEmpty &&
         !uri.hasQuery &&

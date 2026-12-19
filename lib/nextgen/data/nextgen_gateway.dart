@@ -3,6 +3,7 @@
 // attempt, exponential backoff, and terminal states for an expired sign-in or
 // a Host/Origin guard rejection.
 import 'dart:async';
+import '../../core/services/tailnet_runtime.dart';
 import 'dart:collection';
 import 'dart:convert';
 
@@ -251,6 +252,11 @@ class NextGenGateway extends ChangeNotifier {
   Set<String> get needsYou => {
     for (final r in openRequests.values)
       if (r.sessionId != null) _storedByRuntime[r.sessionId!] ?? r.sessionId!,
+    // A dropped socket is no answer: the server may still wait on these,
+    // so the chat stays waiting until redelivery/cancel/authoritative read
+    // settles the request (same rule as awaitsAnswer/notifications).
+    for (final sid in _dropped.values)
+      if (_storedByRuntime[sid] != null) _storedByRuntime[sid]!,
     for (final chat in _trackedChats)
       if (chat.asksUser && (chat.storedId?.isNotEmpty ?? false)) chat.storedId!,
   };
@@ -290,7 +296,12 @@ class NextGenGateway extends ChangeNotifier {
     _ws = null;
     _rememberDropped();
     openRequests.clear();
-    _storedByRuntime.clear();
+    // Keep runtime->stored mapping only for dropped requests so needsYou
+    // and openRequestIdsFor still resolve them to their stored chat.
+    final droppedSessions = _dropped.values.toSet();
+    _storedByRuntime.removeWhere(
+      (runtime, _) => !droppedSessions.contains(runtime),
+    );
   }
 
   /// Drops the socket as a lost connection does (tests only).
@@ -965,6 +976,9 @@ class NextGenGateway extends ChangeNotifier {
                 profile: profile,
                 clientCertificate: connection.clientCertificate,
                 customHeaders: connection.customHeaders,
+                tlsClientFactory: TailnetRuntime.factoryForConnection(
+                  connection,
+                ),
               )
             : WsClient(
                 dashboard.baseUrl,
@@ -972,6 +986,9 @@ class NextGenGateway extends ChangeNotifier {
                 profile: profile,
                 clientCertificate: connection.clientCertificate,
                 customHeaders: connection.customHeaders,
+                tlsClientFactory: TailnetRuntime.factoryForConnection(
+                  connection,
+                ),
                 ticketInSubprotocol: true,
               );
         final closed = Completer<void>();

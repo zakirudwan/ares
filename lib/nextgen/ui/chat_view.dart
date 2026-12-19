@@ -47,6 +47,7 @@ import '../../core/widgets/rewind_dialogs.dart';
 import '../../core/composer/composer_commands.dart';
 import '../../core/composer/composer_drag.dart';
 import '../../core/composer/composer_intake.dart';
+import '../../core/composer/agent_mentions.dart';
 import '../../core/composer/os_intake.dart';
 import '../../core/services/ws_client.dart' show JsonRpcError;
 import '../../core/composer/context_status.dart';
@@ -496,8 +497,11 @@ class _NgChatViewState extends State<NgChatView>
   }
 
   void _onDraftEdit() {
-    if (!_mentionNamesRequested && _input.text.contains('@')) {
+    if (!_mentionNamesRequested &&
+        _mentionLoadAttempts < 3 &&
+        _input.text.contains('@')) {
       _mentionNamesRequested = true;
+      _mentionLoadAttempts++;
       unawaited(_loadMentionNames());
     }
     _promptRecall.editorChanged();
@@ -618,6 +622,10 @@ class _NgChatViewState extends State<NgChatView>
   /// the wire and every call-recording test); failure stays empty.
   List<String> _mentionNames = const [];
   bool _mentionNamesRequested = false;
+
+  /// Bounded retry: a dead gateway must not turn every keystroke with
+  /// '@' into another profiles.list RPC. Reset on chat change/success.
+  int _mentionLoadAttempts = 0;
 
   // The gateway's voice controllers, read once per gateway. A view can
   // outlive its gateway by a frame (a connection switch disposes it first):
@@ -823,20 +831,23 @@ class _NgChatViewState extends State<NgChatView>
         'include_sessions': false,
       });
       if (!mounted || !identical(owner, widget.chat)) return;
-      final profiles = raw['profiles'];
-      if (profiles is! List) return;
+      if (raw['profiles'] is! List) {
+        // Malformed roster: allow a retry on the next '@' edit instead of
+        // leaving the picker nameless for this chat's whole lifetime.
+        _mentionNamesRequested = false;
+        return;
+      }
+      _mentionLoadAttempts = 0;
       setState(() {
-        _mentionNames = [
-          for (final row in profiles)
-            if (row is Map &&
-                row['name'] is String &&
-                row['remoteSource'] != true &&
-                row['connectionId'] == null)
-              row['name'] as String,
-        ];
+        _mentionNames = mentionNamesFromRoster(raw);
       });
     } catch (_) {
-      // Reference-only picker remains; never invent names.
+      // Reference-only picker remains; never invent names. Retry is
+      // allowed on the next '@' edit (a transient gateway failure must
+      // not disable mention names until the chat is reopened).
+      if (mounted && identical(owner, widget.chat)) {
+        _mentionNamesRequested = false;
+      }
     }
   }
 
@@ -988,6 +999,7 @@ class _NgChatViewState extends State<NgChatView>
       chat.addListener(_onChat);
       _mentionNames = const [];
       _mentionNamesRequested = false;
+      _mentionLoadAttempts = 0;
       _breakdownPollTimer?.cancel();
       _breakdownPollTimer = null;
       _breakdownGeneration++;
@@ -4627,7 +4639,7 @@ class _NgChatViewState extends State<NgChatView>
                     ),
                   if (_drafts.isNotEmpty || _preparing)
                     SizedBox(
-                      height: 44,
+                      height: 48,
                       child: ListView(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
@@ -6520,6 +6532,11 @@ class _InputPanelState extends State<_InputPanel> {
             const SizedBox(height: 8),
             NgField(
               controller: _answers[i],
+              semanticLabel: r.questions[i].question.isNotEmpty
+                  ? r.questions[i].question
+                  : (r.questions[i].choices.isEmpty
+                        ? ngL.ng_your_answer
+                        : ngL.ng_or_type_an_answer),
               hint: r.questions[i].choices.isEmpty
                   ? ngL.ng_your_answer
                   : ngL.ng_or_type_an_answer,
@@ -6533,6 +6550,7 @@ class _InputPanelState extends State<_InputPanel> {
           // is what the secret is for.
           NgField(
             controller: _text,
+            semanticLabel: r.title,
             hint: r.title,
             obscure: r.masked,
             autofocus: true,

@@ -24,7 +24,7 @@ if [ ! -x "$VENV/bin/python" ]; then
   env -u PYTHONPATH "$PY" -m venv "$VENV"
 fi
 env -u PYTHONPATH "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check \
-  'pywebpush>=2.0.3,<3' 'cryptography>=44,<51'
+  'pywebpush>=2.0.3,<3' 'cryptography>=44,<51' 'dnspython>=2.6,<3' 'requests>=2.32,<3'
 
 # Create the VAPID key now so /status works before the first notification.
 env -u PYTHONPATH HERMES_HOME="$HERMES_ROOT" "$VENV/bin/python" -c \

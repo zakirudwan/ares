@@ -216,6 +216,7 @@ class AttachmentActions extends StatelessWidget {
             child: ExcludeSemantics(
               child: IconButton(
                 key: Key('media-card-download-${controller.ref.path}'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: l10n.download,
                 icon: const Icon(Icons.download_outlined),
                 onPressed: enabled ? save : null,
@@ -231,6 +232,7 @@ class AttachmentActions extends StatelessWidget {
             child: ExcludeSemantics(
               child: IconButton(
                 key: Key('media-card-share-${controller.ref.path}'),
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
                 tooltip: l10n.attachment_share,
                 icon: const Icon(Icons.share_outlined),
                 onPressed: enabled ? share : null,
@@ -281,7 +283,10 @@ DialogRoute<void> attachmentPreviewRoute({
   ValueListenable<bool>? ownerValidity,
 }) {
   final chat = RenderScope.maybeOf(context)?.chatKey;
-  return DialogRoute<void>(
+  // The dialog (and any audio/video staging from its bytes) pins the
+  // retained bytes for exactly the route's lifetime.
+  controller.pinBytes();
+  final route = DialogRoute<void>(
     context: context,
     builder: (_) =>
         _apdCode(() => rust_apd.apdRouteCode(active: controller.active), 1) == 1
@@ -292,6 +297,8 @@ DialogRoute<void> attachmentPreviewRoute({
           )
         : const SizedBox.shrink(),
   );
+  unawaited(route.popped.then((_) => controller.unpinBytes()));
+  return route;
 }
 
 class AttachmentPreviewDialog extends StatelessWidget {
@@ -516,6 +523,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
             extension: extension,
             loadBytes: controller.ensureBytes,
             ownerValidity: ownerValidity,
+            filename: controller.ref.filename,
           ),
         ),
       );
@@ -543,6 +551,7 @@ class AttachmentPreviewDialog extends StatelessWidget {
     }
     if (code == 7) {
       return _AttachmentPdfPreview(
+        key: ObjectKey(controller),
         bytes: bytes,
         filename: controller.ref.filename,
       );
@@ -648,7 +657,7 @@ class _AttachmentInfo extends StatelessWidget {
 }
 
 class _AttachmentPdfPreview extends StatefulWidget {
-  const _AttachmentPdfPreview({required this.bytes, this.filename});
+  const _AttachmentPdfPreview({super.key, required this.bytes, this.filename});
   final Uint8List bytes;
 
   /// Display name for semantics labels only.

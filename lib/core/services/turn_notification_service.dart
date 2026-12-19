@@ -346,7 +346,7 @@ abstract interface class TurnNotificationChannelCleaner {
   Future<void> deleteChannel(String id);
 }
 
-/// Windows uses a runner channel; FLN v18 still owns Android and Darwin.
+/// Windows uses a runner channel; FLN v22 still owns Android and Darwin.
 TurnNotificationSink defaultTurnNotificationSink({
   FlutterLocalNotificationsPlugin? plugin,
 }) => isWindowsPlatform
@@ -366,7 +366,7 @@ class PluginTurnNotificationSink
       .resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin
       >()
-      ?.deleteNotificationChannel(id);
+      ?.deleteNotificationChannel(channelId: id);
 
   @override
   Future<void> initialize() async {
@@ -416,7 +416,7 @@ class PluginTurnNotificationSink
     );
 
     await _plugin.initialize(
-      settings,
+      settings: settings,
       onDidReceiveNotificationResponse: (response) {
         notificationResponseHandler?.call(response);
       },
@@ -574,10 +574,10 @@ class PluginTurnNotificationSink
     final details = turnNotificationDetails(notification);
 
     await _plugin.show(
-      notification.id,
-      notification.title,
-      notification.body,
-      details,
+      id: notification.id,
+      title: notification.title,
+      body: notification.body,
+      notificationDetails: details,
       payload: notification.payload,
     );
   }
@@ -595,7 +595,7 @@ class PluginTurnNotificationSink
         : null;
     // The ordinary record is independent cleanup: a missing or failing car
     // owner must never strand an ongoing/terminal notification.
-    await _plugin.cancel(id);
+    await _plugin.cancel(id: id);
     if (failure != null) Error.throwWithStackTrace(failure.$1, failure.$2);
   }
 

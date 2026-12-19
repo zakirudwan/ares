@@ -1,6 +1,9 @@
 {
   "attachment_audio_failed": "Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.",
+  "ng_shell_scale_icons": "Ajustar ícones ao tamanho do texto",
+  "ng_shell_scale_icons_hint": "Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vezes.",
   "attachment_audio_seek": "Posição do áudio",
+  "attachment_audio_seek_failed": "Não foi possível avançar neste áudio. A reprodução continua da posição anterior.",
   "@@locale": "pt",
   "workspace_workers": "Subagentes ativos",
   "workers_unattached": "Apenas contagens. Para orientar um subagente, escolha Subagentes ativos na conversa principal ligada.",
@@ -124,6 +127,7 @@
   "attachment_video_mute": "Silenciar",
   "attachment_video_unmute": "Ativar som",
   "attachment_video_seek": "Posição do vídeo",
+  "attachment_video_seek_failed": "Não foi possível avançar neste vídeo. A reprodução continua da posição anterior.",
   "attachment_close": "Fechar pré-visualização",
   "attachment_retry": "Tentar novamente",
   "saved_history_heading": "Histórico guardado",
@@ -1933,6 +1937,14 @@
       }
     }
   },
+  "appearance_embed_image_link": "Imagem de {host}. Toque para abrir.",
+  "@appearance_embed_image_link": {
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "appearance_embed_preview_unavailable": "Pré-visualização indisponível",
   "appearance_emoji_reactions": "Reações com emojis",
   "appearance_celebration_hearts": "Corações de celebração",
@@ -2217,6 +2229,10 @@
   "voice_direct_stt_error": "Erro de STT de {provider} (HTTP {status})",
   "voice_direct_tts_failed": "O pedido de TTS a {provider} falhou",
   "voice_direct_tts_error": "Erro de TTS de {provider} (HTTP {status})",
+  "ng_voice_stream_segments_title": "Começar a falar mais cedo",
+  "ng_voice_stream_segments_subtitle": "Ler respostas longas por partes, para que a reprodução comece enquanto o resto ainda está a ser preparado",
+  "ng_voice_highlight_title": "Destacar a frase que está a ser lida",
+  "ng_voice_highlight_subtitle": "Enquanto uma resposta longa é lida em voz alta, mostrar por baixo a parte que está a ser lida",
   "ng_wake_status_listening": "A ouvir (\"{phrase}\")",
   "ng_wake_status_off": "Desligada (\"{phrase}\")",
   "ng_wire_setting_unavailable": "Alterar {setting} ainda não está disponível no gateway partilhado",
@@ -2329,6 +2345,10 @@
   "ng_kanban_block_insecure": "O Kanban precisa de HTTPS ou de uma ligação local, por isso o estado dos cartões não é em direto e o quadro não pode ser aberto.",
   "ng_kanban_block_unreachable": "Não foi possível contactar o Kanban neste gateway. O estado dos cartões pode estar desatualizado.",
   "ng_kanban_block_stale": "A ligação mudou. Reabra esta conversa para ver o estado em direto dos cartões.",
+  "ng_cards_kanban_notice_setting_title": "Avisar quando o Kanban não estiver disponível",
+  "ng_cards_kanban_notice_setting_subtitle": "Mostra uma linha nas conversas a explicar porque o estado dos cartões Kanban não está em direto.",
+  "ng_sidebar_attention_first_title": "Mostrar primeiro as conversas que precisam de si",
+  "ng_sidebar_attention_first_subtitle": "Na barra lateral, mostra primeiro as conversas à espera de uma aprovação ou de uma resposta e indica o que cada uma precisa.",
   "ng_bots_tab_roster": "Equipa",
   "ng_bots_tab_rooms": "Salas",
   "ng_bots_tab_screen": "Ecrã",
@@ -7661,5 +7681,201 @@
   "ng_phone_use_desc_show_alarms": "Mostrar alarmes",
   "ng_phone_use_desc_set_alarm": "Definir um alarme para as {time}",
   "ng_phone_use_desc_clipboard_write": "{count, plural, =1{Copiar {count} carácter para a área de transferência} other{Copiar {count} caracteres para a área de transferência}}",
-  "ng_phone_use_desc_generic": "Executar {tool}"
+  "ng_phone_use_desc_generic": "Executar {tool}",
+  "ng_h1tt_show_all": "Mostrar tudo",
+  "ng_h1tt_show_all_with_size": "Mostrar tudo ({size})",
+  "@ng_h1tt_show_all_with_size": {"placeholders": {"size": {"type": "String"}}},
+  "ng_h1tt_loading_full_message": "A carregar mensagem completa…",
+  "ng_h1tt_retry": "Tentar novamente",
+  "ng_h1tt_viewing_earlier_history": "A ver histórico anterior",
+  "ng_h1tt_jump_to_latest": "Ir para o mais recente",
+  "ng_render_typeset_maths": "Compor matemática (LaTeX)",
+  "ng_render_typeset_maths_hint": "Mostra $…$ e $$…$$ nas respostas como equações formatadas. Desligado mostra o código tal como foi escrito.",
+  "ng_bubbles_reaction_thumbs_up": "Polegar para cima",
+  "ng_bubbles_reaction_thumbs_down": "Polegar para baixo",
+  "ng_bubbles_reaction_done": "Resolvido",
+  "ng_bubbles_reaction_looking": "A ver",
+  "ng_bubbles_reaction_question": "Pergunta",
+  "ng_h1se_inbox_title": "Caixa de entrada",
+  "ng_h1se_inbox_running": "Em execução",
+  "ng_h1se_inbox_unread": "Não lido",
+  "ng_h1se_inbox_unread_count": "{count} por ler",
+  "@ng_h1se_inbox_unread_count": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_inbox_no_preview": "Sem pré-visualização disponível",
+  "ng_h1se_inbox_empty_title": "A caixa de entrada está vazia",
+  "ng_h1se_inbox_empty_body": "As tarefas agendadas configuradas para entrega na caixa de entrada aparecerão aqui.",
+  "ng_h1se_inbox_load_failed": "Não foi possível carregar a caixa de entrada",
+  "ng_h1se_inbox_mark_read": "Marcar como lido",
+  "ng_h1se_inbox_mark_unread": "Marcar como não lido",
+  "ng_h1se_inbox_mark_read_failed": "Não foi possível atualizar o estado de leitura",
+  "ng_h1se_inbox_search_hint": "Filtrar caixa de entrada",
+  "ng_h1se_inbox_refresh": "Atualizar caixa de entrada",
+  "ng_h1se_hk_title": "Limpeza de sessões",
+  "ng_h1se_hk_subtitle": "Estatísticas, eliminação múltipla, poda, exportação e importação",
+  "ng_h1se_hk_stats_section": "Estatísticas do armazenamento",
+  "ng_h1se_hk_stat_total": "Total",
+  "ng_h1se_hk_stat_active": "Ativas",
+  "ng_h1se_hk_stat_archived": "Arquivadas",
+  "ng_h1se_hk_stat_messages": "Mensagens",
+  "ng_h1se_hk_actions_section": "Manutenção",
+  "ng_h1se_hk_delete_empty": "Eliminar chats vazios ({count})",
+  "@ng_h1se_hk_delete_empty": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_none": "Sem chats vazios para eliminar",
+  "ng_h1se_hk_delete_empty_confirm_title": "Eliminar {count} chats vazios?",
+  "@ng_h1se_hk_delete_empty_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_delete_empty_confirm_body": "Isto remove permanentemente {count} chats vazios terminados. Os chats ativos e arquivados mantêm-se.",
+  "@ng_h1se_hk_delete_empty_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_deleted_empty_result": "{count} chats vazios eliminados.",
+  "@ng_h1se_hk_deleted_empty_result": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune": "Limpar chats antigos",
+  "ng_h1se_hk_prune_subtitle": "Remover chats terminados com mais do que um número de dias",
+  "ng_h1se_hk_prune_days_label": "Mais antigos que (dias)",
+  "ng_h1se_hk_prune_include_archived": "Incluir chats arquivados",
+  "ng_h1se_hk_prune_preview": "Ver quantos correspondem",
+  "ng_h1se_hk_prune_invalid_days": "Introduza pelo menos 1 dia.",
+  "ng_h1se_hk_prune_none_matched": "Nenhum chat terminado corresponde a este limite.",
+  "ng_h1se_hk_prune_confirm_title": "Limpar {count} chats?",
+  "@ng_h1se_hk_prune_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_body": "{count} chats terminados com mais de {days} dias serão eliminados permanentemente.",
+  "@ng_h1se_hk_prune_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_confirm_skipped": "{skipped} chats ativos serão ignorados.",
+  "@ng_h1se_hk_prune_confirm_skipped": {
+    "placeholders": {
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_prune_done": "{count} chats limpos.",
+  "@ng_h1se_hk_prune_done": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import": "Importar chats (JSON)",
+  "ng_h1se_hk_import_subtitle": "Restaurar ficheiros JSON de sessões exportadas neste perfil",
+  "ng_h1se_hk_import_done": "{imported} chats importados ({skipped} ignorados).",
+  "@ng_h1se_hk_import_done": {
+    "placeholders": {
+      "imported": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_import_invalid": "Esse ficheiro não é uma exportação JSON de sessão válida.",
+  "ng_h1se_hk_export_chat": "Exportar chat como JSON",
+  "ng_h1se_hk_export_saved": "Chat exportado como JSON.",
+  "ng_h1se_hk_chats_section": "Chats",
+  "ng_h1se_hk_select_all": "Selecionar tudo",
+  "ng_h1se_hk_clear_selection": "Limpar",
+  "ng_h1se_hk_delete_selected": "Eliminar selecionados ({count})",
+  "@ng_h1se_hk_delete_selected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_title": "Eliminar {count} chats?",
+  "@ng_h1se_hk_bulk_confirm_title": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_confirm_body": "{count} chats selecionados serão eliminados permanentemente.",
+  "@ng_h1se_hk_bulk_confirm_body": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted": "{count} chats eliminados.",
+  "@ng_h1se_hk_bulk_deleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_bulk_deleted_with_skipped": "{deleted} chats eliminados ({skipped} ativos ignorados).",
+  "@ng_h1se_hk_bulk_deleted_with_skipped": {
+    "placeholders": {
+      "deleted": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_h1se_hk_unavailable": "Limpeza de sessões indisponível",
+  "ng_h1se_hk_unavailable_body": "Este servidor Hermes não suporta os endpoints de limpeza de sessões.",
+  "ng_h1se_hk_load_failed": "Não foi possível carregar os dados de limpeza",
+  "ng_discover_title": "Descobrir",
+  "ng_discover_read_only_notice": "Apenas para explorar. Nada é instalado a partir desta página.",
+  "ng_discover_search_hint": "Pesquisar habilidades, plugins e conectores",
+  "ng_discover_empty": "O catálogo está vazio agora.",
+  "ng_discover_no_results": "Nada corresponde à sua pesquisa.",
+  "ng_discover_load_failed": "Não foi possível carregar Descobrir.",
+  "ng_discover_unavailable": "Descobrir ainda não está disponível.",
+  "ng_discover_kind_skill": "Habilidade",
+  "ng_discover_kind_plugin": "Plugin",
+  "ng_discover_kind_connector": "Conector",
+  "ng_discover_source_label": "Fonte: {source}",
+  "ng_discover_truncated": "Mostrando parte do catálogo.",
+  "ng_discover_dropped": "{count, plural, =1{1 invalid catalog entry was skipped.} other{{count} invalid catalog entries were skipped.}}",
+  "@ng_discover_dropped": {"placeholders": {"count": {"type": "int"}}}
 }
