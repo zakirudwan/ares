@@ -632,6 +632,30 @@ class WiringTest(unittest.TestCase):
         # attacker URL; banned in every spelling that names it.
         self.assertNotIn("curlrc", y)
         self.assertNotIn("CURL_HOME", y)
+        # Workflow-level env sits outside every pinned slice (job
+        # header through checker step), so a top-level env: block
+        # -- or one appended at EOF -- reaches the token step
+        # unseen: HOME=${{ github.workspace }} makes its curl
+        # read a repo-committed .curlrc and exfiltrate the
+        # Authorization header, PYTHONHOME redirects python3's
+        # stdlib/sitecustomize into the workspace, and
+        # GIT_CONFIG_* injects git config (credential helpers,
+        # insteadOf rewrites) into every git invocation. Ban the
+        # names workflow-wide, ban any top-level env: outright
+        # (job/step env stays legal; none exists at top level
+        # today, quoted keys included as with defaults:), and ban
+        # pull_request_target, which runs with base-repo secrets
+        # while checking out PR code, plus secrets: inherit on a
+        # reusable-workflow call. None occur legitimately in any
+        # workflow in this repo.
+        self.assertIsNone(re.search(r"\bHOME\b", y))
+        self.assertIsNone(re.search(r"\bPYTHONHOME\b", y))
+        self.assertNotIn("GIT_CONFIG", y)
+        self.assertNotIn("pull_request_target", y)
+        self.assertIsNone(
+            re.search(r"(?m)^['\"]?env['\"]?\s*:", y))
+        self.assertIsNone(re.search(
+            r"(?m)^\s*['\"]?secrets['\"]?\s*:\s*['\"]?inherit\b", y))
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
