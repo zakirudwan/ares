@@ -909,6 +909,53 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(
             pr.count("contains(github.event.pull_request.labels.*.name"), 1)
 
+    def test_all_workflow_files_pinned_and_named(self):
+        # Structural closure for the other four workflows, same
+        # reasoning as the pr-quality whole-file pin: enumeration
+        # bans keep finding one more YAML surface, and these
+        # workflows hold the release/signing lanes. Pin every
+        # workflow file byte-for-byte (raw bytes) and the exact
+        # set of workflow filenames, so adding a workflow (any
+        # extension, any subdirectory), renaming one, or changing
+        # one byte anywhere must update this pin consciously in
+        # the same reviewed change. Workflow files themselves are
+        # not changed by this pin.
+        workflows = self.root / ".github/workflows"
+        self.assertEqual(
+            {
+                path.relative_to(workflows).as_posix()
+                for path in workflows.rglob("*")
+                if path.is_file()
+            },
+            {
+                "build-apk-rust.yml",
+                "native-server.yml",
+                "pr-quality.yml",
+                "release-apk-rust.yml",
+                "release.yml",
+            },
+        )
+        for name, pin in {
+            "build-apk-rust.yml":
+                "e8789b325c1b8121b1e6486aaa7f619b"
+                "ce9d3d3b3035c9993718bd183026148a",
+            "native-server.yml":
+                "a04f38e9901538f602245e3b40006e49"
+                "07dbed65e04a1157195223b9bba8863b",
+            "release-apk-rust.yml":
+                "c34d3fcaa25405b96e38f9106ab68f8c"
+                "20accc2ea74138fab1f3685fff1edceb",
+            "release.yml":
+                "0b01877f0dd4358c3c22de6732d43cee"
+                "cb5eb4466d1eb3b62ed6f52697455674",
+        }.items():
+            self.assertEqual(
+                hashlib.sha256(
+                    (workflows / name).read_bytes()).hexdigest(),
+                pin,
+                name,
+            )
+
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"
         # alone would still match the release.yml line below even if
