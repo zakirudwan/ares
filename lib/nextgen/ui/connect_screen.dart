@@ -760,8 +760,14 @@ class _NgConnectScreenState extends State<NgConnectScreen> {
                   const SizedBox(height: 8),
                   SegmentedButton<ThemeMode>(
                     showSelectedIcon: false,
+                    // tapTargetSize.padded is the mechanism
+                    // SegmentedButton actually forwards (minimumSize
+                    // is dropped in Flutter 3.44); minimumSize 48x48
+                    // stays as the stated floor if that changes, as
+                    // on the bots tabs.
                     style: const ButtonStyle(
                       minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                      tapTargetSize: MaterialTapTargetSize.padded,
                     ),
                     segments: [
                       ButtonSegment(

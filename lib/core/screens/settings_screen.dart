@@ -697,6 +697,8 @@ class _PromptCacheSettingsCardState extends State<_PromptCacheSettingsCard> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // Deviation from upstream v5.5.2: fork wraps the tile in
+              // A11ySwitchTile for the 48dp/semantics floor.
               A11ySwitchTile(
                 child: SwitchListTile(
                   key: const ValueKey('settings-prompt-cache-status-switch'),

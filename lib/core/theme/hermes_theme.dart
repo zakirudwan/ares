@@ -496,6 +496,14 @@ ThemeData hermesTheme(
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
+        // Flutter 3.44 SegmentedButton drops minimumSize/fixedSize in
+        // segmentStyleFor (it forwards tapTargetSize, padding, ...),
+        // so a minimumSize here is a no-op. tapTargetSize.padded is
+        // the real mechanism: it pads the segment to the 48dp
+        // kMinInteractiveDimension height. Width comes from content
+        // (icon-only segments render 72dp); a row squeezed below
+        // 48dp per segment by its parent cannot be fixed by theme.
+        tapTargetSize: MaterialTapTargetSize.padded,
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           return states.contains(WidgetState.selected)
               ? tokens.accentContainer

@@ -3080,7 +3080,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
         _finishTurn(failed: lastTurnFailed);
         // The in-app cue for a live reply that finished here (Desktop plays
         // it on message.complete); a stopped or failed turn has none.
-        if (completeMask & 16 != 0) {
+        if (completeMask & 16 != 0 && !ngIsSilentText(reply.text)) {
           CompletionCuePlayer.instance.turnFinished(
             '${gateway.connection.id}|${storedId ?? runtimeId}',
           );

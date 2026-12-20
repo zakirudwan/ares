@@ -4416,7 +4416,7 @@ class _NgChatViewState extends State<NgChatView>
       entries: () => [
         for (final (i, item) in items.indexed)
           if (item is NgUserItem ||
-              (item is NgAssistantItem && !_ngSilentRowSuppressed(item)) ||
+              (item is NgAssistantItem && !_ngSilentSpeechSuppressed(item)) ||
               item is NgNoticeItem)
             (
               id: item.key,

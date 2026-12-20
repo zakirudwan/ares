@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import subprocess
@@ -483,7 +484,19 @@ class WiringTest(unittest.TestCase):
         # Gate B reads the base SHA: checkout must fetch full history
         # and must not persist credentials.
         self.assertIn("fetch-depth: 0", y)
-        self.assertGreaterEqual(y.count("persist-credentials: false"), 3)
+        # Exact count, not >=: flipping one checkout to true (or
+        # adding a credential-persisting checkout) must fail.
+        self.assertEqual(y.count("persist-credentials: false"), 3)
+        self.assertEqual(y.count("persist-credentials:"), 3)
+        # The word itself, any quoting: a fourth checkout hiding
+        # behind a quoted key ("persist-credentials": true) keeps
+        # both counts above green, so count every mention.
+        self.assertEqual(y.count("persist-credentials"), 3)
+        # Read-only workflow: no write permission in any spelling,
+        # quoted values included (issues: "write" at job level
+        # slipped past the unquoted pattern).
+        self.assertIsNone(re.search(r":\s*['\"]?write\b", y))
+        self.assertNotIn("write-all", y)
         self.assertIn("github.event.pull_request.labels", y)
         self.assertIn(
             'git show "$BASE:scripts/check_apk_size_budget.py"', y)
@@ -530,14 +543,248 @@ class WiringTest(unittest.TestCase):
             y.count("          GH_TOKEN: ${{ github.token }}\n"), 1)
         self.assertEqual(y.count("github.token"), 1)
         self.assertNotIn("secrets.GITHUB_TOKEN", y)
+        # Token expression family: github['token'] / github["token"]
+        # spellings count too, as do secrets['GITHUB_TOKEN'] forms.
+        self.assertEqual(
+            len(re.findall(
+                r"github\s*(?:\.\s*token|\[\s*['\"]token['\"]\s*\])", y)), 1)
+        self.assertEqual(
+            len(re.findall(
+                r"secrets\s*(?:\.\s*GITHUB_TOKEN|"
+                r"\[\s*['\"]GITHUB_TOKEN['\"]\s*\])", y)), 0)
+        # Index syntax is banned outright, not just for the token:
+        # github['event_name'] / secrets['...'] spellings must never
+        # become a second, unpinned expression family.
+        self.assertIsNone(re.search(r"\bgithub\s*\[", y))
+        self.assertIsNone(re.search(r"\bsecrets\s*\[", y))
+        # Whole-workflow FLAG word budget: every FLAG mention in the
+        # file lives in the three pinned slices below (4 each), so
+        # an assignment hiding in any other step also fails.
+        self.assertEqual(len(re.findall(r"\bFLAG\b", y)), 12)
+        # Split-string survivor: the word budget cannot see a name
+        # built from fragments -- A=FL; B=AG; then eval /
+        # declare -n / printf -v / read / export "${A}${B}=..."
+        # assigns FLAG with no FLAG word anywhere (all five forms
+        # verified in bash). Ban the fragments and the indirect-
+        # assignment mechanisms workflow-wide; the exact-slice
+        # hashes below close every other spelling (F/LAG, hex
+        # escapes, substring expansion) inside the only steps
+        # where FLAG lives.
+        self.assertIsNone(
+            re.search(r"\bFL\b|\bAG\b|['\"]FL['\"]|['\"]AG['\"]", y))
+        self.assertIsNone(re.search(r"\beval\b", y))
+        self.assertIsNone(re.search(
+            r"\b(?:declare|typeset|local)\s+-[A-Za-z]*n[A-Za-z]*\b", y))
+        self.assertIsNone(re.search(
+            r"\bprintf\s+(?:-[A-Za-z]*v\b|['\"]-v['\"])", y))
+        # Cross-step persistence is the only way another step could
+        # reach the checker shell: GITHUB_OUTPUT is counted below,
+        # and GITHUB_ENV has exactly its one TMPDIR write.
+        self.assertEqual(y.count("GITHUB_ENV"), 1)
+        # PATH/BASH_ENV hijack channels are banned workflow-wide:
+        # a GITHUB_PATH write prepends an attacker dir to every
+        # later step's PATH (python3/curl shims in the token and
+        # checker steps), and BASH_ENV -- via env: or persisted
+        # through the one GITHUB_ENV write -- is sourced by every
+        # later bash step before its script runs. The fragment
+        # bans close quote-concat spellings ("$GITHUB""_PATH",
+        # 'BASH_''ENV'); \bPATH\b also closes a job/step env:
+        # PATH override. None of these spellings occur legitimately.
+        self.assertNotIn("GITHUB_PATH", y)
+        self.assertNotIn("BASH_ENV", y)
+        self.assertNotIn("_PATH", y)
+        self.assertNotIn("BASH_", y)
+        self.assertIsNone(re.search(r"\bPATH\b", y))
+        # TMPDIR is written exactly once, by the scratch step
+        # pinned byte-for-byte below.
+        self.assertEqual(y.count("TMPDIR"), 1)
+        # Fragment count: split-string spellings of the persistence
+        # file ('GITHUB'+'_ENV', 'BASH'+'_ENV', printf 'BASH''_ENV='
+        # >> "$GITHUB""_ENV") never contain GITHUB_ENV/BASH_ENV, but
+        # every one still carries the _ENV fragment. Exactly one
+        # _ENV in the file: the scratch step's TMPDIR write.
+        self.assertEqual(y.count("_ENV"), 1)
+        # Interpreter/loader hijack env, banned workflow-wide (job,
+        # workflow, or step env, any quoting of the key): PYTHONPATH
+        # makes the token step's python3 execute a workspace
+        # sitecustomize with GH_TOKEN in env; LD_* preloads into
+        # curl/python3; NODE_OPTIONS likewise for node steps. The
+        # LD_ fragment also closes 'LD_'+'PRELOAD' split spellings.
+        # None occur legitimately in any workflow in this repo.
+        self.assertIsNone(re.search(r"\bPYTHONPATH\b", y))
+        self.assertNotIn("LD_", y)
+        self.assertIsNone(re.search(r"\bNODE_OPTIONS\b", y))
+        self.assertNotIn("sitecustomize", y)
+        self.assertNotIn("usercustomize", y)
+        # defaults:/shell: replace the interpreter every later run:
+        # step executes under (defaults.run.shell: python3 evil.py
+        # {0} hijacks the token step itself); quoted keys included.
+        self.assertIsNone(
+            re.search(r"(?m)^\s*['\"]?defaults['\"]?\s*:", y))
+        self.assertIsNone(re.search(r"(?m)^\s*['\"]?shell['\"]?\s*:", y))
+        # Whole-context dumps exfiltrate the token/secrets into any
+        # step that can print or persist them; Actions function
+        # names are case-insensitive.
+        self.assertIsNone(
+            re.search(r"toJson\s*\(\s*(?:github|secrets)\b", y, re.I))
+        # A pre-token step writing ~/.curlrc (or CURL_HOME) makes
+        # the token step's curl send its Authorization header to an
+        # attacker URL; banned in every spelling that names it.
+        self.assertNotIn("curlrc", y)
+        self.assertNotIn("CURL_HOME", y)
+        # Workflow-level env sits outside every pinned slice (job
+        # header through checker step), so a top-level env: block
+        # -- or one appended at EOF -- reaches the token step
+        # unseen: HOME=${{ github.workspace }} makes its curl
+        # read a repo-committed .curlrc and exfiltrate the
+        # Authorization header, PYTHONHOME redirects python3's
+        # stdlib/sitecustomize into the workspace, and
+        # GIT_CONFIG_* injects git config (credential helpers,
+        # insteadOf rewrites) into every git invocation. Ban the
+        # names workflow-wide, ban any top-level env: outright
+        # (job/step env stays legal; none exists at top level
+        # today, quoted keys included as with defaults:), and ban
+        # pull_request_target, which runs with base-repo secrets
+        # while checking out PR code, plus secrets: inherit on a
+        # reusable-workflow call. None occur legitimately in any
+        # workflow in this repo.
+        self.assertIsNone(re.search(r"\bHOME\b", y))
+        self.assertIsNone(re.search(r"\bPYTHONHOME\b", y))
+        self.assertNotIn("GIT_CONFIG", y)
+        self.assertNotIn("pull_request_target", y)
+        self.assertIsNone(
+            re.search(r"(?m)^['\"]?env['\"]?\s*:", y))
+        self.assertIsNone(re.search(
+            r"(?m)^\s*['\"]?secrets['\"]?\s*:\s*['\"]?inherit\b", y))
+        # Job-level container:/services:/environment: sit after the
+        # steps: list in YAML yet still wrap the whole job: an
+        # attacker image as container: runs the token step (with
+        # GH_TOKEN in env) inside attacker-controlled userspace,
+        # services: adds attacker sidecars, and environment:
+        # retargets deployment protection/secrets. None occur in
+        # any workflow in this repo; quoted keys included.
+        self.assertIsNone(re.search(
+            r"(?m)^\s*['\"]?(?:container|services|environment)"
+            r"['\"]?\s*:", y))
+        # Structural closure, not another enumeration round: the
+        # bans above name known hijack spellings, but every round
+        # found one more YAML surface outside the pinned slices
+        # (workflow env, EOF blocks, job container). Pin the
+        # ENTIRE pr-quality.yml byte-for-byte (raw bytes, so even
+        # a newline-encoding change fails): any workflow change
+        # anywhere -- EOF, another job, trigger, env, container,
+        # duplicate or explicit key, a comment byte -- must
+        # update this pin consciously in the same reviewed
+        # change. The slice pins below stay: they localize what
+        # changed and keep the token/checker steps reviewable
+        # without recomputing the whole-file hash.
+        self.assertEqual(
+            hashlib.sha256(
+                (self.root / ".github/workflows/pr-quality.yml")
+                .read_bytes()).hexdigest(),
+            "f5f0ec289b2b91680f4e5c9fb7ecec0a6913439db5fe76f06321151"
+            "ae9f05b7f")
+        # YAML double-quoted escapes respell any banned word past
+        # every substring/regex pin above (contents: "wr\u0069te"
+        # is a write grant no write regex sees). No legitimate
+        # \uXXXX/\xXX escape exists in this workflow.
+        self.assertIsNone(re.search(r"\\[ux][0-9a-fA-F]{2,4}", y))
+        # Exactly one GITHUB_OUTPUT write in the whole workflow (the
+        # flag line in the token step): persisting anything else --
+        # above all the token -- through step outputs must fail.
+        self.assertEqual(y.count("GITHUB_OUTPUT"), 1)
+        self.assertEqual(
+            y.count('echo "flag=$FLAG" >> "$GITHUB_OUTPUT"'), 1)
         tok_start = y.index(
             "      - name: Gate B merged-PR label lookup (push only)\n")
         chk_start = y.index(
             "      - name: Verify README release window\n")
         self.assertLess(tok_start, chk_start)
+        # Scratch step exact + hash pin: the GITHUB_ENV count above
+        # cannot see a content swap -- printf 'BASH_ENV=...' (or
+        # 'PATH=...', or TMPDIR pointed at the workspace) into the
+        # same one GITHUB_ENV write keeps the count at 1 while
+        # hijacking every later step. Pin the whole slice from the
+        # scratch step up to the token step (comment included, so
+        # an inserted step in between also fails) byte-for-byte.
+        scratch_start = y.index(
+            "      - name: Configure test scratch directory\n")
+        self.assertLess(scratch_start, tok_start)
+        scratch_step = y[scratch_start:tok_start]
+        self.assertEqual(
+            scratch_step,
+            "      - name: Configure test scratch directory\n"
+            "        run: |\n"
+            "          mkdir -p \"$RUNNER_TEMP/ares-ci\"\n"
+            "          printf 'TMPDIR=%s/ares-ci\\n' \"$RUNNER_TEMP\""
+            " >> \"$GITHUB_ENV\"\n"
+            "\n"
+            "      # Token step, push only: GH_TOKEN exists ONLY in "
+            "this step's env,\n"
+            "      # never in the checker step below (which runs "
+            "PR/base scripts).\n"
+            "      # It emits just the flag; the checker allowlists "
+            "that output.\n")
+        self.assertEqual(
+            hashlib.sha256(scratch_step.encode()).hexdigest(),
+            "fa02a06b1283336e090ba1486f646f82818c1852ea990732e3b41215840697ba")
+        self.assertEqual(scratch_step.count("GITHUB_ENV"), 1)
         token_step = y[tok_start:chk_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
+        # Contiguous quality-job pin: from the job header (env,
+        # strategy, any defaults/permissions added at job level)
+        # through checkout and scratch to the end of the checker
+        # step, byte-for-byte. The scratch/token/checker hashes
+        # below left everything before the scratch step free: an
+        # inserted pre-scratch step writing GITHUB_ENV/GITHUB_PATH
+        # in split-string spelling, a python3 shim, a ~/.curlrc,
+        # or job-level PYTHONPATH/LD_PRELOAD/defaults.shell all
+        # hijack the token step while every count stayed green.
+        # One hash over the whole span closes inserted steps and
+        # header edits in every spelling; the exact header assert
+        # keeps the pinned env/checkout reviewable without
+        # recomputing the hash. Any edit inside the span must
+        # update the hash in the same reviewed change.
+        quality_start = y.index("\n  quality:\n") + 1
+        quality_slice = y[quality_start:y.index(
+            "      - name: Set up Flutter\n", chk_start)]
+        self.assertTrue(quality_slice.startswith(
+            "  quality:\n"
+            "    name: Analyze & Test (shard ${{ matrix.shard }}/8)\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 60\n"
+            "    env:\n"
+            "      HERMES_RUST_LIB: ${{ github.workspace }}"
+            "/rust/target/release/libares_rust.so\n"
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        shard: [0, 1, 2, 3, 4, 5, 6, 7]\n"
+            "\n"
+            "    steps:\n"
+            "      - name: Checkout\n"
+            "        uses: actions/checkout@"
+            "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          persist-credentials: false\n"
+            "          fetch-depth: 0\n"
+            "\n"))
+        self.assertEqual(
+            hashlib.sha256(quality_slice.encode()).hexdigest(),
+            "6562cfd62f8d4ab1b3939e37e5995501d450078e916de9632c5719"
+            "b1bfad90cf")
+        # Exact-slice hashes: needle/count pins cannot enumerate
+        # every indirect-assignment spelling, so the two steps
+        # where FLAG lives are pinned byte-for-byte. Any edit to
+        # either step -- split-string grant included -- must update
+        # the hash in the same reviewed change.
+        self.assertEqual(
+            hashlib.sha256(token_step.encode()).hexdigest(),
+            "5abd0242cfc5a4feeab81338df5d43693d3d2d0717a55692c96c9cb53f4cf6b7")
+        self.assertEqual(
+            hashlib.sha256(checker_step.encode()).hexdigest(),
+            "f4d442995135ce258b38f86aa5d6ca85235b5706ed0faae6f574d58f00cce4d5")
         # No GITHUB_ENV in the token step: writing the token there
         # would persist it into every later step (checker included)
         # despite the unset, which only clears this step's shell.
@@ -573,11 +820,28 @@ class WiringTest(unittest.TestCase):
             self.assertGreater(nxt, at, needle)
             at = nxt
         self.assertNotIn("|| true", token_step)
+        # FLAG assignment family: plain/append/:= (incl. ${FLAG:=..}
+        # and ${FLAG=..}), printf -v, read, export/local/declare and
+        # for-loop binding all assign; counting only "FLAG=" left
+        # ${FLAG:=--allow-baseline-increase} after esac as a survivor.
+        flag_assign = re.compile(
+            r"\bFLAG\s*(?:\+?=|:=|\[)"
+            r"|\bprintf\s+-v\s+['\"]?FLAG\b"
+            r"|\b(?:read|mapfile|readarray)\b[^\n]*\bFLAG\b"
+            r"|\bselect\s+FLAG\b"
+            r"|\bgetopts\b[^\n]*\bFLAG\b"
+            r"|\b(?:export|local|declare|typeset)\b[^\n]*"
+            r"(?:\bFLAG\s*=|=\s*['\"]?FLAG\b)"
+            r"|\bfor\s+FLAG\s+in\b")
         # Exactly two FLAG assignments in the token slice (empty,
         # then granted on proof): an extra unconditional assignment
         # after the if/else would keep every needle above green.
-        self.assertEqual(
-            len(re.findall(r"\bFLAG\s*\+?=", token_step)), 2)
+        self.assertEqual(len(flag_assign.findall(token_step)), 2)
+        # FLAG word budget per slice: any extra mention at all --
+        # mapfile/readarray/select/getopts/nameref/FLAG[0]/quoted
+        # printf -v, present or future spellings -- breaks the count
+        # even if the assignment family above missed its shape.
+        self.assertEqual(len(re.findall(r"\bFLAG\b", token_step)), 4)
         # Checker push branch: only the allowlisted flag output is
         # consumed; anything else gates strictly. Pins inside the
         # slice cannot be satisfied by the pull_request branch.
@@ -611,8 +875,39 @@ class WiringTest(unittest.TestCase):
         # Exactly two FLAG assignments in the push slice (empty,
         # then the allowlisted case arm): an extra assignment after
         # esac granting the flag unconditionally must fail.
+        self.assertEqual(len(flag_assign.findall(push)), 2)
+        self.assertEqual(len(re.findall(r"\bFLAG\b", push)), 4)
+        # PR branch slice, exact needles in order + counts: the grant
+        # must be the exact contains() label check, not a substring
+        # lookalike, and no extra grant may hide after the fi.
+        pr_start = checker_step.index(
+            'if [ "${{ github.event_name }}" = "pull_request" ]; then')
+        pr = checker_step[pr_start:start]
+        pr_needles = [
+            'BASE="${{ github.event.pull_request.base.sha }}"',
+            'FLAG=""',
+            'if [ "${{ contains(github.event.pull_request.labels.*.name, '
+            "'allow-baseline-increase') }}\" = \"true\" ]; then",
+            'FLAG="--allow-baseline-increase"',
+            'git cat-file -e "$BASE:scripts/check_apk_size_budget.py"',
+            'git show "$BASE:scripts/check_apk_size_budget.py"',
+            'python3 "$RUNNER_TEMP/check_apk_size_budget_base.py" '
+            '--baseline-only --base-ref "$BASE" $FLAG',
+            'python3 scripts/check_apk_size_budget.py '
+            '--baseline-only --base-ref "$BASE" $FLAG',
+        ]
+        at = -1
+        for needle in pr_needles:
+            nxt = pr.index(needle, at + 1)
+            self.assertGreater(nxt, at, needle)
+            at = nxt
+        self.assertNotIn("|| true", pr)
+        self.assertEqual(len(flag_assign.findall(pr)), 2)
+        self.assertEqual(len(re.findall(r"\bFLAG\b", pr)), 4)
+        self.assertEqual(pr.count("$FLAG"), 2)
+        self.assertEqual(pr.count("allow-baseline-increase"), 2)
         self.assertEqual(
-            len(re.findall(r"\bFLAG\s*\+?=", push)), 2)
+            pr.count("contains(github.event.pull_request.labels.*.name"), 1)
 
     def test_codeowners_gate_files(self):
         # Whole owner lines, not substrings: ".github/workflows/"

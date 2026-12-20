@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/bots_screen.dart';
+import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/theme/hermes_theme.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
@@ -234,6 +235,55 @@ void main() {
         for (final text in english)
           if (find.text(text).evaluate().isNotEmpty) text,
       ], isEmpty);
+    });
+  });
+
+  group('[SILENT] Fleet preview', () {
+    BotRosterProfile parse(Map<String, dynamic> extra) =>
+        BotRosterProfile.fromJson({'name': 'quietbot', 'path': '/p', ...extra});
+
+    test('parse: silent previews normalize to null, done stays', () {
+      final silent = parse({
+        'canonical_session': {
+          'id': 'c',
+          'preview': '[SILENT]',
+          'last_active': 200,
+        },
+        'last_session': {'preview': '  [SILENT]\n', 'last_active': 100},
+      });
+      expect(silent.lastSessionPreview, isNull);
+      expect(silent.activityPreview, isNull);
+      final done = parse({
+        'last_session': {'preview': '[SILENT] done', 'last_active': 100},
+      });
+      expect(done.lastSessionPreview, '[SILENT] done');
+      expect(done.activityPreview, '[SILENT] done');
+    });
+
+    test('search: silent token matches nothing, done matches', () {
+      final silent = parse({
+        'last_session': {'preview': '[SILENT]', 'last_active': 100},
+      });
+      final done = BotRosterProfile.fromJson({
+        'name': 'donebot',
+        'path': '/p2',
+        'last_session': {'preview': '[SILENT] done', 'last_active': 100},
+      });
+      expect(filterBotRoster([silent, done], 'silent').map((b) => b.name), [
+        'donebot',
+      ]);
+    });
+
+    testWidgets('widget: roster never shows the silent token', (tester) async {
+      final gateway = BotsReviewGateway();
+      gateway.profiles.firstWhere(
+        (p) => p['name'] == 'workbot',
+      )['last_session'] = {
+        'preview': '[SILENT]',
+      };
+      final field = await _roster(tester, gateway);
+      expect(find.textContaining('[SILENT]'), findsNothing);
+      expect(await _search(tester, field, 'silent'), isEmpty);
     });
   });
 }

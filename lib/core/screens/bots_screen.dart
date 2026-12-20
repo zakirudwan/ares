@@ -1847,7 +1847,13 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
     return SegmentedButton<_BotsTab>(
       key: const Key('bots-tabs'),
       // >=48dp segments (WCAG 2.5.5); Material default is ~40dp.
-      style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
+      // tapTargetSize.padded is the mechanism SegmentedButton
+      // actually forwards (minimumSize is dropped in Flutter 3.44);
+      // minimumSize 48x48 stays as the stated floor if that changes.
+      style: SegmentedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        tapTargetSize: MaterialTapTargetSize.padded,
+      ),
       showSelectedIcon: false,
       segments: [
         for (final (tab, label, icon) in _tabSpecs)

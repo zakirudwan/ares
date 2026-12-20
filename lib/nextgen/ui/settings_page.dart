@@ -300,8 +300,14 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                         SegmentedButton<ThemeMode>(
                           key: const ValueKey('ng-theme-mode'),
                           showSelectedIcon: false,
+                          // tapTargetSize.padded is the mechanism
+                          // SegmentedButton actually forwards
+                          // (minimumSize is dropped in Flutter 3.44);
+                          // minimumSize 48x48 stays as the stated
+                          // floor if that changes, as on the bots tabs.
                           style: const ButtonStyle(
                             minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                            tapTargetSize: MaterialTapTargetSize.padded,
                           ),
                           segments: [
                             ButtonSegment(

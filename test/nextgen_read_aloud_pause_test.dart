@@ -299,6 +299,56 @@ void main() {
       await second.timeout(const Duration(seconds: 1));
     });
 
+    // E2 parity: while synthesis is still running there is no segment
+    // yet, so canPause is false and a pause tap latches nothing; once
+    // the segment lands, pause is offered.
+    test('E2: canPause false during synthesis, true at segment', () async {
+      final synthGate = Completer<void>();
+      final gatedStore = VoiceClientConfigStore(
+        fetchConfig: () async => {
+          'ok': true,
+          'stt': {'mode': 'relay'},
+          'tts': {
+            'mode': 'direct',
+            'wire': 'openai-speech',
+            'provider': 'openai',
+            'base_url': 'https://tts.invalid/v1',
+            'api_key': 'fixture-tts-key',
+            'model': 'gpt-4o-mini-tts',
+            'voice': 'alloy',
+          },
+        },
+        httpClient: MockClient((_) async {
+          await synthGate.future;
+          return http.Response('mp3', 200);
+        }),
+      );
+      addTearDown(gatedStore.dispose);
+      final gated = NgReadAloud(
+        speaker: ClientDirectVoiceReplySpeaker(
+          store: gatedStore,
+          scopeKey: 'test',
+          fallback: _PlainSpeaker(),
+          sink: sink,
+        ),
+      );
+      addTearDown(gated.dispose);
+      final reading = gated.read('a', _longReply);
+      await _settle();
+      expect(gated.readingKey, 'a');
+      expect(gated.segmentCount, 0, reason: 'still synthesising');
+      expect(gated.canPause, isFalse);
+      await gated.pause();
+      expect(gated.paused, isFalse);
+      expect(sink.pauses, 0);
+      synthGate.complete();
+      await _settle();
+      expect(sink.plays, 1, reason: 'synthesis pause must not park play');
+      expect(gated.canPause, isTrue);
+      sink.finish();
+      await reading.timeout(const Duration(seconds: 1));
+    });
+
     test('Stop while paused ends the read and clears pause', () async {
       final reading = controller.read('a', _longReply);
       await _settle();
