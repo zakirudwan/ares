@@ -598,6 +598,45 @@ class WiringTest(unittest.TestCase):
         # TMPDIR is written exactly once, by the scratch step
         # pinned byte-for-byte below.
         self.assertEqual(y.count("TMPDIR"), 1)
+        # Fragment count: split-string spellings of the persistence
+        # file ('GITHUB'+'_ENV', 'BASH'+'_ENV', printf 'BASH''_ENV='
+        # >> "$GITHUB""_ENV") never contain GITHUB_ENV/BASH_ENV, but
+        # every one still carries the _ENV fragment. Exactly one
+        # _ENV in the file: the scratch step's TMPDIR write.
+        self.assertEqual(y.count("_ENV"), 1)
+        # Interpreter/loader hijack env, banned workflow-wide (job,
+        # workflow, or step env, any quoting of the key): PYTHONPATH
+        # makes the token step's python3 execute a workspace
+        # sitecustomize with GH_TOKEN in env; LD_* preloads into
+        # curl/python3; NODE_OPTIONS likewise for node steps. The
+        # LD_ fragment also closes 'LD_'+'PRELOAD' split spellings.
+        # None occur legitimately in any workflow in this repo.
+        self.assertIsNone(re.search(r"\bPYTHONPATH\b", y))
+        self.assertNotIn("LD_", y)
+        self.assertIsNone(re.search(r"\bNODE_OPTIONS\b", y))
+        self.assertNotIn("sitecustomize", y)
+        self.assertNotIn("usercustomize", y)
+        # defaults:/shell: replace the interpreter every later run:
+        # step executes under (defaults.run.shell: python3 evil.py
+        # {0} hijacks the token step itself); quoted keys included.
+        self.assertIsNone(
+            re.search(r"(?m)^\s*['\"]?defaults['\"]?\s*:", y))
+        self.assertIsNone(re.search(r"(?m)^\s*['\"]?shell['\"]?\s*:", y))
+        # Whole-context dumps exfiltrate the token/secrets into any
+        # step that can print or persist them; Actions function
+        # names are case-insensitive.
+        self.assertIsNone(
+            re.search(r"toJson\s*\(\s*(?:github|secrets)\b", y, re.I))
+        # A pre-token step writing ~/.curlrc (or CURL_HOME) makes
+        # the token step's curl send its Authorization header to an
+        # attacker URL; banned in every spelling that names it.
+        self.assertNotIn("curlrc", y)
+        self.assertNotIn("CURL_HOME", y)
+        # YAML double-quoted escapes respell any banned word past
+        # every substring/regex pin above (contents: "wr\u0069te"
+        # is a write grant no write regex sees). No legitimate
+        # \uXXXX/\xXX escape exists in this workflow.
+        self.assertIsNone(re.search(r"\\[ux][0-9a-fA-F]{2,4}", y))
         # Exactly one GITHUB_OUTPUT write in the whole workflow (the
         # flag line in the token step): persisting anything else --
         # above all the token -- through step outputs must fail.
@@ -641,6 +680,48 @@ class WiringTest(unittest.TestCase):
         token_step = y[tok_start:chk_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
+        # Contiguous quality-job pin: from the job header (env,
+        # strategy, any defaults/permissions added at job level)
+        # through checkout and scratch to the end of the checker
+        # step, byte-for-byte. The scratch/token/checker hashes
+        # below left everything before the scratch step free: an
+        # inserted pre-scratch step writing GITHUB_ENV/GITHUB_PATH
+        # in split-string spelling, a python3 shim, a ~/.curlrc,
+        # or job-level PYTHONPATH/LD_PRELOAD/defaults.shell all
+        # hijack the token step while every count stayed green.
+        # One hash over the whole span closes inserted steps and
+        # header edits in every spelling; the exact header assert
+        # keeps the pinned env/checkout reviewable without
+        # recomputing the hash. Any edit inside the span must
+        # update the hash in the same reviewed change.
+        quality_start = y.index("\n  quality:\n") + 1
+        quality_slice = y[quality_start:y.index(
+            "      - name: Set up Flutter\n", chk_start)]
+        self.assertTrue(quality_slice.startswith(
+            "  quality:\n"
+            "    name: Analyze & Test (shard ${{ matrix.shard }}/8)\n"
+            "    runs-on: ubuntu-latest\n"
+            "    timeout-minutes: 60\n"
+            "    env:\n"
+            "      HERMES_RUST_LIB: ${{ github.workspace }}"
+            "/rust/target/release/libares_rust.so\n"
+            "    strategy:\n"
+            "      fail-fast: false\n"
+            "      matrix:\n"
+            "        shard: [0, 1, 2, 3, 4, 5, 6, 7]\n"
+            "\n"
+            "    steps:\n"
+            "      - name: Checkout\n"
+            "        uses: actions/checkout@"
+            "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+            "        with:\n"
+            "          persist-credentials: false\n"
+            "          fetch-depth: 0\n"
+            "\n"))
+        self.assertEqual(
+            hashlib.sha256(quality_slice.encode()).hexdigest(),
+            "6562cfd62f8d4ab1b3939e37e5995501d450078e916de9632c5719"
+            "b1bfad90cf")
         # Exact-slice hashes: needle/count pins cannot enumerate
         # every indirect-assignment spelling, so the two steps
         # where FLAG lives are pinned byte-for-byte. Any edit to

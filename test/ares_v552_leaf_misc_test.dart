@@ -877,16 +877,25 @@ void main() {
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         if (adopted.contains(entity.path)) continue;
-        for (final line in entity.readAsLinesSync()) {
-          // Double-quoted URIs and export directives import just as
-          // surely as single-quoted imports; pin all spellings.
-          final match = RegExp(
-            r'''^\s*(?:import|export)\s+["']([^"']+)["']''',
-          ).firstMatch(line);
-          if (match == null) continue;
-          final target = match.group(1)!.split('/').last;
-          if (basenames.contains(target)) {
-            offenders.add('${entity.path} -> ${match.group(1)}');
+        // Whole-directive scan, not per line: a URI on the next
+        // line (import\n '...';), a conditional import's second
+        // URI (import 'a' if (x) 'b';), double-quoted URIs, and
+        // export/part directives all import just as surely as a
+        // single-line single-quoted import. Capture each directive
+        // up to its semicolon across lines and check every quoted
+        // URI inside it.
+        final content = entity.readAsStringSync();
+        for (final directive in RegExp(
+          r'^\s*(?:import|export|part)\s+[^;]*;',
+          multiLine: true,
+        ).allMatches(content)) {
+          for (final uri in RegExp(
+            r'''["']([^"']+)["']''',
+          ).allMatches(directive.group(0)!)) {
+            final target = uri.group(1)!.split('/').last;
+            if (basenames.contains(target)) {
+              offenders.add('${entity.path} -> ${uri.group(1)}');
+            }
           }
         }
       }
