@@ -581,6 +581,23 @@ class WiringTest(unittest.TestCase):
         # reach the checker shell: GITHUB_OUTPUT is counted below,
         # and GITHUB_ENV has exactly its one TMPDIR write.
         self.assertEqual(y.count("GITHUB_ENV"), 1)
+        # PATH/BASH_ENV hijack channels are banned workflow-wide:
+        # a GITHUB_PATH write prepends an attacker dir to every
+        # later step's PATH (python3/curl shims in the token and
+        # checker steps), and BASH_ENV -- via env: or persisted
+        # through the one GITHUB_ENV write -- is sourced by every
+        # later bash step before its script runs. The fragment
+        # bans close quote-concat spellings ("$GITHUB""_PATH",
+        # 'BASH_''ENV'); \bPATH\b also closes a job/step env:
+        # PATH override. None of these spellings occur legitimately.
+        self.assertNotIn("GITHUB_PATH", y)
+        self.assertNotIn("BASH_ENV", y)
+        self.assertNotIn("_PATH", y)
+        self.assertNotIn("BASH_", y)
+        self.assertIsNone(re.search(r"\bPATH\b", y))
+        # TMPDIR is written exactly once, by the scratch step
+        # pinned byte-for-byte below.
+        self.assertEqual(y.count("TMPDIR"), 1)
         # Exactly one GITHUB_OUTPUT write in the whole workflow (the
         # flag line in the token step): persisting anything else --
         # above all the token -- through step outputs must fail.
@@ -592,6 +609,35 @@ class WiringTest(unittest.TestCase):
         chk_start = y.index(
             "      - name: Verify README release window\n")
         self.assertLess(tok_start, chk_start)
+        # Scratch step exact + hash pin: the GITHUB_ENV count above
+        # cannot see a content swap -- printf 'BASH_ENV=...' (or
+        # 'PATH=...', or TMPDIR pointed at the workspace) into the
+        # same one GITHUB_ENV write keeps the count at 1 while
+        # hijacking every later step. Pin the whole slice from the
+        # scratch step up to the token step (comment included, so
+        # an inserted step in between also fails) byte-for-byte.
+        scratch_start = y.index(
+            "      - name: Configure test scratch directory\n")
+        self.assertLess(scratch_start, tok_start)
+        scratch_step = y[scratch_start:tok_start]
+        self.assertEqual(
+            scratch_step,
+            "      - name: Configure test scratch directory\n"
+            "        run: |\n"
+            "          mkdir -p \"$RUNNER_TEMP/ares-ci\"\n"
+            "          printf 'TMPDIR=%s/ares-ci\\n' \"$RUNNER_TEMP\""
+            " >> \"$GITHUB_ENV\"\n"
+            "\n"
+            "      # Token step, push only: GH_TOKEN exists ONLY in "
+            "this step's env,\n"
+            "      # never in the checker step below (which runs "
+            "PR/base scripts).\n"
+            "      # It emits just the flag; the checker allowlists "
+            "that output.\n")
+        self.assertEqual(
+            hashlib.sha256(scratch_step.encode()).hexdigest(),
+            "fa02a06b1283336e090ba1486f646f82818c1852ea990732e3b41215840697ba")
+        self.assertEqual(scratch_step.count("GITHUB_ENV"), 1)
         token_step = y[tok_start:chk_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
