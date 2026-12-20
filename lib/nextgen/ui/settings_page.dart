@@ -1128,25 +1128,32 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Switch(
-                                key: const ValueKey(
-                                  'ng-settings-local-background-switch',
+                              MergeSemantics(
+                                child: Semantics(
+                                  label: ngL.ng_local_background_title,
+                                  child: Switch(
+                                    key: const ValueKey(
+                                      'ng-settings-local-background-switch',
+                                    ),
+                                    value: background.enabled,
+                                    onChanged:
+                                        _spCode(
+                                                  () =>
+                                                      rust_sp.spBackgroundMask(
+                                                        issuePresent:
+                                                            issue != null,
+                                                        busy: background.busy,
+                                                      ),
+                                                  3,
+                                                ) &
+                                                2 ==
+                                            0
+                                        ? null
+                                        : (value) => unawaited(
+                                            background.setEnabled(value),
+                                          ),
+                                  ),
                                 ),
-                                value: background.enabled,
-                                onChanged:
-                                    _spCode(
-                                              () => rust_sp.spBackgroundMask(
-                                                issuePresent: issue != null,
-                                                busy: background.busy,
-                                              ),
-                                              3,
-                                            ) &
-                                            2 ==
-                                        0
-                                    ? null
-                                    : (value) => unawaited(
-                                        background.setEnabled(value),
-                                      ),
                               ),
                             ],
                           ),

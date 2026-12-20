@@ -527,10 +527,17 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                   ),
                 ),
                 Text(context.sharedL10n.release_core_git_review_pane_pin_lane),
-                Switch(
-                  key: const Key('git-follow-pin'),
-                  value: _pinned,
-                  onChanged: (value) => setState(() => _pinned = value),
+                MergeSemantics(
+                  child: Semantics(
+                    label: context
+                        .sharedL10n
+                        .release_core_git_review_pane_pin_lane,
+                    child: Switch(
+                      key: const Key('git-follow-pin'),
+                      value: _pinned,
+                      onChanged: (value) => setState(() => _pinned = value),
+                    ),
+                  ),
                 ),
                 IconButton(
                   key: const Key('git-refresh'),

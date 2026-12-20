@@ -776,6 +776,7 @@ class _CronScreenState extends State<CronScreen> {
         title: Text(context.l10n.cron_jobs),
         actions: [
           IconButton(
+            tooltip: context.l10n.refresh,
             icon: const Icon(Icons.refresh),
             onPressed:
                 !_crnBool(() => rust_crn.crnActionsEnabled(loading: _loading))
