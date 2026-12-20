@@ -62,20 +62,15 @@ jobs:
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Configure test scratch directory
-        run: |
-          mkdir -p "$RUNNER_TEMP/ares-ci"
-          printf 'TMPDIR=%s/ares-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-
-      # Token step, push only: GH_TOKEN exists ONLY in this step's env,
-      # never in the checker step below (which runs PR/base scripts).
-      # It emits just the flag; the checker allowlists that output.
+      # Token step, push only, BEFORE checkout: GH_TOKEN exists ONLY
+      # in this step's env, never in the checker step below (which
+      # runs PR/base scripts), and no PR file exists in the workspace
+      # yet -- a committed root json.py would otherwise shadow the
+      # stdlib for python3 -c (cwd is sys.path[0]) and run with the
+      # token in env, and a committed curl config could redirect curl.
+      # cd /, curl -q and python3 -I close the same holes if the
+      # step ever moves. It emits just the flag; the checker
+      # allowlists that output.
       - name: Gate B merged-PR label lookup (push only)
         if: github.event_name == 'push'
         id: gate_b_label
@@ -90,8 +85,9 @@ jobs:
           # label. Fail-closed: any lookup/parse failure, no merged
           # PR, or no label leaves FLAG empty and Gate B strict --
           # the flag is granted only on positive proof.
+          cd /
           FLAG=""
-          if PR_JSON="$(curl -fsS --connect-timeout 5 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" 2>/dev/null)" && printf '%s' "$PR_JSON" | python3 -c '
+          if PR_JSON="$(curl -q -fsS --connect-timeout 5 --max-time 15 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls?per_page=100" 2>/dev/null)" && printf '%s' "$PR_JSON" | python3 -I -c '
           import json, sys
           prs = json.load(sys.stdin)
           ok = isinstance(prs, list) and any(
@@ -114,6 +110,17 @@ jobs:
           fi
           unset GH_TOKEN
           echo "flag=$FLAG" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Configure test scratch directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/ares-ci"
+          printf 'TMPDIR=%s/ares-ci\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Verify README release window
         env:

@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import os
+import stat
 import tempfile
 import zipfile
 import unittest
@@ -682,8 +683,8 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/workflows/pr-quality.yml")
                 .read_bytes()).hexdigest(),
-            "f5f0ec289b2b91680f4e5c9fb7ecec0a6913439db5fe76f06321151"
-            "ae9f05b7f")
+            "854588dddbb3f8c131c307a4b03639d2c83fa1636c6ef857f81f1c79c"
+            "12345c8")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
@@ -700,17 +701,26 @@ class WiringTest(unittest.TestCase):
         chk_start = y.index(
             "      - name: Verify README release window\n")
         self.assertLess(tok_start, chk_start)
+        # Token step runs BEFORE checkout: no PR file (root json.py
+        # shadowing the stdlib for python3 -c, a curl config, a
+        # python3/curl shim) exists in the workspace while GH_TOKEN
+        # is in env. The quality checkout is the first Checkout
+        # step after the token step.
+        checkout_start = y.index("      - name: Checkout\n", tok_start)
+        self.assertLess(tok_start, checkout_start)
+        self.assertLess(checkout_start, chk_start)
         # Scratch step exact + hash pin: the GITHUB_ENV count above
         # cannot see a content swap -- printf 'BASH_ENV=...' (or
         # 'PATH=...', or TMPDIR pointed at the workspace) into the
         # same one GITHUB_ENV write keeps the count at 1 while
         # hijacking every later step. Pin the whole slice from the
-        # scratch step up to the token step (comment included, so
-        # an inserted step in between also fails) byte-for-byte.
+        # scratch step up to the checker step byte-for-byte; the
+        # quality-slice hash below covers checkout+scratch order.
         scratch_start = y.index(
             "      - name: Configure test scratch directory\n")
-        self.assertLess(scratch_start, tok_start)
-        scratch_step = y[scratch_start:tok_start]
+        self.assertLess(checkout_start, scratch_start)
+        self.assertLess(scratch_start, chk_start)
+        scratch_step = y[scratch_start:chk_start]
         self.assertEqual(
             scratch_step,
             "      - name: Configure test scratch directory\n"
@@ -718,18 +728,12 @@ class WiringTest(unittest.TestCase):
             "          mkdir -p \"$RUNNER_TEMP/ares-ci\"\n"
             "          printf 'TMPDIR=%s/ares-ci\\n' \"$RUNNER_TEMP\""
             " >> \"$GITHUB_ENV\"\n"
-            "\n"
-            "      # Token step, push only: GH_TOKEN exists ONLY in "
-            "this step's env,\n"
-            "      # never in the checker step below (which runs "
-            "PR/base scripts).\n"
-            "      # It emits just the flag; the checker allowlists "
-            "that output.\n")
+            "\n")
         self.assertEqual(
             hashlib.sha256(scratch_step.encode()).hexdigest(),
-            "fa02a06b1283336e090ba1486f646f82818c1852ea990732e3b41215840697ba")
+            "807787c527448174dcf8f0405994b880d7bbe976fbe933a187fa809ee86cb66c")
         self.assertEqual(scratch_step.count("GITHUB_ENV"), 1)
-        token_step = y[tok_start:chk_start]
+        token_step = y[tok_start:checkout_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
         # Contiguous quality-job pin: from the job header (env,
@@ -763,17 +767,12 @@ class WiringTest(unittest.TestCase):
             "        shard: [0, 1, 2, 3, 4, 5, 6, 7]\n"
             "\n"
             "    steps:\n"
-            "      - name: Checkout\n"
-            "        uses: actions/checkout@"
-            "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
-            "        with:\n"
-            "          persist-credentials: false\n"
-            "          fetch-depth: 0\n"
-            "\n"))
+            "      # Token step, push only, BEFORE checkout: "
+            "GH_TOKEN exists ONLY\n"))
         self.assertEqual(
             hashlib.sha256(quality_slice.encode()).hexdigest(),
-            "6562cfd62f8d4ab1b3939e37e5995501d450078e916de9632c5719"
-            "b1bfad90cf")
+            "a08d62f62ed4d0014011340a0c7aff7aef0eb71be003eecdd17ea0"
+            "22f1ce1844")
         # Exact-slice hashes: needle/count pins cannot enumerate
         # every indirect-assignment spelling, so the two steps
         # where FLAG lives are pinned byte-for-byte. Any edit to
@@ -781,7 +780,7 @@ class WiringTest(unittest.TestCase):
         # the hash in the same reviewed change.
         self.assertEqual(
             hashlib.sha256(token_step.encode()).hexdigest(),
-            "5abd0242cfc5a4feeab81338df5d43693d3d2d0717a55692c96c9cb53f4cf6b7")
+            "3268715ae98f7810398a50c4790db505e2931d916162762e308df7359e817fe8")
         self.assertEqual(
             hashlib.sha256(checker_step.encode()).hexdigest(),
             "f4d442995135ce258b38f86aa5d6ca85235b5706ed0faae6f574d58f00cce4d5")
@@ -800,11 +799,13 @@ class WiringTest(unittest.TestCase):
             "        if: github.event_name == 'push'\n",
             "        id: gate_b_label\n",
             "          GH_TOKEN: ${{ github.token }}\n",
+            "          cd /\n",
             'FLAG=""',
-            'curl -fsS --connect-timeout 5 --max-time 15 '
+            'curl -q -fsS --connect-timeout 5 --max-time 15 '
             '-H "Authorization: Bearer $GH_TOKEN"',
             "https://api.github.com/repos/$GITHUB_REPOSITORY"
             "/commits/$GITHUB_SHA/pulls?per_page=100",
+            "python3 -I -c '",
             'pr.get("merged_at")',
             '(pr.get("base") or {}).get("ref") == "main"',
             'label.get("name") == "allow-baseline-increase"',
@@ -820,6 +821,20 @@ class WiringTest(unittest.TestCase):
             self.assertGreater(nxt, at, needle)
             at = nxt
         self.assertNotIn("|| true", token_step)
+        # Shadow-module closure: exactly one python3 (isolated: -I
+        # drops cwd/script-dir and PYTHON* env from sys.path, so a
+        # root json.py cannot shadow the stdlib even if the step
+        # moves after checkout) and exactly one curl, -q first so
+        # no curl config file is read. No root *.py may exist at
+        # all, and no scripts/json.py (checker sys.path[0]).
+        self.assertEqual(token_step.count("python3"), 1)
+        self.assertEqual(token_step.count("python3 -I -c '"), 1)
+        self.assertEqual(token_step.count("curl "), 1)
+        self.assertEqual(token_step.count("curl -q "), 1)
+        self.assertEqual(
+            [p.name for p in self.root.glob("*.py")], [])
+        self.assertFalse((self.root / "scripts/json.py").exists())
+        self.assertFalse((self.root / "json.py").exists())
         # FLAG assignment family: plain/append/:= (incl. ${FLAG:=..}
         # and ${FLAG=..}), printf -v, read, export/local/declare and
         # for-loop binding all assign; counting only "FLAG=" left
@@ -921,12 +936,24 @@ class WiringTest(unittest.TestCase):
         # the same reviewed change. Workflow files themselves are
         # not changed by this pin.
         workflows = self.root / ".github/workflows"
+        # Every entry, not just files: an empty subdirectory, a
+        # symlink (to a file, a directory, or dangling -- is_file()
+        # follows links and rglob would silently skip or traverse
+        # them), or a fifo/socket/device must fail, not hide beside
+        # the five pinned regular files. The directories on the
+        # path must not be symlinks either.
+        for directory in (self.root / ".github", workflows):
+            self.assertFalse(directory.is_symlink(), str(directory))
+            self.assertTrue(
+                stat.S_ISDIR(directory.lstat().st_mode), str(directory))
+        entries = list(workflows.rglob("*"))
+        for path in entries:
+            self.assertFalse(path.is_symlink(), str(path))
+            self.assertTrue(
+                stat.S_ISREG(path.lstat().st_mode),
+                f"{path}: not a regular file")
         self.assertEqual(
-            {
-                path.relative_to(workflows).as_posix()
-                for path in workflows.rglob("*")
-                if path.is_file()
-            },
+            {path.relative_to(workflows).as_posix() for path in entries},
             {
                 "build-apk-rust.yml",
                 "native-server.yml",
@@ -948,6 +975,11 @@ class WiringTest(unittest.TestCase):
             "release.yml":
                 "0b01877f0dd4358c3c22de6732d43cee"
                 "cb5eb4466d1eb3b62ed6f52697455674",
+            # pr-quality too, in this same table (also pinned in
+            # the Gate B test): one table names every workflow.
+            "pr-quality.yml":
+                "854588dddbb3f8c131c307a4b03639d2c83fa1636c6ef857f81f1c79c"
+                "12345c8",
         }.items():
             self.assertEqual(
                 hashlib.sha256(
@@ -970,8 +1002,22 @@ class WiringTest(unittest.TestCase):
                      "/.github/CODEOWNERS",
                      "/android/app/build.gradle.kts",
                      "/scripts/publish_github_release.py",
-                     "/scripts/verify_play_bundle.py"):
+                     "/scripts/verify_play_bundle.py",
+                     # Root/scripts Python can shadow the stdlib
+                     # (root json.py vs the token step's python3 -c,
+                     # scripts/json.py vs the checker): owner review.
+                     "/*.py",
+                     "/scripts/*.py"):
             self.assertIn(f"{path} @zakirudwan", lines)
+        # Exact CODEOWNERS bytes: deleting/weakening any owner line
+        # above (or adding a later override line, which wins in
+        # CODEOWNERS) must update this pin consciously.
+        self.assertEqual(
+            hashlib.sha256(
+                (self.root / ".github/CODEOWNERS")
+                .read_bytes()).hexdigest(),
+            "a29e8212a7bf856189fbdc3d37e6b3ca4a3f97dcc70d59f5f75b3e5"
+            "db2e449ce")
 
     def test_baseline_multiline_all_null_with_automotive(self):
         text = self.read("tool/apk_size_baseline.json")
