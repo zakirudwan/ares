@@ -871,6 +871,10 @@ void main() {
         'lib/core/services/clarify_attachment_owner.dart',
         'lib/nextgen/ui/transcript_history_banner.dart',
         'lib/core/services/gateway_runtime_check.dart',
+        'lib/core/presentation/space_fill.dart',
+        'lib/nextgen/ui/space_loading_bar.dart',
+        'lib/nextgen/ui/read_aloud_segment_caption.dart',
+        'lib/nextgen/ui/push_previews_settings.dart',
       };
       final basenames = adopted.map((p) => p.split('/').last).toSet();
       final offenders = <String>[];

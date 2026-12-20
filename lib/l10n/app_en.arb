@@ -13669,5 +13669,23 @@
   "ng_cacheui_setting_status_subtitle": "Show whether the prompt cache is warm or cold above the context meter",
   "ng_cacheui_setting_animate_title": "Animate cache icon",
   "ng_cacheui_setting_animate_subtitle": "Play subtle flame and snowflake motion on the cache icon",
-  "ng_cacheui_setting_animate_disabled_hint": "Turn on Prompt cache status to animate the icon"
+  "ng_cacheui_setting_animate_disabled_hint": "Turn on Prompt cache status to animate the icon",
+  "ng_voice_segment_progress": "Part {current} of {total}",
+  "@ng_voice_segment_progress": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "ng_push_previews_title": "Show message previews in notifications",
+  "ng_push_previews_off_hint": "Notifications only say there is new activity, without any message text.",
+  "ng_push_previews_on_hint": "Notifications show up to 240 characters of each finished reply. Only your Hermes server and this phone can read the text.",
+  "ng_push_previews_lock_title": "Show previews on the lock screen",
+  "ng_push_previews_lock_off_hint": "The lock screen only shows that there is new activity.",
+  "ng_push_previews_lock_on_hint": "Anyone who can see your lock screen can read the previews.",
+  "ng_push_previews_unavailable": "Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin."
 }

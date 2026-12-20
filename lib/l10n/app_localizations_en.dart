@@ -17284,4 +17284,35 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ng_cacheui_setting_animate_disabled_hint =>
       'Turn on Prompt cache status to animate the icon';
+
+  @override
+  String ng_voice_segment_progress(String current, String total) {
+    return 'Part $current of $total';
+  }
+
+  @override
+  String get ng_push_previews_title => 'Show message previews in notifications';
+
+  @override
+  String get ng_push_previews_off_hint =>
+      'Notifications only say there is new activity, without any message text.';
+
+  @override
+  String get ng_push_previews_on_hint =>
+      'Notifications show up to 240 characters of each finished reply. Only your Hermes server and this phone can read the text.';
+
+  @override
+  String get ng_push_previews_lock_title => 'Show previews on the lock screen';
+
+  @override
+  String get ng_push_previews_lock_off_hint =>
+      'The lock screen only shows that there is new activity.';
+
+  @override
+  String get ng_push_previews_lock_on_hint =>
+      'Anyone who can see your lock screen can read the previews.';
+
+  @override
+  String get ng_push_previews_unavailable =>
+      'Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.';
 }

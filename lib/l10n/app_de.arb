@@ -7941,5 +7941,13 @@
   "ng_cacheui_setting_status_subtitle": "Über der Kontextanzeige einblenden, ob der Prompt-Cache warm oder kalt ist",
   "ng_cacheui_setting_animate_title": "Cache-Symbol animieren",
   "ng_cacheui_setting_animate_subtitle": "Dezente Flammen- und Schneeflockenbewegung am Cache-Symbol abspielen",
-  "ng_cacheui_setting_animate_disabled_hint": "Prompt-Cache-Status aktivieren, um das Symbol zu animieren"
+  "ng_cacheui_setting_animate_disabled_hint": "Prompt-Cache-Status aktivieren, um das Symbol zu animieren",
+  "ng_voice_segment_progress": "Teil {current} von {total}",
+  "ng_push_previews_title": "Nachrichtenvorschau in Benachrichtigungen anzeigen",
+  "ng_push_previews_off_hint": "Benachrichtigungen melden nur neue Aktivität, ohne Nachrichtentext.",
+  "ng_push_previews_on_hint": "Benachrichtigungen zeigen bis zu 240 Zeichen jeder fertigen Antwort. Nur dein Hermes-Server und dieses Telefon können den Text lesen.",
+  "ng_push_previews_lock_title": "Vorschau auf dem Sperrbildschirm anzeigen",
+  "ng_push_previews_lock_off_hint": "Der Sperrbildschirm zeigt nur, dass es neue Aktivität gibt.",
+  "ng_push_previews_lock_on_hint": "Wer deinen Sperrbildschirm sehen kann, kann die Vorschau lesen.",
+  "ng_push_previews_unavailable": "Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin."
 }

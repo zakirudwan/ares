@@ -7941,5 +7941,13 @@
   "ng_cacheui_setting_status_subtitle": "Mostrar acima do medidor de contexto se o cache do prompt está ativo ou frio",
   "ng_cacheui_setting_animate_title": "Animar ícone do cache",
   "ng_cacheui_setting_animate_subtitle": "Exibir movimento sutil de chama e floco de neve no ícone do cache",
-  "ng_cacheui_setting_animate_disabled_hint": "Ative o status do cache do prompt para animar o ícone"
+  "ng_cacheui_setting_animate_disabled_hint": "Ative o status do cache do prompt para animar o ícone",
+  "ng_voice_segment_progress": "Parte {current} de {total}",
+  "ng_push_previews_title": "Mostrar prévias de mensagens nas notificações",
+  "ng_push_previews_off_hint": "As notificações só indicam que há atividade nova, sem texto da mensagem.",
+  "ng_push_previews_on_hint": "As notificações mostram até 240 caracteres de cada resposta concluída. Só o seu servidor Hermes e este celular conseguem ler o texto.",
+  "ng_push_previews_lock_title": "Mostrar prévias na tela de bloqueio",
+  "ng_push_previews_lock_off_hint": "A tela de bloqueio só mostra que há atividade nova.",
+  "ng_push_previews_lock_on_hint": "Qualquer pessoa que veja sua tela de bloqueio pode ler as prévias.",
+  "ng_push_previews_unavailable": "As prévias precisam de push do servidor pareado com esta conexão, de um servidor que as suporte. Faça o pareamento acima ou atualize o plugin de push do servidor."
 }

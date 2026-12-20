@@ -7941,5 +7941,13 @@
   "ng_cacheui_setting_status_subtitle": "在上下文用量条上方显示提示词缓存的预热或冷却状态",
   "ng_cacheui_setting_animate_title": "缓存图标动画",
   "ng_cacheui_setting_animate_subtitle": "为缓存图标播放柔和的火焰与雪花动画",
-  "ng_cacheui_setting_animate_disabled_hint": "开启提示词缓存状态以启用图标动画"
+  "ng_cacheui_setting_animate_disabled_hint": "开启提示词缓存状态以启用图标动画",
+  "ng_voice_segment_progress": "第 {current} 部分，共 {total} 部分",
+  "ng_push_previews_title": "在通知中显示消息预览",
+  "ng_push_previews_off_hint": "通知只会提示有新的活动，不含任何消息内容。",
+  "ng_push_previews_on_hint": "通知会显示每条完成回复的前 240 个字符。只有你的 Hermes 服务器和这部手机能读取内容。",
+  "ng_push_previews_lock_title": "在锁定屏幕上显示预览",
+  "ng_push_previews_lock_off_hint": "锁定屏幕只会显示有新的活动。",
+  "ng_push_previews_lock_on_hint": "任何能看到你锁定屏幕的人都能读取预览。",
+  "ng_push_previews_unavailable": "消息预览需要与此连接配对、且服务器支持预览的服务器推送。请在上方配对，或更新服务器推送插件。"
 }

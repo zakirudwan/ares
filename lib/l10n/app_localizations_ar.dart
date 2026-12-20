@@ -17275,4 +17275,35 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_cacheui_setting_animate_disabled_hint =>
       'شغّل حالة ذاكرة التخزين المؤقت للمطالبة لتحريك الأيقونة';
+
+  @override
+  String ng_voice_segment_progress(String current, String total) {
+    return 'الجزء $current من $total';
+  }
+
+  @override
+  String get ng_push_previews_title => 'إظهار معاينات الرسائل في الإشعارات';
+
+  @override
+  String get ng_push_previews_off_hint =>
+      'تشير الإشعارات فقط إلى وجود نشاط جديد، دون أي نص للرسالة.';
+
+  @override
+  String get ng_push_previews_on_hint =>
+      'تعرض الإشعارات حتى 240 حرفًا من كل رد مكتمل. لا يمكن قراءة النص إلا لخادم Hermes الخاص بك وهذا الهاتف.';
+
+  @override
+  String get ng_push_previews_lock_title => 'إظهار المعاينات على شاشة القفل';
+
+  @override
+  String get ng_push_previews_lock_off_hint =>
+      'تعرض شاشة القفل فقط وجود نشاط جديد.';
+
+  @override
+  String get ng_push_previews_lock_on_hint =>
+      'يمكن لأي شخص يرى شاشة القفل قراءة المعاينات.';
+
+  @override
+  String get ng_push_previews_unavailable =>
+      'تحتاج معاينات الرسائل إلى إشعارات خادم مقترنة بهذا الاتصال، من خادم يدعمها. أكمل الاقتران أعلاه، أو حدّث إضافة إشعارات الخادم.';
 }

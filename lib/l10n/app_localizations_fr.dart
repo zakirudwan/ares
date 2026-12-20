@@ -17588,4 +17588,37 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ng_cacheui_setting_animate_disabled_hint =>
       'Activez l’état du cache du prompt pour animer l’icône';
+
+  @override
+  String ng_voice_segment_progress(String current, String total) {
+    return 'Partie $current sur $total';
+  }
+
+  @override
+  String get ng_push_previews_title =>
+      'Afficher l’aperçu des messages dans les notifications';
+
+  @override
+  String get ng_push_previews_off_hint =>
+      'Les notifications indiquent seulement une nouvelle activité, sans texte de message.';
+
+  @override
+  String get ng_push_previews_on_hint =>
+      'Les notifications affichent jusqu’à 240 caractères de chaque réponse terminée. Seuls votre serveur Hermes et ce téléphone peuvent lire le texte.';
+
+  @override
+  String get ng_push_previews_lock_title =>
+      'Afficher les aperçus sur l’écran de verrouillage';
+
+  @override
+  String get ng_push_previews_lock_off_hint =>
+      'L’écran de verrouillage indique seulement qu’il y a une nouvelle activité.';
+
+  @override
+  String get ng_push_previews_lock_on_hint =>
+      'Toute personne qui voit votre écran de verrouillage peut lire les aperçus.';
+
+  @override
+  String get ng_push_previews_unavailable =>
+      'Les aperçus nécessitent un push serveur associé à cette connexion, depuis un serveur qui les prend en charge. Associez ci-dessus ou mettez à jour le plugin de push serveur.';
 }
