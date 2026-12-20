@@ -154,31 +154,32 @@ class FlutterDirectVoiceAudioSink
         }
         return HandsFreeSpeechOutcome.canceled;
       }
-      if (epoch != _transportEpoch &&
-          !_paused &&
-          generation == _generation &&
-          !_disposed) {
-        // The deferred pause landed after a resume intervened:
-        // the player is paused under a resumed flag. Reconcile
-        // instead of clobbering the resume.
-        try {
-          await player.resume();
-        } catch (_) {
-          if (generation != _generation) {
-            return HandsFreeSpeechOutcome.canceled;
-          }
-          if (_paused) return completer.future;
-          _paused = false;
-          try {
-            await stop();
-          } catch (_) {
-            if (identical(_active, completer)) _active = null;
-            if (!completer.isCompleted) {
-              completer.complete(HandsFreeSpeechOutcome.canceled);
-            }
-          }
+      // The deferred pause landed (applied: paused). If a resume
+      // intervened -- or intervenes again while reconciling --
+      // loop to the current desired state instead of clobbering
+      // it or leaving the player paused under a resumed flag.
+      try {
+        await _reconcileTransport(
+          appliedPaused: true,
+          seenEpoch: epoch,
+          generation: generation,
+          active: completer,
+        );
+      } catch (_) {
+        if (generation != _generation) {
           return HandsFreeSpeechOutcome.canceled;
         }
+        if (_paused) return completer.future;
+        _paused = false;
+        try {
+          await stop();
+        } catch (_) {
+          if (identical(_active, completer)) _active = null;
+          if (!completer.isCompleted) {
+            completer.complete(HandsFreeSpeechOutcome.canceled);
+          }
+        }
+        return HandsFreeSpeechOutcome.canceled;
       }
     }
     return completer.future;
@@ -207,22 +208,16 @@ class FlutterDirectVoiceAudioSink
       }
       rethrow;
     }
-    if (epoch != _transportEpoch &&
-        !_paused &&
-        generation == _generation &&
-        identical(_active, active) &&
-        !_disposed) {
-      // Late pause success after a resume intervened: reconcile
-      // the player to the resumed state.
-      try {
-        await _player?.resume();
-      } catch (_) {
-        if (generation == _generation && identical(_active, active)) {
-          _paused = true;
-        }
-        rethrow;
-      }
-    }
+    // Late pause success (applied: paused): if a resume
+    // intervened, reconcile -- in a loop, because a further
+    // pause can intervene while that reconcile resume is in
+    // flight and flip the desired state back (probe d).
+    await _reconcileTransport(
+      appliedPaused: true,
+      seenEpoch: epoch,
+      generation: generation,
+      active: active,
+    );
   }
 
   @override
@@ -247,18 +242,64 @@ class FlutterDirectVoiceAudioSink
       }
       rethrow;
     }
-    if (epoch != _transportEpoch &&
-        _paused &&
+    // Late resume success (applied: resumed): reconcile in a
+    // loop to the current desired state, as in pause().
+    await _reconcileTransport(
+      appliedPaused: false,
+      seenEpoch: epoch,
+      generation: generation,
+      active: active,
+    );
+  }
+
+  /// Desired-state reconcile loop. [appliedPaused] is the player
+  /// state the caller's just-landed operation applied; [_paused]
+  /// is the current desired state. A single reconcile shot is
+  /// not enough: while it is in flight another pause/resume can
+  /// flip the desired state again (pause -> resume -> pause),
+  /// and the shot then lands against the newest flag. Loop --
+  /// re-reading epoch and desired state after every landed
+  /// call -- until applied == desired at a stable epoch, or a
+  /// newer play/stop/dispose/completion owns the player. Each
+  /// iteration is driven by a user transport op, so the loop
+  /// is bounded by taps, never by a retry cap that could exit
+  /// unconverged. A reconcile throw at the current epoch rolls
+  /// the flag back to the applied state and rethrows; a throw
+  /// after the desired state flipped again is swallowed when
+  /// it already equals the applied state, else the loop
+  /// retries toward the new desired state.
+  Future<void> _reconcileTransport({
+    required bool appliedPaused,
+    required int seenEpoch,
+    required int generation,
+    required Completer<HandsFreeSpeechOutcome>? active,
+  }) async {
+    var applied = appliedPaused;
+    var seen = seenEpoch;
+    while (seen != _transportEpoch &&
+        _paused != applied &&
         generation == _generation &&
         identical(_active, active) &&
         !_disposed) {
-      // Late resume success after a pause intervened: reconcile
-      // the player to the paused state.
+      seen = _transportEpoch;
+      final wantPaused = _paused;
       try {
-        await _player?.pause();
+        if (wantPaused) {
+          await _player?.pause();
+        } else {
+          await _player?.resume();
+        }
+        applied = wantPaused;
       } catch (_) {
+        if (seen != _transportEpoch &&
+            generation == _generation &&
+            identical(_active, active) &&
+            !_disposed) {
+          if (_paused == applied) return;
+          continue;
+        }
         if (generation == _generation && identical(_active, active)) {
-          _paused = false;
+          _paused = applied;
         }
         rethrow;
       }
@@ -443,17 +484,12 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
         if (generation == _generation) _paused = false;
         rethrow;
       }
-      if (epoch != _transportEpoch &&
-          !_paused &&
-          _speaking &&
-          generation == _generation) {
-        try {
-          await (sink as PausableDirectVoiceAudioSink).resume();
-        } catch (_) {
-          if (generation == _generation && _speaking) _paused = true;
-          rethrow;
-        }
-      }
+      await _reconcileTransport(
+        sink as PausableDirectVoiceAudioSink,
+        appliedPaused: true,
+        seenEpoch: epoch,
+        generation: generation,
+      );
     }
   }
 
@@ -477,16 +513,52 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
         if (generation == _generation) _paused = true;
         rethrow;
       }
-      if (epoch != _transportEpoch &&
-          _paused &&
-          _speaking &&
-          generation == _generation) {
-        try {
-          await (sink as PausableDirectVoiceAudioSink).pause();
-        } catch (_) {
-          if (generation == _generation && _speaking) _paused = false;
-          rethrow;
+      await _reconcileTransport(
+        sink as PausableDirectVoiceAudioSink,
+        appliedPaused: false,
+        seenEpoch: epoch,
+        generation: generation,
+      );
+    }
+  }
+
+  /// Desired-state reconcile loop, as in the sink: a single
+  /// reconcile shot can land against a desired state flipped
+  /// again while it was in flight (pause -> resume -> pause),
+  /// so re-read epoch/desired after every landed sink call
+  /// until applied == desired at a stable epoch, or this speak
+  /// ended. Current-epoch throw rolls the flag back to the
+  /// applied state and rethrows; a throw after a further flip
+  /// is swallowed when desired already equals applied, else
+  /// the loop retries toward the new desired state.
+  Future<void> _reconcileTransport(
+    PausableDirectVoiceAudioSink sink, {
+    required bool appliedPaused,
+    required int seenEpoch,
+    required int generation,
+  }) async {
+    var applied = appliedPaused;
+    var seen = seenEpoch;
+    while (seen != _transportEpoch &&
+        _paused != applied &&
+        _speaking &&
+        generation == _generation) {
+      seen = _transportEpoch;
+      final wantPaused = _paused;
+      try {
+        if (wantPaused) {
+          await sink.pause();
+        } else {
+          await sink.resume();
         }
+        applied = wantPaused;
+      } catch (_) {
+        if (seen != _transportEpoch && _speaking && generation == _generation) {
+          if (_paused == applied) return;
+          continue;
+        }
+        if (generation == _generation && _speaking) _paused = applied;
+        rethrow;
       }
     }
   }

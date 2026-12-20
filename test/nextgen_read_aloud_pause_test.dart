@@ -512,6 +512,90 @@ void main() {
       await reading;
     });
 
+    // Probe d at the speaker: pause in flight at the sink,
+    // resume lands, pause lands and the speaker's reconcile
+    // resume is in flight at the sink, pause again lands, then
+    // the reconcile resume lands. One shot leaves the sink
+    // resumed under paused flags at speaker and Ng; the loop
+    // must pause the sink again.
+    test('epoch d: speaker reconcile loop converges', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      sink.gatePause = true;
+      final stalePause = controller.pause();
+      await _settle();
+      expect(sink.pauses, 1);
+      await controller.resume();
+      expect(sink.resumes, 1);
+      sink.gatePause = false;
+      sink.gateResume = true;
+      sink.pauseGates.single.complete();
+      await _settle();
+      expect(sink.resumeGates, hasLength(1));
+      await controller.pause();
+      expect(controller.paused, isTrue);
+      expect(sink.pauses, 2);
+      sink.gateResume = false;
+      sink.resumeGates.single.complete();
+      await stalePause.timeout(const Duration(seconds: 1));
+      await _settle();
+      expect(controller.paused, isTrue);
+      expect(
+        sink.pauses,
+        3,
+        reason:
+            'speaker reconcile resume landed against a newer '
+            'pause: the loop must pause the sink again',
+      );
+      await controller.pause();
+      expect(sink.pauses, 3, reason: 'converged paused: no-op');
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 3);
+      sink.finish();
+      await reading;
+    });
+
+    // Probe d mirror at the speaker: resume in flight, pause
+    // lands, resume lands and the reconcile pause is in flight,
+    // resume again lands, reconcile pause lands; loop resumes.
+    test('epoch d mirror: speaker reconcile loop converges', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      await controller.pause();
+      expect(sink.pauses, 1);
+      sink.gateResume = true;
+      final staleResume = controller.resume();
+      await _settle();
+      expect(sink.resumes, 1);
+      await controller.pause();
+      expect(sink.pauses, 2);
+      sink.gateResume = false;
+      sink.gatePause = true;
+      sink.resumeGates.single.complete();
+      await _settle();
+      expect(sink.pauseGates, hasLength(1));
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 2);
+      sink.gatePause = false;
+      sink.pauseGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await _settle();
+      expect(controller.paused, isFalse);
+      expect(
+        sink.resumes,
+        3,
+        reason:
+            'speaker reconcile pause landed against a newer '
+            'resume: the loop must resume the sink again',
+      );
+      await controller.resume();
+      expect(sink.resumes, 3, reason: 'converged resumed: no-op');
+      sink.finish();
+      await reading;
+    });
+
     test('Stop while paused ends the read and clears pause', () async {
       final reading = controller.read('a', _longReply);
       await _settle();
