@@ -364,6 +364,33 @@ void main() {
     expect(dock, isNot(contains('width: 36')));
   });
 
+  // Widget-level segmented styles (connect/settings theme mode,
+  // bots tabs) must carry tapTargetSize.padded themselves, not
+  // minimumSize alone: minimumSize is dropped by SegmentedButton,
+  // so a minimumSize-only style silently relies on the theme
+  // fallback. Exact style blocks, not file-wide counts.
+  test('connect/settings segmented style is not minimumSize-only', () {
+    String read(String path) => File(path).readAsStringSync();
+    expect(
+      read('lib/nextgen/ui/connect_screen.dart'),
+      contains(
+        'style: const ButtonStyle(\n'
+        '                      minimumSize: WidgetStatePropertyAll(Size(48, 48)),\n'
+        '                      tapTargetSize: MaterialTapTargetSize.padded,\n'
+        '                    ),',
+      ),
+    );
+    expect(
+      read('lib/nextgen/ui/settings_page.dart'),
+      contains(
+        'style: const ButtonStyle(\n'
+        '                            minimumSize: WidgetStatePropertyAll(Size(48, 48)),\n'
+        '                            tapTargetSize: MaterialTapTargetSize.padded,\n'
+        '                          ),',
+      ),
+    );
+  });
+
   // SegmentedButton: each segment is a >=48x48dp tap target with
   // selected semantics, tappable, at 1x and 2x text, under both
   // themes. Flutter 3.44 drops minimumSize in segmentStyleFor, so

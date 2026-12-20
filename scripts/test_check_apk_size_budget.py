@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import subprocess
@@ -560,6 +561,26 @@ class WiringTest(unittest.TestCase):
         # file lives in the three pinned slices below (4 each), so
         # an assignment hiding in any other step also fails.
         self.assertEqual(len(re.findall(r"\bFLAG\b", y)), 12)
+        # Split-string survivor: the word budget cannot see a name
+        # built from fragments -- A=FL; B=AG; then eval /
+        # declare -n / printf -v / read / export "${A}${B}=..."
+        # assigns FLAG with no FLAG word anywhere (all five forms
+        # verified in bash). Ban the fragments and the indirect-
+        # assignment mechanisms workflow-wide; the exact-slice
+        # hashes below close every other spelling (F/LAG, hex
+        # escapes, substring expansion) inside the only steps
+        # where FLAG lives.
+        self.assertIsNone(
+            re.search(r"\bFL\b|\bAG\b|['\"]FL['\"]|['\"]AG['\"]", y))
+        self.assertIsNone(re.search(r"\beval\b", y))
+        self.assertIsNone(re.search(
+            r"\b(?:declare|typeset|local)\s+-[A-Za-z]*n[A-Za-z]*\b", y))
+        self.assertIsNone(re.search(
+            r"\bprintf\s+(?:-[A-Za-z]*v\b|['\"]-v['\"])", y))
+        # Cross-step persistence is the only way another step could
+        # reach the checker shell: GITHUB_OUTPUT is counted below,
+        # and GITHUB_ENV has exactly its one TMPDIR write.
+        self.assertEqual(y.count("GITHUB_ENV"), 1)
         # Exactly one GITHUB_OUTPUT write in the whole workflow (the
         # flag line in the token step): persisting anything else --
         # above all the token -- through step outputs must fail.
@@ -574,6 +595,17 @@ class WiringTest(unittest.TestCase):
         token_step = y[tok_start:chk_start]
         checker_step = y[chk_start:y.index(
             "      - name: Set up Flutter\n", chk_start)]
+        # Exact-slice hashes: needle/count pins cannot enumerate
+        # every indirect-assignment spelling, so the two steps
+        # where FLAG lives are pinned byte-for-byte. Any edit to
+        # either step -- split-string grant included -- must update
+        # the hash in the same reviewed change.
+        self.assertEqual(
+            hashlib.sha256(token_step.encode()).hexdigest(),
+            "5abd0242cfc5a4feeab81338df5d43693d3d2d0717a55692c96c9cb53f4cf6b7")
+        self.assertEqual(
+            hashlib.sha256(checker_step.encode()).hexdigest(),
+            "f4d442995135ce258b38f86aa5d6ca85235b5706ed0faae6f574d58f00cce4d5")
         # No GITHUB_ENV in the token step: writing the token there
         # would persist it into every later step (checker included)
         # despite the unset, which only clears this step's shell.
