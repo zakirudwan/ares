@@ -366,10 +366,19 @@ class NgReadAloud extends ChangeNotifier {
     if (!canPause || _paused) return;
     _paused = true;
     if (!_disposed) notifyListeners();
+    final generation = _generation;
     try {
       final speaker = _speaker;
       if (speaker is ClientDirectVoiceReplySpeaker) await speaker.pause();
-    } catch (_) {}
+    } catch (_) {
+      // Playback never paused: roll the claim back (same read
+      // only; a stop/new read already cleared or owns _paused)
+      // instead of showing Resume over audible playback.
+      if (generation == _generation && _paused) {
+        _paused = false;
+        if (!_disposed) notifyListeners();
+      }
+    }
   }
 
   /// Resumes the paused playback.
@@ -377,10 +386,18 @@ class NgReadAloud extends ChangeNotifier {
     if (!_paused) return;
     _paused = false;
     if (!_disposed) notifyListeners();
+    final generation = _generation;
     try {
       final speaker = _speaker;
       if (speaker is ClientDirectVoiceReplySpeaker) await speaker.resume();
-    } catch (_) {}
+    } catch (_) {
+      // Still paused below: roll back (same read only) so the
+      // next tap retries resume instead of pausing again.
+      if (generation == _generation && !_paused) {
+        _paused = true;
+        if (!_disposed) notifyListeners();
+      }
+    }
   }
 
   void _clearProgress() {

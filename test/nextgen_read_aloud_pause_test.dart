@@ -34,6 +34,8 @@ class _PausableSink
   int plays = 0;
   int pauses = 0;
   int resumes = 0;
+  bool failPause = false;
+  bool failResume = false;
   Completer<HandsFreeSpeechOutcome>? active;
 
   @override
@@ -45,10 +47,16 @@ class _PausableSink
   void finish() => active!.complete(HandsFreeSpeechOutcome.completed);
 
   @override
-  Future<void> pause() async => pauses++;
+  Future<void> pause() async {
+    pauses++;
+    if (failPause) throw StateError('pause failed');
+  }
 
   @override
-  Future<void> resume() async => resumes++;
+  Future<void> resume() async {
+    resumes++;
+    if (failResume) throw StateError('resume failed');
+  }
 
   @override
   Future<void> stop() async {
@@ -281,6 +289,47 @@ void main() {
       expect(sink.plays, 2, reason: 'guarded pause must not park speak()');
       sink.finish();
       expect(await again, HandsFreeSpeechOutcome.completed);
+    });
+
+    // P3: a pause/resume throw below must roll every level back:
+    // Ng must not claim paused over audible playback, the speaker
+    // must not park the next segment, and a retry must reach the
+    // sink again (a latched flag would swallow it as a no-op).
+    test('P3: pause/resume throw rolls back Ng and speaker', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      expect(controller.canPause, isTrue);
+      sink.failPause = true;
+      await controller.pause();
+      expect(controller.paused, isFalse, reason: 'Ng rolled back');
+      expect(sink.pauses, 1);
+      await controller.pause();
+      expect(sink.pauses, 2, reason: 'retry reaches the sink again');
+      expect(controller.paused, isFalse);
+      sink.failPause = false;
+      await controller.pause();
+      expect(controller.paused, isTrue);
+      expect(sink.pauses, 3);
+      sink.failResume = true;
+      await controller.resume();
+      expect(controller.paused, isTrue, reason: 'resume rolled back');
+      expect(sink.resumes, 1);
+      await controller.resume();
+      expect(sink.resumes, 2, reason: 'resume retry reaches sink');
+      expect(controller.paused, isTrue);
+      sink.failResume = false;
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 3);
+      sink.finish();
+      await reading;
+      expect(controller.readingKey, isNull);
+      // The failed pause latched nothing into the next read.
+      final second = controller.read('b', _longReply);
+      await _settle();
+      expect(sink.plays, 2);
+      sink.finish();
+      await second.timeout(const Duration(seconds: 1));
     });
 
     test('pause after completion does not park the next read', () async {

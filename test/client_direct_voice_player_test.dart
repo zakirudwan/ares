@@ -74,6 +74,8 @@ class _FakePlayer extends AudioPlayer {
 
   final complete = StreamController<void>.broadcast();
   final calls = <String>[];
+  bool failPause = false;
+  bool failResume = false;
 
   @override
   Stream<void> get onPlayerComplete => complete.stream;
@@ -89,10 +91,16 @@ class _FakePlayer extends AudioPlayer {
   }) async => calls.add('play');
 
   @override
-  Future<void> pause() async => calls.add('pause');
+  Future<void> pause() async {
+    calls.add('pause');
+    if (failPause) throw StateError('pause failed');
+  }
 
   @override
-  Future<void> resume() async => calls.add('resume');
+  Future<void> resume() async {
+    calls.add('resume');
+    if (failResume) throw StateError('resume failed');
+  }
 
   @override
   Future<void> stop() async => calls.add('stop');
@@ -288,6 +296,102 @@ void main() {
       expect(channels.disposed, channels.created);
     },
   );
+
+  group('pause/resume throw rollback', () {
+    late _FakePlayer player;
+    late FlutterDirectVoiceAudioSink sink;
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+
+    setUp(() {
+      sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _FakePlayer(id),
+      );
+    });
+
+    test(
+      'pause throw rolls back: retry reaches player, resume no-op',
+      () async {
+        sink.play(bytes).ignore();
+        await pumpEventQueue();
+        player.failPause = true;
+        await expectLater(sink.pause(), throwsStateError);
+        // Rolled back: a second pause is not swallowed as already
+        // paused, and resume has nothing to resume.
+        await expectLater(sink.pause(), throwsStateError);
+        expect(player.calls.where((m) => m == 'pause'), hasLength(2));
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), isEmpty);
+        player.failPause = false;
+        await sink.pause();
+        expect(player.calls.where((m) => m == 'pause'), hasLength(3));
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), hasLength(1));
+        await sink.dispose();
+      },
+    );
+
+    test(
+      'resume throw rolls back: retry reaches player, pause no-op',
+      () async {
+        sink.play(bytes).ignore();
+        await pumpEventQueue();
+        await sink.pause();
+        player.failResume = true;
+        await expectLater(sink.resume(), throwsStateError);
+        await expectLater(sink.resume(), throwsStateError);
+        expect(player.calls.where((m) => m == 'resume'), hasLength(2));
+        await sink.pause();
+        expect(
+          player.calls.where((m) => m == 'pause'),
+          hasLength(1),
+          reason: 'still paused after failed resume',
+        );
+        player.failResume = false;
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), hasLength(3));
+        await sink.dispose();
+      },
+    );
+
+    test('deferred pause throw settles canceled, player silenced', () async {
+      late _GatedPlayer gated;
+      final gatedSink = FlutterDirectVoiceAudioSink(
+        create: (id) => gated = _GatedPlayer(id),
+      );
+      final playing = gatedSink.play(bytes);
+      await pumpEventQueue();
+      // Pause defers (starting); the apply at start will throw.
+      // The player object exists only after play began.
+      gated.failPause = true;
+      await gatedSink.pause();
+      expect(gated.calls, ['play-start']);
+      gated.gates.single.complete();
+      expect(
+        await playing.timeout(const Duration(seconds: 1)),
+        HandsFreeSpeechOutcome.canceled,
+      );
+      await pumpEventQueue();
+      expect(gated.calls, [
+        'play-start',
+        'play',
+        'pause',
+        'stop',
+      ], reason: 'failed deferred pause must not leave audio playing');
+      // State cleared: transport no-ops, a fresh play still works.
+      await gatedSink.pause();
+      await gatedSink.resume();
+      expect(gated.calls.where((m) => m == 'pause'), hasLength(1));
+      expect(gated.calls.where((m) => m == 'resume'), isEmpty);
+      gated.failPause = false;
+      final again = gatedSink.play(bytes);
+      await pumpEventQueue();
+      gated.gates[1].complete();
+      await pumpEventQueue();
+      gated.complete.add(null);
+      expect(await again, HandsFreeSpeechOutcome.completed);
+      await gatedSink.dispose();
+    });
+  });
 
   group('E1 starting window', () {
     late _GatedPlayer player;
