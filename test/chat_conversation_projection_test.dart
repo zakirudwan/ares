@@ -9,6 +9,23 @@ import 'package:hermes_android/core/utils/chat_display_items.dart';
 
 void main() {
   group('quiet conversation projection', () {
+    test('suppresses the [SILENT] control token from quiet chat', () {
+      final rows = [
+        _user('First question'),
+        _assistant('[SILENT]', extra: {'completed': true}),
+        _assistant('Real final', extra: {'completed': true}),
+      ];
+      expect(_texts(buildConversationDisplayItems(messages: rows)), [
+        'First question',
+        'Real final',
+      ]);
+      // A user who genuinely typed the token is untouched.
+      expect(
+        _texts(buildConversationDisplayItems(messages: [_user('[SILENT]')])),
+        ['[SILENT]'],
+      );
+    });
+
     test('keeps users and only row-locally confirmed saved replies', () {
       final rows = [
         _user('First question'),
@@ -341,6 +358,67 @@ void main() {
         );
       },
     );
+
+    test('[SILENT] suppression reads the timeline override, not raw', () {
+      // The check sits after the timeline override: a raw accumulator
+      // that is not the token still suppresses when the retained
+      // timeline prose is exactly the token, and a raw token row
+      // whose retained prose is real text still shows. Moving the
+      // check before the override flips both outcomes.
+      final silentTimeline = const ChatTimeline().appendText(
+        'scope',
+        ' [SILENT]\n',
+      );
+      expect(
+        buildConversationDisplayItems(
+          messages: [
+            _assistant(
+              'Raw accumulator prose',
+              extra: {
+                '_normal_projection_id': 'scope',
+                '_chat_response_complete': true,
+              },
+            ),
+          ],
+          timeline: silentTimeline,
+          received: true,
+        ),
+        isEmpty,
+      );
+      final realTimeline = const ChatTimeline().appendText(
+        'scope',
+        'Retained real answer',
+      );
+      expect(
+        _texts(
+          buildConversationDisplayItems(
+            messages: [
+              _assistant(
+                '[SILENT]',
+                extra: {
+                  '_normal_projection_id': 'scope',
+                  '_chat_response_complete': true,
+                },
+              ),
+            ],
+            timeline: realTimeline,
+            received: true,
+          ),
+        ),
+        ['Retained real answer'],
+      );
+      // '[SILENT] done' is ordinary text and stays.
+      expect(
+        _texts(
+          buildConversationDisplayItems(
+            messages: [
+              _assistant('[SILENT] done', extra: {'completed': true}),
+            ],
+          ),
+        ),
+        ['[SILENT] done'],
+      );
+    });
 
     test('fully evicted scope never resurrects raw final text', () {
       var timeline = const ChatTimeline().appendText('evicted', 'Old receipt');
