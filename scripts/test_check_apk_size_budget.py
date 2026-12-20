@@ -656,6 +656,34 @@ class WiringTest(unittest.TestCase):
             re.search(r"(?m)^['\"]?env['\"]?\s*:", y))
         self.assertIsNone(re.search(
             r"(?m)^\s*['\"]?secrets['\"]?\s*:\s*['\"]?inherit\b", y))
+        # Job-level container:/services:/environment: sit after the
+        # steps: list in YAML yet still wrap the whole job: an
+        # attacker image as container: runs the token step (with
+        # GH_TOKEN in env) inside attacker-controlled userspace,
+        # services: adds attacker sidecars, and environment:
+        # retargets deployment protection/secrets. None occur in
+        # any workflow in this repo; quoted keys included.
+        self.assertIsNone(re.search(
+            r"(?m)^\s*['\"]?(?:container|services|environment)"
+            r"['\"]?\s*:", y))
+        # Structural closure, not another enumeration round: the
+        # bans above name known hijack spellings, but every round
+        # found one more YAML surface outside the pinned slices
+        # (workflow env, EOF blocks, job container). Pin the
+        # ENTIRE pr-quality.yml byte-for-byte (raw bytes, so even
+        # a newline-encoding change fails): any workflow change
+        # anywhere -- EOF, another job, trigger, env, container,
+        # duplicate or explicit key, a comment byte -- must
+        # update this pin consciously in the same reviewed
+        # change. The slice pins below stay: they localize what
+        # changed and keep the token/checker steps reviewable
+        # without recomputing the whole-file hash.
+        self.assertEqual(
+            hashlib.sha256(
+                (self.root / ".github/workflows/pr-quality.yml")
+                .read_bytes()).hexdigest(),
+            "f5f0ec289b2b91680f4e5c9fb7ecec0a6913439db5fe76f06321151"
+            "ae9f05b7f")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
