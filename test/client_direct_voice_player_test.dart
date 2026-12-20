@@ -133,6 +133,40 @@ class _GatedPlayer extends _FakePlayer {
   }
 }
 
+/// Player whose pause/resume block on gates, so a test can land a
+/// newer transport op while an older one is still in flight.
+/// Gates are consumed in call order; fail flags apply after the
+/// gate releases.
+class _GatedTransportPlayer extends _GatedPlayer {
+  _GatedTransportPlayer(super.id);
+  final pauseGates = <Completer<void>>[];
+  final resumeGates = <Completer<void>>[];
+  bool gatePause = false;
+  bool gateResume = false;
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    if (gatePause) {
+      final gate = Completer<void>();
+      pauseGates.add(gate);
+      await gate.future;
+    }
+    if (failPause) throw StateError('pause failed');
+  }
+
+  @override
+  Future<void> resume() async {
+    calls.add('resume');
+    if (gateResume) {
+      final gate = Completer<void>();
+      resumeGates.add(gate);
+      await gate.future;
+    }
+    if (failResume) throw StateError('resume failed');
+  }
+}
+
 class _Relay implements VoiceReplySpeaker {
   @override
   Future<bool> prepare() async => true;
@@ -538,5 +572,142 @@ void main() {
         await sink.dispose();
       },
     );
+  });
+
+  group('transport epoch: stale pause/resume cannot clobber', () {
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+
+    // a: deferred pause applying, resume intervenes, deferred
+    // pause then throws: playback the user resumed must not be
+    // stopped or settled canceled.
+    test('a: deferred pause throw after resume does not stop', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause(); // deferred, still starting
+      player.gatePause = true;
+      player.failPause = true;
+      player.gates.single.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['play-start', 'play', 'pause']);
+      // Resume intervenes while the deferred pause is applying.
+      await sink.resume();
+      expect(player.calls.last, 'resume');
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        isNot(contains('stop')),
+        reason: 'stale deferred throw must not stop resumed playback',
+      );
+      player.complete.add(null);
+      expect(
+        await playing.timeout(const Duration(seconds: 1)),
+        HandsFreeSpeechOutcome.completed,
+      );
+      await sink.dispose();
+    });
+
+    // b: deferred pause applying, resume intervenes, deferred
+    // pause then succeeds late: the player must be reconciled
+    // back to resumed, not left paused under a resumed flag.
+    test('b: deferred pause success after resume reconciles', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause();
+      player.gatePause = true;
+      player.gates.single.complete();
+      await pumpEventQueue();
+      await sink.resume();
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        ['play-start', 'play', 'pause', 'resume', 'resume'],
+        reason:
+            'late deferred pause must be undone by a reconcile '
+            'resume',
+      );
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // c: pause in flight, resume + pause again land, first pause
+    // throws late: the second pause's state must not roll back.
+    test('c: stale pause throw does not clobber newer pause', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      player.gatePause = true;
+      final stalePause = sink.pause();
+      await pumpEventQueue();
+      await sink.resume();
+      player.gatePause = false;
+      await sink.pause();
+      expect(player.calls.where((m) => m == 'pause'), hasLength(2));
+      player.failPause = true;
+      player.pauseGates.single.complete();
+      // Stale throw is swallowed, not propagated.
+      await stalePause.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      // Still paused: another pause is a no-op, resume reaches once.
+      await sink.pause();
+      expect(
+        player.calls.where((m) => m == 'pause'),
+        hasLength(2),
+        reason: 'stale throw rolled back the newer pause',
+      );
+      await sink.resume();
+      expect(player.calls.where((m) => m == 'resume'), hasLength(2));
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // c2: resume in flight, pause lands, resume succeeds late:
+    // reconcile back to paused.
+    test('c2: stale resume success reconciles to paused', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      await sink.pause();
+      player.gateResume = true;
+      final staleResume = sink.resume();
+      await pumpEventQueue();
+      await sink.pause();
+      player.resumeGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(
+        player.calls.where((m) => m == 'pause'),
+        hasLength(3),
+        reason:
+            'late resume success must be undone by a reconcile '
+            'pause',
+      );
+      player.gateResume = false;
+      await sink.resume();
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
   });
 }

@@ -67,6 +67,13 @@ class FlutterDirectVoiceAudioSink
   // resurrect playback after it resolves.
   bool _starting = false;
   int _generation = 0;
+  // Per-operation transport epoch: bumped by every pause/resume
+  // (and play/stop/dispose/completion). A pause/resume whose
+  // player call lands after a newer transport op intervened is
+  // stale: its throw must not roll the newer op's state back or
+  // stop playback, and its late success must be reconciled to
+  // the current desired state instead of clobbering it.
+  int _transportEpoch = 0;
   Completer<HandsFreeSpeechOutcome>? _active;
   StreamSubscription<void>? _subscription;
 
@@ -87,10 +94,14 @@ class FlutterDirectVoiceAudioSink
     final completer = Completer<HandsFreeSpeechOutcome>();
     _active = completer;
     final generation = ++_generation;
+    _transportEpoch++;
     _starting = true;
     _subscription = player.onPlayerComplete.listen((_) {
       // Plain fence: listener completion is cleanup, never plan-gated.
-      if (identical(_active, completer)) _active = null;
+      if (identical(_active, completer)) {
+        _active = null;
+        _transportEpoch++;
+      }
       _paused = false;
       if (!completer.isCompleted) {
         completer.complete(HandsFreeSpeechOutcome.completed);
@@ -118,11 +129,19 @@ class FlutterDirectVoiceAudioSink
       // clears through speak() instead of claiming paused over
       // audible playback. A superseding play owns the player by
       // then and must not be stopped here.
+      final epoch = _transportEpoch;
       try {
         await player.pause();
       } catch (_) {
         if (generation != _generation) {
           return HandsFreeSpeechOutcome.canceled;
+        }
+        if (epoch != _transportEpoch) {
+          // A resume (or a newer pause) intervened while the
+          // deferred pause was applying: it owns the state now.
+          // Do not stop playback the user just resumed, and do
+          // not clobber the newer op's flag.
+          return completer.future;
         }
         _paused = false;
         try {
@@ -135,6 +154,32 @@ class FlutterDirectVoiceAudioSink
         }
         return HandsFreeSpeechOutcome.canceled;
       }
+      if (epoch != _transportEpoch &&
+          !_paused &&
+          generation == _generation &&
+          !_disposed) {
+        // The deferred pause landed after a resume intervened:
+        // the player is paused under a resumed flag. Reconcile
+        // instead of clobbering the resume.
+        try {
+          await player.resume();
+        } catch (_) {
+          if (generation != _generation) {
+            return HandsFreeSpeechOutcome.canceled;
+          }
+          if (_paused) return completer.future;
+          _paused = false;
+          try {
+            await stop();
+          } catch (_) {
+            if (identical(_active, completer)) _active = null;
+            if (!completer.isCompleted) {
+              completer.complete(HandsFreeSpeechOutcome.canceled);
+            }
+          }
+          return HandsFreeSpeechOutcome.canceled;
+        }
+      }
     }
     return completer.future;
   }
@@ -143,6 +188,7 @@ class FlutterDirectVoiceAudioSink
   Future<void> pause() async {
     if (_disposed || _active == null || _paused) return;
     _paused = true;
+    final epoch = ++_transportEpoch;
     // Still starting: play() applies the pause once playback begins;
     // pausing the player now would be overwritten by the start.
     if (_starting) return;
@@ -151,6 +197,9 @@ class FlutterDirectVoiceAudioSink
     try {
       await _player?.pause();
     } catch (_) {
+      // Stale throw: a newer transport op owns the state; swallow
+      // it instead of rolling that op back.
+      if (epoch != _transportEpoch) return;
       // The player never paused: roll back so a retry reaches it
       // again, unless a newer play/stop already owns the state.
       if (generation == _generation && identical(_active, active)) {
@@ -158,20 +207,39 @@ class FlutterDirectVoiceAudioSink
       }
       rethrow;
     }
+    if (epoch != _transportEpoch &&
+        !_paused &&
+        generation == _generation &&
+        identical(_active, active) &&
+        !_disposed) {
+      // Late pause success after a resume intervened: reconcile
+      // the player to the resumed state.
+      try {
+        await _player?.resume();
+      } catch (_) {
+        if (generation == _generation && identical(_active, active)) {
+          _paused = true;
+        }
+        rethrow;
+      }
+    }
   }
 
   @override
   Future<void> resume() async {
     if (_disposed || _active == null || !_paused) return;
     _paused = false;
+    final epoch = ++_transportEpoch;
     // Still starting: clearing the flag cancels the deferred pause;
-    // the player was never paused.
+    // the player was never paused. (If the deferred apply is
+    // already in flight, play() reconciles via the epoch.)
     if (_starting) return;
     final generation = _generation;
     final active = _active;
     try {
       await _player?.resume();
     } catch (_) {
+      if (epoch != _transportEpoch) return;
       // Still paused at the player: roll back so a retry reaches
       // it again, unless a newer play/stop owns the state.
       if (generation == _generation && identical(_active, active)) {
@@ -179,11 +247,28 @@ class FlutterDirectVoiceAudioSink
       }
       rethrow;
     }
+    if (epoch != _transportEpoch &&
+        _paused &&
+        generation == _generation &&
+        identical(_active, active) &&
+        !_disposed) {
+      // Late resume success after a pause intervened: reconcile
+      // the player to the paused state.
+      try {
+        await _player?.pause();
+      } catch (_) {
+        if (generation == _generation && identical(_active, active)) {
+          _paused = false;
+        }
+        rethrow;
+      }
+    }
   }
 
   @override
   Future<void> stop() async {
     final generation = ++_generation;
+    _transportEpoch++;
     _starting = false;
     _paused = false;
     final active = _active;
@@ -210,6 +295,7 @@ class FlutterDirectVoiceAudioSink
     if (_disposed) return;
     _disposed = true;
     _generation++;
+    _transportEpoch++;
     _starting = false;
     _paused = false;
     final player = _player;
@@ -253,6 +339,11 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   // pause/resume throw that lands after its speak ended cannot
   // roll back a newer speak's pause state.
   int _generation = 0;
+  // Per-operation transport epoch, as in the sink: a pause/resume
+  // landing after a newer transport op intervened is stale -- its
+  // throw is swallowed (no rollback of the newer op) and its late
+  // success is reconciled to the current desired state.
+  int _transportEpoch = 0;
 
   bool get supportsPause => _sink is PausableDirectVoiceAudioSink;
 
@@ -303,6 +394,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     // One segment: the whole reply, as upstream with segmenting off.
     onSegment?.call(text.trim(), 0, 1);
     _generation++;
+    _transportEpoch++;
     _speaking = true;
     try {
       await _waitIfPaused();
@@ -317,6 +409,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
       // still clearing progress) must not leak into the next read:
       // reset pause state and release any gate waiter.
       _generation++;
+      _transportEpoch++;
       _speaking = false;
       _paused = false;
       final gate = _resumeGate;
@@ -337,16 +430,29 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
     // latch state that parks the next read.
     if (!_speaking || _paused) return;
     _paused = true;
+    final epoch = ++_transportEpoch;
     final generation = _generation;
     final sink = _sink;
     if (sink is PausableDirectVoiceAudioSink) {
       try {
         await (sink as PausableDirectVoiceAudioSink).pause();
       } catch (_) {
+        if (epoch != _transportEpoch) return;
         // Playback never paused: roll back (same speak only) and
         // let the caller roll its own state back too.
         if (generation == _generation) _paused = false;
         rethrow;
+      }
+      if (epoch != _transportEpoch &&
+          !_paused &&
+          _speaking &&
+          generation == _generation) {
+        try {
+          await (sink as PausableDirectVoiceAudioSink).resume();
+        } catch (_) {
+          if (generation == _generation && _speaking) _paused = true;
+          rethrow;
+        }
       }
     }
   }
@@ -354,6 +460,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   Future<void> resume() async {
     if (!_paused) return;
     _paused = false;
+    final epoch = ++_transportEpoch;
     final generation = _generation;
     final gate = _resumeGate;
     _resumeGate = null;
@@ -363,11 +470,23 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
       try {
         await (sink as PausableDirectVoiceAudioSink).resume();
       } catch (_) {
+        if (epoch != _transportEpoch) return;
         // Still paused below: roll back (same speak only). The
         // completed gate cannot be un-completed, but
         // _waitIfPaused mints a fresh one while _paused holds.
         if (generation == _generation) _paused = true;
         rethrow;
+      }
+      if (epoch != _transportEpoch &&
+          _paused &&
+          _speaking &&
+          generation == _generation) {
+        try {
+          await (sink as PausableDirectVoiceAudioSink).pause();
+        } catch (_) {
+          if (generation == _generation && _speaking) _paused = false;
+          rethrow;
+        }
       }
     }
   }
@@ -375,6 +494,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   @override
   Future<void> stop() async {
     _generation++;
+    _transportEpoch++;
     _paused = false;
     final gate = _resumeGate;
     _resumeGate = null;
@@ -387,6 +507,7 @@ class ClientDirectVoiceReplySpeaker implements VoiceReplySpeaker {
   /// fallback is the caller's: its flutter_tts engine outlives this speaker.
   Future<void> dispose() async {
     _generation++;
+    _transportEpoch++;
     // Release a speak() parked in _waitIfPaused; dispose must settle it.
     _paused = false;
     final gate = _resumeGate;

@@ -111,6 +111,10 @@ class NgReadAloud extends ChangeNotifier {
   bool _paused = false;
   Future<void>? _claiming;
   int _stopEpoch = 0;
+  // Per-operation transport epoch, as in the speaker/sink: a
+  // pause/resume throw landing after a newer transport op
+  // intervened must not roll that op's _paused back.
+  int _transportEpoch = 0;
 
   /// The side channels cannot name utterances: a stop's cancel can arrive
   /// after the replacement already speaks. Swallow exactly one such late
@@ -322,6 +326,7 @@ class NgReadAloud extends ChangeNotifier {
     if (!internal && _claiming != null) _stopEpoch++;
     // Plain fence first: clear state before any plan can throw.
     _generation++;
+    _transportEpoch++;
     _readingKey = null;
     _clearProgress();
     if (had != null && !_disposed) notifyListeners();
@@ -366,6 +371,7 @@ class NgReadAloud extends ChangeNotifier {
     if (!canPause || _paused) return;
     _paused = true;
     if (!_disposed) notifyListeners();
+    final epoch = ++_transportEpoch;
     final generation = _generation;
     try {
       final speaker = _speaker;
@@ -374,7 +380,7 @@ class NgReadAloud extends ChangeNotifier {
       // Playback never paused: roll the claim back (same read
       // only; a stop/new read already cleared or owns _paused)
       // instead of showing Resume over audible playback.
-      if (generation == _generation && _paused) {
+      if (epoch == _transportEpoch && generation == _generation && _paused) {
         _paused = false;
         if (!_disposed) notifyListeners();
       }
@@ -386,6 +392,7 @@ class NgReadAloud extends ChangeNotifier {
     if (!_paused) return;
     _paused = false;
     if (!_disposed) notifyListeners();
+    final epoch = ++_transportEpoch;
     final generation = _generation;
     try {
       final speaker = _speaker;
@@ -393,7 +400,7 @@ class NgReadAloud extends ChangeNotifier {
     } catch (_) {
       // Still paused below: roll back (same read only) so the
       // next tap retries resume instead of pausing again.
-      if (generation == _generation && !_paused) {
+      if (epoch == _transportEpoch && generation == _generation && !_paused) {
         _paused = true;
         if (!_disposed) notifyListeners();
       }
@@ -540,6 +547,7 @@ class NgReadAloud extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _generation++;
+    _transportEpoch++;
     _readingKey = null;
     _clearProgress();
     _liveMonitor = null;

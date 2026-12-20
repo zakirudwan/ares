@@ -36,6 +36,10 @@ class _PausableSink
   int resumes = 0;
   bool failPause = false;
   bool failResume = false;
+  bool gatePause = false;
+  bool gateResume = false;
+  final pauseGates = <Completer<void>>[];
+  final resumeGates = <Completer<void>>[];
   Completer<HandsFreeSpeechOutcome>? active;
 
   @override
@@ -49,12 +53,22 @@ class _PausableSink
   @override
   Future<void> pause() async {
     pauses++;
+    if (gatePause) {
+      final gate = Completer<void>();
+      pauseGates.add(gate);
+      await gate.future;
+    }
     if (failPause) throw StateError('pause failed');
   }
 
   @override
   Future<void> resume() async {
     resumes++;
+    if (gateResume) {
+      final gate = Completer<void>();
+      resumeGates.add(gate);
+      await gate.future;
+    }
     if (failResume) throw StateError('resume failed');
   }
 
@@ -396,6 +410,106 @@ void main() {
       expect(gated.canPause, isTrue);
       sink.finish();
       await reading.timeout(const Duration(seconds: 1));
+    });
+
+    // Transport epoch (speaker + Ng): a pause still in flight at
+    // the sink, resume + pause again land, then the first pause
+    // throws late. Neither speaker nor Ng may roll the newer
+    // pause back to resumed.
+    test('epoch: stale pause throw does not clobber newer pause', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      sink.gatePause = true;
+      final stalePause = controller.pause();
+      await _settle();
+      expect(sink.pauses, 1);
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      sink.gatePause = false;
+      await controller.pause();
+      expect(controller.paused, isTrue);
+      expect(sink.pauses, 2);
+      sink.failPause = true;
+      sink.pauseGates.single.complete();
+      await stalePause.timeout(const Duration(seconds: 1));
+      await _settle();
+      expect(
+        controller.paused,
+        isTrue,
+        reason: 'stale pause throw rolled back the newer pause',
+      );
+      // Still paused at every level: pause is a no-op, resume
+      // reaches the sink exactly once more.
+      await controller.pause();
+      expect(sink.pauses, 2);
+      sink.failPause = false;
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 2);
+      sink.finish();
+      await reading;
+    });
+
+    // Resume in flight, pause lands, resume succeeds late: the
+    // speaker reconciles the sink back to paused.
+    test('epoch: stale resume success reconciles sink to paused', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      await controller.pause();
+      expect(sink.pauses, 1);
+      sink.gateResume = true;
+      final staleResume = controller.resume();
+      await _settle();
+      expect(sink.resumes, 1);
+      await controller.pause();
+      expect(controller.paused, isTrue);
+      expect(sink.pauses, 2);
+      sink.resumeGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await _settle();
+      expect(controller.paused, isTrue);
+      expect(
+        sink.pauses,
+        3,
+        reason:
+            'late resume success must be undone by a '
+            'reconcile pause at the sink',
+      );
+      sink.gateResume = false;
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      sink.finish();
+      await reading;
+    });
+
+    // Resume in flight throws late after pause + resume again
+    // landed: no level rolls back to paused.
+    test('epoch: stale resume throw does not clobber newer resume', () async {
+      final reading = controller.read('a', _longReply);
+      await _settle();
+      await controller.pause();
+      sink.gateResume = true;
+      final staleResume = controller.resume();
+      await _settle();
+      await controller.pause();
+      sink.gateResume = false;
+      await controller.resume();
+      expect(controller.paused, isFalse);
+      expect(sink.resumes, 2);
+      sink.failResume = true;
+      sink.resumeGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await _settle();
+      expect(
+        controller.paused,
+        isFalse,
+        reason: 'stale resume throw rolled back the newer resume',
+      );
+      await controller.resume();
+      expect(sink.resumes, 2, reason: 'still resumed: resume no-op');
+      sink.failResume = false;
+      sink.finish();
+      await reading;
     });
 
     test('Stop while paused ends the read and clears pause', () async {
