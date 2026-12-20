@@ -385,6 +385,11 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
           Row(
             children: [
               Expanded(
+                // labelText, not Semantics(label:) + hintText with the
+                // same string (the hint feeds the node label too, so
+                // the name read twice) and not a merged row: the
+                // field node is 48dp tall on its own and Continue
+                // stays its own node beside it.
                 child: TextField(
                   key: const Key('setup-beat-name'),
                   controller: _name,
@@ -392,7 +397,7 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
                     () => rust_sb.sbNameFieldEnabled(sending: _sending),
                   ),
                   decoration: InputDecoration(
-                    hintText: l.setup_beat_name_hint,
+                    labelText: l.setup_beat_name_hint,
                     isDense: true,
                   ),
                   onChanged: (_) => setState(() {}),

@@ -526,11 +526,25 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                         .release_core_session_files_view_git_review,
                   ),
                 ),
-                Text(context.sharedL10n.release_core_git_review_pane_pin_lane),
-                Switch(
-                  key: const Key('git-follow-pin'),
-                  value: _pinned,
-                  onChanged: (value) => setState(() => _pinned = value),
+                // Visible text merged onto the switch node (label in
+                // name, read once); a separate Semantics label beside
+                // the same visible text announced it twice.
+                MergeSemantics(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        context
+                            .sharedL10n
+                            .release_core_git_review_pane_pin_lane,
+                      ),
+                      Switch(
+                        key: const Key('git-follow-pin'),
+                        value: _pinned,
+                        onChanged: (value) => setState(() => _pinned = value),
+                      ),
+                    ],
+                  ),
                 ),
                 IconButton(
                   key: const Key('git-refresh'),

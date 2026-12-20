@@ -17489,4 +17489,37 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get ng_cacheui_setting_animate_disabled_hint =>
       'Włącz stan pamięci podręcznej polecenia, aby animować ikonę';
+
+  @override
+  String ng_voice_segment_progress(String current, String total) {
+    return 'Część $current z $total';
+  }
+
+  @override
+  String get ng_push_previews_title =>
+      'Pokazuj podgląd wiadomości w powiadomieniach';
+
+  @override
+  String get ng_push_previews_off_hint =>
+      'Powiadomienia informują tylko o nowej aktywności, bez treści wiadomości.';
+
+  @override
+  String get ng_push_previews_on_hint =>
+      'Powiadomienia pokazują do 240 znaków każdej ukończonej odpowiedzi. Tekst mogą odczytać tylko Twój serwer Hermes i ten telefon.';
+
+  @override
+  String get ng_push_previews_lock_title =>
+      'Pokazuj podgląd na ekranie blokady';
+
+  @override
+  String get ng_push_previews_lock_off_hint =>
+      'Ekran blokady pokazuje tylko, że jest nowa aktywność.';
+
+  @override
+  String get ng_push_previews_lock_on_hint =>
+      'Każdy, kto widzi Twój ekran blokady, może przeczytać podgląd.';
+
+  @override
+  String get ng_push_previews_unavailable =>
+      'Podgląd wiadomości wymaga powiadomień push z serwera sparowanych z tym połączeniem, z serwera, który je obsługuje. Sparuj powyżej lub zaktualizuj wtyczkę push serwera.';
 }

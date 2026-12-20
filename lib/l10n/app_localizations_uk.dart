@@ -17484,4 +17484,37 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get ng_cacheui_setting_animate_disabled_hint =>
       'Увімкніть стан кешу запиту, щоб анімувати значок';
+
+  @override
+  String ng_voice_segment_progress(String current, String total) {
+    return 'Частина $current з $total';
+  }
+
+  @override
+  String get ng_push_previews_title =>
+      'Показувати текст повідомлень у сповіщеннях';
+
+  @override
+  String get ng_push_previews_off_hint =>
+      'Сповіщення лише повідомляють про нову активність, без тексту повідомлень.';
+
+  @override
+  String get ng_push_previews_on_hint =>
+      'Сповіщення показують до 240 символів кожної завершеної відповіді. Прочитати текст можуть лише ваш сервер Hermes і цей телефон.';
+
+  @override
+  String get ng_push_previews_lock_title =>
+      'Показувати текст на екрані блокування';
+
+  @override
+  String get ng_push_previews_lock_off_hint =>
+      'Екран блокування показує лише, що є нова активність.';
+
+  @override
+  String get ng_push_previews_lock_on_hint =>
+      'Будь-хто, хто бачить ваш екран блокування, зможе прочитати текст.';
+
+  @override
+  String get ng_push_previews_unavailable =>
+      'Для попереднього перегляду потрібен серверний push, пов’язаний із цим підключенням, від сервера з його підтримкою. Виконайте сполучення вище або оновіть плагін серверного push.';
 }

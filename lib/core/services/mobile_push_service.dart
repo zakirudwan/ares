@@ -131,6 +131,12 @@ class MobilePushService extends ChangeNotifier with WidgetsBindingObserver {
   bool get hasPendingTap => _mpStateMask(_state, _tap != null) & 4 != 0;
   int get pendingRevocations => (_state['revocations'] as List? ?? []).length;
 
+  /// Whether the bound server advertised opt-in previews; null =
+  /// not checked. Dormant in this fork: nothing sets it yet, so
+  /// the ported push-previews settings leaf reads it as
+  /// unsupported until the companion sync is wired.
+  bool? serverPreviews;
+
   static DashboardClient _dashboard(SavedConnection c) =>
       DashboardClient.fromConnection(c);
   static String binding(SavedConnection c) => sha256

@@ -74,6 +74,8 @@ class _FakePlayer extends AudioPlayer {
 
   final complete = StreamController<void>.broadcast();
   final calls = <String>[];
+  bool failPause = false;
+  bool failResume = false;
 
   @override
   Stream<void> get onPlayerComplete => complete.stream;
@@ -89,10 +91,16 @@ class _FakePlayer extends AudioPlayer {
   }) async => calls.add('play');
 
   @override
-  Future<void> pause() async => calls.add('pause');
+  Future<void> pause() async {
+    calls.add('pause');
+    if (failPause) throw StateError('pause failed');
+  }
 
   @override
-  Future<void> resume() async => calls.add('resume');
+  Future<void> resume() async {
+    calls.add('resume');
+    if (failResume) throw StateError('resume failed');
+  }
 
   @override
   Future<void> stop() async => calls.add('stop');
@@ -122,6 +130,40 @@ class _GatedPlayer extends _FakePlayer {
     gates.add(gate);
     await gate.future;
     calls.add('play');
+  }
+}
+
+/// Player whose pause/resume block on gates, so a test can land a
+/// newer transport op while an older one is still in flight.
+/// Gates are consumed in call order; fail flags apply after the
+/// gate releases.
+class _GatedTransportPlayer extends _GatedPlayer {
+  _GatedTransportPlayer(super.id);
+  final pauseGates = <Completer<void>>[];
+  final resumeGates = <Completer<void>>[];
+  bool gatePause = false;
+  bool gateResume = false;
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    if (gatePause) {
+      final gate = Completer<void>();
+      pauseGates.add(gate);
+      await gate.future;
+    }
+    if (failPause) throw StateError('pause failed');
+  }
+
+  @override
+  Future<void> resume() async {
+    calls.add('resume');
+    if (gateResume) {
+      final gate = Completer<void>();
+      resumeGates.add(gate);
+      await gate.future;
+    }
+    if (failResume) throw StateError('resume failed');
   }
 }
 
@@ -289,6 +331,102 @@ void main() {
     },
   );
 
+  group('pause/resume throw rollback', () {
+    late _FakePlayer player;
+    late FlutterDirectVoiceAudioSink sink;
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+
+    setUp(() {
+      sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _FakePlayer(id),
+      );
+    });
+
+    test(
+      'pause throw rolls back: retry reaches player, resume no-op',
+      () async {
+        sink.play(bytes).ignore();
+        await pumpEventQueue();
+        player.failPause = true;
+        await expectLater(sink.pause(), throwsStateError);
+        // Rolled back: a second pause is not swallowed as already
+        // paused, and resume has nothing to resume.
+        await expectLater(sink.pause(), throwsStateError);
+        expect(player.calls.where((m) => m == 'pause'), hasLength(2));
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), isEmpty);
+        player.failPause = false;
+        await sink.pause();
+        expect(player.calls.where((m) => m == 'pause'), hasLength(3));
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), hasLength(1));
+        await sink.dispose();
+      },
+    );
+
+    test(
+      'resume throw rolls back: retry reaches player, pause no-op',
+      () async {
+        sink.play(bytes).ignore();
+        await pumpEventQueue();
+        await sink.pause();
+        player.failResume = true;
+        await expectLater(sink.resume(), throwsStateError);
+        await expectLater(sink.resume(), throwsStateError);
+        expect(player.calls.where((m) => m == 'resume'), hasLength(2));
+        await sink.pause();
+        expect(
+          player.calls.where((m) => m == 'pause'),
+          hasLength(1),
+          reason: 'still paused after failed resume',
+        );
+        player.failResume = false;
+        await sink.resume();
+        expect(player.calls.where((m) => m == 'resume'), hasLength(3));
+        await sink.dispose();
+      },
+    );
+
+    test('deferred pause throw settles canceled, player silenced', () async {
+      late _GatedPlayer gated;
+      final gatedSink = FlutterDirectVoiceAudioSink(
+        create: (id) => gated = _GatedPlayer(id),
+      );
+      final playing = gatedSink.play(bytes);
+      await pumpEventQueue();
+      // Pause defers (starting); the apply at start will throw.
+      // The player object exists only after play began.
+      gated.failPause = true;
+      await gatedSink.pause();
+      expect(gated.calls, ['play-start']);
+      gated.gates.single.complete();
+      expect(
+        await playing.timeout(const Duration(seconds: 1)),
+        HandsFreeSpeechOutcome.canceled,
+      );
+      await pumpEventQueue();
+      expect(gated.calls, [
+        'play-start',
+        'play',
+        'pause',
+        'stop',
+      ], reason: 'failed deferred pause must not leave audio playing');
+      // State cleared: transport no-ops, a fresh play still works.
+      await gatedSink.pause();
+      await gatedSink.resume();
+      expect(gated.calls.where((m) => m == 'pause'), hasLength(1));
+      expect(gated.calls.where((m) => m == 'resume'), isEmpty);
+      gated.failPause = false;
+      final again = gatedSink.play(bytes);
+      await pumpEventQueue();
+      gated.gates[1].complete();
+      await pumpEventQueue();
+      gated.complete.add(null);
+      expect(await again, HandsFreeSpeechOutcome.completed);
+      await gatedSink.dispose();
+    });
+  });
+
   group('E1 starting window', () {
     late _GatedPlayer player;
     late FlutterDirectVoiceAudioSink sink;
@@ -434,5 +572,275 @@ void main() {
         await sink.dispose();
       },
     );
+  });
+
+  group('transport epoch: stale pause/resume cannot clobber', () {
+    final bytes = Uint8List.fromList(const [1, 2, 3]);
+
+    // a: deferred pause applying, resume intervenes, deferred
+    // pause then throws: playback the user resumed must not be
+    // stopped or settled canceled.
+    test('a: deferred pause throw after resume does not stop', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause(); // deferred, still starting
+      player.gatePause = true;
+      player.failPause = true;
+      player.gates.single.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['play-start', 'play', 'pause']);
+      // Resume intervenes while the deferred pause is applying.
+      await sink.resume();
+      expect(player.calls.last, 'resume');
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        isNot(contains('stop')),
+        reason: 'stale deferred throw must not stop resumed playback',
+      );
+      player.complete.add(null);
+      expect(
+        await playing.timeout(const Duration(seconds: 1)),
+        HandsFreeSpeechOutcome.completed,
+      );
+      await sink.dispose();
+    });
+
+    // b: deferred pause applying, resume intervenes, deferred
+    // pause then succeeds late: the player must be reconciled
+    // back to resumed, not left paused under a resumed flag.
+    test('b: deferred pause success after resume reconciles', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause();
+      player.gatePause = true;
+      player.gates.single.complete();
+      await pumpEventQueue();
+      await sink.resume();
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        ['play-start', 'play', 'pause', 'resume', 'resume'],
+        reason:
+            'late deferred pause must be undone by a reconcile '
+            'resume',
+      );
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // c: pause in flight, resume + pause again land, first pause
+    // throws late: the second pause's state must not roll back.
+    test('c: stale pause throw does not clobber newer pause', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      player.gatePause = true;
+      final stalePause = sink.pause();
+      await pumpEventQueue();
+      await sink.resume();
+      player.gatePause = false;
+      await sink.pause();
+      expect(player.calls.where((m) => m == 'pause'), hasLength(2));
+      player.failPause = true;
+      player.pauseGates.single.complete();
+      // Stale throw is swallowed, not propagated.
+      await stalePause.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      // Still paused: another pause is a no-op, resume reaches once.
+      await sink.pause();
+      expect(
+        player.calls.where((m) => m == 'pause'),
+        hasLength(2),
+        reason: 'stale throw rolled back the newer pause',
+      );
+      await sink.resume();
+      expect(player.calls.where((m) => m == 'resume'), hasLength(2));
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // c2: resume in flight, pause lands, resume succeeds late:
+    // reconcile back to paused.
+    test('c2: stale resume success reconciles to paused', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      await sink.pause();
+      player.gateResume = true;
+      final staleResume = sink.resume();
+      await pumpEventQueue();
+      await sink.pause();
+      player.resumeGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(
+        player.calls.where((m) => m == 'pause'),
+        hasLength(3),
+        reason:
+            'late resume success must be undone by a reconcile '
+            'pause',
+      );
+      player.gateResume = false;
+      await sink.resume();
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // d (probe): pause in flight, resume lands, pause lands and
+    // its reconcile resume is in flight, pause again lands, then
+    // the reconcile resume lands. A single reconcile shot leaves
+    // the player resumed under a paused flag; the loop must
+    // pause again and converge to the newest desired state.
+    test('d: reconcile loop converges after pause-resume-pause', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      player.gatePause = true;
+      final stalePause = sink.pause();
+      await pumpEventQueue();
+      await sink.resume();
+      player.gatePause = false;
+      player.gateResume = true;
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      // Reconcile resume is now in flight; pause again lands.
+      expect(player.resumeGates, hasLength(1));
+      await sink.pause();
+      player.gateResume = false;
+      player.resumeGates.single.complete();
+      await stalePause.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(
+        player.calls.where((m) => m == 'pause'),
+        hasLength(3),
+        reason:
+            'reconcile resume landed against a newer pause: '
+            'the loop must pause again, not stop at one shot',
+      );
+      expect(player.calls.last, 'pause');
+      // Converged paused: pause is a no-op, resume reaches once.
+      await sink.pause();
+      expect(player.calls.where((m) => m == 'pause'), hasLength(3));
+      await sink.resume();
+      expect(player.calls.where((m) => m == 'resume'), hasLength(3));
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // d mirror: resume in flight, pause lands, resume lands and
+    // its reconcile pause is in flight, resume again lands, then
+    // the reconcile pause lands. The loop must resume again.
+    test('d mirror: reconcile loop converges resume-pause-resume', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      player.gates.single.complete();
+      await pumpEventQueue();
+      await sink.pause();
+      player.gateResume = true;
+      final staleResume = sink.resume();
+      await pumpEventQueue();
+      await sink.pause();
+      player.gateResume = false;
+      player.gatePause = true;
+      player.resumeGates.single.complete();
+      await pumpEventQueue();
+      expect(player.pauseGates, hasLength(1));
+      await sink.resume();
+      player.gatePause = false;
+      player.pauseGates.single.complete();
+      await staleResume.timeout(const Duration(seconds: 1));
+      await pumpEventQueue();
+      expect(
+        player.calls.where((m) => m == 'resume'),
+        hasLength(3),
+        reason:
+            'reconcile pause landed against a newer resume: '
+            'the loop must resume again, not stop at one shot',
+      );
+      expect(player.calls.last, 'resume');
+      await sink.resume();
+      expect(player.calls.where((m) => m == 'resume'), hasLength(3));
+      await sink.pause();
+      expect(player.calls.where((m) => m == 'pause'), hasLength(4));
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    // d deferred: deferred pause applying, resume lands, deferred
+    // pause lands and its reconcile resume is in flight, pause
+    // again lands, reconcile resume lands. play()'s deferred
+    // reconcile must loop to paused too.
+    test('d deferred: reconcile loop converges in play', () async {
+      late _GatedTransportPlayer player;
+      final sink = FlutterDirectVoiceAudioSink(
+        create: (id) => player = _GatedTransportPlayer(id),
+      );
+      final playing = sink.play(bytes);
+      await pumpEventQueue();
+      await sink.pause(); // deferred, still starting
+      player.gatePause = true;
+      player.gates.single.complete();
+      await pumpEventQueue();
+      expect(player.calls, ['play-start', 'play', 'pause']);
+      await sink.resume();
+      player.gatePause = false;
+      player.gateResume = true;
+      player.pauseGates.single.complete();
+      await pumpEventQueue();
+      expect(player.resumeGates, hasLength(1));
+      await sink.pause();
+      player.gateResume = false;
+      player.resumeGates.single.complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        ['play-start', 'play', 'pause', 'resume', 'resume', 'pause', 'pause'],
+        reason:
+            'deferred reconcile resume landed against a newer '
+            'pause: the loop must pause again',
+      );
+      await sink.pause();
+      expect(player.calls.where((m) => m == 'pause'), hasLength(3));
+      await sink.resume();
+      expect(player.calls.last, 'resume');
+      player.complete.add(null);
+      expect(await playing, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
   });
 }

@@ -8887,5 +8887,13 @@
   "ng_cacheui_setting_status_subtitle": "عرض ما إذا كانت ذاكرة التخزين المؤقت جاهزة أم باردة أعلى مقياس السياق",
   "ng_cacheui_setting_animate_title": "تحريك أيقونة التخزين المؤقت",
   "ng_cacheui_setting_animate_subtitle": "تشغيل حركة خفيفة للهب وندفة الثلج على أيقونة التخزين المؤقت",
-  "ng_cacheui_setting_animate_disabled_hint": "شغّل حالة ذاكرة التخزين المؤقت للمطالبة لتحريك الأيقونة"
+  "ng_cacheui_setting_animate_disabled_hint": "شغّل حالة ذاكرة التخزين المؤقت للمطالبة لتحريك الأيقونة",
+  "ng_voice_segment_progress": "الجزء {current} من {total}",
+  "ng_push_previews_title": "إظهار معاينات الرسائل في الإشعارات",
+  "ng_push_previews_off_hint": "تشير الإشعارات فقط إلى وجود نشاط جديد، دون أي نص للرسالة.",
+  "ng_push_previews_on_hint": "تعرض الإشعارات حتى 240 حرفًا من كل رد مكتمل. لا يمكن قراءة النص إلا لخادم Hermes الخاص بك وهذا الهاتف.",
+  "ng_push_previews_lock_title": "إظهار المعاينات على شاشة القفل",
+  "ng_push_previews_lock_off_hint": "تعرض شاشة القفل فقط وجود نشاط جديد.",
+  "ng_push_previews_lock_on_hint": "يمكن لأي شخص يرى شاشة القفل قراءة المعاينات.",
+  "ng_push_previews_unavailable": "تحتاج معاينات الرسائل إلى إشعارات خادم مقترنة بهذا الاتصال، من خادم يدعمها. أكمل الاقتران أعلاه، أو حدّث إضافة إشعارات الخادم."
 }

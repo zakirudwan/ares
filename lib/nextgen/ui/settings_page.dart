@@ -1128,6 +1128,11 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              // No inner merge/label here: the outer
+                              // MergeSemantics above already puts title +
+                              // subtitle on this switch node; an inner
+                              // boundary split the subtitle off and
+                              // duplicated the title.
                               Switch(
                                 key: const ValueKey(
                                   'ng-settings-local-background-switch',

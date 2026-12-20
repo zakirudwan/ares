@@ -59,12 +59,27 @@ class NotificationPrefs {
   /// Silences the completion sound Ares plays in the app while it is in
   /// front (Desktop's "Mute interface sounds"). Notifications keep theirs.
   final bool muteAppSounds;
+
+  /// Opt-in message previews for server push (upstream v5.5.2,
+  /// docs/push-previews.md). Dormant in this fork: the settings
+  /// leaf is ported but no dispatcher reads these yet, so the
+  /// upstream defaults change no delivered notification.
+  final bool pushPreviews;
+
+  /// Lets [pushPreviews] text show on the lock screen; see
+  /// [pushLockScreen].
+  final bool pushPreviewsLockScreen;
+
+  /// Previews actually allowed on the lock screen.
+  bool get pushLockScreen => pushPreviews && pushPreviewsLockScreen;
   const NotificationPrefs({
     required this.enabled,
     required this.kinds,
     this.completionSound = WindowsCompletionSound.system,
     this.shareWindowActivity = false,
     this.muteAppSounds = false,
+    this.pushPreviews = true,
+    this.pushPreviewsLockScreen = false,
   });
 
   static const defaults = NotificationPrefs(
@@ -97,6 +112,8 @@ class NotificationPrefs {
     WindowsCompletionSound? completionSound,
     bool? shareWindowActivity,
     bool? muteAppSounds,
+    bool? pushPreviews,
+    bool? pushPreviewsLockScreen,
   }) {
     final nextKinds = Map<HermesNotificationKind, bool>.from(kinds);
     if (kind != null && kindValue != null) {
@@ -108,6 +125,9 @@ class NotificationPrefs {
       completionSound: completionSound ?? this.completionSound,
       shareWindowActivity: shareWindowActivity ?? this.shareWindowActivity,
       muteAppSounds: muteAppSounds ?? this.muteAppSounds,
+      pushPreviews: pushPreviews ?? this.pushPreviews,
+      pushPreviewsLockScreen:
+          pushPreviewsLockScreen ?? this.pushPreviewsLockScreen,
     );
   }
 
@@ -171,6 +191,8 @@ class NotificationPrefs {
       kinds: kinds,
       shareWindowActivity: storedBool('shareWindowActivity', false),
       muteAppSounds: storedBool('muteAppSounds', false),
+      pushPreviews: storedBool('pushPreviews', true),
+      pushPreviewsLockScreen: storedBool('pushPreviewsLockScreen', false),
       completionSound: sound(),
     );
   }
@@ -179,6 +201,8 @@ class NotificationPrefs {
     'enabled': enabled,
     if (shareWindowActivity) 'shareWindowActivity': true,
     if (muteAppSounds) 'muteAppSounds': true,
+    if (!pushPreviews) 'pushPreviews': false,
+    if (pushPreviewsLockScreen) 'pushPreviewsLockScreen': true,
     if (completionSound != WindowsCompletionSound.system)
       'windowsSound': completionSound.name,
     'kinds': {for (final entry in kinds.entries) entry.key.name: entry.value},
@@ -232,6 +256,20 @@ abstract final class NotificationPrefsStore {
 
   static Future<void> setMuteAppSounds(bool value) async {
     final next = notificationPrefs.value.copyWith(muteAppSounds: value);
+    notificationPrefs.value = next;
+    await _persist(next);
+  }
+
+  static Future<void> setPushPreviews(bool value) async {
+    final next = notificationPrefs.value.copyWith(pushPreviews: value);
+    notificationPrefs.value = next;
+    await _persist(next);
+  }
+
+  static Future<void> setPushPreviewsLockScreen(bool value) async {
+    final next = notificationPrefs.value.copyWith(
+      pushPreviewsLockScreen: value,
+    );
     notificationPrefs.value = next;
     await _persist(next);
   }
