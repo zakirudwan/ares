@@ -11,6 +11,10 @@
 // after them, so the stripper tracks string state (single/double,
 // raw, triple-quoted) and `${}` interpolation nesting. Dart block
 // comments nest, so block depth is counted, not just the first `*/`.
+// URIs are then normalised (adjacent literals concatenated,
+// Dart escapes decoded, percent-decoded) and symlinks under
+// lib/ are rejected, so no spelling or link smuggles a leaf in.
+import 'dart:convert';
 import 'dart:io';
 
 /// [source] with every `//` and `/* */` comment blanked to spaces.
@@ -116,36 +120,224 @@ String stripDartComments(String source) {
   return out.toString();
 }
 
+/// One string literal starting at [start] in [source], or null.
+/// Handles raw prefixes and triple quotes. [value] is the Dart
+/// string value: escapes decoded for plain strings, verbatim
+/// for raw strings.
+({int end, String value})? _stringLiteralAt(String source, int start) {
+  var i = start;
+  var raw = false;
+  if (i + 1 < source.length &&
+      source[i] == 'r' &&
+      (source[i + 1] == "'" || source[i + 1] == '"')) {
+    raw = true;
+    i++;
+  }
+  if (i >= source.length || (source[i] != "'" && source[i] != '"')) {
+    return null;
+  }
+  final quote = source[i];
+  final triple = source.startsWith(quote * 3, i);
+  final delim = triple ? quote * 3 : quote;
+  final bodyStart = i + delim.length;
+  var j = bodyStart;
+  while (j < source.length) {
+    if (!raw && source[j] == r'\') {
+      j += 2;
+      continue;
+    }
+    if (source.startsWith(delim, j)) {
+      final body = source.substring(bodyStart, j);
+      return (
+        end: j + delim.length,
+        value: raw ? body : _decodeDartEscapes(body),
+      );
+    }
+    if (!triple && source[j] == '\n') return null;
+    j++;
+  }
+  return null;
+}
+
+/// Dart escape decoding: `\xHH`, `\uHHHH`, `\u{...}`, the named
+/// control escapes, and any other escaped char as itself
+/// (`\'`, `\"`, `\\`, `\$`, `\s` -> `s`). A spelling like
+/// `'\x73pace_fill.dart'` is the leaf URI, so the scan must
+/// decode before matching basenames.
+String _decodeDartEscapes(String body) {
+  final out = StringBuffer();
+  var i = 0;
+  while (i < body.length) {
+    final ch = body[i];
+    if (ch != r'\' || i + 1 >= body.length) {
+      out.write(ch);
+      i++;
+      continue;
+    }
+    final esc = body[i + 1];
+    int? hexAt(int at, int count) {
+      if (at + count > body.length) return null;
+      return int.tryParse(body.substring(at, at + count), radix: 16);
+    }
+
+    if (esc == 'x') {
+      final code = hexAt(i + 2, 2);
+      if (code != null) {
+        out.writeCharCode(code);
+        i += 4;
+        continue;
+      }
+    } else if (esc == 'u') {
+      if (i + 2 < body.length && body[i + 2] == '{') {
+        final close = body.indexOf('}', i + 3);
+        if (close > i + 3) {
+          final code = int.tryParse(body.substring(i + 3, close), radix: 16);
+          if (code != null && code <= 0x10FFFF) {
+            out.writeCharCode(code);
+            i = close + 1;
+            continue;
+          }
+        }
+      } else {
+        final code = hexAt(i + 2, 4);
+        if (code != null) {
+          out.writeCharCode(code);
+          i += 6;
+          continue;
+        }
+      }
+    }
+    out.write(switch (esc) {
+      'n' => '\n',
+      'r' => '\r',
+      'f' => '\f',
+      'b' => '\b',
+      't' => '\t',
+      'v' => '\v',
+      _ => esc,
+    });
+    i += 2;
+  }
+  return out.toString();
+}
+
+/// Percent-decode a URI path once, as the resolver does:
+/// `space%5ffill.dart` and `%73pace_fill%2edart` name the leaf.
+/// Query/fragment delimiters are cut before decoding, so an
+/// encoded `%3F` stays a filename character. Backslashes are
+/// normalised to separators (conservative on every platform).
+String _normalizeUri(String uri) {
+  var path = uri;
+  final cut = path.indexOf(RegExp(r'[?#]'));
+  if (cut >= 0) path = path.substring(0, cut);
+  final bytes = <int>[];
+  final runes = path.runes.toList();
+  for (var i = 0; i < runes.length; i++) {
+    if (runes[i] == 0x25 && i + 2 < runes.length) {
+      final hex = String.fromCharCodes(runes.sublist(i + 1, i + 3));
+      final byte = int.tryParse(hex, radix: 16);
+      if (byte != null) {
+        bytes.add(byte);
+        i += 2;
+        continue;
+      }
+    }
+    bytes.addAll(utf8.encode(String.fromCharCode(runes[i])));
+  }
+  return utf8.decode(bytes, allowMalformed: true).replaceAll(r'\', '/');
+}
+
+/// Normalised URIs of every import/export/part directive in
+/// [source]: comments stripped, adjacent string literals
+/// concatenated (`'space_' 'fill.dart'` is one URI, while a
+/// conditional import's second URI -- separated by `if (...)`
+/// code -- stays its own), Dart escapes decoded, then
+/// percent-decoded. Whole-directive scan, not per line: a URI
+/// on the next line, a conditional import's second URI,
+/// double-quoted URIs, and comment-obscured spellings (see
+/// [stripDartComments]) all import just as surely.
+List<String> dormantDirectiveUris(String source) {
+  final content = stripDartComments(source);
+  final uris = <String>[];
+  for (final directive in RegExp(
+    r'^\s*(?:import|export|part)\b'
+    r'''(?:[^;"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*;''',
+    multiLine: true,
+  ).allMatches(content)) {
+    final text = directive.group(0)!;
+    var i = 0;
+    while (i < text.length) {
+      final literal = _stringLiteralAt(text, i);
+      if (literal == null) {
+        i++;
+        continue;
+      }
+      // Adjacent string literals concatenate into one URI.
+      var value = literal.value;
+      var end = literal.end;
+      while (true) {
+        var next = end;
+        while (next < text.length && ' \t\r\n'.contains(text[next])) {
+          next++;
+        }
+        final adjacent = next < text.length
+            ? _stringLiteralAt(text, next)
+            : null;
+        if (adjacent == null) break;
+        value += adjacent.value;
+        end = adjacent.end;
+      }
+      uris.add(_normalizeUri(value));
+      i = end;
+    }
+  }
+  return uris;
+}
+
 /// Offenders importing a dormant leaf from outside the adopted set:
 /// `path -> uri` for every import/export/part directive in lib/
-/// whose URI basename is in [leafBasenames], skipping files in
-/// [adopted] and per-path allowances in [allowedByPath] (basenames
-/// that one wired importer may import). Whole-directive scan, not
-/// per line: a URI on the next line, a conditional import's second
-/// URI, double-quoted URIs, and comment-obscured spellings (see
-/// [stripDartComments]) all import just as surely.
+/// whose normalised URI basename is in [leafBasenames], skipping
+/// files in [adopted] and per-path allowances in [allowedByPath]
+/// (basenames that one wired importer may import).
+///
+/// Symlinks are rejected outright: [libPath] itself, and every
+/// link inside it (file, directory or dangling), offends as
+/// `path -> symlink` and is never followed -- a linked-in file
+/// or directory would otherwise smuggle an unscanned importer
+/// (or an alias of a leaf) past the scan. Every scanned file's
+/// canonical path must also resolve inside the canonical lib
+/// directory.
 List<String> dormantImportOffenders({
   required Set<String> adopted,
   required Set<String> leafBasenames,
   Map<String, Set<String>> allowedByPath = const {},
+  String libPath = 'lib',
 }) {
+  if (FileSystemEntity.typeSync(libPath, followLinks: false) ==
+      FileSystemEntityType.link) {
+    return ['$libPath -> symlink'];
+  }
+  final canonicalLib = Directory(libPath).resolveSymbolicLinksSync();
   final offenders = <String>[];
-  for (final entity in Directory('lib').listSync(recursive: true)) {
+  for (final entity in Directory(
+    libPath,
+  ).listSync(recursive: true, followLinks: false)) {
+    if (entity is Link) {
+      offenders.add('${entity.path} -> symlink');
+      continue;
+    }
     if (entity is! File || !entity.path.endsWith('.dart')) continue;
+    final canonical = entity.resolveSymbolicLinksSync();
+    if (!canonical.startsWith('$canonicalLib/')) {
+      offenders.add('${entity.path} -> $canonical');
+      continue;
+    }
     if (adopted.contains(entity.path)) continue;
     final allowed = allowedByPath[entity.path] ?? const <String>{};
-    final content = stripDartComments(entity.readAsStringSync());
-    for (final directive in RegExp(
-      r'^\s*(?:import|export|part)\s+[^;]*;',
-      multiLine: true,
-    ).allMatches(content)) {
-      for (final uri in RegExp(
-        r'''["']([^"']+)["']''',
-      ).allMatches(directive.group(0)!)) {
-        final target = uri.group(1)!.split('/').last;
-        if (leafBasenames.contains(target) && !allowed.contains(target)) {
-          offenders.add('${entity.path} -> ${uri.group(1)}');
-        }
+    for (final uri in dormantDirectiveUris(entity.readAsStringSync())) {
+      final target = uri.split('/').last;
+      if (leafBasenames.contains(target) && !allowed.contains(target)) {
+        offenders.add('${entity.path} -> $uri');
       }
     }
   }
