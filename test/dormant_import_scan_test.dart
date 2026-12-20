@@ -12,6 +12,10 @@ import 'support/dormant_import_scan.dart';
 // symlinks under lib/ are rejected instead of followed. A
 // second directive on the same line after `;` counts just as
 // surely, while directive text inside a string literal does not.
+// A metadata-annotated directive counts too, however many
+// arguments its annotations carry, and a byte-order mark is
+// whitespace -- but directive text in an annotation argument
+// string, or after a BOM inside a string, still does not.
 
 void main() {
   group('stripDartComments', () {
@@ -281,6 +285,173 @@ void main() {
     });
   });
 
+  group('metadata-annotated directive', () {
+    test('annotated import/export/part/part-of counts', () {
+      expect(dormantDirectiveUris("@meta import 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(dormantDirectiveUris("@Meta() export 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(dormantDirectiveUris("@meta part 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(dormantDirectiveUris("@meta part of 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      // Qualified, named-constructor and generic spellings.
+      expect(
+        dormantDirectiveUris(
+          "@prefix.Meta.named() import 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+      expect(dormantDirectiveUris("@Meta<int>() import 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(
+        dormantDirectiveUris(
+          "@prefix.Meta<List<int>>.named() export 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+      // A chain of annotations, and one after a previous directive.
+      expect(
+        dormantDirectiveUris("@a @b(1) @c.d('x') import 'space_fill.dart';\n"),
+        ['space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart'; @meta import 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("library x; @Meta() export 'space_fill.dart';\n"),
+        ['space_fill.dart'],
+      );
+    });
+
+    test('multi-argument annotations end at their closing paren', () {
+      expect(
+        dormantDirectiveUris(
+          "@Meta('; import nope.dart;', b: [1, {2: 3}, (4, 5)], "
+          "c: Nested('x;y', [']', '}'])) import 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "@Meta(\n  'a;b',\n  other: '; export nope.dart;',\n) "
+          "export 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+      // Normalisation still applies after the annotation.
+      expect(dormantDirectiveUris("@meta import 'space_' 'fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(
+        dormantDirectiveUris(
+          r"@Meta(1, 2) import '\x73pace_fill.dart';"
+          '\n',
+        ),
+        ['space_fill.dart'],
+      );
+      expect(dormantDirectiveUris("@meta export 'space%5ffill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+    });
+
+    test('directive text in annotation strings does not count', () {
+      expect(
+        dormantDirectiveUris(
+          "@Meta('; import \\'space_fill.dart\\';') class Foo {}\n",
+        ),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris(
+          "@Meta('x', other: '; export \\'space_fill.dart\\';') "
+          "const s = '; part space_fill.dart;';\n",
+        ),
+        isEmpty,
+      );
+      // An annotated member spelled like a directive is no directive.
+      expect(dormantDirectiveUris('@override import() {}\n'), isEmpty);
+      expect(
+        dormantDirectiveUris("@meta import = 'space_fill.dart';\n"),
+        isEmpty,
+      );
+    });
+  });
+
+  group('BOM whitespace', () {
+    test('BOM before a directive or annotation counts', () {
+      expect(dormantDirectiveUris("\uFEFFimport 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(dormantDirectiveUris("\uFEFF@meta import 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart';\uFEFFimport 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart'; \uFEFF@Meta() export 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'space_fill.dart'],
+      );
+    });
+
+    test('BOM between tokens counts', () {
+      expect(dormantDirectiveUris("import\uFEFF'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(dormantDirectiveUris("part\uFEFFof 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(
+        dormantDirectiveUris("@\uFEFFmeta\uFEFFimport 'space_fill.dart';\n"),
+        ['space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("@Meta('x;y')\uFEFFimport 'space_fill.dart';\n"),
+        ['space_fill.dart'],
+      );
+      expect(dormantDirectiveUris("import 'space_'\uFEFF'fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+    });
+
+    test('BOM inside a string is content, not whitespace', () {
+      expect(
+        dormantDirectiveUris(
+          "const s = '\uFEFF; import \\'space_fill.dart\\';';\n",
+        ),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris(
+          "@Meta('\uFEFF; export \\'space_fill.dart\\';') class Foo {}\n",
+        ),
+        isEmpty,
+      );
+      // The string control does not hide the real directive.
+      expect(
+        dormantDirectiveUris(
+          "\uFEFFconst s = '\uFEFF; import \\'nope.dart\\';'; "
+          "import 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+    });
+  });
+
   group('dormantImportOffenders on a temp lib', () {
     late Directory root;
     late Directory lib;
@@ -373,6 +544,57 @@ void main() {
       importer('zz.dart', "const s = '; import \\'space_fill.dart\\';';\n");
       importer('yy.dart', "const s = '''\nimport 'space_fill.dart';\n''';\n");
       expect(scan(), isEmpty);
+    });
+
+    test('annotated import/export/part of the leaf offends', () {
+      importer('zz.dart', "@meta import 'space_fill.dart';\n");
+      expect(scan(), ['${lib.path}/zz.dart -> space_fill.dart']);
+    });
+
+    test('multi-argument annotated export of the leaf offends', () {
+      importer(
+        'zz.dart',
+        "@Meta('; import nope.dart;', b: [1, {2: 3}]) "
+            "@Other() export 'space_fill.dart';\n",
+      );
+      importer('yy.dart', "@meta part 'space_fill.dart';\n");
+      expect(scan()..sort(), [
+        '${lib.path}/yy.dart -> space_fill.dart',
+        '${lib.path}/zz.dart -> space_fill.dart',
+      ]);
+    });
+
+    test('annotation string control stays clean', () {
+      importer(
+        'zz.dart',
+        "@Meta('; import \\'space_fill.dart\\';', b: '; export x;') "
+            'class Foo {}\n',
+      );
+      expect(scan(), isEmpty);
+    });
+
+    test('BOM-whitespace import of the leaf offends', () {
+      // Mid-file BOMs survive readAsStringSync (a leading BOM
+      // is stripped by the UTF-8 decoder), so both spellings
+      // reach the scanner exactly as written.
+      importer('zz.dart', "import 'a.dart';\uFEFFimport 'space_fill.dart';\n");
+      importer('yy.dart', "import\uFEFF'space_fill.dart';\n");
+      expect(scan()..sort(), [
+        '${lib.path}/yy.dart -> space_fill.dart',
+        '${lib.path}/zz.dart -> space_fill.dart',
+      ]);
+    });
+
+    test('BOM plus annotation import of the leaf offends', () {
+      importer(
+        'zz.dart',
+        "import 'a.dart';\uFEFF@Meta('x;y')\uFEFFimport 'space_fill.dart';\n",
+      );
+      importer(
+        'yy.dart',
+        "const s = '\uFEFF; import \\'space_fill.dart\\';';\n",
+      );
+      expect(scan(), ['${lib.path}/zz.dart -> space_fill.dart']);
     });
 
     test('plain non-leaf import and commented leaf stay clean', () {

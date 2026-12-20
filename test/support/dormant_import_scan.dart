@@ -18,7 +18,16 @@
 // a second directive on the same line after `;` (`import 'a';
 // import 'leaf.dart';`) counts, while directive text inside a
 // string literal (`const s = "; import 'leaf.dart';";`, or an
-// import line inside a triple-quoted string) does not.
+// import line inside a triple-quoted string) does not. A
+// metadata-annotated directive (`@Meta('x;y') import
+// 'leaf.dart';`, likewise export/part) counts too: the
+// annotation sequence is parsed token-wise (qualified/generic
+// names, balanced multi-argument lists) so directive text in
+// its string arguments never counts, yet the real directive
+// after it does. A byte-order mark is whitespace, so
+// `\uFEFFimport 'leaf.dart';` and `import\uFEFF'leaf.dart';`
+// count as surely as the plain spelling (a BOM inside a
+// string literal stays string content).
 import 'dart:convert';
 import 'dart:io';
 
@@ -298,7 +307,13 @@ List<_Token> _tokenizeDart(String content) {
       i++;
       continue;
     }
-    if (' \t\r\f\v'.contains(ch)) {
+    // A byte-order mark is whitespace wherever it appears
+    // between tokens (file start, after `;`, between a
+    // directive keyword and its URI, around an annotation):
+    // it must not break line-start eligibility or hide the
+    // URI string. Inside a string literal it is content,
+    // because the literal is consumed as one token first.
+    if (' \t\r\f\v\uFEFF'.contains(ch)) {
       i++;
       continue;
     }
@@ -326,6 +341,90 @@ List<_Token> _tokenizeDart(String content) {
   return tokens;
 }
 
+bool _isDirectiveKeyword(_Token token) =>
+    token.kind == 'ident' &&
+    (token.text == 'import' || token.text == 'export' || token.text == 'part');
+
+/// Index just past the metadata annotation sequence starting
+/// at the `@` token [start], or null if it is not a well-formed
+/// sequence. Each annotation is `@` + a qualified/generic name
+/// (`@meta`, `@prefix.Meta`, `@Meta.named`, `@Meta<int>()`,
+/// `@prefix.Meta<List<int>>.named(...)`) plus an optional
+/// argument list. Argument lists are skipped by balanced
+/// delimiters, so multi-argument annotations whose strings,
+/// collections or nested calls contain `;` or directive text
+/// (`@Meta('; import x;', b: [1, {2: 3}])`) end exactly at
+/// their closing paren -- string literals are single tokens,
+/// so delimiters inside them never unbalance the skip. A
+/// directive keyword is never swallowed as a qualified-name
+/// segment (`@meta.import 'leaf.dart';` must not hide the
+/// directive behind the dot), so the sequence ends before
+/// such a dot and the caller still sees the keyword.
+int? _metadataSequenceEnd(List<_Token> tokens, int start) {
+  bool isPunct(int at, String text) =>
+      at < tokens.length &&
+      tokens[at].kind == 'punct' &&
+      tokens[at].text == text;
+  var i = start;
+  while (isPunct(i, '@')) {
+    i++;
+    if (i >= tokens.length || tokens[i].kind != 'ident') return null;
+    i++;
+    // Qualified segments and type arguments, in any order the
+    // grammar allows: `.name`, `<...>`, `.named`, `<...>`...
+    while (true) {
+      if (isPunct(i, '.') &&
+          i + 1 < tokens.length &&
+          tokens[i + 1].kind == 'ident' &&
+          !_isDirectiveKeyword(tokens[i + 1])) {
+        i += 2;
+        continue;
+      }
+      if (isPunct(i, '<')) {
+        var depth = 0;
+        while (i < tokens.length) {
+          if (isPunct(i, '<')) depth++;
+          if (isPunct(i, '>')) {
+            depth--;
+            if (depth == 0) break;
+          }
+          i++;
+        }
+        if (depth != 0) return null;
+        i++; // past the closing '>'
+        continue;
+      }
+      break;
+    }
+    if (isPunct(i, '(')) {
+      final stack = <String>[];
+      while (i < tokens.length) {
+        final t = tokens[i];
+        if (t.kind == 'punct') {
+          if (t.text == '(' || t.text == '[' || t.text == '{') {
+            stack.add(t.text);
+          } else if (t.text == ')' || t.text == ']' || t.text == '}') {
+            if (stack.isEmpty) return null;
+            final open = stack.removeLast();
+            final matches =
+                (open == '(' && t.text == ')') ||
+                (open == '[' && t.text == ']') ||
+                (open == '{' && t.text == '}');
+            if (!matches) return null;
+            if (stack.isEmpty) {
+              i++;
+              break;
+            }
+          }
+        }
+        i++;
+      }
+      if (stack.isNotEmpty) return null;
+    }
+  }
+  return i == start ? null : i;
+}
+
 /// Normalised URIs of every import/export/part directive in
 /// [source]: comments stripped, adjacent string literals
 /// concatenated (`'space_' 'fill.dart'` is one URI, while a
@@ -338,26 +437,50 @@ List<_Token> _tokenizeDart(String content) {
 /// line after `;` (`import 'a.dart'; import 'leaf.dart';`,
 /// likewise export/part, `library x; import ...`) all import
 /// just as surely. A directive keyword counts only at line
-/// start or right after a `;` token, and only when a string
-/// literal follows it (`part of '...'` included), so directive
-/// text inside string literals and identifiers spelled like
-/// directives (`import('...')`, `part = '...'`) never offend.
+/// start, right after a `;` token, or right after a metadata
+/// annotation sequence that itself starts at line start or
+/// after `;` (`@Meta('x;y') import 'leaf.dart';`, likewise
+/// export/part, multi-annotation and multi-argument forms),
+/// and only when a string literal follows it (`part of '...'`
+/// included), so directive text inside string literals --
+/// including annotation argument strings -- and identifiers
+/// spelled like directives (`import('...')`,
+/// `part = '...'`, an annotated member named `import`) never
+/// offend. A byte-order mark is whitespace (see
+/// [_tokenizeDart]), so it breaks none of these positions.
 List<String> dormantDirectiveUris(String source) {
   final tokens = _tokenizeDart(stripDartComments(source));
   final uris = <String>[];
+  // Directive keyword indices made eligible by a preceding
+  // metadata annotation sequence.
+  final annotated = <int>{};
+  bool afterSemicolon(int at) =>
+      at > 0 && tokens[at - 1].kind == 'punct' && tokens[at - 1].text == ';';
   for (var idx = 0; idx < tokens.length; idx++) {
     final token = tokens[idx];
-    if (token.kind != 'ident' ||
-        (token.text != 'import' &&
-            token.text != 'export' &&
-            token.text != 'part')) {
+    if (token.kind == 'punct' &&
+        token.text == '@' &&
+        (token.lineStart || afterSemicolon(idx))) {
+      final end = _metadataSequenceEnd(tokens, idx);
+      if (end != null) {
+        // A stray dot before the keyword (the sequence stops
+        // before `.import`) must not hide the directive.
+        var at = end;
+        if (at < tokens.length &&
+            tokens[at].kind == 'punct' &&
+            tokens[at].text == '.') {
+          at++;
+        }
+        if (at < tokens.length && _isDirectiveKeyword(tokens[at])) {
+          annotated.add(at);
+        }
+      }
       continue;
     }
-    final afterSemicolon =
-        idx > 0 &&
-        tokens[idx - 1].kind == 'punct' &&
-        tokens[idx - 1].text == ';';
-    if (!token.lineStart && !afterSemicolon) continue;
+    if (!_isDirectiveKeyword(token)) continue;
+    if (!token.lineStart && !afterSemicolon(idx) && !annotated.contains(idx)) {
+      continue;
+    }
     var j = idx + 1;
     if (token.text == 'part' &&
         j < tokens.length &&
