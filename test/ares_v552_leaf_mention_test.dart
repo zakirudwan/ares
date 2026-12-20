@@ -16,6 +16,8 @@ import 'package:hermes_android/core/composer/session_mentions.dart';
 import 'package:hermes_android/core/models/session.dart';
 import 'package:hermes_android/core/widgets/agent_mention_syntax.dart';
 
+import 'support/dormant_import_scan.dart';
+
 Session _session(
   String id,
   String title, {
@@ -358,21 +360,16 @@ void main() {
         'lib/core/composer/session_mentions.dart',
         'lib/core/widgets/agent_mention_syntax.dart',
       };
-      const needles = ['session_mentions.dart', 'agent_mention_syntax.dart'];
-      final offenders = <String>[];
-      for (final file in libFiles()) {
-        if (adopted.contains(file.path)) continue;
-        for (final line in file.readAsStringSync().split('\n')) {
-          final trimmed = line.trimLeft();
-          if (!trimmed.startsWith('import ') &&
-              !trimmed.startsWith('export ')) {
-            continue;
-          }
-          if (needles.any(trimmed.contains)) {
-            offenders.add('${file.path}: $trimmed');
-          }
-        }
-      }
+      // Shared scan: whole-directive, comments stripped first, so
+      // /* x */ import 'leaf'; and import /* ; */ 'leaf'; offend
+      // exactly like a plain import.
+      final offenders = dormantImportOffenders(
+        adopted: adopted,
+        leafBasenames: const {
+          'session_mentions.dart',
+          'agent_mention_syntax.dart',
+        },
+      );
       expect(offenders, isEmpty);
     });
 

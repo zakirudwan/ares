@@ -9,7 +9,6 @@
 // sandbox_webview (new WebView dependency + product decision) are not
 // imported here.
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
@@ -25,6 +24,8 @@ import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/ui/render_settings.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/dormant_import_scan.dart';
 
 Widget _host(Widget child, {double width = 360}) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -624,35 +625,23 @@ void main() {
         'lib/core/presentation/message_reactions.dart',
         'lib/nextgen/ui/render_settings.dart',
       };
-      const needles = [
-        'latex_math.dart',
-        'latex_math_preference.dart',
-        'message_reactions.dart',
-        'render_settings.dart',
-      ];
-      final offenders = <String>[];
-      for (final entity in Directory('lib').listSync(recursive: true)) {
-        if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        if (adopted.contains(entity.path)) continue;
-        final text = entity.readAsStringSync();
-        for (final line in text.split('\n')) {
-          final trimmed = line.trimLeft();
-          if (!trimmed.startsWith('import ') &&
-              !trimmed.startsWith('export ')) {
-            continue;
-          }
-          // The one wired importer may import render_settings only;
-          // every other leaf needle still offends from it too.
-          final allowedHere = entity.path == 'lib/nextgen/ui/settings_page.dart'
-              ? const ['render_settings.dart']
-              : const <String>[];
-          if (needles
-              .where((n) => !allowedHere.contains(n))
-              .any(trimmed.contains)) {
-            offenders.add('${entity.path}: $trimmed');
-          }
-        }
-      }
+      // Shared scan: whole-directive, comments stripped first, so
+      // /* x */ import 'leaf'; and import /* ; */ 'leaf'; offend
+      // exactly like a plain import. The one wired importer may
+      // import render_settings only; every other leaf still
+      // offends from it too.
+      final offenders = dormantImportOffenders(
+        adopted: adopted,
+        leafBasenames: const {
+          'latex_math.dart',
+          'latex_math_preference.dart',
+          'message_reactions.dart',
+          'render_settings.dart',
+        },
+        allowedByPath: const {
+          'lib/nextgen/ui/settings_page.dart': {'render_settings.dart'},
+        },
+      );
       expect(offenders, isEmpty);
     });
   });

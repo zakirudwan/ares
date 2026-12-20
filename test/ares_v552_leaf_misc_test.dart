@@ -35,6 +35,7 @@ import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart' show LostDataResponse, XFile;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/dormant_import_scan.dart';
 import 'support/l10n_test_utils.dart';
 
 void _resetGlobals() {
@@ -876,33 +877,13 @@ void main() {
         'lib/nextgen/ui/read_aloud_segment_caption.dart',
         'lib/nextgen/ui/push_previews_settings.dart',
       };
-      final basenames = adopted.map((p) => p.split('/').last).toSet();
-      final offenders = <String>[];
-      for (final entity in Directory('lib').listSync(recursive: true)) {
-        if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        if (adopted.contains(entity.path)) continue;
-        // Whole-directive scan, not per line: a URI on the next
-        // line (import\n '...';), a conditional import's second
-        // URI (import 'a' if (x) 'b';), double-quoted URIs, and
-        // export/part directives all import just as surely as a
-        // single-line single-quoted import. Capture each directive
-        // up to its semicolon across lines and check every quoted
-        // URI inside it.
-        final content = entity.readAsStringSync();
-        for (final directive in RegExp(
-          r'^\s*(?:import|export|part)\s+[^;]*;',
-          multiLine: true,
-        ).allMatches(content)) {
-          for (final uri in RegExp(
-            r'''["']([^"']+)["']''',
-          ).allMatches(directive.group(0)!)) {
-            final target = uri.group(1)!.split('/').last;
-            if (basenames.contains(target)) {
-              offenders.add('${entity.path} -> ${uri.group(1)}');
-            }
-          }
-        }
-      }
+      // Shared scan: whole-directive, comments stripped first, so
+      // /* x */ import 'leaf'; and import /* ; */ 'leaf'; offend
+      // exactly like a plain import (see dormant_import_scan.dart).
+      final offenders = dormantImportOffenders(
+        adopted: adopted,
+        leafBasenames: adopted.map((p) => p.split('/').last).toSet(),
+      );
       expect(offenders, <String>[]);
       for (final path in adopted) {
         expect(File(path).existsSync(), isTrue, reason: path);
