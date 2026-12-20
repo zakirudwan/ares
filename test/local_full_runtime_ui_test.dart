@@ -445,6 +445,32 @@ void main() {
       find.byKey(const ValueKey('ng-settings-local-background-switch')),
     );
 
+    testWidgets('background switch node carries title + subtitle once (a11y)', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final background = LocalCloudBackgroundController(
+        platform: _Background(),
+        requestNotificationPermission: () async => true,
+      );
+      await pumpToggle(tester, background);
+      final node = tester.getSemantics(
+        find.byKey(const ValueKey('ng-settings-local-background-switch')),
+      );
+      // Outer MergeSemantics: title and subtitle on the switch
+      // node itself, title not duplicated, toggled state present.
+      expect(
+        node.label,
+        'Keep working in background for cloud models\n'
+        'Cloud-model chats keep running with a notification after '
+        'you leave Ares. The on-device model only runs while Ares '
+        'is open.',
+      );
+      expect(node.flagsCollection.isToggled.toBoolOrNull(), isFalse);
+      expect(node.rect.height, greaterThanOrEqualTo(48));
+      handle.dispose();
+    });
+
     testWidgets(
       'granting notifications enables native background and persists',
       (tester) async {

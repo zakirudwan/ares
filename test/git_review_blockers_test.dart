@@ -159,6 +159,33 @@ void main() {
     final layout = classic ? 'Classic' : 'NextGen';
 
     testWidgets(
+      '$layout pin switch node merges visible Pin lane label once (a11y)',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await _surface(tester);
+        final harness = await _showPane(tester, classic: classic, dirty: true);
+        final node = tester.getSemantics(
+          find.byKey(const Key('git-follow-pin')),
+        );
+        // Visible text merged onto the switch: exact label once,
+        // toggled state, and a >=48dp node spanning text + switch.
+        expect(node.label, 'Pin lane');
+        expect(node.flagsCollection.isToggled.toBoolOrNull(), isFalse);
+        expect(node.rect.height, greaterThanOrEqualTo(48));
+        expect(node.rect.width, greaterThan(100));
+        // Neighbouring refresh IconButton stays its own node.
+        final refresh = tester.getSemantics(
+          find.byKey(const Key('git-refresh')),
+        );
+        expect(refresh.id, isNot(node.id));
+        expect(refresh.label, isNot(contains('Pin lane')));
+        handle.dispose();
+        await _release(tester, harness);
+      },
+      timeout: const Timeout(Duration(seconds: 40)),
+    );
+
+    testWidgets(
       '$layout B3 disables create pull request until gh is ready',
       (tester) async {
         await _surface(tester);

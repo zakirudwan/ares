@@ -385,31 +385,33 @@ class _SetupBeatCardState extends State<SetupBeatCard> {
           Row(
             children: [
               Expanded(
-                child: Semantics(
-                  label: l.setup_beat_name_hint,
-                  child: TextField(
-                    key: const Key('setup-beat-name'),
-                    controller: _name,
-                    enabled: _sbBool(
-                      () => rust_sb.sbNameFieldEnabled(sending: _sending),
-                    ),
-                    decoration: InputDecoration(
-                      hintText: l.setup_beat_name_hint,
-                      isDense: true,
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (value) {
-                      if (_sbBool(
-                        () => rust_sb.sbNameSubmitProceed(
-                          trimNonempty: value.trim().isNotEmpty,
-                        ),
-                      )) {
-                        _send({
-                          'answer': {'name': value.trim()},
-                        });
-                      }
-                    },
+                // labelText, not Semantics(label:) + hintText with the
+                // same string (the hint feeds the node label too, so
+                // the name read twice) and not a merged row: the
+                // field node is 48dp tall on its own and Continue
+                // stays its own node beside it.
+                child: TextField(
+                  key: const Key('setup-beat-name'),
+                  controller: _name,
+                  enabled: _sbBool(
+                    () => rust_sb.sbNameFieldEnabled(sending: _sending),
                   ),
+                  decoration: InputDecoration(
+                    labelText: l.setup_beat_name_hint,
+                    isDense: true,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: (value) {
+                    if (_sbBool(
+                      () => rust_sb.sbNameSubmitProceed(
+                        trimNonempty: value.trim().isNotEmpty,
+                      ),
+                    )) {
+                      _send({
+                        'answer': {'name': value.trim()},
+                      });
+                    }
+                  },
                 ),
               ),
               const SizedBox(width: 8),

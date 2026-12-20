@@ -1128,32 +1128,30 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              MergeSemantics(
-                                child: Semantics(
-                                  label: ngL.ng_local_background_title,
-                                  child: Switch(
-                                    key: const ValueKey(
-                                      'ng-settings-local-background-switch',
-                                    ),
-                                    value: background.enabled,
-                                    onChanged:
-                                        _spCode(
-                                                  () =>
-                                                      rust_sp.spBackgroundMask(
-                                                        issuePresent:
-                                                            issue != null,
-                                                        busy: background.busy,
-                                                      ),
-                                                  3,
-                                                ) &
-                                                2 ==
-                                            0
-                                        ? null
-                                        : (value) => unawaited(
-                                            background.setEnabled(value),
-                                          ),
-                                  ),
+                              // No inner merge/label here: the outer
+                              // MergeSemantics above already puts title +
+                              // subtitle on this switch node; an inner
+                              // boundary split the subtitle off and
+                              // duplicated the title.
+                              Switch(
+                                key: const ValueKey(
+                                  'ng-settings-local-background-switch',
                                 ),
+                                value: background.enabled,
+                                onChanged:
+                                    _spCode(
+                                              () => rust_sp.spBackgroundMask(
+                                                issuePresent: issue != null,
+                                                busy: background.busy,
+                                              ),
+                                              3,
+                                            ) &
+                                            2 ==
+                                        0
+                                    ? null
+                                    : (value) => unawaited(
+                                        background.setEnabled(value),
+                                      ),
                               ),
                             ],
                           ),

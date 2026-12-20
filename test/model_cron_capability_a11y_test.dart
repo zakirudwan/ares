@@ -224,6 +224,12 @@ void main() {
 
     final admin = CapabilityAdmin(
       rest: (method, path, {query, body, timeout}) async {
+        if (path == 'learning/node') {
+          return const CapabilityResponse(
+            200,
+            '{"ok":true,"content":"skill body"}',
+          );
+        }
         if (path == 'skills') {
           return const CapabilityResponse(
             200,
@@ -257,6 +263,28 @@ void main() {
       find.byKey(const Key('skill-lock-alpha-skill')),
     );
     expect(lock.tooltip, contains('alpha-skill'));
+
+    // Skill editor dialog (real site): field node named once,
+    // filled and emptied, >=48dp.
+    await tester.tap(find.byTooltip('Edit · alpha-skill'));
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('skill-editor'));
+    expect(editor, findsOneWidget);
+    var editorNode = tester.getSemantics(editor);
+    expect(editorNode.label, 'Edit alpha-skill');
+    expect(editorNode.value, 'skill body');
+    expect(editorNode.flagsCollection.isTextField, isTrue);
+    expect(editorNode.rect.height, greaterThanOrEqualTo(48));
+    await tester.enterText(editor, '');
+    await tester.pump();
+    editorNode = tester.getSemantics(editor);
+    expect(editorNode.label, 'Edit alpha-skill');
+    expect(editorNode.value, isEmpty);
+    await tester.enterText(editor, 'new body');
+    await tester.pump();
+    editorNode = tester.getSemantics(editor);
+    expect(editorNode.label, 'Edit alpha-skill');
+    expect(editorNode.value, 'new body');
 
     handle.dispose();
   });

@@ -2124,15 +2124,15 @@ class _VaultUnlockDialogState extends State<_VaultUnlockDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(context.sharedL10n.rel_ops_cap_unlock_source(widget.label)),
-      content: Semantics(
-        label: context.sharedL10n.rel_ops_cap_master_password,
-        child: TextField(
-          key: const Key('vault-master'),
-          controller: _password,
-          obscureText: true,
-          decoration: InputDecoration(
-            hintText: context.sharedL10n.rel_ops_cap_master_password,
-          ),
+      // labelText, not Semantics(label:) + hintText with the same
+      // string: the hint also feeds the field node label, so the
+      // name was announced twice, empty and filled alike.
+      content: TextField(
+        key: const Key('vault-master'),
+        controller: _password,
+        obscureText: true,
+        decoration: InputDecoration(
+          labelText: context.sharedL10n.rel_ops_cap_master_password,
         ),
       ),
       actions: [
