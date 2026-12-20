@@ -102,9 +102,12 @@ class FlutterDirectVoiceAudioSink
       if (generation == _generation) _starting = false;
     }
     if (generation != _generation) {
-      // Stopped/disposed while starting: silence the player the start
-      // just opened; the completer already settled as canceled.
-      await player.stop();
+      // Stale start. Silence the player only when nothing newer owns
+      // it: a superseding play is active (its completer is _active)
+      // and stopping here would kill the new playback; after dispose
+      // no stop/pause may reach the released player at all. The
+      // completer already settled as canceled by stop/dispose.
+      if (!_disposed && _active == null) await player.stop();
       return HandsFreeSpeechOutcome.canceled;
     }
     if (_paused) {
@@ -136,15 +139,19 @@ class FlutterDirectVoiceAudioSink
 
   @override
   Future<void> stop() async {
-    _generation++;
+    final generation = ++_generation;
     _starting = false;
     _paused = false;
     final active = _active;
     _active = null;
-    await _subscription?.cancel();
+    final subscription = _subscription;
     _subscription = null;
-    // Nothing played yet: there is no player to stop, and none is opened.
-    await _player?.stop();
+    await subscription?.cancel();
+    // Guard: a newer play/stop/dispose that began while this stop was
+    // awaiting owns the player now; stopping here would kill the new
+    // playback (or touch a disposed player). Nothing played yet:
+    // there is no player to stop, and none is opened.
+    if (generation == _generation && !_disposed) await _player?.stop();
     // Plain fence: completing the active future is cleanup, never
     // plan-gated (stop/dispose must always settle it).
     final stopCode = (active != null && !active.isCompleted) ? 1 : 0;
@@ -160,12 +167,14 @@ class FlutterDirectVoiceAudioSink
     _disposed = true;
     _generation++;
     _starting = false;
+    _paused = false;
     final player = _player;
     _player = null;
     final active = _active;
     _active = null;
-    await _subscription?.cancel();
+    final subscription = _subscription;
     _subscription = null;
+    await subscription?.cancel();
     // Plain fence: completing the active future is cleanup, never
     // plan-gated (stop/dispose must always settle it).
     final stopCode = (active != null && !active.isCompleted) ? 1 : 0;

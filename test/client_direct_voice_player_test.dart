@@ -102,9 +102,11 @@ class _FakePlayer extends AudioPlayer {
 }
 
 /// Player whose play() blocks on a gate: the sink's starting window.
+/// Each play() call gets its own gate, in call order, so a superseding
+/// play can be released independently of the stale one it replaced.
 class _GatedPlayer extends _FakePlayer {
   _GatedPlayer(super.id);
-  final playGate = Completer<void>();
+  final gates = <Completer<void>>[];
 
   @override
   Future<void> play(
@@ -116,7 +118,9 @@ class _GatedPlayer extends _FakePlayer {
     PlayerMode? mode,
   }) async {
     calls.add('play-start');
-    await playGate.future;
+    final gate = Completer<void>();
+    gates.add(gate);
+    await gate.future;
     calls.add('play');
   }
 }
@@ -306,7 +310,7 @@ void main() {
         isNot(contains('pause')),
         reason: 'deferred, not sent into the starting player',
       );
-      player.playGate.complete();
+      player.gates.single.complete();
       await pumpEventQueue();
       expect(player.calls, ['play-start', 'play', 'pause']);
       await sink.resume();
@@ -320,7 +324,7 @@ void main() {
       final playing = sink.play(bytes);
       await pumpEventQueue();
       await sink.stop();
-      player.playGate.complete();
+      player.gates.single.complete();
       expect(
         await playing.timeout(const Duration(seconds: 1)),
         HandsFreeSpeechOutcome.canceled,
@@ -338,12 +342,97 @@ void main() {
       await pumpEventQueue();
       await sink.pause();
       await sink.resume();
-      player.playGate.complete();
+      player.gates.single.complete();
       await pumpEventQueue();
       expect(player.calls, ['play-start', 'play']);
       player.complete.add(null);
       expect(await playing, HandsFreeSpeechOutcome.completed);
       await sink.dispose();
     });
+
+    test('E1d: superseded start must not stop the newer active play', () async {
+      final stale = sink.play(bytes);
+      await pumpEventQueue();
+      final current = sink.play(bytes);
+      await pumpEventQueue();
+      // The superseding play's own stop silenced the stale start;
+      // pause now defers against the newer starting window.
+      expect(player.calls, ['play-start', 'stop', 'play-start']);
+      await sink.pause();
+      player.gates[0].complete();
+      await pumpEventQueue();
+      expect(
+        player.calls,
+        ['play-start', 'stop', 'play-start', 'play'],
+        reason:
+            'stale generation resolving must not player.stop() (or '
+            'pause) while the newer play is active',
+      );
+      expect(await stale, HandsFreeSpeechOutcome.canceled);
+      player.gates[1].complete();
+      await pumpEventQueue();
+      // The newer play's deferred pause survived the stale resolve.
+      expect(player.calls.last, 'pause');
+      await sink.resume();
+      player.complete.add(null);
+      expect(await current, HandsFreeSpeechOutcome.completed);
+      await sink.dispose();
+    });
+
+    test(
+      'E1e: dispose while starting settles canceled, nothing after',
+      () async {
+        final playing = sink.play(bytes);
+        await pumpEventQueue();
+        await sink.pause();
+        await sink.dispose();
+        player.gates.single.complete();
+        expect(
+          await playing.timeout(const Duration(seconds: 1)),
+          HandsFreeSpeechOutcome.canceled,
+        );
+        await pumpEventQueue();
+        expect(
+          player.calls,
+          ['play-start', 'dispose', 'play'],
+          reason:
+              'no stop/pause may reach the player after dispose '
+              '(the trailing play is the fake recording its gate '
+              'release, not a sink call)',
+        );
+        // Pause state was cleared with dispose: later transport calls
+        // stay no-ops and a fresh play is refused as canceled.
+        await sink.pause();
+        await sink.resume();
+        expect(await sink.play(bytes), HandsFreeSpeechOutcome.canceled);
+        expect(player.calls, ['play-start', 'dispose', 'play']);
+      },
+    );
+
+    test(
+      'E1f: external stop superseded by a new play stops nothing new',
+      () async {
+        final stale = sink.play(bytes);
+        await pumpEventQueue();
+        // External stop and the superseding play race: the stop is
+        // still awaiting its subscription cancel when the new play
+        // begins, so its player.stop() must be guarded away; only
+        // the new play's own initial stop may reach the player.
+        final stopping = sink.stop();
+        final current = sink.play(bytes);
+        await stopping;
+        await pumpEventQueue();
+        expect(player.calls, ['play-start', 'stop', 'play-start']);
+        player.gates[0].complete();
+        await pumpEventQueue();
+        expect(player.calls, ['play-start', 'stop', 'play-start', 'play']);
+        expect(await stale, HandsFreeSpeechOutcome.canceled);
+        player.gates[1].complete();
+        await pumpEventQueue();
+        player.complete.add(null);
+        expect(await current, HandsFreeSpeechOutcome.completed);
+        await sink.dispose();
+      },
+    );
   });
 }

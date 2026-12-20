@@ -487,8 +487,14 @@ class WiringTest(unittest.TestCase):
         # adding a credential-persisting checkout) must fail.
         self.assertEqual(y.count("persist-credentials: false"), 3)
         self.assertEqual(y.count("persist-credentials:"), 3)
-        # Read-only workflow: no write permission in any spelling.
-        self.assertIsNone(re.search(r":\s*write\b", y))
+        # The word itself, any quoting: a fourth checkout hiding
+        # behind a quoted key ("persist-credentials": true) keeps
+        # both counts above green, so count every mention.
+        self.assertEqual(y.count("persist-credentials"), 3)
+        # Read-only workflow: no write permission in any spelling,
+        # quoted values included (issues: "write" at job level
+        # slipped past the unquoted pattern).
+        self.assertIsNone(re.search(r":\s*['\"]?write\b", y))
         self.assertNotIn("write-all", y)
         self.assertIn("github.event.pull_request.labels", y)
         self.assertIn(
@@ -545,6 +551,15 @@ class WiringTest(unittest.TestCase):
             len(re.findall(
                 r"secrets\s*(?:\.\s*GITHUB_TOKEN|"
                 r"\[\s*['\"]GITHUB_TOKEN['\"]\s*\])", y)), 0)
+        # Index syntax is banned outright, not just for the token:
+        # github['event_name'] / secrets['...'] spellings must never
+        # become a second, unpinned expression family.
+        self.assertIsNone(re.search(r"\bgithub\s*\[", y))
+        self.assertIsNone(re.search(r"\bsecrets\s*\[", y))
+        # Whole-workflow FLAG word budget: every FLAG mention in the
+        # file lives in the three pinned slices below (4 each), so
+        # an assignment hiding in any other step also fails.
+        self.assertEqual(len(re.findall(r"\bFLAG\b", y)), 12)
         # Exactly one GITHUB_OUTPUT write in the whole workflow (the
         # flag line in the token step): persisting anything else --
         # above all the token -- through step outputs must fail.
@@ -599,15 +614,23 @@ class WiringTest(unittest.TestCase):
         # for-loop binding all assign; counting only "FLAG=" left
         # ${FLAG:=--allow-baseline-increase} after esac as a survivor.
         flag_assign = re.compile(
-            r"\bFLAG\s*(?:\+?=|:=)"
-            r"|\bprintf\s+-v\s+FLAG\b"
-            r"|\bread\b[^\n]*\bFLAG\b"
-            r"|\b(?:export|local|declare|typeset)\b[^\n]*\bFLAG\s*="
+            r"\bFLAG\s*(?:\+?=|:=|\[)"
+            r"|\bprintf\s+-v\s+['\"]?FLAG\b"
+            r"|\b(?:read|mapfile|readarray)\b[^\n]*\bFLAG\b"
+            r"|\bselect\s+FLAG\b"
+            r"|\bgetopts\b[^\n]*\bFLAG\b"
+            r"|\b(?:export|local|declare|typeset)\b[^\n]*"
+            r"(?:\bFLAG\s*=|=\s*['\"]?FLAG\b)"
             r"|\bfor\s+FLAG\s+in\b")
         # Exactly two FLAG assignments in the token slice (empty,
         # then granted on proof): an extra unconditional assignment
         # after the if/else would keep every needle above green.
         self.assertEqual(len(flag_assign.findall(token_step)), 2)
+        # FLAG word budget per slice: any extra mention at all --
+        # mapfile/readarray/select/getopts/nameref/FLAG[0]/quoted
+        # printf -v, present or future spellings -- breaks the count
+        # even if the assignment family above missed its shape.
+        self.assertEqual(len(re.findall(r"\bFLAG\b", token_step)), 4)
         # Checker push branch: only the allowlisted flag output is
         # consumed; anything else gates strictly. Pins inside the
         # slice cannot be satisfied by the pull_request branch.
@@ -642,6 +665,7 @@ class WiringTest(unittest.TestCase):
         # then the allowlisted case arm): an extra assignment after
         # esac granting the flag unconditionally must fail.
         self.assertEqual(len(flag_assign.findall(push)), 2)
+        self.assertEqual(len(re.findall(r"\bFLAG\b", push)), 4)
         # PR branch slice, exact needles in order + counts: the grant
         # must be the exact contains() label check, not a substring
         # lookalike, and no extra grant may hide after the fi.
@@ -668,6 +692,7 @@ class WiringTest(unittest.TestCase):
             at = nxt
         self.assertNotIn("|| true", pr)
         self.assertEqual(len(flag_assign.findall(pr)), 2)
+        self.assertEqual(len(re.findall(r"\bFLAG\b", pr)), 4)
         self.assertEqual(pr.count("$FLAG"), 2)
         self.assertEqual(pr.count("allow-baseline-increase"), 2)
         self.assertEqual(

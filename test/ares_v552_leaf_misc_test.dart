@@ -878,7 +878,11 @@ void main() {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
         if (adopted.contains(entity.path)) continue;
         for (final line in entity.readAsLinesSync()) {
-          final match = RegExp(r"^import\s+'([^']+)'").firstMatch(line);
+          // Double-quoted URIs and export directives import just as
+          // surely as single-quoted imports; pin all spellings.
+          final match = RegExp(
+            r'''^\s*(?:import|export)\s+["']([^"']+)["']''',
+          ).firstMatch(line);
           if (match == null) continue;
           final target = match.group(1)!.split('/').last;
           if (basenames.contains(target)) {
