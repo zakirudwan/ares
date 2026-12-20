@@ -9,7 +9,9 @@ import 'support/dormant_import_scan.dart';
 // imports do not, and comment markers inside strings hide nothing.
 // URI spellings are normalised too -- adjacent string literals,
 // Dart escapes and percent-encoding name the same leaf -- and
-// symlinks under lib/ are rejected instead of followed.
+// symlinks under lib/ are rejected instead of followed. A
+// second directive on the same line after `;` counts just as
+// surely, while directive text inside a string literal does not.
 
 void main() {
   group('stripDartComments', () {
@@ -163,6 +165,122 @@ void main() {
     });
   });
 
+  group('same-line second directive', () {
+    test('second import/export/part after semicolon counts', () {
+      expect(
+        dormantDirectiveUris("import 'a.dart'; import 'space_fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("import 'a.dart'; export 'space_fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("import 'a.dart'; part 'space_fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("import 'a.dart'; part of 'space_fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      // After a library directive, with no space, and chained.
+      expect(dormantDirectiveUris("library x; import 'space_fill.dart';\n"), [
+        'space_fill.dart',
+      ]);
+      expect(
+        dormantDirectiveUris("import 'a.dart';import 'space_fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart'; export 'b.dart'; import 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'b.dart', 'space_fill.dart'],
+      );
+    });
+
+    test('normalisation applies to the second directive too', () {
+      expect(
+        dormantDirectiveUris("import 'a.dart'; import 'space_' 'fill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          r"import 'a.dart'; import '\x73pace_fill.dart';"
+          '\n',
+        ),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris("import 'a.dart'; export 'space%5ffill.dart';\n"),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart'; /* x ; */ import 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'space_fill.dart'],
+      );
+      expect(
+        dormantDirectiveUris(
+          "import 'a.dart'; import 'b.dart' "
+          "if (dart.library.io) 'space_fill.dart';\n",
+        ),
+        ['a.dart', 'b.dart', 'space_fill.dart'],
+      );
+    });
+
+    test('directive text inside strings does not count', () {
+      expect(
+        dormantDirectiveUris("const s = '; import \\'space_fill.dart\\';';\n"),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris('const s = "; export \'space_fill.dart\';";\n'),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris(
+          "const s = '''\nimport 'space_fill.dart';\n''';\n",
+        ),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris(
+          r"const s = '${'; import \'space_fill.dart\';'}';"
+          '\n',
+        ),
+        isEmpty,
+      );
+      expect(
+        dormantDirectiveUris(
+          r"const s = r'; part space_fill.dart;';"
+          '\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('string control does not hide a real second directive', () {
+      expect(
+        dormantDirectiveUris(
+          "const s = '; import \\'nope.dart\\';'; "
+          "import 'space_fill.dart';\n",
+        ),
+        ['space_fill.dart'],
+      );
+    });
+
+    test('directive-spelled identifiers do not count', () {
+      expect(dormantDirectiveUris("import('space_fill.dart');\n"), isEmpty);
+      expect(dormantDirectiveUris("part = 'space_fill.dart';\n"), isEmpty);
+      expect(dormantDirectiveUris("exportx 'space_fill.dart';\n"), isEmpty);
+      expect(dormantDirectiveUris("export 'a.dart' show import;\n"), [
+        'a.dart',
+      ]);
+    });
+  });
+
   group('dormantImportOffenders on a temp lib', () {
     late Directory root;
     late Directory lib;
@@ -234,6 +352,27 @@ void main() {
         ),
         ['$linkPath -> symlink'],
       );
+    });
+
+    test('same-line second import of the leaf offends', () {
+      importer('zz.dart', "import 'a.dart'; import 'space_fill.dart';\n");
+      expect(scan(), ['${lib.path}/zz.dart -> space_fill.dart']);
+    });
+
+    test('same-line second export of the leaf offends', () {
+      importer('zz.dart', "import 'a.dart'; export 'space_fill.dart';\n");
+      expect(scan(), ['${lib.path}/zz.dart -> space_fill.dart']);
+    });
+
+    test('same-line second part of the leaf offends', () {
+      importer('zz.dart', "import 'a.dart'; part 'space_fill.dart';\n");
+      expect(scan(), ['${lib.path}/zz.dart -> space_fill.dart']);
+    });
+
+    test('directive text inside strings stays clean', () {
+      importer('zz.dart', "const s = '; import \\'space_fill.dart\\';';\n");
+      importer('yy.dart', "const s = '''\nimport 'space_fill.dart';\n''';\n");
+      expect(scan(), isEmpty);
     });
 
     test('plain non-leaf import and commented leaf stay clean', () {

@@ -14,6 +14,11 @@
 // URIs are then normalised (adjacent literals concatenated,
 // Dart escapes decoded, percent-decoded) and symlinks under
 // lib/ are rejected, so no spelling or link smuggles a leaf in.
+// Directive matching is token-aware, not line-anchored regex:
+// a second directive on the same line after `;` (`import 'a';
+// import 'leaf.dart';`) counts, while directive text inside a
+// string literal (`const s = "; import 'leaf.dart';";`, or an
+// import line inside a triple-quoted string) does not.
 import 'dart:convert';
 import 'dart:io';
 
@@ -146,6 +151,24 @@ String stripDartComments(String source) {
       j += 2;
       continue;
     }
+    if (!raw && source.startsWith(r'${', j)) {
+      // Interpolation re-enters code: a quote inside it (a nested
+      // string) must not end this literal early, or directive
+      // text inside the nested string would leak into code mode.
+      var depth = 1;
+      j += 2;
+      while (j < source.length && depth > 0) {
+        final nested = _stringLiteralAt(source, j);
+        if (nested != null) {
+          j = nested.end;
+          continue;
+        }
+        if (source[j] == '{') depth++;
+        if (source[j] == '}') depth--;
+        j++;
+      }
+      continue;
+    }
     if (source.startsWith(delim, j)) {
       final body = source.substring(bodyStart, j);
       return (
@@ -247,49 +270,133 @@ String _normalizeUri(String uri) {
   return utf8.decode(bytes, allowMalformed: true).replaceAll(r'\', '/');
 }
 
+/// One lexical token of comment-stripped Dart [content]: an
+/// identifier/keyword, a string literal (its decoded value), or
+/// a single punctuation character. [lineStart] marks a token
+/// preceded only by whitespace since the last newline. String
+/// literals are single tokens, so directive text inside one
+/// (`"; import 'leaf.dart';"` or an import line inside a
+/// triple-quoted string) never reaches directive matching.
+typedef _Token = ({String kind, String text, bool lineStart});
+
+List<_Token> _tokenizeDart(String content) {
+  final tokens = <_Token>[];
+  var i = 0;
+  var lineStart = true;
+  bool isIdentStart(String ch) =>
+      ch == '_' ||
+      ch == r'$' ||
+      (ch.codeUnitAt(0) >= 0x41 && ch.codeUnitAt(0) <= 0x5A) ||
+      (ch.codeUnitAt(0) >= 0x61 && ch.codeUnitAt(0) <= 0x7A);
+  bool isIdentPart(String ch) =>
+      isIdentStart(ch) ||
+      (ch.codeUnitAt(0) >= 0x30 && ch.codeUnitAt(0) <= 0x39);
+  while (i < content.length) {
+    final ch = content[i];
+    if (ch == '\n') {
+      lineStart = true;
+      i++;
+      continue;
+    }
+    if (' \t\r\f\v'.contains(ch)) {
+      i++;
+      continue;
+    }
+    final literal = _stringLiteralAt(content, i);
+    if (literal != null) {
+      tokens.add((kind: 'string', text: literal.value, lineStart: lineStart));
+      i = literal.end;
+    } else if (isIdentStart(ch)) {
+      var j = i + 1;
+      while (j < content.length && isIdentPart(content[j])) {
+        j++;
+      }
+      tokens.add((
+        kind: 'ident',
+        text: content.substring(i, j),
+        lineStart: lineStart,
+      ));
+      i = j;
+    } else {
+      tokens.add((kind: 'punct', text: ch, lineStart: lineStart));
+      i++;
+    }
+    lineStart = false;
+  }
+  return tokens;
+}
+
 /// Normalised URIs of every import/export/part directive in
 /// [source]: comments stripped, adjacent string literals
 /// concatenated (`'space_' 'fill.dart'` is one URI, while a
 /// conditional import's second URI -- separated by `if (...)`
 /// code -- stays its own), Dart escapes decoded, then
-/// percent-decoded. Whole-directive scan, not per line: a URI
-/// on the next line, a conditional import's second URI,
-/// double-quoted URIs, and comment-obscured spellings (see
-/// [stripDartComments]) all import just as surely.
+/// percent-decoded. Token-aware whole-directive scan, not per
+/// line: a URI on the next line, a conditional import's second
+/// URI, double-quoted URIs, comment-obscured spellings (see
+/// [stripDartComments]), and a second directive on the same
+/// line after `;` (`import 'a.dart'; import 'leaf.dart';`,
+/// likewise export/part, `library x; import ...`) all import
+/// just as surely. A directive keyword counts only at line
+/// start or right after a `;` token, and only when a string
+/// literal follows it (`part of '...'` included), so directive
+/// text inside string literals and identifiers spelled like
+/// directives (`import('...')`, `part = '...'`) never offend.
 List<String> dormantDirectiveUris(String source) {
-  final content = stripDartComments(source);
+  final tokens = _tokenizeDart(stripDartComments(source));
   final uris = <String>[];
-  for (final directive in RegExp(
-    r'^\s*(?:import|export|part)\b'
-    r'''(?:[^;"']|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')*;''',
-    multiLine: true,
-  ).allMatches(content)) {
-    final text = directive.group(0)!;
-    var i = 0;
-    while (i < text.length) {
-      final literal = _stringLiteralAt(text, i);
-      if (literal == null) {
-        i++;
+  for (var idx = 0; idx < tokens.length; idx++) {
+    final token = tokens[idx];
+    if (token.kind != 'ident' ||
+        (token.text != 'import' &&
+            token.text != 'export' &&
+            token.text != 'part')) {
+      continue;
+    }
+    final afterSemicolon =
+        idx > 0 &&
+        tokens[idx - 1].kind == 'punct' &&
+        tokens[idx - 1].text == ';';
+    if (!token.lineStart && !afterSemicolon) continue;
+    var j = idx + 1;
+    if (token.text == 'part' &&
+        j < tokens.length &&
+        tokens[j].kind == 'ident' &&
+        tokens[j].text == 'of') {
+      j++;
+    }
+    if (j >= tokens.length || tokens[j].kind != 'string') continue;
+    // Collect URI strings up to the terminating `;`. Strings
+    // inside parentheses are conditional-import configuration
+    // values (`if (x == 'true') 'leaf.dart'`), not URIs; the
+    // conditional URI itself follows the closing paren.
+    var depth = 0;
+    var k = j;
+    while (k < tokens.length) {
+      final t = tokens[k];
+      if (t.kind == 'punct') {
+        if (depth == 0 && (t.text == ';' || t.text == '{' || t.text == '}')) {
+          break;
+        }
+        if (t.text == '(' || t.text == '[') depth++;
+        if ((t.text == ')' || t.text == ']') && depth > 0) depth--;
+        k++;
         continue;
       }
-      // Adjacent string literals concatenate into one URI.
-      var value = literal.value;
-      var end = literal.end;
-      while (true) {
-        var next = end;
-        while (next < text.length && ' \t\r\n'.contains(text[next])) {
-          next++;
+      if (t.kind == 'string' && depth == 0) {
+        // Adjacent string literals concatenate into one URI.
+        var value = t.text;
+        k++;
+        while (k < tokens.length && tokens[k].kind == 'string') {
+          value += tokens[k].text;
+          k++;
         }
-        final adjacent = next < text.length
-            ? _stringLiteralAt(text, next)
-            : null;
-        if (adjacent == null) break;
-        value += adjacent.value;
-        end = adjacent.end;
+        uris.add(_normalizeUri(value));
+        continue;
       }
-      uris.add(_normalizeUri(value));
-      i = end;
+      k++;
     }
+    idx = k;
   }
   return uris;
 }
