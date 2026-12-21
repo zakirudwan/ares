@@ -125,5 +125,90 @@ void main() {
       expect(BotRosterSession.tryFromJson({'id': ''}), isNull);
       expect(BotRosterSession.tryFromJson('junk'), isNull);
     });
+
+    test('malformed session fields degrade, never throw the roster', () {
+      // Wrong-typed title/preview/last_active (security deviation from
+      // the verbatim casts): each becomes empty/0, session survives.
+      final session = BotRosterSession.tryFromJson({
+        'id': 's1',
+        'title': 42,
+        'preview': ['x'],
+        'last_active': 'yesterday',
+      });
+      expect(session, isNotNull);
+      expect(session!.title, '');
+      expect(session.preview, '');
+      expect(session.lastActive, 0);
+      expect(
+        BotRosterSession.tryFromJson({
+          'id': 's2',
+          'title': true,
+          'preview': {'a': 1},
+          'last_active': double.nan,
+        })!.lastActive,
+        0,
+      );
+
+      // Whole roster: malformed canonical/last/worker/sessions entries
+      // must not throw away the profile or its good sessions.
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'canonical_session': {
+          'id': 7,
+          'resolved_id': 'canon',
+          'title': 1,
+          'preview': 2,
+          'last_active': 'soon',
+        },
+        'last_session': {'id': 'last', 'title': [], 'last_active': {}},
+        'worker_session': {'id': 'work', 'preview': false},
+        'sessions': [
+          {'id': 'good', 'title': 'Good', 'last_active': 5},
+          {'id': 'bad', 'title': 9, 'preview': 9, 'last_active': 'x'},
+          'junk',
+          42,
+          null,
+        ],
+      });
+      expect(profile.name, 'agent-1');
+      expect(profile.canonicalSessionId, 'canon');
+      expect(profile.workerSessionId, 'work');
+      expect(
+        profile.sessions.map((s) => s.id),
+        containsAll(['good', 'bad', 'last', 'work', 'canon']),
+      );
+      final bad = profile.sessions.firstWhere((s) => s.id == 'bad');
+      expect(bad.title, '');
+      expect(bad.preview, '');
+      expect(bad.lastActive, 0);
+      expect(profile.lastActive, 0);
+    });
+
+    test('title/preview and sessions list are capped', () {
+      final session = BotRosterSession.tryFromJson({
+        'id': 's1',
+        'title': 't' * 1000,
+        'preview': 'p' * 5000,
+      })!;
+      expect(session.title.length, BotRosterSession.maxTitleLength);
+      expect(session.preview.length, BotRosterSession.maxPreviewLength);
+      expect(BotRosterSession.maxTitleLength, 200);
+      expect(BotRosterSession.maxPreviewLength, 500);
+
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'sessions': [
+          for (var i = 0; i < 1000; i++) {'id': 's$i'},
+        ],
+        'canonical_session': {'id': 'canon'},
+      });
+      // List scan capped at 200; canonical (read separately) still lands.
+      expect(
+        profile.sessions.length,
+        BotRosterSession.maxSessionsPerProfile + 1,
+      );
+      expect(profile.sessions.last.id, 'canon');
+      expect(profile.sessions.map((s) => s.id), isNot(contains('s999')));
+    });
   });
 }

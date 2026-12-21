@@ -1,4 +1,11 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/core/bots/pantheon_picker.dart), no callers wired.
+// WIRING GATE (a11y, pre-wiring): do not wire until (a) the tone chip's
+// 34dp height (18dp dot + 8dp vertical padding x2) reaches a 48dp tap
+// target, and (b) the "suggested" tag is announced to screen readers
+// (today it is visual-only inside ExcludeSemantics and the tile label
+// is the god name alone, so SR users never hear which god is suggested).
+// God/tone tiles already carry button+selected semantics; dormant
+// semantics tests pin that current state only, not wiring readiness.
 // The avatar picker: choose an agent's god and the colour it is drawn in.
 import 'dart:convert';
 import 'dart:typed_data';

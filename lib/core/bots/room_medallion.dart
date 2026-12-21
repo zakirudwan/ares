@@ -1,4 +1,10 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/core/bots/room_medallion.dart), no callers wired.
+// WIRING GATE (a11y, pre-wiring): every caller must pass a non-empty
+// semanticLabel naming the room (and member count where relevant): the
+// medallion is Semantics(image: true) with that label, member faces and
+// the +N overflow disc are ExcludeSemantics, so a null/empty label
+// ships an unlabelled image. Dormant semantics tests pin the current
+// state only; they do not make wiring acceptable.
 // Medallion for a multi-agent group room: either a custom picture framed in
 // the Pantheon coin rim, or the room's members' own faces arranged evenly on a
 // circle inside the coin.

@@ -1,4 +1,11 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/markdown_prose.dart), no callers wired.
+// WIRING GATE (a11y, pre-wiring): do not wire until (a) mention and link
+// spans expose semantics and are reachable/activatable by keyboard,
+// switch and screen-reader focus (today they are tap-only recognizer
+// spans with no Semantics/focus node), and (b) links are distinguishable
+// without colour alone (the `a` style has no underline). Dormant
+// semantics tests pin the current state only; they do not make wiring
+// acceptable.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

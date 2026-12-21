@@ -45,18 +45,42 @@ final class BotRosterSession {
     return id;
   }
 
+  /// Caps for gateway-supplied session text/list (see [tryFromJson]).
+  static const maxTitleLength = 200;
+  static const maxPreviewLength = 500;
+  static const maxSessionsPerProfile = 200;
+
+  static String _cappedText(Object? raw, int maxLength) {
+    if (raw is! String) return '';
+    final trimmed = raw.trim();
+    if (trimmed.runes.length <= maxLength) return trimmed;
+    return String.fromCharCodes(trimmed.runes.take(maxLength));
+  }
+
   static BotRosterSession? tryFromJson(
     Object? raw, {
     bool isCanonical = false,
     bool isWorker = false,
   }) {
     if (raw is! Map) return null;
-    final rawId = raw['id'] ?? raw['session_id'] ?? raw['resolved_id'];
-    final id = rawId is String ? rawId.trim() : '';
+    // First string id wins: a wrong-typed id falls through to the
+    // aliases instead of discarding an otherwise usable session.
+    final id = [raw['id'], raw['session_id'], raw['resolved_id']]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .firstWhere((value) => value.isNotEmpty, orElse: () => '');
     if (id.isEmpty) return null;
-    final title = (raw['title'] as String? ?? '').trim();
-    final preview = (raw['preview'] as String? ?? '').trim();
-    final lastActive = (raw['last_active'] as num?)?.toDouble() ?? 0;
+    // Security deviation from the verbatim Ares v5.5.2 port (which cast
+    // `as String?`/`as num?`): a malformed gateway payload must degrade
+    // this one session, never throw and lose the whole roster. Wrong
+    // types become empty/0 via is-checks, and title/preview are capped
+    // so one session cannot bloat roster memory or layout.
+    final title = _cappedText(raw['title'], maxTitleLength);
+    final preview = _cappedText(raw['preview'], maxPreviewLength);
+    final rawLastActive = raw['last_active'];
+    final lastActive = rawLastActive is num && rawLastActive.isFinite
+        ? rawLastActive.toDouble()
+        : 0.0;
     return BotRosterSession(
       id: id,
       title: title,
@@ -255,8 +279,13 @@ final class BotRosterProfile {
     final bots = uiMeta is Map ? uiMeta['hermes-bots'] : null;
     final ares = uiMeta is Map ? uiMeta['ares'] : null;
     final revisions = raw['ui_meta_revisions'];
-    double active(Object? session) =>
-        session is Map ? (session['last_active'] as num?)?.toDouble() ?? 0 : 0;
+    // Same is-check deviation as BotRosterSession.tryFromJson: a
+    // non-numeric last_active must not throw the whole roster away.
+    double active(Object? session) {
+      final value = session is Map ? session['last_active'] : null;
+      return value is num && value.isFinite ? value.toDouble() : 0;
+    }
+
     final lastActive = _kbDouble(
       () => rust_kb.rbLastActive(
         canonical: active(canonical),
@@ -306,7 +335,12 @@ final class BotRosterProfile {
     }
 
     if (raw['sessions'] is List) {
-      for (final item in raw['sessions'] as List) {
+      // Cap the scanned list (security deviation, see tryFromJson): a
+      // gateway sending an unbounded sessions array must not make roster
+      // parsing unbounded. Canonical/worker/last below are still read.
+      for (final item in (raw['sessions'] as List).take(
+        BotRosterSession.maxSessionsPerProfile,
+      )) {
         addSession(BotRosterSession.tryFromJson(item));
       }
     }
@@ -325,10 +359,14 @@ final class BotRosterProfile {
       skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
       hasAvatar: raw['has_avatar'] == true,
       canonicalSessionId: canonical is Map
-          ? (canonical['id'] as String?) ??
-                (canonical['resolved_id'] as String?)
+          ? [
+              canonical['id'],
+              canonical['resolved_id'],
+            ].whereType<String>().firstOrNull
           : null,
-      workerSessionId: worker is Map ? worker['id'] as String? : null,
+      workerSessionId: worker is Map && worker['id'] is String
+          ? worker['id'] as String
+          : null,
       lastSessionPreview: previewOf(lastSession),
       activityPreview: previewOf(activity),
       sessions: List<BotRosterSession>.unmodifiable(sessionsById.values),
