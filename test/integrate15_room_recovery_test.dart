@@ -659,4 +659,96 @@ void main() {
     await botsStep(tester);
     expect(stateCalls(), 4);
   });
+
+  testWidgets('debounce wiring is 300 ms: no refresh at 299 ms, one '
+      'refresh 2 ms later', (tester) async {
+    await openRoom(tester, canary: true);
+    expect(stateCalls(), 1);
+
+    groupsChanged('b-debounce', ['room-ops']);
+    // Deliver the stream event and schedule the debounce timer
+    // without advancing fake time.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 299));
+    expect(stateCalls(), 1);
+
+    await tester.pump(const Duration(milliseconds: 2));
+    expect(stateCalls(), 2);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(find.textContaining('revision 3'), findsWidgets);
+  });
+
+  testWidgets('isVisible wiring: a covering route suppresses '
+      'groups.changed and the 15 s poll', (tester) async {
+    await openRoom(tester, canary: true);
+    expect(stateCalls(), 1);
+
+    final roomContext = tester.element(find.byType(BotRoomScreen));
+    Navigator.of(roomContext).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            const Scaffold(body: Center(child: Text('covering route'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('covering route'), findsOneWidget);
+
+    // The broadcast matches this room, but its route is not current:
+    // the refresher must not even schedule a refresh.
+    groupsChanged('b-covered', ['room-ops']);
+    await tester.pump(const Duration(milliseconds: 400));
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+
+    // The poll still ticks while covered; visibility gating must
+    // suppress it too, past the full 15 s interval.
+    await tester.pump(const Duration(seconds: 16));
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+  });
+
+  testWidgets('trailing announce: reconnect queued behind a held load '
+      'announces only after the trailing re-read completes', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final hold = Completer<void>();
+    gateway.holds['groups.state:null:'] = hold;
+    roomRecoveryCanaryEnabled.value = true;
+    final owner = botsReviewOwner(gateway);
+    addTearDown(owner.close);
+    await tester.pumpWidget(
+      botsRoomApp(
+        owner,
+        events: events.stream,
+        reconnected: reconnected.stream,
+      ),
+    );
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+    const label = 'Reconnected. This room is up to date.';
+    expect(find.bySemanticsLabel(label), findsNothing);
+
+    // The reconnect refresh queues as the trailing re-read of the
+    // held initial load (the refresher itself is idle), carrying the
+    // announcement with it. Nothing announces while it is queued.
+    reconnected.add(null);
+    await tester.pump(const Duration(milliseconds: 400));
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+    expect(find.bySemanticsLabel(label), findsNothing);
+
+    gateway.holds.remove('groups.state:null:');
+    hold.complete();
+    await botsShown(tester, find.textContaining('revision 3'));
+    await botsStep(tester);
+
+    // The trailing singleflight re-read ran and only then did the
+    // live-region label appear, exactly once.
+    expect(stateCalls(), 2);
+    final finder = find.bySemanticsLabel(label);
+    expect(finder, findsOneWidget);
+    final node = tester.getSemantics(finder);
+    expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+    semantics.dispose();
+  });
 }
