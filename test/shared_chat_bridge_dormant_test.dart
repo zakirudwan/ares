@@ -37,7 +37,8 @@ Map<String, dynamic> _jobJson({
 };
 
 class _Fake {
-  _Fake(this.handler);
+  _Fake(this.handler, {this.session = 'sess-1'});
+  final String session;
   final Future<Map<String, dynamic>> Function(
     String method,
     Map<String, dynamic> params,
@@ -51,7 +52,7 @@ class _Fake {
       calls.add((method, params));
       return handler(method, params);
     },
-    'sess-1',
+    session,
     owns: () => owned,
   );
 }
@@ -317,5 +318,103 @@ void main() {
       ngBridgeErrorMessage(const NgBridgeException(NgBridgeFailure.refused)),
       contains('refused (request_refused)'),
     );
+  });
+
+  group('integrate13 consent + stage validation (zero network)', () {
+    const complete = NgBridgeConsent(
+      shareHistory: true,
+      shareAttachments: true,
+      extraModelUsage: true,
+    );
+    _Fake okFake() => _Fake(
+      (m, p) async => _envelope(
+        m.endsWith('settings')
+            ? {'enabled': p['enabled'], 'targets': p['targets']}
+            : {'jobs': <Object?>[], 'change_seq': 1},
+      ),
+    );
+
+    test('configure enabled:true without complete consent refused', () async {
+      for (final consent in <NgBridgeConsent?>[
+        null,
+        const NgBridgeConsent(
+          shareHistory: true,
+          shareAttachments: false,
+          extraModelUsage: true,
+        ),
+      ]) {
+        final fake = okFake();
+        await expectLater(
+          fake.bridge.configure(['research'], enabled: true, consent: consent),
+          _fails(NgBridgeFailure.refused, 'consent_incomplete'),
+        );
+        expect(fake.calls, isEmpty, reason: 'zero network on refuse');
+      }
+    });
+
+    test('configure enabled:true with complete consent sends', () async {
+      final fake = okFake();
+      final settings = await fake.bridge.configure(
+        ['research'],
+        enabled: true,
+        consent: complete,
+      );
+      expect(settings.enabled, isTrue);
+      expect(fake.calls.single.$1, 'chat.bridge.settings');
+    });
+
+    test('revoke (enabled:false) needs no consent', () async {
+      final fake = okFake();
+      final settings = await fake.bridge.configure([], enabled: false);
+      expect(settings.enabled, isFalse);
+      expect(fake.calls, hasLength(1));
+    });
+
+    test('stage validates targets 1-8 unique id grammar', () async {
+      final badTargets = <List<String>>[
+        [],
+        [for (var i = 0; i < 9; i++) 't$i'],
+        ['research', 'research'],
+        ['bad id!'],
+        [''],
+        ['x' * 161],
+      ];
+      for (final targets in badTargets) {
+        final fake = okFake();
+        await expectLater(
+          fake.bridge.stage('sub-1', 'key-1', targets, consent: complete),
+          _fails(NgBridgeFailure.invalid),
+          reason: '$targets',
+        );
+        expect(fake.calls, isEmpty, reason: 'zero network: $targets');
+      }
+      final fake = okFake();
+      await fake.bridge.stage('sub-1', 'key-1', [
+        for (var i = 0; i < 8; i++) 't$i',
+      ], consent: complete);
+      expect(fake.calls, hasLength(1), reason: '8 targets accepted');
+    });
+
+    test('stage validates submission/stageKey/session ids', () async {
+      for (final (sub, key, session) in [
+        ('bad id!', 'key-1', 'sess-1'),
+        ('', 'key-1', 'sess-1'),
+        ('sub-1', 'bad/key', 'sess-1'),
+        ('sub-1', '', 'sess-1'),
+        ('sub-1', 'key-1', 'bad session!'),
+        ('sub-1', 'key-1', ''),
+      ]) {
+        final fake = _Fake(
+          (m, p) async => _envelope({'jobs': <Object?>[], 'change_seq': 1}),
+          session: session,
+        );
+        await expectLater(
+          fake.bridge.stage(sub, key, ['research'], consent: complete),
+          _fails(NgBridgeFailure.invalid),
+          reason: '$sub/$key/$session',
+        );
+        expect(fake.calls, isEmpty);
+      }
+    });
   });
 }
