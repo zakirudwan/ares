@@ -102,10 +102,14 @@ void main() {
     // Delegate callbacks settle through the one funnel, in order.
     final delegate = slice(
       apple,
-      'extension AresAttachmentSaver: UIDocumentPickerDelegate {',
+      'extension AresAttachmentSaver: UIDocumentPickerDelegate,',
       '// MARK: - Channel Registration',
     );
     inOrder(delegate, [
+      'UIAdaptivePresentationControllerDelegate',
+      'presentationControllerDidDismiss(',
+      'presentationController.presentedViewController === pendingPicker',
+      'settle(nil, id: saveID)',
       'didPickDocumentsAt urls: [URL]',
       'guard controller === pendingPicker, let saveID = pendingSaveID else { return }',
       'settle(urls.first?.path, id: saveID)',
@@ -126,7 +130,7 @@ void main() {
     // panel name and iOS staging name. A second copy or a raw
     // filename reaching either surface fails here.
     expect('static func safeFilename'.allMatches(saver).length, 1);
-    expect('Self.safeFilename(filename)'.allMatches(saver).length, 2);
+    expect('Self.stagedFilename(filename, source: source)'.allMatches(saver).length, 2);
     expect(saver, isNot(contains('nameFieldStringValue = filename')));
     inOrder(saver, [
       'static func safeFilename(_ filename: String) -> String {',
@@ -178,7 +182,7 @@ void main() {
       'busy = true',
       'let settle: (Any?) -> Void = { [weak self] value in',
       'self?.busy = false',
-      'panel.nameFieldStringValue = Self.safeFilename(filename)',
+      'panel.nameFieldStringValue = Self.stagedFilename(filename, source: source)',
       'settle(nil)',
       'settle(dest.path)',
       'settle(FlutterError(code: "write_failed"',
@@ -193,7 +197,7 @@ void main() {
       'guard let presenter = Self.topViewController(),',
       'presenter.view.window != nil',
       '!presenter.isBeingDismissed',
-      'let staged = staging.appendingPathComponent(Self.safeFilename(filename))',
+      'let staged = staging.appendingPathComponent(Self.stagedFilename(filename, source: source))',
       'try FileManager.default.linkItem(at: source, to: staged)',
       'try FileManager.default.copyItem(at: source, to: staged)',
       'let saveID = UUID()',
@@ -203,6 +207,7 @@ void main() {
       'pendingSaveID = saveID',
       'forExporting: [staged], asCopy: true',
       'pendingPicker = picker',
+      'picker.presentationController?.delegate = self',
       'presenter.present(picker, animated: true) { [weak self, weak picker] in',
       'guard let self = self, self.pendingSaveID == saveID else { return }',
       'if picker?.presentingViewController == nil {',
