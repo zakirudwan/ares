@@ -420,6 +420,9 @@ final class NgSharedChatBridge {
       try {
         data = base64Decode(encoded);
       } on FormatException {
+        // Deviation from v5.5.2 verbatim: malformed server base64 maps
+        // to the bridge error taxonomy instead of leaking a raw
+        // FormatException to the caller.
         _invalid();
       }
       if (data.isEmpty ||

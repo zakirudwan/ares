@@ -713,6 +713,19 @@ class NextGenGateway extends ChangeNotifier {
     )) {
       return false;
     }
+    // Parse-null gate, same as acceptServerRequest: a malformed
+    // canonical clarify must not enter openRequests and hang there.
+    // Returning false sends nothing -- another viewer may still answer.
+    if (!_isParseable(
+      GatewayServerRequest.synthetic(
+        id: id,
+        method: 'clarify',
+        params: Map<String, dynamic>.from(p),
+        respond: (_) => true,
+      ),
+    )) {
+      return false;
+    }
     final request = GatewayServerRequest.synthetic(
       id: id,
       method: 'clarify',

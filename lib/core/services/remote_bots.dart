@@ -74,7 +74,8 @@ final class BotRosterSession {
         .whereType<String>()
         .map((value) => value.trim())
         .firstWhere((value) => value.isNotEmpty, orElse: () => '');
-    if (id.isEmpty) return null;
+    // Identity is never truncated: an oversize id drops this session.
+    if (id.isEmpty || id.runes.length > 200) return null;
     // Security deviation from the verbatim Ares v5.5.2 port (which cast
     // `as String?`/`as num?`): a malformed session degrades or drops
     // alone; roster-level shape errors (profiles not a list, a non-map
@@ -178,7 +179,10 @@ final class BotRosterProfile {
   /// is DROPPED, never truncated (a truncated title saved back is worse
   /// than falling back to displayName/name), and small unknown keys are
   /// retained for forward compatibility (allowlist-only would be data
-  /// loss). Known keys are taken first so a junk flood cannot evict
+  /// loss). Conscious consequence: a save writes the sanitized record
+  /// back, so oversize entries from another client are removed then --
+  /// that cleanup is intended, never a silent truncation. Known keys
+  /// are taken first so a junk flood cannot evict
   /// `title`. Deep-copied and deep-unmodifiable: a shallow unmodifiable
   /// wrapper still aliases nested payload maps.
   static const maxMetaEntries = 64;
@@ -221,8 +225,13 @@ final class BotRosterProfile {
           return number.isFinite ? number : null;
         case final Map nested when depth < maxMetaDepth:
           final out = <String, dynamic>{};
+          var scanned = 0;
           for (final entry in nested.entries) {
-            if (out.length >= maxMetaNestedEntries) break;
+            // Cap entries examined, not only retained: an all-invalid
+            // junk map must not make parsing scan unboundedly.
+            if (out.length >= maxMetaNestedEntries || ++scanned > 256) {
+              break;
+            }
             final key = entry.key;
             if (key is! String ||
                 key.isEmpty ||
@@ -232,13 +241,20 @@ final class BotRosterProfile {
             }
             budget -= key.runes.length;
             final cleaned = cleanValue(entry.value, depth + 1);
-            if (cleaned != null) out[key] = cleaned;
+            if (cleaned != null) {
+              out[key] = cleaned;
+            } else {
+              budget += key.runes.length;
+            }
           }
           return Map<String, dynamic>.unmodifiable(out);
         case final List nested when depth < maxMetaDepth:
           final out = <dynamic>[];
+          var scanned = 0;
           for (final item in nested) {
-            if (out.length >= maxMetaNestedEntries) break;
+            if (out.length >= maxMetaNestedEntries || ++scanned > 256) {
+              break;
+            }
             final cleaned = cleanValue(item, depth + 1);
             if (cleaned != null) out.add(cleaned);
           }
@@ -255,14 +271,19 @@ final class BotRosterProfile {
       if (key.runes.length > budget) return;
       budget -= key.runes.length;
       final cleaned = cleanValue(raw[key], 1);
-      if (cleaned != null) out[key] = cleaned;
+      if (cleaned != null) {
+        out[key] = cleaned;
+      } else {
+        budget += key.runes.length;
+      }
     }
 
     for (final key in knownKeys) {
       take(key);
     }
+    var scanned = 0;
     for (final key in raw.keys) {
-      if (out.length >= maxMetaEntries) break;
+      if (out.length >= maxMetaEntries || ++scanned > 512) break;
       if (key is! String ||
           key.isEmpty ||
           key.runes.length > maxMetaKeyLength) {
@@ -394,6 +415,13 @@ final class BotRosterProfile {
         1) {
       _fail(WorkspaceFailure.invalid);
     }
+    // Identity cap: an oversize/control-char name fails like an empty
+    // one; identities are never truncated.
+    if (name is String &&
+        (name.runes.length > 200 ||
+            name.runes.any((r) => r < 0x20 || r == 0x7f))) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final path = raw['path'];
     final canonical = raw['canonical_session'];
     final lastSession = raw['last_session'];
@@ -453,7 +481,9 @@ final class BotRosterProfile {
       if (session is! Map) return null;
       for (final key in keys) {
         final value = session[key];
-        if (value is String && value.trim().isNotEmpty) {
+        if (value is String &&
+            value.trim().isNotEmpty &&
+            value.trim().runes.length <= 200) {
           return value.trim();
         }
       }
@@ -499,7 +529,7 @@ final class BotRosterProfile {
     addSession(BotRosterSession.tryFromJson(canonical, isCanonical: true));
     return BotRosterProfile(
       name: name,
-      path: path is String ? path : '',
+      path: _cappedRosterText(path, 1024),
       isDefault: raw['is_default'] == true,
       model: text(raw['model'], maxModelLength),
       provider: text(raw['provider'], maxProviderLength),
@@ -514,7 +544,7 @@ final class BotRosterProfile {
         maxDisplayNameLength,
       ),
       skillCount: rawSkillCount is num && rawSkillCount.isFinite
-          ? rawSkillCount.toInt()
+          ? rawSkillCount.toInt().clamp(0, 100000)
           : 0,
       hasAvatar: raw['has_avatar'] == true,
       canonicalSessionId: sessionIdOf(canonical, ['id', 'resolved_id']),
@@ -1876,8 +1906,11 @@ extension WorkspaceBots on WorkspaceTarget {
         result = await botProfileConfigure(
           name,
           uiMeta: {
-            'hermes-bots': {...base, ...fields}
-              ..removeWhere((key, _) => remove.contains(key)),
+            // Sanitize the merged record too: base+fields must not
+            // exceed the meta caps either.
+            'hermes-bots': Map<String, dynamic>.from(
+              BotRosterProfile.sanitizeLook({...base, ...fields}),
+            )..removeWhere((key, _) => remove.contains(key)),
           },
           expectedRevisions: revision == null
               ? null

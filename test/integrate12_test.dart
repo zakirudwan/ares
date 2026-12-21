@@ -67,7 +67,17 @@ void main() {
         }),
         isTrue,
       );
-      expect(accept('setup_beat', {'beat': 'name'}), isTrue);
+      for (final beat in [
+        'name',
+        'theme',
+        'layout',
+        'connectors',
+        'plugins',
+        'tour',
+        'build',
+      ]) {
+        expect(accept('setup_beat', {'beat': beat}), isTrue, reason: beat);
+      }
       expect(accept('client.tool', {'toolset': 'phone'}), isTrue);
       // Never-null methods keep generic-prompt behaviour for now.
       expect(accept('approval', {}), isTrue);

@@ -1,7 +1,6 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/markdown_prose.dart), no callers wired.
 // WIRING GATE (a11y, pre-wiring) -- do not wire until ALL hold, each
-// proven by a semantics test (PIN-DORMANT tests flip to these
-// assertions at wiring):
+// proven by a semantics test written at wiring time:
 // (a) Mentions: interactive only when BOTH isAgentMention and
 //     onAgentMention are supplied; isAgentMention alone renders plain
 //     text (never an accented tap target wired to a no-op), and
@@ -21,8 +20,9 @@
 //     link semantics -- unless the onTapLink caller contractually
 //     handles every href. Link text/title must not be discarded.
 // (c) Headings: every heading level exposes header semantics, styles
-//     are explicit and monotonic h1..h6 (today h4/h5 fall back to
-//     22sp, larger than h2/h3), and message headings are demoted
+//     are explicit and distinguishable h1..h6 (today only h1/h2/h3 are
+//     styled here; h4/h5/h6 fall back to bodyLarge 15sp, identical to
+//     each other), and message headings are demoted
 //     below the screen title so a bubble cannot mint page-level h1s
 //     or skip levels in the semantics tree.
 // Until then markdown_prose_test.dart pins rendering/tap behaviour
