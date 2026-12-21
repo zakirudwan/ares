@@ -552,16 +552,22 @@ class CoverageWorkflowCouplingTest(unittest.TestCase):
                 coe_lines, ["    continue-on-error: true\n"],
                 "measure phase: exactly the job-level key, no step-level")
         else:
+            # PR-A transitional state (integrate13): the 79.5 floor
+            # and phase=ratchet land first, while the job keeps its
+            # measure-phase name and continue-on-error, so the floor
+            # is proven on a green run before it can block. Gate B
+            # already forbids lowering the floor. PR-B must flip
+            # continue-on-error off, rename the job, and replace
+            # this branch with the blocking assertions.
             self.assertEqual(baseline["phase"], "ratchet")
-            self.assertFalse(
+            self.assertEqual(baseline["floor_percent"], 79.5)
+            self.assertTrue(
                 non_blocking,
-                "ratchet floor set but job still continue-on-error: "
-                "gate cannot block")
+                "PR-A: job stays non-blocking until PR-B flips it")
             self.assertEqual(
-                coe_lines, [],
-                "ratchet phase: step-level continue-on-error also "
-                "makes the gate non-blocking")
-            self.assertNotIn("measure phase, non-blocking", job)
+                coe_lines, ["    continue-on-error: true\n"],
+                "PR-A: exactly the job-level key, no step-level")
+            self.assertIn("measure phase, non-blocking", job)
 
     def _coverage_job(self):
         root = pathlib.Path(__file__).resolve().parent.parent
