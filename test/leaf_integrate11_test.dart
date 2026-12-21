@@ -23,6 +23,8 @@ void main() {
         'lib/nextgen/ui/sidebar_shortcuts_ui.dart',
         'lib/nextgen/data/shared_chat_bridge.dart',
         'lib/nextgen/data/shared_chat_bridge_strings.dart',
+        'lib/core/services/server_maintenance_payload.dart',
+        'lib/core/services/server_maintenance_release.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,
