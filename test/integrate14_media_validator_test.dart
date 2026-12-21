@@ -61,11 +61,9 @@ void main() {
   });
 
   test('cap: at cap accepts, one over rejects, empty rejects', () {
-    expect(bytes(ngMediaAttachMaxBytes), isA<NgMediaAttachOk>());
-    expect(
-      errorOf(bytes(ngMediaAttachMaxBytes + 1)),
-      NgMediaAttachError.tooLarge,
-    );
+    expect(ngMediaAttachMaxBytes, 12000000);
+    expect(bytes(12000000), isA<NgMediaAttachOk>());
+    expect(errorOf(bytes(12000001)), NgMediaAttachError.tooLarge);
     expect(errorOf(bytes(0)), NgMediaAttachError.empty);
     expect(bytes(1), isA<NgMediaAttachOk>());
   });
