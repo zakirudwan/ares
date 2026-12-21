@@ -44,6 +44,35 @@ BIND_ACCESSIBILITY = "android.permission.BIND_ACCESSIBILITY_SERVICE"
 BIND_NOTIFICATION_LISTENER = "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
 ACTION_ACCESSIBILITY = "android.accessibilityservice.AccessibilityService"
 ACTION_NOTIFICATION_LISTENER = "android.service.notification.NotificationListenerService"
+# Exact current mobile Play state (integrate14 pin, not a narrowing):
+# the merged manifest may request exactly these permissions, declare
+# exactly these <queries> intents, keep cleartext on (loopback/LAN
+# gateways), and run exactly one specialUse foreground service. Any
+# drift fails loud here so it is reviewed, never silently shipped.
+ALLOWED_PLAY_PERMISSIONS = frozenset({
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+    "android.permission.RECORD_AUDIO",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.READ_CALENDAR",
+    "android.permission.READ_CONTACTS",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_FINE_LOCATION",
+    "com.android.alarm.permission.SET_ALARM",
+})
+# (actions, categories, ((scheme, mimeType), ...)) per <intent>.
+ALLOWED_PLAY_QUERIES = frozenset({
+    (frozenset({"android.intent.action.MAIN"}),
+     frozenset({"android.intent.category.LAUNCHER"}), ()),
+    (frozenset({"android.speech.RecognitionService"}), frozenset(), ()),
+    (frozenset({"android.intent.action.TTS_SERVICE"}), frozenset(), ()),
+    (frozenset({"android.intent.action.PROCESS_TEXT"}), frozenset(),
+     ((None, "text/plain"),)),
+    (frozenset(), frozenset(), (("http", None),)),
+})
+KEEPALIVE_SERVICE = ".ConnectionKeepAliveService"
 DISALLOWED_PLAY_PERMISSIONS = frozenset({
     "android.permission.SEND_SMS",
     "android.permission.READ_SMS",
@@ -109,6 +138,52 @@ def _manifest(root: ET.Element, version: str, code: int, automotive: bool) -> No
     disallowed = sorted(permissions & DISALLOWED_PLAY_PERMISSIONS)
     if disallowed:
         raise ValueError(f"mobile Play manifest requests disallowed permissions: {', '.join(disallowed)}")
+    if permissions != ALLOWED_PLAY_PERMISSIONS:
+        raise ValueError(
+            "mobile Play manifest permissions drifted from the pinned "
+            f"allowlist: extra={sorted(permissions - ALLOWED_PLAY_PERMISSIONS)} "
+            f"missing={sorted(ALLOWED_PLAY_PERMISSIONS - permissions)}")
+    queries = root.find("queries")
+    declared = set()
+    if queries is not None:
+        for child in queries:
+            if child.tag != "intent":
+                raise ValueError(f"mobile Play manifest declares unexpected <queries> child: {child.tag}")
+            declared.add((
+                frozenset(a.get(A + "name") for a in child.findall("action")),
+                frozenset(c.get(A + "name") for c in child.findall("category")),
+                tuple(sorted(
+                    ((d.get(A + "scheme"), d.get(A + "mimeType"))
+                     for d in child.findall("data")),
+                    key=lambda pair: (pair[0] or "", pair[1] or ""))),
+            ))
+    if declared != ALLOWED_PLAY_QUERIES:
+        raise ValueError(
+            "mobile Play manifest <queries> drifted from the pinned set: "
+            f"extra={sorted(declared - ALLOWED_PLAY_QUERIES, key=repr)} "
+            f"missing={sorted(ALLOWED_PLAY_QUERIES - declared, key=repr)}")
+    # Current state, asserted as-is: cleartext stays on for
+    # loopback/LAN gateways; turning it off is a product change,
+    # not a verifier edit.
+    if app.get(A + "usesCleartextTraffic") != "true":
+        raise ValueError("mobile Play manifest cleartext state drifted from pinned true")
+    fgs = {
+        service.get(A + "name", "")
+        for service in app.findall("service")
+        if service.get(A + "foregroundServiceType") is not None
+    }
+    if fgs != {KEEPALIVE_SERVICE}:
+        raise ValueError(f"mobile Play manifest foreground services drifted: {sorted(fgs)}")
+    keepalive = next(
+        service for service in app.findall("service")
+        if service.get(A + "name") == KEEPALIVE_SERVICE)
+    if (keepalive.get(A + "exported") != "false"
+            or keepalive.get(A + "foregroundServiceType") != "specialUse"
+            or not any(
+                prop.get(A + "name") == "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                and prop.get(A + "value")
+                for prop in keepalive.findall("property"))):
+        raise ValueError("mobile Play keepalive FGS declaration drifted")
     # Google Play rejects an assistant that reads and controls the screen through the
     # Accessibility API. The mobile Play bundle therefore declares NO accessibility
     # service at all. The NotificationListenerService stays, strictly scoped.

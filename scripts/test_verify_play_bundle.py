@@ -58,10 +58,30 @@ class VerifyPlayBundleTest(unittest.TestCase):
             ET.SubElement(intent, 'action', {a+'name': 'android.intent.action.MAIN'})
             ET.SubElement(intent, 'category', {a+'name': 'android.intent.category.LAUNCHER'})
         else:
-            for name in ('RECORD_AUDIO', 'POST_NOTIFICATIONS'):
-                ET.SubElement(root, 'uses-permission', {a+'name': 'android.permission.'+name})
-            for perm in sorted(v.PHONE_USE_PERMISSIONS):
+            # Pinned current mobile state (integrate14): exact
+            # permission allowlist, cleartext on, one specialUse
+            # FGS, exact <queries> set.
+            for perm in sorted(v.ALLOWED_PLAY_PERMISSIONS):
                 ET.SubElement(root, 'uses-permission', {a+'name': perm})
+            app.set(a+'usesCleartextTraffic', 'true')
+            keepalive = ET.SubElement(app, 'service', {
+                a+'name': v.KEEPALIVE_SERVICE, a+'exported': 'false',
+                a+'foregroundServiceType': 'specialUse'})
+            ET.SubElement(keepalive, 'property', {
+                a+'name': 'android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE',
+                a+'value': 'Keeps a user-started Hermes reply streaming'})
+            queries = ET.SubElement(root, 'queries')
+            for actions, categories, data in v.ALLOWED_PLAY_QUERIES:
+                intent = ET.SubElement(queries, 'intent')
+                for action in actions:
+                    ET.SubElement(intent, 'action', {a+'name': action})
+                for category in categories:
+                    ET.SubElement(intent, 'category', {a+'name': category})
+                for scheme, mime in data:
+                    attrs = {}
+                    if scheme: attrs[a+'scheme'] = scheme
+                    if mime: attrs[a+'mimeType'] = mime
+                    ET.SubElement(intent, 'data', attrs)
             ET.SubElement(app, 'receiver', {a+'name': '.PhoneMessageReceiver', a+'exported': 'false'})
             listener = ET.SubElement(app, 'service', {
                 a+'name': v.PHONE_USE_NOTIFICATION_LISTENER,
@@ -305,6 +325,49 @@ class VerifyPlayBundleTest(unittest.TestCase):
                                    ([ok, subprocess.CompletedProcess([], 0, stdout='SHA256: 00', stderr='')], 'signer')):
                 with patch.object(v.subprocess, 'run', side_effect=results), self.assertRaisesRegex(ValueError, error):
                     v._verify_signer(self.bundle)
+
+    def test_pinned_queries_permissions_cleartext_fgs_drift(self):
+        # Integrate14 exact-set pins: any drift from the current
+        # mobile state fails, in either direction (nothing is
+        # narrowed here; the pin is the state as shipped).
+        def drift(mutate):
+            root = self.manifest(False)
+            mutate(root, child(root, 'application'))
+            self.pack(root)
+            with self.assertRaises(ValueError):
+                self.verify(False)
+
+        drift(lambda r, app: ET.SubElement(
+            r, 'uses-permission', {v.A+'name': 'android.permission.CAMERA'}))
+        drift(lambda r, app: r.remove(next(
+            item for item in r
+            if item.get(v.A+'name') == 'android.permission.INTERNET')))
+        drift(lambda r, app: ET.SubElement(
+            child(r, 'queries'), 'package', {v.A+'name': 'com.example.other'}))
+        def extra_query(r, app):
+            intent = ET.SubElement(child(r, 'queries'), 'intent')
+            ET.SubElement(intent, 'action',
+                          {v.A+'name': 'android.intent.action.DIAL'})
+        drift(extra_query)
+        drift(lambda r, app: child(r, 'queries').remove(
+            child(r, 'queries')[0]))
+        drift(lambda r, app: app.set(v.A+'usesCleartextTraffic', 'false'))
+        drift(lambda r, app: app.attrib.pop(v.A+'usesCleartextTraffic'))
+        def fgs_type(r, app):
+            for svc in app.findall('service'):
+                if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
+                    svc.set(v.A+'foregroundServiceType', 'dataSync')
+        drift(fgs_type)
+        def extra_fgs(r, app):
+            ET.SubElement(app, 'service', {
+                v.A+'name': '.OtherService', v.A+'exported': 'false',
+                v.A+'foregroundServiceType': 'specialUse'})
+        drift(extra_fgs)
+        def no_subtype(r, app):
+            for svc in app.findall('service'):
+                if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
+                    svc.remove(svc.find('property'))
+        drift(no_subtype)
 
 
 if __name__ == '__main__':
