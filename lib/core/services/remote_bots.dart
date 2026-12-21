@@ -212,17 +212,25 @@ final class BotRosterProfile {
   ) {
     if (raw is! Map) return const {};
     var budget = maxMetaTotalRunes;
+    // Explicit null is a clearing write (e.g. sectionId/sectionName
+    // null files a bot Unassigned) and must survive sanitizing;
+    // only invalid/oversize values are dropped. A sentinel keeps
+    // the two apart -- conflating them silently un-clears fields
+    // on the merged save.
+    final invalid = Object();
     Object? cleanValue(Object? value, int depth) {
       switch (value) {
+        case null:
+          return null;
         case final String text:
-          if (text.runes.length > maxMetaStringLength) return null;
-          if (text.runes.length > budget) return null;
+          if (text.runes.length > maxMetaStringLength) return invalid;
+          if (text.runes.length > budget) return invalid;
           budget -= text.runes.length;
           return text;
         case bool():
           return value;
         case final num number:
-          return number.isFinite ? number : null;
+          return number.isFinite ? number : invalid;
         case final Map nested when depth < maxMetaDepth:
           final out = <String, dynamic>{};
           var scanned = 0;
@@ -241,7 +249,7 @@ final class BotRosterProfile {
             }
             budget -= key.runes.length;
             final cleaned = cleanValue(entry.value, depth + 1);
-            if (cleaned != null) {
+            if (!identical(cleaned, invalid)) {
               out[key] = cleaned;
             } else {
               budget += key.runes.length;
@@ -256,11 +264,11 @@ final class BotRosterProfile {
               break;
             }
             final cleaned = cleanValue(item, depth + 1);
-            if (cleaned != null) out.add(cleaned);
+            if (!identical(cleaned, invalid)) out.add(cleaned);
           }
           return List<dynamic>.unmodifiable(out);
         default:
-          return null;
+          return invalid;
       }
     }
 
@@ -271,7 +279,7 @@ final class BotRosterProfile {
       if (key.runes.length > budget) return;
       budget -= key.runes.length;
       final cleaned = cleanValue(raw[key], 1);
-      if (cleaned != null) {
+      if (!identical(cleaned, invalid)) {
         out[key] = cleaned;
       } else {
         budget += key.runes.length;

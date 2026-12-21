@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/agent_browser/agent_browser_engine.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/nextgen/data/model_catalog.dart';
 import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
@@ -25,6 +26,29 @@ SavedConnection _conn() => SavedConnection(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
+
+  group('meta sanitizer explicit null', () {
+    test('clearing writes survive, invalid values still drop', () {
+      final clean = BotRosterProfile.sanitizeLook({
+        'sectionId': null,
+        'sectionName': null,
+        'title': 'x' * 501,
+        'pinned': true,
+      });
+      expect(clean.containsKey('sectionId'), isTrue);
+      expect(clean['sectionId'], isNull);
+      expect(clean.containsKey('sectionName'), isTrue);
+      expect(clean.containsKey('title'), isFalse);
+      expect(clean['pinned'], isTrue);
+      // The merged save shape: a null patch over a filed base must
+      // keep the null, not resurrect the old section.
+      final merged = BotRosterProfile.sanitizeLook({
+        'sectionId': 'sec-a',
+        ...{'sectionId': null, 'sectionName': null},
+      });
+      expect(merged, {'sectionId': null, 'sectionName': null});
+    });
+  });
 
   group('parse-null decline at the gateway', () {
     late NextGenGateway gateway;
