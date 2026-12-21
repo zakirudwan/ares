@@ -15,15 +15,16 @@ run has happened for these tiers yet.
   porcelain check red; a clean tree is green.
 - **Tier 1 — unit/widget shards (CI, blocking).** Existing 8-shard
   `quality` job. Shards now also emit per-chunk lcov artifacts.
-- **Tier 2 — coverage (CI, non-blocking while measuring).** `coverage`
+- **Tier 2 — coverage (CI, ratchet, blocking).** `coverage`
   job merges shard lcov via `scripts/check_coverage.py`, scope
   authored-lib-loaded (generated rust bridge, gen-l10n output,
-  `*.g.dart`, `*.freezed.dart` excluded). `floor_percent: null` in
-  `scripts/coverage_baseline.json` means measure-only. Ratchet: once a
-  stable number exists, set the floor, drop `continue-on-error`, and
-  gate B (`--base-baseline`) then forbids lowering the floor or
-  changing exclusions in the same PR that drops coverage. Gate A
-  tolerance is 0.10 percentage points.
+  `*.g.dart`, `*.freezed.dart` excluded). The floor is **79.5%**
+  (`floor_percent: 79.5`, `phase: ratchet` in
+  `scripts/coverage_baseline.json`); PR-B dropped
+  `continue-on-error` after green runs proved the floor, so the
+  job now blocks. Gate B (`--base-baseline`) forbids lowering the
+  floor or changing exclusions in the same PR that drops
+  coverage. Gate A tolerance is 0.10 percentage points.
 - **Tier 3 — integration smoke (scaffold only, not yet run).**
   `integration_test/smoke_test.dart` pumps `StartupApp` with bounded
   pumps and asserts the first frame renders without an exception. It
