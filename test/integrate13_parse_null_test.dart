@@ -23,6 +23,25 @@ SavedConnection _conn() => SavedConnection(
   dashboardProxied: true,
 );
 
+/// Gateway whose transport flips ownership mid-call, to prove
+/// callGuarded re-checks maySend AFTER the call returns.
+class _FlipGateway extends NextGenGateway {
+  _FlipGateway(super.connection, {required this.onCall});
+  final void Function() onCall;
+  int callCount = 0;
+
+  @override
+  Future<Map<String, dynamic>> call(
+    String method,
+    Map<String, dynamic> params, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    callCount++;
+    onCall();
+    return {'ok': true};
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
@@ -48,6 +67,27 @@ void main() {
     ('approval', {'command': 42, 'description': 'Do it'}, false),
     ('approval', {'kind': 'access', 'path': 42}, false),
     ('approval', {'kind': 42, 'command': 'ls'}, false),
+    // Wrong-type/oversize description declines even beside a
+    // valid access path / network host target.
+    (
+      'approval',
+      {'kind': 'access', 'path': '/tmp/x', 'description': 42},
+      false,
+    ),
+    (
+      'approval',
+      {
+        'kind': 'network',
+        'host': 'example.com',
+        'description': 'x' * (ngPromptFieldCapRunes + 1),
+      },
+      false,
+    ),
+    (
+      'approval',
+      {'kind': 'access', 'path': '/tmp/x', 'description': 'Read it'},
+      true,
+    ),
     // Oversize declines, never truncates; at cap accepts.
     ('approval', {'command': 'x' * (ngPromptFieldCapRunes + 1)}, false),
     ('approval', {'command': 'x' * ngPromptFieldCapRunes}, true),
@@ -70,12 +110,50 @@ void main() {
     ('sudo', {}, true),
     ('sudo', {'prompt': 'Password for apt'}, true),
     ('sudo', {'command': 'x' * (ngPromptFieldCapRunes + 1)}, false),
+    ('sudo', {'command': 42}, false),
+    ('sudo', {'prompt': 'x' * (ngPromptFieldCapRunes + 1)}, false),
+    ('sudo', {'prompt': 42, 'command': 'apt update'}, false),
     ('vault.code', {}, true),
     ('vault.unlock_prompt', {}, true),
     // Pre-existing tier: clarify/setup_beat/client.tool.
     ('clarify', {'question': 'Which?'}, true),
     ('clarify', {}, false),
     ('clarify', {'question': 'x' * (ngPromptFieldCapRunes + 1)}, false),
+    (
+      'clarify',
+      {
+        'questions': [
+          {'qid': 'q1', 'question': 42},
+        ],
+      },
+      false,
+    ),
+    (
+      'clarify',
+      {
+        'questions': [
+          {'qid': 'q1', 'question': 'Which one?'},
+        ],
+      },
+      true,
+    ),
+    (
+      'clarify',
+      {
+        'questions': [
+          {'qid': 'q1', 'question': 'x' * (ngPromptFieldCapRunes + 1)},
+        ],
+      },
+      false,
+    ),
+    // Cap counts runes, not UTF-16 code units: 8192 astral emoji
+    // (16384 code units) accept, 8193 decline.
+    ('approval', {'command': '😀' * ngPromptFieldCapRunes}, true),
+    ('approval', {'command': '😀' * (ngPromptFieldCapRunes + 1)}, false),
+    // NBSP + ideographic space only is blank, not a prompt.
+    ('approval', {'command': '\u00a0\u3000'}, false),
+    ('secret', {'prompt': '\u00a0\u3000'}, false),
+    ('approval', {'command': '\u00a0ls\u3000'}, true),
     ('setup_beat', {'beat': 'name'}, true),
     ('setup_beat', {'beat': 'nope'}, false),
     ('client.tool', {'toolset': 'phone'}, true),
@@ -187,6 +265,53 @@ void main() {
           'allow_session': false,
         }).choices,
         ['deny'],
+      );
+    });
+  });
+
+  group('callGuarded maySend before/after', () {
+    test('flip during the call throws stale, result discarded', () async {
+      var owned = true;
+      final gateway = _FlipGateway(_conn(), onCall: () => owned = false);
+      addTearDown(gateway.dispose);
+      await expectLater(
+        gateway.callGuarded('server.plugins.list', {}, maySend: () => owned),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            'stale_server_plugin_owner',
+          ),
+        ),
+      );
+      expect(gateway.callCount, 1, reason: 'call ran, reply discarded');
+    });
+
+    test('already stale refuses before any call', () async {
+      final gateway = _FlipGateway(_conn(), onCall: () {});
+      addTearDown(gateway.dispose);
+      await expectLater(
+        gateway.callGuarded('server.plugins.list', {}, maySend: () => false),
+        throwsA(isA<StateError>()),
+      );
+      expect(gateway.callCount, 0, reason: 'zero network when stale');
+    });
+
+    test('owner stable through the call returns the result', () async {
+      final gateway = _FlipGateway(_conn(), onCall: () {});
+      addTearDown(gateway.dispose);
+      expect(
+        await gateway.callGuarded(
+          'server.plugins.list',
+          {},
+          maySend: () => true,
+        ),
+        {'ok': true},
+      );
+      expect(
+        await gateway.callGuarded('server.plugins.list', {}),
+        {'ok': true},
+        reason: 'no guard supplied, plain call',
       );
     });
   });

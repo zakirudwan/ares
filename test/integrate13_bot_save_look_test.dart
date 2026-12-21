@@ -61,6 +61,26 @@ void main() {
       expect(merged, {'title': 'Old', 'pinned': true});
     });
 
+    test('forbidden keys stripped from fields too, not just base', () {
+      final merged = botLookMergedRecord(
+        {'title': 'Old'},
+        {
+          'image': 'data:image/png;base64,AAAA',
+          'pet': {'kind': 'cat'},
+          'chat': {'session': 's1'},
+          'pinned': true,
+        },
+      );
+      expect(merged, {'title': 'Old', 'pinned': true});
+      final onlyForbidden = botLookMergedRecord(
+        {'title': 'Old'},
+        {'image': 'data:...', 'pet': 'cat', 'chat': 's1'},
+      );
+      expect(onlyForbidden, {
+        'title': 'Old',
+      }, reason: 'forbidden-only fields merge to the base, not null');
+    });
+
     test('explicit-null field persists over a filed base', () {
       final merged = botLookMergedRecord(
         {'sectionId': 'sec-a', 'sectionName': 'A'},

@@ -338,9 +338,19 @@ void main() {
       for (final consent in <NgBridgeConsent?>[
         null,
         const NgBridgeConsent(
+          shareHistory: false,
+          shareAttachments: true,
+          extraModelUsage: true,
+        ),
+        const NgBridgeConsent(
           shareHistory: true,
           shareAttachments: false,
           extraModelUsage: true,
+        ),
+        const NgBridgeConsent(
+          shareHistory: true,
+          shareAttachments: true,
+          extraModelUsage: false,
         ),
       ]) {
         final fake = okFake();
@@ -368,6 +378,69 @@ void main() {
       final settings = await fake.bridge.configure([], enabled: false);
       expect(settings.enabled, isFalse);
       expect(fake.calls, hasLength(1));
+    });
+
+    test('configure validates targets, zero network on refuse', () async {
+      final badTargets = <List<String>>[
+        [],
+        ['research', 'research'],
+        [for (var i = 0; i < 9; i++) 't$i'],
+        ['bad id!'],
+        [''],
+        ['x' * 161],
+      ];
+      for (final targets in badTargets) {
+        final fake = okFake();
+        await expectLater(
+          fake.bridge.configure(targets, enabled: true, consent: complete),
+          _fails(NgBridgeFailure.invalid),
+          reason: 'configure $targets',
+        );
+        expect(fake.calls, isEmpty, reason: 'zero network: $targets');
+      }
+      // Revoke needs no consent and may clear targets, but a
+      // malformed target list is still refused locally.
+      for (final targets in <List<String>>[
+        ['research', 'research'],
+        [for (var i = 0; i < 9; i++) 't$i'],
+        ['bad id!'],
+      ]) {
+        final fake = okFake();
+        await expectLater(
+          fake.bridge.configure(targets, enabled: false),
+          _fails(NgBridgeFailure.invalid),
+          reason: 'revoke $targets',
+        );
+        expect(fake.calls, isEmpty, reason: 'zero network revoke: $targets');
+      }
+      final fake = okFake();
+      await fake.bridge.configure(
+        [for (var i = 0; i < 8; i++) 't$i'],
+        enabled: true,
+        consent: complete,
+      );
+      expect(fake.calls, hasLength(1), reason: '8 targets accepted');
+    });
+
+    test('configure validates session id, zero network', () async {
+      for (final session in ['bad session!', '']) {
+        for (final enabled in [true, false]) {
+          final fake = _Fake(
+            (m, p) async => _envelope({'enabled': enabled, 'targets': []}),
+            session: session,
+          );
+          await expectLater(
+            fake.bridge.configure(
+              enabled ? ['research'] : [],
+              enabled: enabled,
+              consent: enabled ? complete : null,
+            ),
+            _fails(NgBridgeFailure.invalid),
+            reason: 'session=$session enabled=$enabled',
+          );
+          expect(fake.calls, isEmpty, reason: 'zero network: $session');
+        }
+      }
     });
 
     test('stage validates targets 1-8 unique id grammar', () async {

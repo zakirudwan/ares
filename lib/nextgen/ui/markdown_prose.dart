@@ -43,6 +43,23 @@
 //     back to bodyLarge 15sp, identical to each other), and demote
 //     message headings below the screen title so a bubble cannot
 //     mint page-level h1s or skip levels in the semantics tree.
+// (d) Localisation: every label/hint string this gate requires
+//     -- mention label and hint, the link label algorithm's
+//     destination-kind wording ('link, {host}, opens in
+//     browser' / 'email link' / 'phone link'), heading level
+//     announcements -- must be an l10n key in the ARB files
+//     (lib/l10n/app_*.arb; ng_ keys for NextGen), present under
+//     the same key in every locale file -- all 15, including
+//     the pt_BR/zh_Hans/zh_Hant variants -- with identical
+//     placeholder names/types and identical ICU plural/select
+//     structure across locales. A composed label (handle, link
+//     text, title, host/address) is ONE ARB message with
+//     placeholders, never string concatenation of fragments and
+//     never hardcoded English in the widget or semantics tree;
+//     the English examples above are illustrative, not literals
+//     to ship. User/server content itself (link text, title,
+//     handle) passes through untranslated as a placeholder
+//     value, never spliced into a translated fragment.
 // Until then markdown_prose_test.dart pins rendering/tap
 // behaviour only and proves nothing about semantics, focus, or
 // link purpose.

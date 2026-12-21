@@ -24,6 +24,21 @@ void main() {
     expect(profile.displayName, '😀' * 200, reason: 'no split surrogate');
   });
 
+  test('capped roster text trims NBSP and U+3000 padding', () {
+    final profile = BotRosterProfile.fromJson({
+      'name': 'agent-1',
+      'description': '\u00a0\u3000hello\u3000\u00a0',
+      'display_name': '\u3000\u00a0Agent\u00a0\u3000',
+    });
+    expect(profile.description, 'hello');
+    expect(profile.displayName, 'Agent');
+    final blank = BotRosterProfile.fromJson({
+      'name': 'agent-1',
+      'description': '\u00a0\u3000',
+    });
+    expect(blank.description, '', reason: 'NBSP/U+3000 only is blank');
+  });
+
   test('meta sanitizer drops giant string/key, keeps small entries', () {
     final clean = BotRosterProfile.sanitizeLook({
       'title': giant,

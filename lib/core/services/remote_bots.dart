@@ -976,7 +976,9 @@ bool _metaValueEquals(Object? a, Object? b) {
 /// re-sanitizes. Returns null when the merged sanitizing evicts or
 /// alters an intended field (entry/budget caps): the save must fail
 /// rather than configure a record missing what the user just set.
-/// Forbidden keys are stripped from the base too; explicit-null
+/// Forbidden keys are stripped from the base AND from [fields]
+/// (a caller bypassing botLookPatchFields must not smuggle an
+/// image/pet/chat record through the merge); explicit-null
 /// fields stay present as null.
 Map<String, dynamic>? botLookMergedRecord(
   Map<String, dynamic> base,
@@ -985,10 +987,12 @@ Map<String, dynamic>? botLookMergedRecord(
 }) {
   final cleanBase = Map<String, dynamic>.from(base)
     ..removeWhere((key, _) => botLookForbiddenKeys.contains(key));
+  final cleanFields = Map<String, dynamic>.from(fields)
+    ..removeWhere((key, _) => botLookForbiddenKeys.contains(key));
   final merged = Map<String, dynamic>.from(
-    BotRosterProfile.sanitizeLook({...cleanBase, ...fields}),
+    BotRosterProfile.sanitizeLook({...cleanBase, ...cleanFields}),
   )..removeWhere((key, _) => remove.contains(key));
-  for (final entry in fields.entries) {
+  for (final entry in cleanFields.entries) {
     if (remove.contains(entry.key)) continue;
     if (!merged.containsKey(entry.key) ||
         !_metaValueEquals(merged[entry.key], entry.value)) {

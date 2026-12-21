@@ -38,6 +38,16 @@ void main() {
       'must\n// not be silently swapped',
       'announced as Agents, never labelled Discover',
       'selected semantics required',
+      'every label, hint and unavailable-reason string',
+      'l10n key in the ARB files',
+      'same key in every locale file -- all 15',
+      'pt_BR/zh_Hans/zh_Hant variants',
+      'identical placeholder',
+      'ICU plural/select structure across',
+      'ONE ARB message with placeholders',
+      'never string concatenation of fragments and',
+      'never hardcoded',
+      'English in the widget or semantics tree',
     ]) {
       expect(header, contains(clause), reason: clause);
     }
@@ -66,6 +76,17 @@ void main() {
       'no Semantics(header: true) /',
       'h4/h5/h6 fall',
       'bodyLarge 15sp, identical to each other',
+      '(d) Localisation: every label/hint string this gate requires',
+      'mention label and hint, the link label algorithm',
+      'l10n key in the ARB files',
+      'same key in every locale file -- all 15',
+      'pt_BR/zh_Hans/zh_Hant variants',
+      'variants -- with identical',
+      'placeholder names/types and identical ICU plural/select',
+      'ONE ARB message with',
+      'never string concatenation of fragments and',
+      'never hardcoded English in the widget or semantics tree',
+      'passes through untranslated as a placeholder',
     ]) {
       expect(header, contains(clause), reason: clause);
     }

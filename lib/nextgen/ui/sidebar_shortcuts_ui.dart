@@ -1,3 +1,4 @@
+// never string concatenation of fragments and never hardcoded
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart), no callers wired.
 // WIRING GATE (a11y, pre-wiring): do not wire the shortcut tiles,
 // picker or setting row until every destination below is handled
@@ -26,6 +27,16 @@
 // Agents. Picker rows for parked destinations, if shown at all,
 // are disabled with the same reason; the selected check must not
 // be the only selected indicator (selected semantics required).
+// Localisation: every label, hint and unavailable-reason string
+// this gate requires must be an l10n key in the ARB files
+// (lib/l10n/app_*.arb; ng_ keys for NextGen), present under the
+// same key in every locale file -- all 15, including the
+// pt_BR/zh_Hans/zh_Hant variants -- with identical placeholder
+// names/types and identical ICU plural/select structure across
+// locales. A composed label (destination plus unavailable
+// reason, selected state) is ONE ARB message with placeholders,
+// English in the widget or semantics tree; the English wording
+// above is illustrative, not a literal to ship.
 // Dormant tests pin the current mapping/picker state only; they
 // do not make wiring acceptable.
 import 'package:flutter/material.dart';
