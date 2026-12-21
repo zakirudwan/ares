@@ -286,6 +286,15 @@ class NgColors extends ThemeExtension<NgColors> {
   }
 }
 
+/// Light and shade for raised surfaces (the model wheel's keys and slots, the
+/// glass pill): what a lit edge catches and what a recess holds. They model
+/// light rather than brand, so they are the same in every palette, and are
+/// only ever blended into a theme colour or drawn translucent.
+abstract final class NgDepth {
+  static const light = Color(0xFFFFFFFF);
+  static const shade = Color(0xFF000000);
+}
+
 /// NextGen radii.
 abstract final class NgRadii {
   static const xs = 6.0;

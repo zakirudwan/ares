@@ -17548,4 +17548,16 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin.';
+
+  @override
+  String get ng_pantheon_publish => 'Auch als Bild für andere Apps speichern';
+
+  @override
+  String get ng_pantheon_suggested => 'Vorschlag';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Dein Design';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
 }

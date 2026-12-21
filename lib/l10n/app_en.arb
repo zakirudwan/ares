@@ -13687,5 +13687,9 @@
   "ng_push_previews_lock_title": "Show previews on the lock screen",
   "ng_push_previews_lock_off_hint": "The lock screen only shows that there is new activity.",
   "ng_push_previews_lock_on_hint": "Anyone who can see your lock screen can read the previews.",
-  "ng_push_previews_unavailable": "Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin."
+  "ng_push_previews_unavailable": "Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.",
+  "ng_pantheon_publish": "Also save as a picture for other apps",
+  "ng_pantheon_suggested": "Suggested",
+  "ng_pantheon_tone_theme": "Your theme",
+  "ng_pantheon_tone_mono": "Mono"
 }

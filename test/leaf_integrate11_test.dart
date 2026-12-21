@@ -1,0 +1,118 @@
+// Integrate11 dormant leaves (Ares v5.5.2 verbatim + header, no
+// callers wired): the adopted set below must stay unimported from
+// lib outside itself. Cluster tests live in their own files
+// (pantheon_test, room_medallion_geometry_test, ...); this file
+// pins dormancy and the additive prerequisites.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/services/remote_workspace.dart';
+
+import 'support/dormant_import_scan.dart';
+
+void main() {
+  group('dormant: no importer outside the adopted set', () {
+    test('lib imports of adopted leaves stay inside the adopted set', () {
+      const adopted = {
+        'lib/core/bots/pantheon.dart',
+        'lib/core/bots/bot_face_builder.dart',
+        'lib/core/bots/pantheon_picker.dart',
+        'lib/core/bots/mention_directory.dart',
+        'lib/core/bots/room_medallion.dart',
+      };
+      final offenders = dormantImportOffenders(
+        adopted: adopted,
+        leafBasenames: adopted.map((p) => p.split('/').last).toSet(),
+      );
+      expect(offenders, <String>[]);
+      for (final path in adopted) {
+        expect(File(path).existsSync(), isTrue, reason: path);
+        expect(
+          File(path).readAsLinesSync().first,
+          startsWith('// Dormant leaf ported from Ares v5.5.2'),
+          reason: path,
+        );
+      }
+    });
+  });
+
+  group('BotRosterProfile additive fields (Pantheon prerequisite)', () {
+    test('fromJson parses sessions deduped, aresMeta and revisions', () {
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'path': '/home/bots/agent-1',
+        'canonical_session': {'id': 's1', 'preview': '[SILENT]'},
+        'last_session': {'id': 's2', 'preview': 'hello', 'title': '', 'last_active': 10},
+        'worker_session': {'id': 's3'},
+        'sessions': [
+          {'id': 's2', 'title': 'From list', 'last_active': 5},
+          {'id': 's2', 'preview': 'dup'},
+          {'id': '  '},
+          'junk',
+        ],
+        'ui_meta': {
+          'hermes-bots': {'title': 'One'},
+          'ares': {'avatar': 'pantheon:zeus', 'tone': 'theme'},
+        },
+        'ui_meta_revisions': {'hermes-bots': 3, 'ares': 7},
+      });
+      expect(profile.sessions.map((s) => s.id), ['s2', 's3', 's1']);
+      final s2 = profile.sessions.first;
+      expect(s2.title, 'From list');
+      expect(s2.preview, 'dup', reason: 'dedup: first nonempty preview wins');
+      expect(s2.lastActive, 10, reason: 'dedup keeps newest lastActive');
+      expect(profile.sessions.last.isCanonical, isTrue);
+      expect(profile.sessions[1].isWorker, isTrue);
+      expect(profile.aresMeta['avatar'], 'pantheon:zeus');
+      expect(profile.aresRevision, 7);
+      expect(profile.lookRevision, 3);
+      // Fork SILENT gate untouched: canonical [SILENT] preview is
+      // machinery, never the activity preview.
+      expect(profile.activityPreview, 'hello');
+    });
+
+    test('absent ui_meta/sessions keep dormant defaults', () {
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-2',
+        'ui_meta_revisions': {'ares': -1},
+      });
+      expect(profile.sessions, isEmpty);
+      expect(profile.aresMeta, isEmpty);
+      expect(profile.aresRevision, 0, reason: 'upstream switch default');
+      final noRevisions = BotRosterProfile.fromJson({'name': 'agent-3'});
+      expect(noRevisions.aresRevision, isNull);
+    });
+
+    test('withLook carries new fields, withAresMeta swaps only ares', () {
+      final base = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'sessions': [
+          {'id': 's1'},
+        ],
+        'ui_meta': {
+          'ares': {'tone': 'mono'},
+        },
+        'ui_meta_revisions': {'ares': 2},
+      });
+      final looked = base.withLook({'title': 'New'});
+      expect(looked.sessions, base.sessions);
+      expect(looked.aresMeta, base.aresMeta);
+      expect(looked.aresRevision, 2);
+      final aresed = base.withAresMeta({'tone': 'theme'});
+      expect(aresed.aresMeta['tone'], 'theme');
+      expect(aresed.sessions, base.sessions);
+      expect(aresed.look, base.look);
+      expect(aresed.aresRevision, 2);
+      expect(() => aresed.aresMeta['x'] = 1, throwsUnsupportedError);
+    });
+
+    test('BotRosterSession displayTitle fallbacks', () {
+      expect(const BotRosterSession(id: 's', title: ' T ').displayTitle, 'T');
+      expect(const BotRosterSession(id: 's', preview: ' P ').displayTitle, 'P');
+      expect(const BotRosterSession(id: 's').displayTitle, 's');
+      expect(BotRosterSession.tryFromJson({'session_id': ' x '})?.id, 'x');
+      expect(BotRosterSession.tryFromJson({'id': ''}), isNull);
+      expect(BotRosterSession.tryFromJson('junk'), isNull);
+    });
+  });
+}

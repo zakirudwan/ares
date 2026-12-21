@@ -17527,4 +17527,17 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Для предпросмотра нужен серверный push, связанный с этим подключением, от сервера с его поддержкой. Выполните сопряжение выше или обновите плагин серверного push.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Также сохранить как картинку для других приложений';
+
+  @override
+  String get ng_pantheon_suggested => 'Рекомендуем';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Ваша тема';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Моно';
 }

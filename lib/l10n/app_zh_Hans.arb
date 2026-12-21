@@ -7949,5 +7949,9 @@
   "ng_push_previews_lock_title": "在锁定屏幕上显示预览",
   "ng_push_previews_lock_off_hint": "锁定屏幕只会显示有新的活动。",
   "ng_push_previews_lock_on_hint": "任何能看到你锁定屏幕的人都能读取预览。",
-  "ng_push_previews_unavailable": "消息预览需要与此连接配对、且服务器支持预览的服务器推送。请在上方配对，或更新服务器推送插件。"
+  "ng_push_previews_unavailable": "消息预览需要与此连接配对、且服务器支持预览的服务器推送。请在上方配对，或更新服务器推送插件。",
+  "ng_pantheon_publish": "同时保存为图片供其他应用使用",
+  "ng_pantheon_suggested": "推荐",
+  "ng_pantheon_tone_theme": "你的主题",
+  "ng_pantheon_tone_mono": "单色"
 }

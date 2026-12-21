@@ -16478,6 +16478,18 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       '訊息預覽需要與此連線配對、且伺服器支援預覽的伺服器推播。請在上方配對，或更新伺服器推播外掛。';
+
+  @override
+  String get ng_pantheon_publish => '同时保存为图片供其他应用使用';
+
+  @override
+  String get ng_pantheon_suggested => '推荐';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主题';
+
+  @override
+  String get ng_pantheon_tone_mono => '单色';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32954,6 +32966,18 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get ng_push_previews_unavailable =>
       '消息预览需要与此连接配对、且服务器支持预览的服务器推送。请在上方配对，或更新服务器推送插件。';
+
+  @override
+  String get ng_pantheon_publish => '同时保存为图片供其他应用使用';
+
+  @override
+  String get ng_pantheon_suggested => '推荐';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主题';
+
+  @override
+  String get ng_pantheon_tone_mono => '单色';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49441,4 +49465,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get ng_push_previews_unavailable =>
       '訊息預覽需要與此連線配對、且伺服器支援預覽的伺服器推播。請在上方配對，或更新伺服器推播外掛。';
+
+  @override
+  String get ng_pantheon_publish => '同時儲存為圖片供其他 App 使用';
+
+  @override
+  String get ng_pantheon_suggested => '推薦';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主題';
+
+  @override
+  String get ng_pantheon_tone_mono => '單色';
 }

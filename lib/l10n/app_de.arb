@@ -7949,5 +7949,9 @@
   "ng_push_previews_lock_title": "Vorschau auf dem Sperrbildschirm anzeigen",
   "ng_push_previews_lock_off_hint": "Der Sperrbildschirm zeigt nur, dass es neue Aktivität gibt.",
   "ng_push_previews_lock_on_hint": "Wer deinen Sperrbildschirm sehen kann, kann die Vorschau lesen.",
-  "ng_push_previews_unavailable": "Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin."
+  "ng_push_previews_unavailable": "Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin.",
+  "ng_pantheon_publish": "Auch als Bild für andere Apps speichern",
+  "ng_pantheon_suggested": "Vorschlag",
+  "ng_pantheon_tone_theme": "Dein Design",
+  "ng_pantheon_tone_mono": "Mono"
 }

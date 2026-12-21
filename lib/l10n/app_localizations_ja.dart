@@ -16822,4 +16822,16 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'メッセージのプレビューには、この接続とペアリングされ、プレビューに対応したサーバーからのサーバープッシュが必要です。上でペアリングするか、サーバープッシュプラグインを更新してください。';
+
+  @override
+  String get ng_pantheon_publish => '他のアプリ用に画像としても保存';
+
+  @override
+  String get ng_pantheon_suggested => 'おすすめ';
+
+  @override
+  String get ng_pantheon_tone_theme => 'あなたのテーマ';
+
+  @override
+  String get ng_pantheon_tone_mono => 'モノクロ';
 }

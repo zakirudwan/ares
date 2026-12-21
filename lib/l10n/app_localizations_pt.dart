@@ -17565,6 +17565,19 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'As pré-visualizações precisam de push do servidor emparelhado com esta ligação, de um servidor que as suporte. Emparelhe acima ou atualize o plugin de push do servidor.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Guardar também como imagem para outras apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerido';
+
+  @override
+  String get ng_pantheon_tone_theme => 'O seu tema';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35100,4 +35113,17 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_push_previews_unavailable =>
       'As prévias precisam de push do servidor pareado com esta conexão, de um servidor que as suporte. Faça o pareamento acima ou atualize o plugin de push do servidor.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Salvar também como imagem para outros apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerido';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Seu tema';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
 }

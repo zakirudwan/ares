@@ -28315,6 +28315,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.'**
   String get ng_push_previews_unavailable;
+
+  /// No description provided for @ng_pantheon_publish.
+  ///
+  /// In en, this message translates to:
+  /// **'Also save as a picture for other apps'**
+  String get ng_pantheon_publish;
+
+  /// No description provided for @ng_pantheon_suggested.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested'**
+  String get ng_pantheon_suggested;
+
+  /// No description provided for @ng_pantheon_tone_theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Your theme'**
+  String get ng_pantheon_tone_theme;
+
+  /// No description provided for @ng_pantheon_tone_mono.
+  ///
+  /// In en, this message translates to:
+  /// **'Mono'**
+  String get ng_pantheon_tone_mono;
 }
 
 class _AppLocalizationsDelegate

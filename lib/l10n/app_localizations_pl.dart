@@ -17522,4 +17522,17 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Podgląd wiadomości wymaga powiadomień push z serwera sparowanych z tym połączeniem, z serwera, który je obsługuje. Sparuj powyżej lub zaktualizuj wtyczkę push serwera.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Zapisz też jako obraz dla innych aplikacji';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerowane';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Twój motyw';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
 }

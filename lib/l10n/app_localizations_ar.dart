@@ -17306,4 +17306,16 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'تحتاج معاينات الرسائل إلى إشعارات خادم مقترنة بهذا الاتصال، من خادم يدعمها. أكمل الاقتران أعلاه، أو حدّث إضافة إشعارات الخادم.';
+
+  @override
+  String get ng_pantheon_publish => 'الحفظ أيضًا كصورة للتطبيقات الأخرى';
+
+  @override
+  String get ng_pantheon_suggested => 'مقترح';
+
+  @override
+  String get ng_pantheon_tone_theme => 'سمتك';
+
+  @override
+  String get ng_pantheon_tone_mono => 'أحادي اللون';
 }

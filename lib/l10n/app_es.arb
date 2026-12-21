@@ -7949,5 +7949,9 @@
   "ng_push_previews_lock_title": "Mostrar vistas previas en la pantalla de bloqueo",
   "ng_push_previews_lock_off_hint": "La pantalla de bloqueo solo muestra que hay actividad nueva.",
   "ng_push_previews_lock_on_hint": "Cualquiera que vea tu pantalla de bloqueo puede leer las vistas previas.",
-  "ng_push_previews_unavailable": "Las vistas previas necesitan push del servidor vinculado a esta conexión, desde un servidor que las admita. Vincula arriba o actualiza el plugin de push del servidor."
+  "ng_push_previews_unavailable": "Las vistas previas necesitan push del servidor vinculado a esta conexión, desde un servidor que las admita. Vincula arriba o actualiza el plugin de push del servidor.",
+  "ng_pantheon_publish": "Guardar también como imagen para otras apps",
+  "ng_pantheon_suggested": "Sugerido",
+  "ng_pantheon_tone_theme": "Tu tema",
+  "ng_pantheon_tone_mono": "Mono"
 }

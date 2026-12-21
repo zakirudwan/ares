@@ -16827,4 +16827,16 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       '메시지 미리보기를 사용하려면 이 연결과 페어링된 서버 푸시가 필요하며, 서버가 미리보기를 지원해야 합니다. 위에서 페어링하거나 서버 푸시 플러그인을 업데이트하세요.';
+
+  @override
+  String get ng_pantheon_publish => '다른 앱용 사진으로도 저장';
+
+  @override
+  String get ng_pantheon_suggested => '추천';
+
+  @override
+  String get ng_pantheon_tone_theme => '내 테마';
+
+  @override
+  String get ng_pantheon_tone_mono => '모노';
 }

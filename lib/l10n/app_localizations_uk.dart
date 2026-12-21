@@ -17517,4 +17517,17 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Для попереднього перегляду потрібен серверний push, пов’язаний із цим підключенням, від сервера з його підтримкою. Виконайте сполучення вище або оновіть плагін серверного push.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Також зберегти як зображення для інших застосунків';
+
+  @override
+  String get ng_pantheon_suggested => 'Радимо';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Ваша тема';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Моно';
 }

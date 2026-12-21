@@ -17315,4 +17315,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.';
+
+  @override
+  String get ng_pantheon_publish => 'Also save as a picture for other apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Suggested';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Your theme';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
 }
