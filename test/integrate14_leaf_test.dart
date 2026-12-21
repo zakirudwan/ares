@@ -66,12 +66,12 @@ void main() {
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
-      for (final line in entity.readAsLinesSync()) {
-        if ((line.trimLeft().startsWith('import') ||
-                line.trimLeft().startsWith('export')) &&
-            leaves.any((leaf) => line.contains(leaf))) {
-          offenders.add('${entity.path}: $line');
-        }
+      // Whole-content scan (same strength as the media validator
+      // scan): indented, comment-prefixed, or line-split imports
+      // cannot evade a per-line import/export check.
+      final content = entity.readAsStringSync();
+      if (leaves.any(content.contains)) {
+        offenders.add(entity.path);
       }
     }
     expect(offenders, isEmpty);

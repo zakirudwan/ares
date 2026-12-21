@@ -58,6 +58,8 @@ void main() {
     expect(header, contains('media.attach_bytes'));
     expect(header, contains('openrpc'));
     expect(header, contains('no callers wired'));
+    expect(header, contains('magic-byte'));
+    expect(header, contains('untrusted'));
   });
 
   test('cap: at cap accepts, one over rejects, empty rejects', () {

@@ -168,6 +168,24 @@ void main() {
       {
         'toolset': 'phone',
         'tool': 'tap',
+        'args': {'_timeout_ms': null},
+      },
+      true,
+    ),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
+        'args': {for (var i = 0; i < 65; i++) 'k$i': i},
+      },
+      false,
+    ),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
         'args': {'x': 1},
       },
       true,
