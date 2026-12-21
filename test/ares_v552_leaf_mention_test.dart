@@ -369,6 +369,11 @@ void main() {
           'session_mentions.dart',
           'agent_mention_syntax.dart',
         },
+        allowedByPath: const {
+          // integrate11 dormant markdown_prose accents known
+          // @handles; it has no caller itself (leaf_integrate11 pin).
+          'lib/nextgen/ui/markdown_prose.dart': {'agent_mention_syntax.dart'},
+        },
       );
       expect(offenders, isEmpty);
     });

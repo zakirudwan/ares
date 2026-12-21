@@ -19,6 +19,7 @@ void main() {
         'lib/core/bots/pantheon_picker.dart',
         'lib/core/bots/mention_directory.dart',
         'lib/core/bots/room_medallion.dart',
+        'lib/nextgen/ui/markdown_prose.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,
@@ -42,7 +43,12 @@ void main() {
         'name': 'agent-1',
         'path': '/home/bots/agent-1',
         'canonical_session': {'id': 's1', 'preview': '[SILENT]'},
-        'last_session': {'id': 's2', 'preview': 'hello', 'title': '', 'last_active': 10},
+        'last_session': {
+          'id': 's2',
+          'preview': 'hello',
+          'title': '',
+          'last_active': 10,
+        },
         'worker_session': {'id': 's3'},
         'sessions': [
           {'id': 's2', 'title': 'From list', 'last_active': 5},

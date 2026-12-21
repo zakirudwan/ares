@@ -640,6 +640,9 @@ void main() {
         },
         allowedByPath: const {
           'lib/nextgen/ui/settings_page.dart': {'render_settings.dart'},
+          // integrate11 dormant markdown_prose renders latex_math;
+          // it has no caller itself (leaf_integrate11 pin).
+          'lib/nextgen/ui/markdown_prose.dart': {'latex_math.dart'},
         },
       );
       expect(offenders, isEmpty);
