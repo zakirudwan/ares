@@ -103,8 +103,9 @@ void main() {
         expect(accept('setup_beat', {'beat': beat}), isTrue, reason: beat);
       }
       expect(accept('client.tool', {'toolset': 'phone'}), isTrue);
-      // Never-null methods keep generic-prompt behaviour for now.
-      expect(accept('approval', {}), isTrue);
+      // Integrate13 tier-1: blind approval declines; sudo keeps
+      // its generic-prompt behaviour (fallback body).
+      expect(accept('approval', {}), isFalse);
       expect(accept('sudo', {}), isTrue);
     });
 
