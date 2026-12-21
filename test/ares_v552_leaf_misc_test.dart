@@ -883,6 +883,14 @@ void main() {
       final offenders = dormantImportOffenders(
         adopted: adopted,
         leafBasenames: adopted.map((p) => p.split('/').last).toSet(),
+        allowedByPath: const {
+          // integrate11 dormant sidebar_shortcuts_ui reads the
+          // shortcut data; it has no caller itself (leaf_integrate11
+          // pin).
+          'lib/nextgen/ui/sidebar_shortcuts_ui.dart': {
+            'sidebar_shortcuts.dart',
+          },
+        },
       );
       expect(offenders, <String>[]);
       for (final path in adopted) {
