@@ -411,7 +411,12 @@ pub fn kb2_fresh_empty_after_cursor(fresh_count: i64, cursor: i64, seen: i64) ->
     if fresh_count < 0 || cursor < seen {
         return -1;
     }
-    if fresh_count == 0 {
+    if fresh_count == 0 && cursor > seen {
+        // Gap: the frame claims progress past `seen` but delivered no
+        // fresh event. Distinct code 2: caller must hold the cursor at
+        // `seen` (never ack the gap) and reload the snapshot.
+        2
+    } else if fresh_count == 0 {
         1
     } else {
         0

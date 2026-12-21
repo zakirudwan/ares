@@ -337,6 +337,45 @@ void main() {
       await leave(tester);
     });
 
+    testWidgets('intra-frame duplicates apply once, first copy wins, '
+        'id-less events are kept', (tester) async {
+      final api = await openLive(tester, (socket, uri, index) async {
+        socket.add(
+          kanbanEventsFrame([
+            {'id': 13, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+            {'id': 13, 'task_id': 't_run_1', 'kind': 'completed'},
+            {'task_id': 't_run_1', 'kind': 'commented'},
+            {'id': 14, 'task_id': 't_run_1', 'kind': 'completed'},
+            {'id': 14, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+          ], 14),
+        );
+      });
+      await kanbanLive(tester, const Duration(seconds: 2));
+      expect(delivered, ['default:13,null,14']);
+      expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
+      await leave(tester);
+    });
+
+    testWidgets('an empty frame past the cursor holds the cursor and '
+        'reloads instead of acking the gap', (tester) async {
+      final api = await openLive(tester, (socket, uri, index) async {
+        if (index == 0) {
+          // Gap: cursor jumps 12 -> 20 with no events delivered.
+          socket.add(kanbanEventsFrame([], 20));
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          await socket.close(WebSocketStatus.goingAway);
+        }
+      });
+      await kanbanLive(tester, const Duration(seconds: 6));
+      // Redial resumes from the held cursor 12, never the gap's 20.
+      expect(events.dials.first, {'profile': 'work', 'since': '12'});
+      expect(events.dials.map((d) => d['since']), isNot(contains('20')));
+      expect(delivered, isEmpty);
+      // The gap triggered exactly one snapshot re-read.
+      expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
+      await leave(tester);
+    });
+
     testWidgets('leaving the board closes its stream and dials nothing more', (
       tester,
     ) async {
