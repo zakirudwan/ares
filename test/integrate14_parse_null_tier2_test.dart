@@ -132,6 +132,46 @@ void main() {
     ('client.tool', {'toolset': 'phone'}, false),
     ('client.tool', {'toolset': 'phone', 'tool': '  '}, false),
     ('client.tool', {'toolset': 'phone', 'tool': null}, false),
+    // client.tool args present-but-malformed declines; absent/
+    // null/Map with numeric or absent _timeout_ms accepts.
+    ('client.tool', {'toolset': 'phone', 'tool': 'tap', 'args': 'x'}, false),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
+        'args': ['x'],
+      },
+      false,
+    ),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
+        'args': {'_timeout_ms': 'x'},
+      },
+      false,
+    ),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
+        'args': {'_timeout_ms': 5000},
+      },
+      true,
+    ),
+    ('client.tool', {'toolset': 'phone', 'tool': 'tap', 'args': null}, true),
+    (
+      'client.tool',
+      {
+        'toolset': 'phone',
+        'tool': 'tap',
+        'args': {'x': 1},
+      },
+      true,
+    ),
     // setup_beat scan cap 64 + question cap.
     ('setup_beat', {'beat': 'name'}, true),
     ('setup_beat', {'beat': 'name', 'question': 'Your name?'}, true),

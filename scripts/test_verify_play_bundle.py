@@ -358,6 +358,22 @@ class VerifyPlayBundleTest(unittest.TestCase):
         }))
         self.assertEqual(len(v.ALLOWED_PLAY_QUERIES), 5)
         self.assertEqual(v.KEEPALIVE_SERVICE, '.ConnectionKeepAliveService')
+        self.assertEqual(v.DISALLOWED_PLAY_PERMISSIONS, frozenset({
+            'android.permission.SEND_SMS',
+            'android.permission.READ_SMS',
+            'android.permission.RECEIVE_SMS',
+            'android.permission.CALL_PHONE',
+            'android.permission.READ_CALL_LOG',
+            'android.permission.WRITE_CALL_LOG',
+            'android.permission.WRITE_CALENDAR',
+            'android.permission.WRITE_CONTACTS',
+            'android.permission.ACCESS_BACKGROUND_LOCATION',
+            'android.permission.QUERY_ALL_PACKAGES',
+            'android.permission.MANAGE_EXTERNAL_STORAGE',
+            'android.permission.SYSTEM_ALERT_WINDOW',
+            'android.permission.WRITE_SETTINGS',
+        }))
+        self.assertEqual(len(v.DISALLOWED_PLAY_PERMISSIONS), 13)
 
     def test_pinned_queries_permissions_cleartext_fgs_drift(self):
         # Integrate14 exact-set pins: any drift from the current
@@ -401,6 +417,21 @@ class VerifyPlayBundleTest(unittest.TestCase):
                 if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
                     svc.remove(svc.find('property'))
         drift(no_subtype)
+        def keepalive_exported(r, app):
+            for svc in app.findall('service'):
+                if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
+                    svc.set(v.A+'exported', 'true')
+        drift(keepalive_exported)
+        def subtype_name(r, app):
+            for svc in app.findall('service'):
+                if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
+                    svc.find('property').set(v.A+'name', 'other.property')
+        drift(subtype_name)
+        def subtype_value(r, app):
+            for svc in app.findall('service'):
+                if svc.get(v.A+'name') == v.KEEPALIVE_SERVICE:
+                    svc.find('property').set(v.A+'value', '')
+        drift(subtype_value)
 
 
 if __name__ == '__main__':

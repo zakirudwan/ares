@@ -67,7 +67,8 @@ void main() {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
       for (final line in entity.readAsLinesSync()) {
-        if ((line.startsWith('import') || line.startsWith('export')) &&
+        if ((line.trimLeft().startsWith('import') ||
+                line.trimLeft().startsWith('export')) &&
             leaves.any((leaf) => line.contains(leaf))) {
           offenders.add('${entity.path}: $line');
         }

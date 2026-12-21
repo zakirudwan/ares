@@ -3,7 +3,11 @@
 // payload: there is no `media.attach_bytes` method in the gateway
 // openrpc contract in this repo (only `image.attach_bytes`), so
 // wiring is blocked until that contract exists upstream, a consent
-// UI is wired, and the caller supplies its mime allowlist. This
+// UI is wired, and the caller supplies its mime allowlist.
+// Wiring gate: mime is a caller claim (no magic-byte sniffing
+// here) and the filename extension is not matched to it, so the
+// caller must sniff/treat mime as an untrusted label and align
+// the extension before any payload is built. This
 // file never touches the network, storage, or a socket; it only
 // answers accept/reject for bytes the caller already holds.
 library;

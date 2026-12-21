@@ -284,11 +284,19 @@ bool ngServerRequestParseable({
       return true;
     case 'client.tool':
       final args = params['args'];
+      // Present-but-malformed args decline: a non-Map args must
+      // not silently become {} (tool runs with empty args), and a
+      // wrong-typed _timeout_ms must not reach the broker cast.
+      if (args != null && args is! Map) return false;
+      if (args is Map) {
+        if (args.length > 64) return false;
+        final timeout = args['_timeout_ms'];
+        if (timeout != null && timeout is! num) return false;
+      }
       // The tool name is what the user approves: it must be
       // present and non-blank, not merely not-malformed.
       return params['toolset'] == 'phone' &&
-          _ngField(params, 'tool') == _NgField.valid &&
-          (args is! Map || args.length <= 64);
+          _ngField(params, 'tool') == _NgField.valid;
     default:
       return false;
   }
