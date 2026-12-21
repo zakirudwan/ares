@@ -3574,7 +3574,15 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       return;
     }
     final parsed = NgInputRequest.parse(req);
-    if (parsed == null) return;
+    if (parsed == null) {
+      // Second line behind the gateway's parse-null decline: never
+      // silently drop an accepted request (the server would wait
+      // forever). Canonical synthetic requests fail as a local no-op,
+      // so no frame leaves for a prompt another viewer may answer.
+      req.raw.fail(-32601, 'unparseable request');
+      gateway.forgetRequest(req.id);
+      return;
+    }
     request = parsed;
     gateway.noteChatActivityChanged();
     _changedNow();

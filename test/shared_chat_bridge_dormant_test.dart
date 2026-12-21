@@ -98,7 +98,16 @@ void main() {
         'change_seq': 9,
       }),
     );
-    final page = await fake.bridge.stage('sub-1', 'key-1', ['research']);
+    final page = await fake.bridge.stage(
+      'sub-1',
+      'key-1',
+      ['research'],
+      consent: const NgBridgeConsent(
+        shareHistory: true,
+        shareAttachments: true,
+        extraModelUsage: true,
+      ),
+    );
     expect(page.jobs.single.id, 'job-1');
     expect(page.jobs.single.phase, 'ready');
     expect(page.cursor, isNull);
@@ -225,6 +234,61 @@ void main() {
       _fails(NgBridgeFailure.invalid),
     );
   });
+
+  test('incomplete consent refused locally, zero network', () async {
+    for (final consent in [
+      const NgBridgeConsent(
+        shareHistory: false,
+        shareAttachments: true,
+        extraModelUsage: true,
+      ),
+      const NgBridgeConsent(
+        shareHistory: true,
+        shareAttachments: false,
+        extraModelUsage: true,
+      ),
+      const NgBridgeConsent(
+        shareHistory: true,
+        shareAttachments: true,
+        extraModelUsage: false,
+      ),
+    ]) {
+      final fake = _Fake((m, p) async => _envelope({'jobs': []}));
+      await expectLater(
+        fake.bridge.stage('sub-1', 'key-1', ['research'], consent: consent),
+        _fails(NgBridgeFailure.refused, 'consent_incomplete'),
+      );
+      expect(fake.calls, isEmpty, reason: 'no network without consent');
+    }
+  });
+
+  test(
+    'malformed content_base64 maps to invalid, not FormatException',
+    () async {
+      final manifest = NgBridgeAttachment.fromJson({
+        'id': 'att-1',
+        'name': 'a.txt',
+        'mime': 'text/plain',
+        'sha256': 'a' * 64,
+        'size': 3,
+      });
+      for (final bad in ['!!!not-base64!!!', 'abc', 'a===']) {
+        final fake = _Fake(
+          (method, params) async => _envelope({
+            'attachment_id': 'att-1',
+            'offset': 0,
+            'total_size': 3,
+            'next_offset': null,
+            'content_base64': bad,
+          }),
+        );
+        await expectLater(
+          fake.bridge.attachment('job-1', manifest),
+          _fails(NgBridgeFailure.invalid),
+        );
+      }
+    },
+  );
 
   test('error strings map every failure kind (en defaults)', () {
     expect(

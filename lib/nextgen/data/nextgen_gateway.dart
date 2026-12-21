@@ -1218,6 +1218,16 @@ class NextGenGateway extends ChangeNotifier {
     )) {
       return false;
     }
+    // Parse-null decline (P0): a known method whose payload cannot be
+    // parsed into a prompt must be declined here (returning false makes
+    // the socket send -32601), never accepted and then silently dropped
+    // by the chat layer -- that left the server waiting forever. Only
+    // the three methods whose parser can return null are checked, with
+    // exactly the parser's null conditions; the six never-null prompt
+    // methods keep their generic-prompt behaviour until the wire
+    // contract for empty payloads is confirmed. Params are never logged
+    // (sudo/secret/vault ride this path).
+    if (!_isParseable(request)) return false;
     final wrapped = NgServerRequest(request);
     _dropped.remove(request.id); // still open: redelivered on this socket
     openRequests[request.id] = wrapped;
@@ -1227,6 +1237,35 @@ class NextGenGateway extends ChangeNotifier {
       noteChatActivityChanged();
     }
     return true;
+  }
+
+  /// Mirrors NgInputRequest.parse's null conditions for the methods
+  /// that can parse to null (clarify/setup_beat/client.tool).
+  static bool _isParseable(GatewayServerRequest request) {
+    final p = request.params;
+    switch (request.method) {
+      case 'clarify':
+        final raw = p['questions'];
+        if (raw is List && raw.any((q) => q is Map && q['qid'] != null)) {
+          return true;
+        }
+        return (p['question']?.toString() ?? '').isNotEmpty;
+      case 'setup_beat':
+        return request.id.isNotEmpty &&
+            const {
+              'name',
+              'theme',
+              'layout',
+              'connectors',
+              'plugins',
+              'tour',
+              'build',
+            }.contains(p['beat']);
+      case 'client.tool':
+        return p['toolset']?.toString() == 'phone';
+      default:
+        return true;
+    }
   }
 
   /// Feeds a server event as if it arrived on the socket.
