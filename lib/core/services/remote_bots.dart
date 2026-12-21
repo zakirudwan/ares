@@ -309,8 +309,32 @@ final class BotRosterProfile {
     // match the token. '[SILENT] done' is ordinary text and stays.
     String? previewOf(Object? session) {
       final preview = session is Map ? session['preview'] : null;
-      return preview is String && !ngIsSilentText(preview) ? preview : null;
+      if (preview is! String || ngIsSilentText(preview)) return null;
+      // Same 500-rune cap as BotRosterSession.preview: the roster-level
+      // preview must not bloat memory/layout either.
+      return preview.runes.length <= BotRosterSession.maxPreviewLength
+          ? preview
+          : String.fromCharCodes(
+              preview.runes.take(BotRosterSession.maxPreviewLength),
+            );
     }
+
+    // Same is-check deviation as tryFromJson for the profile's own
+    // scalar fields: wrong types degrade to empty/null/0, never throw
+    // the whole roster away.
+    String text(Object? value) => value is String ? value : '';
+    String? sessionIdOf(Object? session, List<String> keys) {
+      if (session is! Map) return null;
+      for (final key in keys) {
+        final value = session[key];
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
+        }
+      }
+      return null;
+    }
+
+    final rawSkillCount = raw['skill_count'];
 
     final sessionsById = <String, BotRosterSession>{};
     void addSession(BotRosterSession? candidate) {
@@ -351,22 +375,22 @@ final class BotRosterProfile {
       name: name,
       path: path is String ? path : '',
       isDefault: raw['is_default'] == true,
-      model: raw['model'] as String? ?? '',
-      provider: raw['provider'] as String? ?? '',
-      description: raw['description'] as String? ?? '',
-      displayName:
-          raw['display_name'] as String? ?? raw['displayName'] as String? ?? '',
-      skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
+      model: text(raw['model']),
+      provider: text(raw['provider']),
+      description: text(raw['description']),
+      // First string wins: a wrong-typed display_name falls through to
+      // the displayName alias instead of throwing.
+      displayName: text(
+        raw['display_name'] is String
+            ? raw['display_name']
+            : raw['displayName'],
+      ),
+      skillCount: rawSkillCount is num && rawSkillCount.isFinite
+          ? rawSkillCount.toInt()
+          : 0,
       hasAvatar: raw['has_avatar'] == true,
-      canonicalSessionId: canonical is Map
-          ? [
-              canonical['id'],
-              canonical['resolved_id'],
-            ].whereType<String>().firstOrNull
-          : null,
-      workerSessionId: worker is Map && worker['id'] is String
-          ? worker['id'] as String
-          : null,
+      canonicalSessionId: sessionIdOf(canonical, ['id', 'resolved_id']),
+      workerSessionId: sessionIdOf(worker, ['id']),
       lastSessionPreview: previewOf(lastSession),
       activityPreview: previewOf(activity),
       sessions: List<BotRosterSession>.unmodifiable(sessionsById.values),
@@ -727,7 +751,11 @@ final class BotRoster {
         }),
       ),
       botModeProtocol: raw['bot_mode_protocol'] == true,
-      installId: raw['install_id'] as String?,
+      // Is-check, not a cast: a wrong-typed install_id degrades to
+      // null instead of throwing the whole roster away.
+      installId: raw['install_id'] is String
+          ? raw['install_id'] as String
+          : null,
     );
   }
 }

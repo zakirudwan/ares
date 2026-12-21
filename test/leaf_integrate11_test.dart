@@ -210,5 +210,73 @@ void main() {
       expect(profile.sessions.last.id, 'canon');
       expect(profile.sessions.map((s) => s.id), isNot(contains('s999')));
     });
+
+    test('malformed profile/roster fields degrade, roster survives', () {
+      // Wrong-typed model/provider/description/display_name/
+      // skill_count/install_id must degrade, never throw the roster.
+      final roster = BotRoster.fromJson({
+        'install_id': 42,
+        'profiles': [
+          {
+            'name': 'agent-1',
+            'model': 1,
+            'provider': ['x'],
+            'description': {'a': 1},
+            'display_name': 9,
+            'displayName': 'Fallback Name',
+            'skill_count': double.nan,
+            'canonical_session': {'id': '   ', 'resolved_id': ' canon '},
+            'worker_session': {'id': '   '},
+            'last_session': {
+              'id': 'last',
+              'preview': 'p' * 5000,
+              'last_active': 10,
+            },
+          },
+          {
+            'name': 'agent-2',
+            'model': 'm',
+            'provider': 'p',
+            'description': 'd',
+            'display_name': 'Two',
+            'skill_count': double.infinity,
+            'canonical_session': {'id': ' canon2 '},
+            'worker_session': {'id': ' work2 '},
+          },
+          {'name': 'agent-3', 'skill_count': 'many'},
+        ],
+      });
+      expect(roster.installId, isNull);
+      expect(roster.profiles.map((p) => p.name), [
+        'agent-1',
+        'agent-2',
+        'agent-3',
+      ]);
+      final bad = roster.profiles[0];
+      expect(bad.model, '');
+      expect(bad.provider, '');
+      expect(bad.description, '');
+      expect(bad.displayName, 'Fallback Name');
+      expect(bad.skillCount, 0, reason: 'NaN skill_count degrades to 0');
+      // Canonical/worker ids: trimmed, blank is absent, alias falls
+      // through a blank id.
+      expect(bad.canonicalSessionId, 'canon');
+      expect(bad.workerSessionId, isNull);
+      // Roster-level previews capped at 500 like session previews.
+      expect(bad.lastSessionPreview!.length, 500);
+      expect(bad.activityPreview!.length, 500);
+      final good = roster.profiles[1];
+      expect(good.model, 'm');
+      expect(good.displayName, 'Two');
+      expect(good.skillCount, 0, reason: 'infinite skill_count degrades');
+      expect(good.canonicalSessionId, 'canon2');
+      expect(good.workerSessionId, 'work2');
+      expect(roster.profiles[2].skillCount, 0);
+      // A string install_id still lands verbatim.
+      expect(
+        BotRoster.fromJson({'install_id': 'inst-1', 'profiles': []}).installId,
+        'inst-1',
+      );
+    });
   });
 }
