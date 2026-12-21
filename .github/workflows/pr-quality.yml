@@ -449,18 +449,17 @@ jobs:
           echo "- Static analysis: clean" >> $GITHUB_STEP_SUMMARY
           echo "- All tests: passing" >> $GITHUB_STEP_SUMMARY
 
-  # Ratchet floor set (79.5% in scripts/coverage_baseline.json,
-  # phase=ratchet; gate B already blocks lowering it), but PR-A
-  # deliberately keeps this job non-blocking with its measure-phase
-  # name: PR-B flips continue-on-error off and renames the job once
-  # a green run proves the floor (see docs/test-gate-smoke-journal.md).
+  # Ratchet floor 79.5% in scripts/coverage_baseline.json
+  # (phase=ratchet; gate B blocks lowering it) and this job is
+  # blocking: PR-B flipped continue-on-error off and renamed the
+  # job after green runs proved the floor
+  # (see docs/test-gate-smoke-journal.md).
   coverage:
-    name: Coverage (measure phase, non-blocking)
+    name: Coverage (ratchet, blocking)
     needs: quality
     if: always() && needs.quality.result != 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -233,8 +233,45 @@ class NgModelSettingsController extends ChangeNotifier {
       _catalogReloadPending = true;
       return;
     }
-    unawaited(NgModelCapabilities.of(_client).invalidate());
-    unawaited(load());
+    unawaited(reloadWithCapabilities());
+  }
+
+  /// Rebinds the catalog-change streams without reloading: the answers
+  /// already on screen stay, only future hints come from the new
+  /// streams. A null stream simply stops that hint source.
+  void rebindStreams({Stream<StreamEvent>? events, Stream<void>? reconnected}) {
+    if (_disposed) return;
+    unawaited(_eventsSub?.cancel());
+    unawaited(_reconnectedSub?.cancel());
+    _eventsSub = events?.listen(_onEvent, onError: (_) {});
+    _reconnectedSub = reconnected?.listen(
+      (_) => _scheduleCatalogReload(),
+      onError: (_) {},
+    );
+  }
+
+  /// Reloads this page and the shared capabilities from ONE pair of
+  /// model/info + model/options requests: both readers await the same
+  /// futures instead of each asking the gateway again.
+  Future<void> reloadWithCapabilities() async {
+    // A reload asked for mid-save must not vanish: queue it as the
+    // pending catalog reload the save drains on completion, exactly
+    // like a catalog hint that lands while saving. No fetch now.
+    if (saving && !_disposed) {
+      _catalogReloadPending = true;
+      return;
+    }
+    if (_msBool(
+      () => rust_ms.msLoadBlocked(saving: saving, disposed: _disposed),
+    )) {
+      return;
+    }
+    final info = _client.getModelInfo();
+    final options = _client.getModelOptions();
+    await Future.wait([
+      NgModelCapabilities.of(_client).invalidate(info: info, options: options),
+      load(info: info, options: options),
+    ]);
   }
 
   @override
@@ -250,12 +287,20 @@ class NgModelSettingsController extends ChangeNotifier {
 
   /// Reads everything again. Does nothing while a change is being saved, so
   /// a reload can never overtake a read-back.
-  Future<void> load() async {
+  Future<void> load({
+    Future<Map<String, dynamic>>? info,
+    Future<Map<String, dynamic>>? options,
+  }) async {
     if (_msBool(
       () => rust_ms.msLoadBlocked(saving: saving, disposed: _disposed),
     )) {
       return;
     }
+    // This reload satisfies any coalesced catalog hint still waiting;
+    // a blocked load above must not cancel it (it never reloaded).
+    _catalogTimer?.cancel();
+    _catalogTimer = null;
+    _catalogReloadPending = false;
     // Edits to the fallback list that are not saved yet survive a refresh.
     final keepDraft = fallbackDirty;
     final generation = ++_generation;
@@ -263,17 +308,20 @@ class NgModelSettingsController extends ChangeNotifier {
     mainFailed = catalogFailed = auxFailed = fallbackFailed = false;
     _notify();
     await Future.wait([
-      _loadMain(generation),
-      _loadCatalog(generation),
+      _loadMain(generation, info: info),
+      _loadCatalog(generation, options: options),
       _loadAux(generation),
       _loadFallback(generation, keepDraft),
     ]);
   }
 
-  Future<void> _loadMain(int generation) async {
+  Future<void> _loadMain(
+    int generation, {
+    Future<Map<String, dynamic>>? info,
+  }) async {
     try {
       final results = await Future.wait<Object?>([
-        _client.getModelInfo(),
+        info ?? _client.getModelInfo(),
         _readRoute(),
       ]);
       if (!_alive(generation)) return;
@@ -299,9 +347,12 @@ class NgModelSettingsController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _loadCatalog(int generation) async {
+  Future<void> _loadCatalog(
+    int generation, {
+    Future<Map<String, dynamic>>? options,
+  }) async {
     try {
-      final data = await _client.getModelOptions();
+      final data = await (options ?? _client.getModelOptions());
       if (!_alive(generation)) return;
       catalog = NgModelCatalog.fromOptions(data);
     } on _MsPlanError {

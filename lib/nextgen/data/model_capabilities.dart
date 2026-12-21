@@ -217,7 +217,11 @@ class NgModelCapabilities extends ChangeNotifier {
 
   /// Loads once; concurrent callers share the read. [force] re-reads after a
   /// provider, key or model change.
-  Future<void> load({bool force = false}) {
+  Future<void> load({
+    bool force = false,
+    Future<Map<String, dynamic>>? info,
+    Future<Map<String, dynamic>>? options,
+  }) {
     final ageMs = _attemptedAt == null
         ? 30000
         : DateTime.now().difference(_attemptedAt!).inMilliseconds;
@@ -252,7 +256,7 @@ class NgModelCapabilities extends ChangeNotifier {
     }
     _attemptedAt = DateTime.now();
     final generation = ++_generation;
-    final next = _load(generation);
+    final next = _load(generation, infoFuture: info, optionsFuture: options);
     _pending = next;
     return next.whenComplete(() {
       // Cleanup plain first so _pending never strands, then fail loud.
@@ -279,9 +283,18 @@ class NgModelCapabilities extends ChangeNotifier {
   }
 
   /// Drops cached answers and re-reads them (e.g. after saving a key).
-  Future<void> invalidate() => load(force: true);
+  /// [info]/[options] may carry futures already in flight for the same
+  /// reload so the gateway is not asked twice for the same answer.
+  Future<void> invalidate({
+    Future<Map<String, dynamic>>? info,
+    Future<Map<String, dynamic>>? options,
+  }) => load(force: true, info: info, options: options);
 
-  Future<void> _load(int generation) async {
+  Future<void> _load(
+    int generation, {
+    Future<Map<String, dynamic>>? infoFuture,
+    Future<Map<String, dynamic>>? optionsFuture,
+  }) async {
     Object? failure;
     String? provider;
     String? model;
@@ -293,7 +306,7 @@ class NgModelCapabilities extends ChangeNotifier {
     await Future.wait([
       () async {
         try {
-          final info = await client.getModelInfo();
+          final info = await (infoFuture ?? client.getModelInfo());
           provider = _string(info['provider']);
           model = _string(info['model']);
           modelInfoRead = true;
@@ -334,7 +347,7 @@ class NgModelCapabilities extends ChangeNotifier {
       }(),
       () async {
         try {
-          final options = await client.getModelOptions();
+          final options = await (optionsFuture ?? client.getModelOptions());
           final rows = options['providers'];
           final rowsCode = _mcapCode(
             () => rust_model_search

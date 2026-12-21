@@ -552,22 +552,32 @@ class CoverageWorkflowCouplingTest(unittest.TestCase):
                 coe_lines, ["    continue-on-error: true\n"],
                 "measure phase: exactly the job-level key, no step-level")
         else:
-            # PR-A transitional state (integrate13): the 79.5 floor
-            # and phase=ratchet land first, while the job keeps its
-            # measure-phase name and continue-on-error, so the floor
-            # is proven on a green run before it can block. Gate B
-            # already forbids lowering the floor. PR-B must flip
-            # continue-on-error off, rename the job, and replace
-            # this branch with the blocking assertions.
+            # PR-B blocking state (integrate14): green runs proved
+            # the 79.5 floor, so the job blocks. No
+            # continue-on-error anywhere in the job (job- or
+            # step-level), and the name says ratchet/blocking.
             self.assertEqual(baseline["phase"], "ratchet")
             self.assertEqual(baseline["floor_percent"], 79.5)
-            self.assertTrue(
-                non_blocking,
-                "PR-A: job stays non-blocking until PR-B flips it")
+            self.assertEqual(baseline["tolerance_percent"], 0.1)
+            self.assertEqual(baseline["scope"], "authored-lib-loaded")
             self.assertEqual(
-                coe_lines, ["    continue-on-error: true\n"],
-                "PR-A: exactly the job-level key, no step-level")
-            self.assertIn("measure phase, non-blocking", job)
+                baseline["exclusions"],
+                [
+                    "lib/src/rust/**",
+                    "lib/l10n/app_localizations*.dart",
+                    "**/*.g.dart",
+                    "**/*.freezed.dart",
+                ],
+                "exactly the four pinned exclusions, in order")
+            self.assertFalse(
+                non_blocking,
+                "ratchet phase must block: no job-level "
+                "continue-on-error")
+            self.assertEqual(
+                coe_lines, [],
+                "ratchet phase: no continue-on-error at any level")
+            self.assertIn("name: Coverage (ratchet, blocking)", job)
+            self.assertNotIn("measure phase, non-blocking", job)
 
     def _coverage_job(self):
         root = pathlib.Path(__file__).resolve().parent.parent

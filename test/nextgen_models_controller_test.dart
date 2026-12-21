@@ -1036,9 +1036,9 @@ void main() {
     }
     events.add(StreamEvent(type: 'sessions.changed', data: const {}));
     await Future<void>.delayed(const Duration(milliseconds: 80));
-    // One coalesced reload, two consumers: capabilities invalidate +
-    // catalog load each fetch /model/options once.
-    expect(fixture.at('/model/options').length, before + 2);
+    // One coalesced reload, two consumers sharing one options future:
+    // capabilities invalidate + catalog load together fetch once.
+    expect(fixture.at('/model/options').length, before + 1);
     expect(fixture.modelWrites, isEmpty);
   });
 }

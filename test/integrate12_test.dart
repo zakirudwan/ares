@@ -102,7 +102,12 @@ void main() {
       ]) {
         expect(accept('setup_beat', {'beat': beat}), isTrue, reason: beat);
       }
-      expect(accept('client.tool', {'toolset': 'phone'}), isTrue);
+      // Integrate14: tool name required non-blank.
+      expect(accept('client.tool', {'toolset': 'phone'}), isFalse);
+      expect(
+        accept('client.tool', {'toolset': 'phone', 'tool': 'tap'}),
+        isTrue,
+      );
       // Integrate13 tier-1: blind approval declines; sudo keeps
       // its generic-prompt behaviour (fallback body).
       expect(accept('approval', {}), isFalse);

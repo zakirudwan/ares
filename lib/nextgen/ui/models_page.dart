@@ -12,7 +12,6 @@ import '../../core/services/connection_manager.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
 import '../../core/services/ws_client.dart' show StreamEvent;
 import '../data/model_catalog.dart';
-import '../data/model_capabilities.dart';
 import '../data/model_settings_controller.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
@@ -163,6 +162,10 @@ class _NgModelsPageState extends State<NgModelsPage> {
         events: widget.events,
         reconnected: widget.reconnected,
       )..load();
+    } else if (!identical(oldWidget.events, widget.events) ||
+        !identical(oldWidget.reconnected, widget.reconnected)) {
+      // Same gateway, new hint streams: rebind only, no reload.
+      _c.rebindStreams(events: widget.events, reconnected: widget.reconnected);
     }
   }
 
@@ -1167,10 +1170,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
                       ? ProviderOAuthFlowStore(preferences!)
                       : null,
                   onProviderChanged: () {
-                    unawaited(
-                      NgModelCapabilities.of(widget.client).invalidate(),
-                    );
-                    _c.load();
+                    unawaited(_c.reloadWithCapabilities());
                   },
                 ),
               ),
