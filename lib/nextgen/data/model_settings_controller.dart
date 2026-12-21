@@ -254,6 +254,13 @@ class NgModelSettingsController extends ChangeNotifier {
   /// model/info + model/options requests: both readers await the same
   /// futures instead of each asking the gateway again.
   Future<void> reloadWithCapabilities() async {
+    // A reload asked for mid-save must not vanish: queue it as the
+    // pending catalog reload the save drains on completion, exactly
+    // like a catalog hint that lands while saving. No fetch now.
+    if (saving && !_disposed) {
+      _catalogReloadPending = true;
+      return;
+    }
     if (_msBool(
       () => rust_ms.msLoadBlocked(saving: saving, disposed: _disposed),
     )) {

@@ -326,6 +326,39 @@ class VerifyPlayBundleTest(unittest.TestCase):
                 with patch.object(v.subprocess, 'run', side_effect=results), self.assertRaisesRegex(ValueError, error):
                     v._verify_signer(self.bundle)
 
+    def test_pinned_play_constants_are_exact_literals(self):
+        # Literal pins (not derived from the constants under test):
+        # the fixture above is built FROM these constants, so a
+        # drifted constant would otherwise move the fixture with it
+        # and stay green. Any change here is a reviewed state change.
+        self.assertEqual(v.ALLOWED_PLAY_PERMISSIONS, frozenset({
+            'android.permission.INTERNET',
+            'android.permission.ACCESS_NETWORK_STATE',
+            'android.permission.RECORD_AUDIO',
+            'android.permission.POST_NOTIFICATIONS',
+            'android.permission.FOREGROUND_SERVICE',
+            'android.permission.FOREGROUND_SERVICE_SPECIAL_USE',
+            'android.permission.READ_CALENDAR',
+            'android.permission.READ_CONTACTS',
+            'android.permission.ACCESS_COARSE_LOCATION',
+            'android.permission.ACCESS_FINE_LOCATION',
+            'com.android.alarm.permission.SET_ALARM',
+        }))
+        self.assertEqual(len(v.ALLOWED_PLAY_PERMISSIONS), 11)
+        self.assertEqual(v.ALLOWED_PLAY_QUERIES, frozenset({
+            (frozenset({'android.intent.action.MAIN'}),
+             frozenset({'android.intent.category.LAUNCHER'}), ()),
+            (frozenset({'android.speech.RecognitionService'}),
+             frozenset(), ()),
+            (frozenset({'android.intent.action.TTS_SERVICE'}),
+             frozenset(), ()),
+            (frozenset({'android.intent.action.PROCESS_TEXT'}),
+             frozenset(), ((None, 'text/plain'),)),
+            (frozenset(), frozenset(), (('http', None),)),
+        }))
+        self.assertEqual(len(v.ALLOWED_PLAY_QUERIES), 5)
+        self.assertEqual(v.KEEPALIVE_SERVICE, '.ConnectionKeepAliveService')
+
     def test_pinned_queries_permissions_cleartext_fgs_drift(self):
         # Integrate14 exact-set pins: any drift from the current
         # mobile state fails, in either direction (nothing is

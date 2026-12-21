@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:hermes_android/core/services/ws_client.dart' show StreamEvent;
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/data/model_capabilities.dart';
@@ -81,6 +82,43 @@ void main() {
     expect(fixture.at('/model/options').length, optionsBefore + 1);
     expect(controller.catalogFailed, isFalse);
     expect(controller.mainFailed, isFalse);
+  });
+
+  test('reload while saving: no fetch now, one pair after save', () async {
+    final fixture = ModelsFixture();
+    final controller = NgModelSettingsController(fixture.client);
+    addTearDown(controller.dispose);
+    addTearDown(fixture.client.close);
+    await controller.load();
+    // Hold a fallback save open: its read-back touches neither
+    // model/info nor model/options, so any +1/+1 after it is the
+    // drained pending reload and nothing else.
+    final held = Completer<http.Response>();
+    fixture.heldWrite = held;
+    final saving = controller.saveFallbacks();
+    await pumpEventQueue();
+    expect(controller.saving, isTrue);
+    final infoBefore = fixture.at('/model/info').length;
+    final optionsBefore = fixture.at('/model/options').length;
+    await controller.reloadWithCapabilities();
+    expect(
+      fixture.at('/model/info').length,
+      infoBefore,
+      reason: 'reload mid-save must not fetch',
+    );
+    expect(fixture.at('/model/options').length, optionsBefore);
+    fixture.heldWrite = null;
+    held.complete(http.Response('{"ok":true}', 200));
+    await saving;
+    expect(controller.saving, isFalse);
+    await pumpEventQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(
+      fixture.at('/model/info').length,
+      infoBefore + 1,
+      reason: 'the queued reload drains exactly once after the save',
+    );
+    expect(fixture.at('/model/options').length, optionsBefore + 1);
   });
 
   test('options error: one request, both consumers see the failure', () async {
