@@ -913,6 +913,8 @@ class _NgModelWheelSheetState extends State<_NgModelWheelSheet>
                         builder: (_) => NgCloudProvidersPage(
                           connection: scope.connection,
                           client: scope.gateway.dashboard,
+                          events: scope.gateway.events,
+                          reconnected: scope.gateway.reconnected,
                         ),
                       ),
                     );

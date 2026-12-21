@@ -17,6 +17,7 @@ import '../../core/services/connection_manager.dart';
 import '../../core/services/model_admin.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
 import '../../core/services/remote_model_admin.dart';
+import '../../core/services/ws_client.dart' show StreamEvent;
 import '../../src/rust/api/cloud_providers_page.dart' as rust_cpp;
 import '../data/model_capabilities.dart';
 import '../nextgen_l10n.dart';
@@ -77,9 +78,17 @@ class NgCloudProvidersPage extends StatefulWidget {
     super.key,
     required this.connection,
     this.client,
+    this.events,
+    this.reconnected,
   });
 
   final SavedConnection connection;
+
+  /// Catalog-change hints for the default-model page pushed from here,
+  /// forwarded as-is. Null (e.g. onboarding, or an account that is not
+  /// the active gateway) means no live hints, never a guessed stream.
+  final Stream<StreamEvent>? events;
+  final Stream<void>? reconnected;
 
   /// The account's own authenticated client, never closed here. When null
   /// the page builds one for [connection] and closes it when it goes away.
@@ -525,6 +534,8 @@ class _NgCloudProvidersPageState extends State<NgCloudProvidersPage> {
                     NgModelsPage(
                       connection: widget.connection,
                       client: _client,
+                      events: widget.events,
+                      reconnected: widget.reconnected,
                     ),
                   ),
                 ),

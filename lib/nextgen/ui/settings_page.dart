@@ -978,6 +978,19 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
         final device = scope.connection.isLocalDevice
             ? scope.connection
             : scope.connections.where((c) => c.isLocalDevice).firstOrNull;
+        // One plan read for the cloud-providers row: code 1 means the
+        // device account IS the active gateway, so its own client and
+        // hint streams apply; any other code gets a page-owned loopback
+        // client and no streams (never another gateway's hints).
+        final cloudDeviceCode = _spCode(
+          () => rust_sp.spCloudDeviceCode(
+            currentIsLocal: scope.connection.isLocalDevice,
+            hasLocalInList: scope.connections.any((c) => c.isLocalDevice),
+            deviceIdenticalCurrent: identical(device, scope.connection),
+          ),
+          2,
+        );
+        final ownCloudDevice = cloudDeviceCode == 1;
         final c = NgColors.of(context);
         final issue = switch (background.issue) {
           LocalBackgroundIssue.permissionDenied =>
@@ -1037,20 +1050,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                       ),
                     ),
                   ),
-                  if (_spCode(
-                        () => rust_sp.spCloudDeviceCode(
-                          currentIsLocal: scope.connection.isLocalDevice,
-                          hasLocalInList: scope.connections.any(
-                            (c) => c.isLocalDevice,
-                          ),
-                          deviceIdenticalCurrent: identical(
-                            device,
-                            scope.connection,
-                          ),
-                        ),
-                        2,
-                      ) !=
-                      0)
+                  if (cloudDeviceCode != 0)
                     NgRow(
                       key: const ValueKey('ng-settings-local-cloud-providers'),
                       icon: Icons.cloud_outlined,
@@ -1062,23 +1062,14 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                             connection: device!,
                             // The active device account's own client; any
                             // other account gets a page-owned loopback client.
-                            client:
-                                _spCode(
-                                      () => rust_sp.spCloudDeviceCode(
-                                        currentIsLocal:
-                                            scope.connection.isLocalDevice,
-                                        hasLocalInList: scope.connections.any(
-                                          (c) => c.isLocalDevice,
-                                        ),
-                                        deviceIdenticalCurrent: identical(
-                                          device,
-                                          scope.connection,
-                                        ),
-                                      ),
-                                      2,
-                                    ) ==
-                                    1
+                            client: ownCloudDevice
                                 ? scope.gateway.dashboard
+                                : null,
+                            events: ownCloudDevice
+                                ? scope.gateway.events
+                                : null,
+                            reconnected: ownCloudDevice
+                                ? scope.gateway.reconnected
                                 : null,
                           ),
                         ),
