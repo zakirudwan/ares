@@ -11,6 +11,28 @@ enum NgBotTurnMode { legacyLocal, serverShared }
 
 enum NgBridgeFailure { unsupported, refused, invalid, unknown, stale }
 
+/// Security deviation from Ares v5.5.2 verbatim: consent is an explicit
+/// caller-supplied value, never fabricated by stage(). There is no
+/// default and no all-granted convenience: wiring must carry the user's
+/// explicit choice. Incomplete consent is refused locally before any
+/// network call (server semantics for partial consent are unproven).
+final class NgBridgeConsent {
+  const NgBridgeConsent({
+    required this.shareHistory,
+    required this.shareAttachments,
+    required this.extraModelUsage,
+  });
+  final bool shareHistory;
+  final bool shareAttachments;
+  final bool extraModelUsage;
+  bool get isComplete => shareHistory && shareAttachments && extraModelUsage;
+  Map<String, dynamic> toJson() => {
+    'share_history': shareHistory,
+    'share_attachments': shareAttachments,
+    'extra_model_usage': extraModelUsage,
+  };
+}
+
 final class NgBridgeException implements Exception {
   const NgBridgeException(this.kind, [this.reason]);
   final NgBridgeFailure kind;
@@ -330,22 +352,28 @@ final class NgSharedChatBridge {
   Future<NgBridgePage> stage(
     String sourceSubmission,
     String stageKey,
-    List<String> targets,
-  ) async => NgBridgePage.fromJson(
-    await _call('stage', {
-      'stage_key': stageKey,
-      'source_submission_id': sourceSubmission,
-      'targets': [
-        for (final target in targets) {'profile_id': target},
-      ],
-      'consent': {
-        'share_history': true,
-        'share_attachments': true,
-        'extra_model_usage': true,
-      },
-    }),
-    stage: true,
-  );
+    List<String> targets, {
+    required NgBridgeConsent consent,
+  }) async {
+    if (!consent.isComplete) {
+      throw const NgBridgeException(
+        NgBridgeFailure.refused,
+        'consent_incomplete',
+      );
+    }
+    return NgBridgePage.fromJson(
+      await _call('stage', {
+        'stage_key': stageKey,
+        'source_submission_id': sourceSubmission,
+        'targets': [
+          for (final target in targets) {'profile_id': target},
+        ],
+        'consent': consent.toJson(),
+      }),
+      stage: true,
+    );
+  }
+
   Future<NgBridgePage> list({String? cursor}) async => NgBridgePage.fromJson(
     await _call('list', {'cursor': cursor, 'limit': 50}),
   );
@@ -388,7 +416,15 @@ final class NgSharedChatBridge {
         _invalid();
       }
       final encoded = _string(value['content_base64'], max: 87384);
-      final data = base64Decode(encoded);
+      final Uint8List data;
+      try {
+        data = base64Decode(encoded);
+      } on FormatException {
+        // Deviation from v5.5.2 verbatim: malformed server base64 maps
+        // to the bridge error taxonomy instead of leaking a raw
+        // FormatException to the caller.
+        _invalid();
+      }
       if (data.isEmpty ||
           data.length > 65536 ||
           offset + data.length > manifest.size) {

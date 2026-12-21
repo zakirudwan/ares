@@ -63,6 +63,7 @@ class NgCatalogModel {
     required this.id,
     this.price,
     this.reasoning,
+    this.persistentReasoning,
     this.fast = false,
     this.locked = false,
     this.limited = false,
@@ -74,6 +75,12 @@ class NgCatalogModel {
 
   /// Whether the model has thinking controls; null when not reported.
   final bool? reasoning;
+
+  /// Backend offers persistent reasoning for this model
+  /// (`capabilities[id].persistent_reasoning`); null when absent or
+  /// malformed (unknown), distinct from an explicit false. Parser only:
+  /// no UI until the live wire level is proven.
+  final bool? persistentReasoning;
   final bool fast;
 
   /// Not included in the signed-in plan.
@@ -306,6 +313,10 @@ class NgModelCatalog {
             price: NgModelPrice.parse(pricing[id]),
             reasoning: cap is Map && cap['reasoning'] is bool
                 ? cap['reasoning'] as bool
+                : null,
+            persistentReasoning:
+                cap is Map && cap['persistent_reasoning'] is bool
+                ? cap['persistent_reasoning'] as bool
                 : null,
             fast: cap is Map && cap['fast'] == true,
             locked: locked.contains(id),

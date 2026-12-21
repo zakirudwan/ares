@@ -25,6 +25,7 @@ void main() {
         'lib/nextgen/data/shared_chat_bridge_strings.dart',
         'lib/core/services/server_maintenance_payload.dart',
         'lib/core/services/server_maintenance_release.dart',
+        'lib/core/agent_browser/agent_browser_engine.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,
@@ -277,6 +278,113 @@ void main() {
         BotRoster.fromJson({'install_id': 'inst-1', 'profiles': []}).installId,
         'inst-1',
       );
+    });
+
+    test('integrate12 caps: profiles, scalars, meta, install_id', () {
+      expect(BotRoster.maxProfiles, 256);
+      expect(BotRosterProfile.maxMetaEntries, 64);
+      expect(BotRosterProfile.maxMetaStringLength, 500);
+      expect(BotRosterProfile.maxMetaTotalRunes, 8192);
+      final roster = BotRoster.fromJson({
+        'profiles': [
+          for (var i = 0; i < 1000; i++) {'name': 'agent$i'},
+        ],
+      });
+      expect(roster.profiles, hasLength(256));
+      expect(roster.profiles.last.name, 'agent255');
+      // Tail is not parsed at all: malformed tail cannot throw.
+      final tailBad = BotRoster.fromJson({
+        'profiles': [
+          for (var i = 0; i < 256; i++) {'name': 'agent$i'},
+          {'name': 42},
+          'junk',
+        ],
+      });
+      expect(tailBad.profiles, hasLength(256));
+
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'model': 'm' * 1000,
+        'provider': '  ${'p' * 300}  ',
+        'description': 'd' * 1000,
+        'display_name': '  ',
+        'displayName': 'Fallback',
+        'ui_meta': {
+          'hermes-bots': {
+            for (var i = 0; i < 10000; i++) 'junk$i': 'x',
+            'title': 'Real Title',
+            'description': 'x' * 100000,
+            42: 'non-string key',
+          },
+          'ares': {'avatar': 'pantheon:zeus', 'tone': 'mono'},
+        },
+      });
+      expect(profile.model.runes.length, 200);
+      expect(profile.provider.runes.length, 200);
+      expect(profile.description.runes.length, 500);
+      expect(profile.displayName, 'Fallback');
+      expect(profile.look.length, lessThanOrEqualTo(64));
+      expect(
+        profile.look['title'],
+        'Real Title',
+        reason: 'known keys survive a junk flood',
+      );
+      expect(
+        profile.look.containsKey('description'),
+        isFalse,
+        reason: 'oversize meta entry dropped, not truncated',
+      );
+      expect(profile.aresMeta['avatar'], 'pantheon:zeus');
+
+      // install_id: reject oversize/padded/empty, never truncate.
+      String? installId(Object? v) =>
+          BotRoster.fromJson({'install_id': v, 'profiles': []}).installId;
+      expect(installId('i' * 200), 'i' * 200);
+      expect(installId('i' * 201), isNull);
+      expect(installId(' inst '), isNull);
+      expect(installId(''), isNull);
+
+      // Rune caps: astral characters are not split.
+      final session = BotRosterSession.tryFromJson({
+        'id': 's1',
+        'title': '😀' * 201,
+      })!;
+      expect(session.title, '😀' * 200);
+      expect(session.title.runes.length, 200);
+    });
+
+    test('meta sanitizer: nesting, budget, deep unmodifiable', () {
+      final nested = <String, dynamic>{'leaf': 'x'};
+      var deep = nested;
+      for (var i = 0; i < 100; i++) {
+        deep = {'a': deep};
+      }
+      final profile = BotRosterProfile.fromJson({
+        'name': 'agent-1',
+        'ui_meta': {
+          'hermes-bots': {
+            'title': 'T',
+            'custom': deep,
+            'created': double.nan,
+            'pinned': 'yes',
+          },
+        },
+      });
+      expect(profile.look['title'], 'T');
+      expect(profile.look.containsKey('created'), isFalse);
+      final custom = profile.look['custom'] as Map;
+      expect(() => custom['a'] = 1, throwsUnsupportedError);
+      // Mutating the raw payload after parse does not leak in.
+      final raw = <String, dynamic>{
+        'title': 'Before',
+        'custom': {'k': 'v'},
+      };
+      final p2 = BotRosterProfile.fromJson({
+        'name': 'a',
+        'ui_meta': {'hermes-bots': raw},
+      });
+      (raw['custom'] as Map)['k'] = 'mutated';
+      expect((p2.look['custom'] as Map)['k'], 'v');
     });
   });
 }
