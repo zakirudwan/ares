@@ -17565,6 +17565,61 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'As pré-visualizações precisam de push do servidor emparelhado com esta ligação, de um servidor que as suporte. Emparelhe acima ou atualize o plugin de push do servidor.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Guardar também como imagem para outras apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerido';
+
+  @override
+  String get ng_pantheon_tone_theme => 'O seu tema';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agentes';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Atalhos da barra lateral';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Escolha os quatro atalhos acima de Mais e Definições. Também pode manter premido um atalho na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Alterar atalho';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Mais e Definições ficam sempre na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Repor predefinições';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Atalho $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'É necessária uma atualização compatível do servidor. Não foi iniciado um modo local alternativo.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'A resposta de partilha do servidor é incompatível. Não foi iniciado um modo local alternativo.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Partilha por confirmar. Verifique o servidor; este dispositivo não repete pedidos ao bot automaticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'O servidor recusou a partilha ($reason). Não foi iniciado um modo local alternativo.';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35100,4 +35155,59 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_push_previews_unavailable =>
       'As prévias precisam de push do servidor pareado com esta conexão, de um servidor que as suporte. Faça o pareamento acima ou atualize o plugin de push do servidor.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Salvar também como imagem para outros apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerido';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Seu tema';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agentes';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Atalhos da barra lateral';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Escolha os quatro atalhos acima de Mais e Configurações. Você também pode tocar e segurar um atalho na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Alterar atalho';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Mais e Configurações sempre ficam na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Restaurar padrão';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Atalho $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'É necessária uma atualização compatível do servidor. Nenhum modo local alternativo foi iniciado.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'A resposta de compartilhamento do servidor é incompatível. Nenhum modo local alternativo foi iniciado.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Compartilhamento não confirmado. Verifique o servidor; este dispositivo não repete solicitações ao bot automaticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'O servidor recusou o compartilhamento ($reason). Nenhum modo local alternativo foi iniciado.';
+  }
 }

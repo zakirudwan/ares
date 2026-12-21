@@ -7949,5 +7949,20 @@
   "ng_push_previews_lock_title": "Afficher les aperçus sur l’écran de verrouillage",
   "ng_push_previews_lock_off_hint": "L’écran de verrouillage indique seulement qu’il y a une nouvelle activité.",
   "ng_push_previews_lock_on_hint": "Toute personne qui voit votre écran de verrouillage peut lire les aperçus.",
-  "ng_push_previews_unavailable": "Les aperçus nécessitent un push serveur associé à cette connexion, depuis un serveur qui les prend en charge. Associez ci-dessus ou mettez à jour le plugin de push serveur."
+  "ng_push_previews_unavailable": "Les aperçus nécessitent un push serveur associé à cette connexion, depuis un serveur qui les prend en charge. Associez ci-dessus ou mettez à jour le plugin de push serveur.",
+  "ng_pantheon_publish": "Enregistrer aussi comme image pour les autres apps",
+  "ng_pantheon_suggested": "Suggéré",
+  "ng_pantheon_tone_theme": "Votre thème",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agents",
+  "ng_sidebar_shortcuts_title": "Raccourcis de la barre latérale",
+  "ng_sidebar_shortcuts_subtitle": "Choisissez les quatre raccourcis au-dessus de Plus et Paramètres. Vous pouvez aussi appuyer longuement sur un raccourci dans la barre latérale.",
+  "ng_sidebar_shortcuts_change": "Modifier le raccourci",
+  "ng_sidebar_shortcuts_fixed": "Plus et Paramètres restent toujours dans la barre latérale.",
+  "ng_sidebar_shortcuts_reset": "Rétablir les valeurs par défaut",
+  "ng_sidebar_shortcuts_slot": "Raccourci {number}",
+  "ng_shared_unavailable": "Une mise à jour compatible du serveur est nécessaire. Aucun mode local de secours n’a été lancé.",
+  "ng_shared_protocol_error": "La réponse de partage du serveur est incompatible. Aucun mode local de secours n’a été lancé.",
+  "ng_shared_unknown": "Le partage n’est pas confirmé. Revérifiez le serveur ; cet appareil ne renvoie pas automatiquement les demandes aux bots.",
+  "ng_shared_refused": "Partage refusé par le serveur ({reason}). Aucun mode local de secours n’a été lancé."
 }

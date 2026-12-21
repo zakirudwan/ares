@@ -7949,5 +7949,20 @@
   "ng_push_previews_lock_title": "ロック画面にプレビューを表示",
   "ng_push_previews_lock_off_hint": "ロック画面には新しいアクティビティがあることだけが表示されます。",
   "ng_push_previews_lock_on_hint": "ロック画面を見られる人は誰でもプレビューを読めます。",
-  "ng_push_previews_unavailable": "メッセージのプレビューには、この接続とペアリングされ、プレビューに対応したサーバーからのサーバープッシュが必要です。上でペアリングするか、サーバープッシュプラグインを更新してください。"
+  "ng_push_previews_unavailable": "メッセージのプレビューには、この接続とペアリングされ、プレビューに対応したサーバーからのサーバープッシュが必要です。上でペアリングするか、サーバープッシュプラグインを更新してください。",
+  "ng_pantheon_publish": "他のアプリ用に画像としても保存",
+  "ng_pantheon_suggested": "おすすめ",
+  "ng_pantheon_tone_theme": "あなたのテーマ",
+  "ng_pantheon_tone_mono": "モノクロ",
+  "ng_agents": "エージェント",
+  "ng_sidebar_shortcuts_title": "サイドバーのショートカット",
+  "ng_sidebar_shortcuts_subtitle": "「もっと見る」と「設定」の上にある4つのショートカットを選びます。サイドバーのショートカットを長押ししても変更できます。",
+  "ng_sidebar_shortcuts_change": "ショートカットを変更",
+  "ng_sidebar_shortcuts_fixed": "「もっと見る」と「設定」は常にサイドバーに表示されます。",
+  "ng_sidebar_shortcuts_reset": "既定に戻す",
+  "ng_sidebar_shortcuts_slot": "ショートカット {number}",
+  "ng_shared_unavailable": "対応するサーバー更新が必要です。ローカル代替処理は開始していません。",
+  "ng_shared_protocol_error": "サーバーの共有応答に互換性がありません。ローカル代替処理は開始していません。",
+  "ng_shared_unknown": "共有を確認できません。サーバーを再確認してください。この端末はボットへの送信を自動再試行しません。",
+  "ng_shared_refused": "サーバーが共有を拒否しました（{reason}）。ローカル代替処理は開始していません。"
 }

@@ -7949,5 +7949,20 @@
   "ng_push_previews_lock_title": "Mostrar prévias na tela de bloqueio",
   "ng_push_previews_lock_off_hint": "A tela de bloqueio só mostra que há atividade nova.",
   "ng_push_previews_lock_on_hint": "Qualquer pessoa que veja sua tela de bloqueio pode ler as prévias.",
-  "ng_push_previews_unavailable": "As prévias precisam de push do servidor pareado com esta conexão, de um servidor que as suporte. Faça o pareamento acima ou atualize o plugin de push do servidor."
+  "ng_push_previews_unavailable": "As prévias precisam de push do servidor pareado com esta conexão, de um servidor que as suporte. Faça o pareamento acima ou atualize o plugin de push do servidor.",
+  "ng_pantheon_publish": "Salvar também como imagem para outros apps",
+  "ng_pantheon_suggested": "Sugerido",
+  "ng_pantheon_tone_theme": "Seu tema",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agentes",
+  "ng_sidebar_shortcuts_title": "Atalhos da barra lateral",
+  "ng_sidebar_shortcuts_subtitle": "Escolha os quatro atalhos acima de Mais e Configurações. Você também pode tocar e segurar um atalho na barra lateral.",
+  "ng_sidebar_shortcuts_change": "Alterar atalho",
+  "ng_sidebar_shortcuts_fixed": "Mais e Configurações sempre ficam na barra lateral.",
+  "ng_sidebar_shortcuts_reset": "Restaurar padrão",
+  "ng_sidebar_shortcuts_slot": "Atalho {number}",
+  "ng_shared_unavailable": "É necessária uma atualização compatível do servidor. Nenhum modo local alternativo foi iniciado.",
+  "ng_shared_protocol_error": "A resposta de compartilhamento do servidor é incompatível. Nenhum modo local alternativo foi iniciado.",
+  "ng_shared_unknown": "Compartilhamento não confirmado. Verifique o servidor; este dispositivo não repete solicitações ao bot automaticamente.",
+  "ng_shared_refused": "O servidor recusou o compartilhamento ({reason}). Nenhum modo local alternativo foi iniciado."
 }

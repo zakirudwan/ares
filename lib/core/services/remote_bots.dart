@@ -17,6 +17,81 @@ String botHandleFor(String name) => name == 'default' ? 'hermes' : name;
 String botDisplayViewerHash(String viewerId) =>
     sha256.convert(utf8.encode(viewerId)).toString().substring(0, 12);
 
+/// One session attached to a [BotRosterProfile] returned by `profiles.list`
+/// (`include_sessions: true`).
+final class BotRosterSession {
+  const BotRosterSession({
+    required this.id,
+    this.title = '',
+    this.preview = '',
+    this.lastActive = 0,
+    this.isCanonical = false,
+    this.isWorker = false,
+  });
+
+  final String id;
+  final String title;
+  final String preview;
+  final double lastActive;
+  final bool isCanonical;
+  final bool isWorker;
+
+  String get displayTitle {
+    final t = title.trim();
+    if (t.isNotEmpty) return t;
+    final p = preview.trim();
+    if (p.isNotEmpty) return p;
+    if (isCanonical) return botCanonicalChatTitle;
+    return id;
+  }
+
+  /// Caps for gateway-supplied session text/list (see [tryFromJson]).
+  static const maxTitleLength = 200;
+  static const maxPreviewLength = 500;
+  static const maxSessionsPerProfile = 200;
+
+  static String _cappedText(Object? raw, int maxLength) {
+    if (raw is! String) return '';
+    final trimmed = raw.trim();
+    if (trimmed.runes.length <= maxLength) return trimmed;
+    return String.fromCharCodes(trimmed.runes.take(maxLength));
+  }
+
+  static BotRosterSession? tryFromJson(
+    Object? raw, {
+    bool isCanonical = false,
+    bool isWorker = false,
+  }) {
+    if (raw is! Map) return null;
+    // First string id wins: a wrong-typed id falls through to the
+    // aliases instead of discarding an otherwise usable session.
+    final id = [raw['id'], raw['session_id'], raw['resolved_id']]
+        .whereType<String>()
+        .map((value) => value.trim())
+        .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+    if (id.isEmpty) return null;
+    // Security deviation from the verbatim Ares v5.5.2 port (which cast
+    // `as String?`/`as num?`): a malformed gateway payload must degrade
+    // this one session, never throw and lose the whole roster. Wrong
+    // types become empty/0 via is-checks, and title/preview are capped
+    // so one session cannot bloat roster memory or layout.
+    final title = _cappedText(raw['title'], maxTitleLength);
+    final preview = _cappedText(raw['preview'], maxPreviewLength);
+    final rawLastActive = raw['last_active'];
+    final lastActive = rawLastActive is num && rawLastActive.isFinite
+        ? rawLastActive.toDouble()
+        : 0.0;
+    return BotRosterSession(
+      id: id,
+      title: title,
+      preview: preview,
+      lastActive: lastActive,
+      isCanonical: isCanonical || raw['is_canonical'] == true,
+      isWorker: isWorker || raw['is_worker'] == true,
+    );
+  }
+}
+
 final class BotRosterProfile {
   const BotRosterProfile({
     required this.name,
@@ -32,8 +107,11 @@ final class BotRosterProfile {
     this.workerSessionId,
     this.lastSessionPreview,
     this.activityPreview,
+    this.sessions = const [],
     this.look = const {},
     this.lookRevision,
+    this.aresMeta = const {},
+    this.aresRevision,
     this.lastActive = 0,
   });
 
@@ -54,6 +132,10 @@ final class BotRosterProfile {
   /// and its last session (Desktop's `botActivitySession`).
   final String? activityPreview;
 
+  /// Sessions returned for this agent by `profiles.list` (`include_sessions: true`),
+  /// deduplicated by session id.
+  final List<BotRosterSession> sessions;
+
   /// Hermes Desktop's per-bot record, `ui_meta['hermes-bots']` in the
   /// profile's profile.yaml: title, avatar shape/colour, pin, section.
   final Map<String, dynamic> look;
@@ -61,6 +143,14 @@ final class BotRosterProfile {
   /// The gateway's CAS revision of [look]; null on a gateway that has no
   /// `ui_meta_revisions` (no compare-and-set: a plain write).
   final int? lookRevision;
+
+  /// Ares's own per-agent record, `ui_meta['ares']`: the Pantheon avatar
+  /// (`avatar: pantheon:<god>`, `tone`) and the hash of the picture Ares
+  /// published for other apps (`asset_sha`). Desktop's record is untouched.
+  final Map<String, dynamic> aresMeta;
+
+  /// The gateway's CAS revision of [aresMeta]; null without revisions.
+  final int? aresRevision;
 
   /// Newest `last_active` (seconds) of the bot's Bot Chat and last session.
   final double lastActive;
@@ -124,8 +214,35 @@ final class BotRosterProfile {
     workerSessionId: workerSessionId,
     lastSessionPreview: lastSessionPreview,
     activityPreview: activityPreview,
+    sessions: sessions,
     look: Map<String, dynamic>.unmodifiable(next),
     lookRevision: lookRevision,
+    aresMeta: aresMeta,
+    aresRevision: aresRevision,
+    lastActive: lastActive,
+  );
+
+  /// This row with [next] as its Ares record (shown before the next roster
+  /// read confirms it).
+  BotRosterProfile withAresMeta(Map<String, dynamic> next) => BotRosterProfile(
+    name: name,
+    path: path,
+    isDefault: isDefault,
+    model: model,
+    provider: provider,
+    description: description,
+    displayName: displayName,
+    skillCount: skillCount,
+    hasAvatar: hasAvatar,
+    canonicalSessionId: canonicalSessionId,
+    workerSessionId: workerSessionId,
+    lastSessionPreview: lastSessionPreview,
+    activityPreview: activityPreview,
+    sessions: sessions,
+    look: look,
+    lookRevision: lookRevision,
+    aresMeta: Map<String, dynamic>.unmodifiable(next),
+    aresRevision: aresRevision,
     lastActive: lastActive,
   );
 
@@ -160,9 +277,15 @@ final class BotRosterProfile {
     final worker = raw['worker_session'];
     final uiMeta = raw['ui_meta'];
     final bots = uiMeta is Map ? uiMeta['hermes-bots'] : null;
+    final ares = uiMeta is Map ? uiMeta['ares'] : null;
     final revisions = raw['ui_meta_revisions'];
-    double active(Object? session) =>
-        session is Map ? (session['last_active'] as num?)?.toDouble() ?? 0 : 0;
+    // Same is-check deviation as BotRosterSession.tryFromJson: a
+    // non-numeric last_active must not throw the whole roster away.
+    double active(Object? session) {
+      final value = session is Map ? session['last_active'] : null;
+      return value is num && value.isFinite ? value.toDouble() : 0;
+    }
+
     final lastActive = _kbDouble(
       () => rust_kb.rbLastActive(
         canonical: active(canonical),
@@ -186,27 +309,91 @@ final class BotRosterProfile {
     // match the token. '[SILENT] done' is ordinary text and stays.
     String? previewOf(Object? session) {
       final preview = session is Map ? session['preview'] : null;
-      return preview is String && !ngIsSilentText(preview) ? preview : null;
+      if (preview is! String || ngIsSilentText(preview)) return null;
+      // Same 500-rune cap as BotRosterSession.preview: the roster-level
+      // preview must not bloat memory/layout either.
+      return preview.runes.length <= BotRosterSession.maxPreviewLength
+          ? preview
+          : String.fromCharCodes(
+              preview.runes.take(BotRosterSession.maxPreviewLength),
+            );
     }
 
+    // Same is-check deviation as tryFromJson for the profile's own
+    // scalar fields: wrong types degrade to empty/null/0, never throw
+    // the whole roster away.
+    String text(Object? value) => value is String ? value : '';
+    String? sessionIdOf(Object? session, List<String> keys) {
+      if (session is! Map) return null;
+      for (final key in keys) {
+        final value = session[key];
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
+        }
+      }
+      return null;
+    }
+
+    final rawSkillCount = raw['skill_count'];
+
+    final sessionsById = <String, BotRosterSession>{};
+    void addSession(BotRosterSession? candidate) {
+      if (candidate == null) return;
+      final existing = sessionsById[candidate.id];
+      if (existing == null) {
+        sessionsById[candidate.id] = candidate;
+        return;
+      }
+      sessionsById[candidate.id] = BotRosterSession(
+        id: existing.id,
+        title: existing.title.isNotEmpty ? existing.title : candidate.title,
+        preview: existing.preview.isNotEmpty
+            ? existing.preview
+            : candidate.preview,
+        lastActive: existing.lastActive >= candidate.lastActive
+            ? existing.lastActive
+            : candidate.lastActive,
+        isCanonical: existing.isCanonical || candidate.isCanonical,
+        isWorker: existing.isWorker || candidate.isWorker,
+      );
+    }
+
+    if (raw['sessions'] is List) {
+      // Cap the scanned list (security deviation, see tryFromJson): a
+      // gateway sending an unbounded sessions array must not make roster
+      // parsing unbounded. Canonical/worker/last below are still read.
+      for (final item in (raw['sessions'] as List).take(
+        BotRosterSession.maxSessionsPerProfile,
+      )) {
+        addSession(BotRosterSession.tryFromJson(item));
+      }
+    }
+    addSession(BotRosterSession.tryFromJson(lastSession));
+    addSession(BotRosterSession.tryFromJson(worker, isWorker: true));
+    addSession(BotRosterSession.tryFromJson(canonical, isCanonical: true));
     return BotRosterProfile(
       name: name,
       path: path is String ? path : '',
       isDefault: raw['is_default'] == true,
-      model: raw['model'] as String? ?? '',
-      provider: raw['provider'] as String? ?? '',
-      description: raw['description'] as String? ?? '',
-      displayName:
-          raw['display_name'] as String? ?? raw['displayName'] as String? ?? '',
-      skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
+      model: text(raw['model']),
+      provider: text(raw['provider']),
+      description: text(raw['description']),
+      // First string wins: a wrong-typed display_name falls through to
+      // the displayName alias instead of throwing.
+      displayName: text(
+        raw['display_name'] is String
+            ? raw['display_name']
+            : raw['displayName'],
+      ),
+      skillCount: rawSkillCount is num && rawSkillCount.isFinite
+          ? rawSkillCount.toInt()
+          : 0,
       hasAvatar: raw['has_avatar'] == true,
-      canonicalSessionId: canonical is Map
-          ? (canonical['id'] as String?) ??
-                (canonical['resolved_id'] as String?)
-          : null,
-      workerSessionId: worker is Map ? worker['id'] as String? : null,
+      canonicalSessionId: sessionIdOf(canonical, ['id', 'resolved_id']),
+      workerSessionId: sessionIdOf(worker, ['id']),
       lastSessionPreview: previewOf(lastSession),
       activityPreview: previewOf(activity),
+      sessions: List<BotRosterSession>.unmodifiable(sessionsById.values),
       look: bots is Map ? Map<String, dynamic>.unmodifiable(bots) : const {},
       lookRevision: () {
         final expected = revisions is! Map
@@ -227,6 +414,17 @@ final class BotRosterProfile {
         );
         return rustRevision < 0 ? null : rustRevision;
       }(),
+      aresMeta: ares is Map
+          ? Map<String, dynamic>.unmodifiable(
+              ares.map((key, value) => MapEntry('$key', value)),
+            )
+          : const {},
+      aresRevision: revisions is Map
+          ? switch (revisions['ares']) {
+              final int n when n >= 0 => n,
+              _ => 0,
+            }
+          : null,
       lastActive: lastActive,
     );
   }
@@ -553,7 +751,11 @@ final class BotRoster {
         }),
       ),
       botModeProtocol: raw['bot_mode_protocol'] == true,
-      installId: raw['install_id'] as String?,
+      // Is-check, not a cast: a wrong-typed install_id degrades to
+      // null instead of throwing the whole roster away.
+      installId: raw['install_id'] is String
+          ? raw['install_id'] as String
+          : null,
     );
   }
 }

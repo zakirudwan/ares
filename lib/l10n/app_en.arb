@@ -13687,5 +13687,50 @@
   "ng_push_previews_lock_title": "Show previews on the lock screen",
   "ng_push_previews_lock_off_hint": "The lock screen only shows that there is new activity.",
   "ng_push_previews_lock_on_hint": "Anyone who can see your lock screen can read the previews.",
-  "ng_push_previews_unavailable": "Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin."
+  "ng_push_previews_unavailable": "Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.",
+  "ng_pantheon_publish": "Also save as a picture for other apps",
+  "ng_pantheon_suggested": "Suggested",
+  "ng_pantheon_tone_theme": "Your theme",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agents",
+  "ng_sidebar_shortcuts_title": "Sidebar shortcuts",
+  "@ng_sidebar_shortcuts_title": {
+    "description": "Sidebar shortcut setting: Sidebar shortcuts"
+  },
+  "ng_sidebar_shortcuts_subtitle": "Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.",
+  "@ng_sidebar_shortcuts_subtitle": {
+    "description": "Sidebar shortcut setting: Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar."
+  },
+  "ng_sidebar_shortcuts_change": "Change shortcut",
+  "@ng_sidebar_shortcuts_change": {
+    "description": "Sidebar shortcut setting: Change shortcut"
+  },
+  "ng_sidebar_shortcuts_fixed": "More and Settings always stay in the sidebar.",
+  "@ng_sidebar_shortcuts_fixed": {
+    "description": "Sidebar shortcut setting: More and Settings always stay in the sidebar."
+  },
+  "ng_sidebar_shortcuts_reset": "Reset to default",
+  "@ng_sidebar_shortcuts_reset": {
+    "description": "Sidebar shortcut setting: Reset to default"
+  },
+  "ng_sidebar_shortcuts_slot": "Shortcut {number}",
+  "@ng_sidebar_shortcuts_slot": {
+    "description": "Sidebar shortcut setting: Shortcut {number}",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "ng_shared_unavailable": "Shared turns need a compatible server update. No local fallback was started.",
+  "ng_shared_protocol_error": "The server returned an incompatible sharing response. No local fallback was started.",
+  "ng_shared_unknown": "Sharing confirmation is unavailable. Recheck the server; this device will not retry a bot submission automatically.",
+  "ng_shared_refused": "Server sharing refused ({reason}). No local fallback was started.",
+  "@ng_shared_refused": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
 }

@@ -7949,5 +7949,20 @@
   "ng_push_previews_lock_title": "Mostrar pré-visualizações no ecrã de bloqueio",
   "ng_push_previews_lock_off_hint": "O ecrã de bloqueio só mostra que há atividade nova.",
   "ng_push_previews_lock_on_hint": "Qualquer pessoa que veja o seu ecrã de bloqueio pode ler as pré-visualizações.",
-  "ng_push_previews_unavailable": "As pré-visualizações precisam de push do servidor emparelhado com esta ligação, de um servidor que as suporte. Emparelhe acima ou atualize o plugin de push do servidor."
+  "ng_push_previews_unavailable": "As pré-visualizações precisam de push do servidor emparelhado com esta ligação, de um servidor que as suporte. Emparelhe acima ou atualize o plugin de push do servidor.",
+  "ng_pantheon_publish": "Guardar também como imagem para outras apps",
+  "ng_pantheon_suggested": "Sugerido",
+  "ng_pantheon_tone_theme": "O seu tema",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agentes",
+  "ng_sidebar_shortcuts_title": "Atalhos da barra lateral",
+  "ng_sidebar_shortcuts_subtitle": "Escolha os quatro atalhos acima de Mais e Definições. Também pode manter premido um atalho na barra lateral.",
+  "ng_sidebar_shortcuts_change": "Alterar atalho",
+  "ng_sidebar_shortcuts_fixed": "Mais e Definições ficam sempre na barra lateral.",
+  "ng_sidebar_shortcuts_reset": "Repor predefinições",
+  "ng_sidebar_shortcuts_slot": "Atalho {number}",
+  "ng_shared_unavailable": "É necessária uma atualização compatível do servidor. Não foi iniciado um modo local alternativo.",
+  "ng_shared_protocol_error": "A resposta de partilha do servidor é incompatível. Não foi iniciado um modo local alternativo.",
+  "ng_shared_unknown": "Partilha por confirmar. Verifique o servidor; este dispositivo não repete pedidos ao bot automaticamente.",
+  "ng_shared_refused": "O servidor recusou a partilha ({reason}). Não foi iniciado um modo local alternativo."
 }

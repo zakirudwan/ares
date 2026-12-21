@@ -16827,4 +16827,57 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       '메시지 미리보기를 사용하려면 이 연결과 페어링된 서버 푸시가 필요하며, 서버가 미리보기를 지원해야 합니다. 위에서 페어링하거나 서버 푸시 플러그인을 업데이트하세요.';
+
+  @override
+  String get ng_pantheon_publish => '다른 앱용 사진으로도 저장';
+
+  @override
+  String get ng_pantheon_suggested => '추천';
+
+  @override
+  String get ng_pantheon_tone_theme => '내 테마';
+
+  @override
+  String get ng_pantheon_tone_mono => '모노';
+
+  @override
+  String get ng_agents => '에이전트';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '사이드바 바로 가기';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '더 보기와 설정 위에 있는 바로 가기 4개를 선택하세요. 사이드바에서 바로 가기를 길게 눌러도 됩니다.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '바로 가기 변경';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '더 보기와 설정은 항상 사이드바에 표시됩니다.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '기본값으로 재설정';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '바로 가기 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      '호환되는 서버 업데이트가 필요합니다. 로컬 대체 실행은 시작하지 않았습니다.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      '서버가 호환되지 않는 공유 응답을 반환했습니다. 로컬 대체 실행은 시작하지 않았습니다.';
+
+  @override
+  String get ng_shared_unknown =>
+      '공유를 확인할 수 없습니다. 서버를 재확인하세요. 이 기기는 봇 제출을 자동으로 재시도하지 않습니다.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '서버가 공유를 거부했습니다($reason). 로컬 대체 실행은 시작하지 않았습니다.';
+  }
 }

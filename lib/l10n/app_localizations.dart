@@ -28315,6 +28315,96 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.'**
   String get ng_push_previews_unavailable;
+
+  /// No description provided for @ng_pantheon_publish.
+  ///
+  /// In en, this message translates to:
+  /// **'Also save as a picture for other apps'**
+  String get ng_pantheon_publish;
+
+  /// No description provided for @ng_pantheon_suggested.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggested'**
+  String get ng_pantheon_suggested;
+
+  /// No description provided for @ng_pantheon_tone_theme.
+  ///
+  /// In en, this message translates to:
+  /// **'Your theme'**
+  String get ng_pantheon_tone_theme;
+
+  /// No description provided for @ng_pantheon_tone_mono.
+  ///
+  /// In en, this message translates to:
+  /// **'Mono'**
+  String get ng_pantheon_tone_mono;
+
+  /// No description provided for @ng_agents.
+  ///
+  /// In en, this message translates to:
+  /// **'Agents'**
+  String get ng_agents;
+
+  /// Sidebar shortcut setting: Sidebar shortcuts
+  ///
+  /// In en, this message translates to:
+  /// **'Sidebar shortcuts'**
+  String get ng_sidebar_shortcuts_title;
+
+  /// Sidebar shortcut setting: Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.'**
+  String get ng_sidebar_shortcuts_subtitle;
+
+  /// Sidebar shortcut setting: Change shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Change shortcut'**
+  String get ng_sidebar_shortcuts_change;
+
+  /// Sidebar shortcut setting: More and Settings always stay in the sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'More and Settings always stay in the sidebar.'**
+  String get ng_sidebar_shortcuts_fixed;
+
+  /// Sidebar shortcut setting: Reset to default
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to default'**
+  String get ng_sidebar_shortcuts_reset;
+
+  /// Sidebar shortcut setting: Shortcut {number}
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcut {number}'**
+  String ng_sidebar_shortcuts_slot(int number);
+
+  /// No description provided for @ng_shared_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared turns need a compatible server update. No local fallback was started.'**
+  String get ng_shared_unavailable;
+
+  /// No description provided for @ng_shared_protocol_error.
+  ///
+  /// In en, this message translates to:
+  /// **'The server returned an incompatible sharing response. No local fallback was started.'**
+  String get ng_shared_protocol_error;
+
+  /// No description provided for @ng_shared_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing confirmation is unavailable. Recheck the server; this device will not retry a bot submission automatically.'**
+  String get ng_shared_unknown;
+
+  /// No description provided for @ng_shared_refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Server sharing refused ({reason}). No local fallback was started.'**
+  String ng_shared_refused(String reason);
 }
 
 class _AppLocalizationsDelegate

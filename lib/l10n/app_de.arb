@@ -7949,5 +7949,20 @@
   "ng_push_previews_lock_title": "Vorschau auf dem Sperrbildschirm anzeigen",
   "ng_push_previews_lock_off_hint": "Der Sperrbildschirm zeigt nur, dass es neue Aktivität gibt.",
   "ng_push_previews_lock_on_hint": "Wer deinen Sperrbildschirm sehen kann, kann die Vorschau lesen.",
-  "ng_push_previews_unavailable": "Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin."
+  "ng_push_previews_unavailable": "Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin.",
+  "ng_pantheon_publish": "Auch als Bild für andere Apps speichern",
+  "ng_pantheon_suggested": "Vorschlag",
+  "ng_pantheon_tone_theme": "Dein Design",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agenten",
+  "ng_sidebar_shortcuts_title": "Seitenleisten-Verknüpfungen",
+  "ng_sidebar_shortcuts_subtitle": "Wähle die vier Verknüpfungen über „Mehr“ und „Einstellungen“. Du kannst eine Verknüpfung in der Seitenleiste auch lange drücken.",
+  "ng_sidebar_shortcuts_change": "Verknüpfung ändern",
+  "ng_sidebar_shortcuts_fixed": "„Mehr“ und „Einstellungen“ bleiben immer in der Seitenleiste.",
+  "ng_sidebar_shortcuts_reset": "Auf Standard zurücksetzen",
+  "ng_sidebar_shortcuts_slot": "Verknüpfung {number}",
+  "ng_shared_unavailable": "Geteilte Durchläufe benötigen ein kompatibles Server-Update. Kein lokaler Ersatz wurde gestartet.",
+  "ng_shared_protocol_error": "Die Freigabeantwort des Servers ist inkompatibel. Kein lokaler Ersatz wurde gestartet.",
+  "ng_shared_unknown": "Die Freigabe ist nicht bestätigt. Server erneut prüfen; dieses Gerät wiederholt Bot-Anfragen nicht automatisch.",
+  "ng_shared_refused": "Serverfreigabe abgelehnt ({reason}). Kein lokaler Ersatz wurde gestartet."
 }

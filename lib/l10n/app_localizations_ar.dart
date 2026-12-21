@@ -17306,4 +17306,58 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'تحتاج معاينات الرسائل إلى إشعارات خادم مقترنة بهذا الاتصال، من خادم يدعمها. أكمل الاقتران أعلاه، أو حدّث إضافة إشعارات الخادم.';
+
+  @override
+  String get ng_pantheon_publish => 'الحفظ أيضًا كصورة للتطبيقات الأخرى';
+
+  @override
+  String get ng_pantheon_suggested => 'مقترح';
+
+  @override
+  String get ng_pantheon_tone_theme => 'سمتك';
+
+  @override
+  String get ng_pantheon_tone_mono => 'أحادي اللون';
+
+  @override
+  String get ng_agents => 'الوكلاء';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'اختصارات الشريط الجانبي';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'اختر الاختصارات الأربعة الموجودة فوق «المزيد» و«الإعدادات». يمكنك أيضًا الضغط مطولًا على اختصار في الشريط الجانبي.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'تغيير الاختصار';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'يبقى «المزيد» و«الإعدادات» دائمًا في الشريط الجانبي.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'إعادة التعيين إلى الافتراضي';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'الاختصار $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'تحتاج الجولات المشتركة إلى تحديث خادم متوافق. لم يبدأ أي بديل محلي.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'أعاد الخادم استجابة مشاركة غير متوافقة. لم يبدأ أي بديل محلي.';
+
+  @override
+  String get ng_shared_unknown =>
+      'تأكيد المشاركة غير متاح. أعد فحص الخادم؛ لن يعيد هذا الجهاز إرسال طلبات الروبوت تلقائيًا.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'رفض الخادم المشاركة ($reason). لم يبدأ أي بديل محلي.';
+  }
 }

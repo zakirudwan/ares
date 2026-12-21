@@ -16478,6 +16478,56 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       '訊息預覽需要與此連線配對、且伺服器支援預覽的伺服器推播。請在上方配對，或更新伺服器推播外掛。';
+
+  @override
+  String get ng_pantheon_publish => '同时保存为图片供其他应用使用';
+
+  @override
+  String get ng_pantheon_suggested => '推荐';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主题';
+
+  @override
+  String get ng_pantheon_tone_mono => '单色';
+
+  @override
+  String get ng_agents => '智能体';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '侧边栏快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '选择“更多”和“设置”上方的四个快捷方式。也可以在侧边栏中长按快捷方式进行更改。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '更改快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '“更多”和“设置”始终保留在侧边栏中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '恢复默认';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '快捷方式 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable => '共享轮次需要兼容的服务器更新。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_protocol_error => '服务器返回了不兼容的共享响应。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_unknown => '共享确认不可用。请复查服务器；本设备不会自动重试机器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '服务器拒绝共享（$reason）。未启动任何本地回退。';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32954,6 +33004,56 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get ng_push_previews_unavailable =>
       '消息预览需要与此连接配对、且服务器支持预览的服务器推送。请在上方配对，或更新服务器推送插件。';
+
+  @override
+  String get ng_pantheon_publish => '同时保存为图片供其他应用使用';
+
+  @override
+  String get ng_pantheon_suggested => '推荐';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主题';
+
+  @override
+  String get ng_pantheon_tone_mono => '单色';
+
+  @override
+  String get ng_agents => '智能体';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '侧边栏快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '选择“更多”和“设置”上方的四个快捷方式。也可以在侧边栏中长按快捷方式进行更改。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '更改快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '“更多”和“设置”始终保留在侧边栏中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '恢复默认';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '快捷方式 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable => '共享轮次需要兼容的服务器更新。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_protocol_error => '服务器返回了不兼容的共享响应。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_unknown => '共享确认不可用。请复查服务器；本设备不会自动重试机器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '服务器拒绝共享（$reason）。未启动任何本地回退。';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49441,4 +49541,54 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get ng_push_previews_unavailable =>
       '訊息預覽需要與此連線配對、且伺服器支援預覽的伺服器推播。請在上方配對，或更新伺服器推播外掛。';
+
+  @override
+  String get ng_pantheon_publish => '同時儲存為圖片供其他 App 使用';
+
+  @override
+  String get ng_pantheon_suggested => '推薦';
+
+  @override
+  String get ng_pantheon_tone_theme => '你的主題';
+
+  @override
+  String get ng_pantheon_tone_mono => '單色';
+
+  @override
+  String get ng_agents => '智慧代理';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '側邊欄捷徑';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '選擇「更多」和「設定」上方的四個捷徑。也可以在側邊欄中長按捷徑進行變更。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '變更捷徑';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '「更多」和「設定」一律保留在側邊欄中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '還原預設值';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '捷徑 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable => '共用回合需要相容的伺服器更新。未啟動任何本機備援。';
+
+  @override
+  String get ng_shared_protocol_error => '伺服器傳回了不相容的共用回應。未啟動任何本機備援。';
+
+  @override
+  String get ng_shared_unknown => '無法確認共用狀態。請複查伺服器；本裝置不會自動重試機器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '伺服器拒絕共用（$reason）。未啟動任何本機備援。';
+  }
 }

@@ -17527,4 +17527,59 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Для предпросмотра нужен серверный push, связанный с этим подключением, от сервера с его поддержкой. Выполните сопряжение выше или обновите плагин серверного push.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Также сохранить как картинку для других приложений';
+
+  @override
+  String get ng_pantheon_suggested => 'Рекомендуем';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Ваша тема';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Моно';
+
+  @override
+  String get ng_agents => 'Агенты';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Ярлыки боковой панели';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Выберите четыре ярлыка над пунктами «Ещё» и «Настройки». Также можно нажать и удерживать ярлык на боковой панели.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Изменить ярлык';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      '«Ещё» и «Настройки» всегда остаются на боковой панели.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Сбросить по умолчанию';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Ярлык $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Нужно совместимое обновление сервера. Локальный запасной режим не запущен.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Сервер вернул несовместимый ответ. Локальный запасной режим не запущен.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Подтверждение недоступно. Проверьте сервер; устройство не повторяет запросы к боту автоматически.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Сервер отказал в общем доступе ($reason). Локальный запасной режим не запущен.';
+  }
 }

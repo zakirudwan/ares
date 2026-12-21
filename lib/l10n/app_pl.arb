@@ -13816,5 +13816,27 @@
   "ng_push_previews_lock_title": "Pokazuj podgląd na ekranie blokady",
   "ng_push_previews_lock_off_hint": "Ekran blokady pokazuje tylko, że jest nowa aktywność.",
   "ng_push_previews_lock_on_hint": "Każdy, kto widzi Twój ekran blokady, może przeczytać podgląd.",
-  "ng_push_previews_unavailable": "Podgląd wiadomości wymaga powiadomień push z serwera sparowanych z tym połączeniem, z serwera, który je obsługuje. Sparuj powyżej lub zaktualizuj wtyczkę push serwera."
+  "ng_push_previews_unavailable": "Podgląd wiadomości wymaga powiadomień push z serwera sparowanych z tym połączeniem, z serwera, który je obsługuje. Sparuj powyżej lub zaktualizuj wtyczkę push serwera.",
+  "ng_pantheon_publish": "Zapisz też jako obraz dla innych aplikacji",
+  "ng_pantheon_suggested": "Sugerowane",
+  "ng_pantheon_tone_theme": "Twój motyw",
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agenci",
+  "ng_sidebar_shortcuts_title": "Skróty na pasku bocznym",
+  "ng_sidebar_shortcuts_subtitle": "Wybierz cztery skróty nad pozycjami Więcej i Ustawienia. Możesz też przytrzymać skrót na pasku bocznym.",
+  "ng_sidebar_shortcuts_change": "Zmień skrót",
+  "ng_sidebar_shortcuts_fixed": "Więcej i Ustawienia zawsze zostają na pasku bocznym.",
+  "ng_sidebar_shortcuts_reset": "Przywróć domyślne",
+  "ng_sidebar_shortcuts_slot": "Skrót {number}",
+  "ng_shared_unavailable": "Wspólne tury wymagają zgodnej aktualizacji serwera. Nie uruchomiono lokalnego trybu zastępczego.",
+  "ng_shared_protocol_error": "Serwer zwrócił niezgodną odpowiedź udostępniania. Nie uruchomiono lokalnego trybu zastępczego.",
+  "ng_shared_unknown": "Potwierdzenie udostępniania jest niedostępne. Sprawdź serwer ponownie; to urządzenie nie ponowi automatycznie zgłoszenia do bota.",
+  "ng_shared_refused": "Serwer odmówił udostępniania ({reason}). Nie uruchomiono lokalnego trybu zastępczego.",
+  "@ng_shared_refused": {
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  }
 }

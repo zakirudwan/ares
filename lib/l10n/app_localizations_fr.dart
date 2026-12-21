@@ -17621,4 +17621,59 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Les aperçus nécessitent un push serveur associé à cette connexion, depuis un serveur qui les prend en charge. Associez ci-dessus ou mettez à jour le plugin de push serveur.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Enregistrer aussi comme image pour les autres apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Suggéré';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Votre thème';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agents';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Raccourcis de la barre latérale';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Choisissez les quatre raccourcis au-dessus de Plus et Paramètres. Vous pouvez aussi appuyer longuement sur un raccourci dans la barre latérale.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Modifier le raccourci';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Plus et Paramètres restent toujours dans la barre latérale.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Rétablir les valeurs par défaut';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Raccourci $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Une mise à jour compatible du serveur est nécessaire. Aucun mode local de secours n’a été lancé.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'La réponse de partage du serveur est incompatible. Aucun mode local de secours n’a été lancé.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Le partage n’est pas confirmé. Revérifiez le serveur ; cet appareil ne renvoie pas automatiquement les demandes aux bots.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Partage refusé par le serveur ($reason). Aucun mode local de secours n’a été lancé.';
+  }
 }

@@ -17548,4 +17548,58 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Nachrichtenvorschauen brauchen einen mit dieser Verbindung gekoppelten Server-Push von einem Server, der sie unterstützt. Koppele oben oder aktualisiere das Server-Push-Plugin.';
+
+  @override
+  String get ng_pantheon_publish => 'Auch als Bild für andere Apps speichern';
+
+  @override
+  String get ng_pantheon_suggested => 'Vorschlag';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Dein Design';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agenten';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Seitenleisten-Verknüpfungen';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Wähle die vier Verknüpfungen über „Mehr“ und „Einstellungen“. Du kannst eine Verknüpfung in der Seitenleiste auch lange drücken.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Verknüpfung ändern';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      '„Mehr“ und „Einstellungen“ bleiben immer in der Seitenleiste.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Auf Standard zurücksetzen';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Verknüpfung $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Geteilte Durchläufe benötigen ein kompatibles Server-Update. Kein lokaler Ersatz wurde gestartet.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Die Freigabeantwort des Servers ist inkompatibel. Kein lokaler Ersatz wurde gestartet.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Die Freigabe ist nicht bestätigt. Server erneut prüfen; dieses Gerät wiederholt Bot-Anfragen nicht automatisch.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Serverfreigabe abgelehnt ($reason). Kein lokaler Ersatz wurde gestartet.';
+  }
 }

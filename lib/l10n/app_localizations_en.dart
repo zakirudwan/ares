@@ -17315,4 +17315,58 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Message previews need server push paired with this connection, from a server that supports them. Pair above, or update the server push plugin.';
+
+  @override
+  String get ng_pantheon_publish => 'Also save as a picture for other apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Suggested';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Your theme';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agents';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Sidebar shortcuts';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Change shortcut';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'More and Settings always stay in the sidebar.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Reset to default';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Shortcut $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Shared turns need a compatible server update. No local fallback was started.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'The server returned an incompatible sharing response. No local fallback was started.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Sharing confirmation is unavailable. Recheck the server; this device will not retry a bot submission automatically.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Server sharing refused ($reason). No local fallback was started.';
+  }
 }

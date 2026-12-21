@@ -17571,4 +17571,61 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Las vistas previas necesitan push del servidor vinculado a esta conexión, desde un servidor que las admita. Vincula arriba o actualiza el plugin de push del servidor.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Guardar también como imagen para otras apps';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerido';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Tu tema';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agentes';
+
+  @override
+  String get ng_sidebar_shortcuts_title =>
+      'Accesos directos de la barra lateral';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Elige los cuatro accesos directos que aparecen sobre Más y Configuración. También puedes mantener pulsado un acceso directo en la barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Cambiar acceso directo';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Más y Configuración siempre permanecen en la barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset =>
+      'Restablecer valores predeterminados';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Acceso directo $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Los turnos compartidos necesitan una actualización compatible del servidor. No se inició un modo local alternativo.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'La respuesta del servidor es incompatible. No se inició un modo local alternativo.';
+
+  @override
+  String get ng_shared_unknown =>
+      'El uso compartido no está confirmado. Comprueba el servidor; este dispositivo no reenviará solicitudes al bot automáticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'El servidor rechazó compartir ($reason). No se inició un modo local alternativo.';
+  }
 }

@@ -17522,4 +17522,59 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get ng_push_previews_unavailable =>
       'Podgląd wiadomości wymaga powiadomień push z serwera sparowanych z tym połączeniem, z serwera, który je obsługuje. Sparuj powyżej lub zaktualizuj wtyczkę push serwera.';
+
+  @override
+  String get ng_pantheon_publish =>
+      'Zapisz też jako obraz dla innych aplikacji';
+
+  @override
+  String get ng_pantheon_suggested => 'Sugerowane';
+
+  @override
+  String get ng_pantheon_tone_theme => 'Twój motyw';
+
+  @override
+  String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agenci';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Skróty na pasku bocznym';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Wybierz cztery skróty nad pozycjami Więcej i Ustawienia. Możesz też przytrzymać skrót na pasku bocznym.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Zmień skrót';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Więcej i Ustawienia zawsze zostają na pasku bocznym.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Przywróć domyślne';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Skrót $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Wspólne tury wymagają zgodnej aktualizacji serwera. Nie uruchomiono lokalnego trybu zastępczego.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Serwer zwrócił niezgodną odpowiedź udostępniania. Nie uruchomiono lokalnego trybu zastępczego.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Potwierdzenie udostępniania jest niedostępne. Sprawdź serwer ponownie; to urządzenie nie ponowi automatycznie zgłoszenia do bota.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Serwer odmówił udostępniania ($reason). Nie uruchomiono lokalnego trybu zastępczego.';
+  }
 }
