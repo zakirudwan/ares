@@ -1,11 +1,32 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/markdown_prose.dart), no callers wired.
-// WIRING GATE (a11y, pre-wiring): do not wire until (a) mention and link
-// spans expose semantics and are reachable/activatable by keyboard,
-// switch and screen-reader focus (today they are tap-only recognizer
-// spans with no Semantics/focus node), and (b) links are distinguishable
-// without colour alone (the `a` style has no underline). Dormant
-// semantics tests pin the current state only; they do not make wiring
-// acceptable.
+// WIRING GATE (a11y, pre-wiring) -- do not wire until ALL hold, each
+// proven by a semantics test (PIN-DORMANT tests flip to these
+// assertions at wiring):
+// (a) Mentions: interactive only when BOTH isAgentMention and
+//     onAgentMention are supplied; isAgentMention alone renders plain
+//     text (never an accented tap target wired to a no-op), and
+//     onAgentMention alone is a caller error, not silently dead.
+//     Interactive mentions carry Semantics(button/link, label
+//     '@handle, agent', hint opens agent card), a tap action, and
+//     keyboard/switch focus; interactivity is shown without colour
+//     alone (underline or chip), not primary+w500 only. Mentions are a
+//     GestureDetector+Text, not a recognizer span -- the fix lives in
+//     the mention builder, not link handling.
+// (b) Links: Semantics(link) with purpose in the label (visible text
+//     + title if present, else host/scheme action, e.g. 'docs, link,
+//     example.com, opens in browser'; mailto/tel named as such),
+//     underline (not accent colour alone), keyboard/switch focus and
+//     activation. Non-openable hrefs (non-http/mailto/tel, userinfo,
+//     relative) render as plain text -- no link style, recognizer, or
+//     link semantics -- unless the onTapLink caller contractually
+//     handles every href. Link text/title must not be discarded.
+// (c) Headings: every heading level exposes header semantics, styles
+//     are explicit and monotonic h1..h6 (today h4/h5 fall back to
+//     22sp, larger than h2/h3), and message headings are demoted
+//     below the screen title so a bubble cannot mint page-level h1s
+//     or skip levels in the semantics tree.
+// Until then markdown_prose_test.dart pins rendering/tap behaviour
+// only and proves nothing about semantics, focus, or link purpose.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

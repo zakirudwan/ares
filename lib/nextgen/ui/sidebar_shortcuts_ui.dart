@@ -1,4 +1,15 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart), no callers wired.
+// WIRING GATE (a11y, pre-wiring): do not wire the shortcut tiles,
+// picker or setting row until kanban/projects/memory/skills/models
+// each open an adopted page (or stop being offered): today _go in
+// main_page.dart early-returns for those five, so a wired tile would
+// announce its label as a button, accept tap/Enter/screen-reader
+// activation, then silently do nothing -- no navigation, no drawer
+// close, no announcement. A control that looks and sounds operable
+// must not be a silent no-op; hiding or disabling one needs disabled
+// semantics plus a reason, not a live-looking dead tile. Dormant
+// tests pin the current mapping/picker state only; they do not make
+// wiring acceptable.
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
