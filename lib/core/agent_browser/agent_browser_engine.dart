@@ -1,5 +1,5 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/core/agent_browser/agent_browser_engine.dart), no callers wired.
-// WIRING GATE (security, pre-wiring): loadUrl/runJavaScript are an
+// WIRING GATE (security, pre-wiring): loadUrl/runJavaScriptReturningResult are an
 // SSRF + script-execution surface. Do not wire until URL policy
 // (scheme/host/private-address rules), JS bridge scope, and the
 // webview dependency decision are made and tested.

@@ -83,6 +83,25 @@ void main() {
       expect(accept('approval', {}), isTrue);
       expect(accept('sudo', {}), isTrue);
     });
+
+    test('canonical malformed clarify never enters openRequests', () {
+      gateway.debugEmit(
+        StreamEvent(
+          type: 'clarify.request',
+          data: {'prompt_id': 'p1'},
+          sessionId: 's1',
+        ),
+      );
+      expect(gateway.openRequests, isEmpty);
+      gateway.debugEmit(
+        StreamEvent(
+          type: 'clarify.request',
+          data: {'prompt_id': 'p2', 'question': 'Which?'},
+          sessionId: 's1',
+        ),
+      );
+      expect(gateway.openRequests.keys, contains('p2'));
+    });
   });
 
   group('persistent_reasoning parser', () {
