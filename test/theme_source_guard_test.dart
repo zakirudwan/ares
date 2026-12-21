@@ -27,6 +27,15 @@ void main() {
         '? Border.all(color: const Color(0x2E0A0A1E), width: 1)',
         'color: Colors.black.withValues(alpha: shadowAlpha),',
       },
+      'lib/core/agent_browser/agent_browser_script.dart': {
+        // Dormant verbatim v5.5.2 leaf: JS overlay injected into a
+        // web page, where no Flutter context or app tokens exist.
+        // The hex values are overlay mark data, not app surfaces;
+        // wiring stays gated on consent/redaction/a11y review.
+        "'color': '#FFFFFF',",
+        "var m = buildMarkBox(el, label || '', '#3B82F6', false);",
+        "var m = buildMarkBox(el, label || '', '#EC008C', true);",
+      },
       'lib/core/presentation/imported_theme.dart': {
         // The one constructor for an imported VS Code theme's own colours.
         'Color _imported(int argb) => Color(argb);',
