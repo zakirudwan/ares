@@ -1579,6 +1579,18 @@ class _NgMainPageState extends State<_NgMainContent>
       case NgDestination.local:
         _openLocal();
         return;
+      case NgDestination.discover:
+        _openDiscover();
+        return;
+      case NgDestination.kanban ||
+          NgDestination.projects ||
+          NgDestination.memory ||
+          NgDestination.skills ||
+          NgDestination.models:
+        // Dormant destinations (integrate11 sidebar shortcuts):
+        // no page adopted yet, so this is a deliberate no-op.
+        // Never fall through to the push below with an empty page.
+        return;
       case NgDestination.scheduled ||
           NgDestination.inbox ||
           NgDestination.insights ||
@@ -1617,7 +1629,13 @@ class _NgMainPageState extends State<_NgMainContent>
       // Handled above via _openAgents/_openFleet/_openLocal.
       NgDestination.agents ||
       NgDestination.fleet ||
-      NgDestination.local => const SizedBox.shrink(),
+      NgDestination.local ||
+      NgDestination.discover ||
+      NgDestination.kanban ||
+      NgDestination.projects ||
+      NgDestination.memory ||
+      NgDestination.skills ||
+      NgDestination.models => const SizedBox.shrink(),
     };
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
   }

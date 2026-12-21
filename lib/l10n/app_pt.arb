@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "Guardar também como imagem para outras apps",
   "ng_pantheon_suggested": "Sugerido",
   "ng_pantheon_tone_theme": "O seu tema",
-  "ng_pantheon_tone_mono": "Mono"
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agentes",
+  "ng_sidebar_shortcuts_title": "Atalhos da barra lateral",
+  "ng_sidebar_shortcuts_subtitle": "Escolha os quatro atalhos acima de Mais e Definições. Também pode manter premido um atalho na barra lateral.",
+  "ng_sidebar_shortcuts_change": "Alterar atalho",
+  "ng_sidebar_shortcuts_fixed": "Mais e Definições ficam sempre na barra lateral.",
+  "ng_sidebar_shortcuts_reset": "Repor predefinições",
+  "ng_sidebar_shortcuts_slot": "Atalho {number}"
 }

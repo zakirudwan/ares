@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "Также сохранить как картинку для других приложений",
   "ng_pantheon_suggested": "Рекомендуем",
   "ng_pantheon_tone_theme": "Ваша тема",
-  "ng_pantheon_tone_mono": "Моно"
+  "ng_pantheon_tone_mono": "Моно",
+  "ng_agents": "Агенты",
+  "ng_sidebar_shortcuts_title": "Ярлыки боковой панели",
+  "ng_sidebar_shortcuts_subtitle": "Выберите четыре ярлыка над пунктами «Ещё» и «Настройки». Также можно нажать и удерживать ярлык на боковой панели.",
+  "ng_sidebar_shortcuts_change": "Изменить ярлык",
+  "ng_sidebar_shortcuts_fixed": "«Ещё» и «Настройки» всегда остаются на боковой панели.",
+  "ng_sidebar_shortcuts_reset": "Сбросить по умолчанию",
+  "ng_sidebar_shortcuts_slot": "Ярлык {number}"
 }

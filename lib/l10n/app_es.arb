@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "Guardar también como imagen para otras apps",
   "ng_pantheon_suggested": "Sugerido",
   "ng_pantheon_tone_theme": "Tu tema",
-  "ng_pantheon_tone_mono": "Mono"
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agentes",
+  "ng_sidebar_shortcuts_title": "Accesos directos de la barra lateral",
+  "ng_sidebar_shortcuts_subtitle": "Elige los cuatro accesos directos que aparecen sobre Más y Configuración. También puedes mantener pulsado un acceso directo en la barra lateral.",
+  "ng_sidebar_shortcuts_change": "Cambiar acceso directo",
+  "ng_sidebar_shortcuts_fixed": "Más y Configuración siempre permanecen en la barra lateral.",
+  "ng_sidebar_shortcuts_reset": "Restablecer valores predeterminados",
+  "ng_sidebar_shortcuts_slot": "Acceso directo {number}"
 }

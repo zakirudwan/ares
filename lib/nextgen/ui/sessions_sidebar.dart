@@ -90,6 +90,15 @@ enum NgDestination {
   agents,
   fleet,
   local,
+  // integrate11 dormant sidebar shortcuts: discover is wired to the
+  // existing _openDiscover; the other five are parked no-ops in
+  // _go until their pages are adopted.
+  discover,
+  kanban,
+  projects,
+  memory,
+  skills,
+  models,
 }
 
 /// Holds the sidebar's session list so it survives the drawer closing.

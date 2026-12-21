@@ -17318,4 +17318,29 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'أحادي اللون';
+
+  @override
+  String get ng_agents => 'الوكلاء';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'اختصارات الشريط الجانبي';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'اختر الاختصارات الأربعة الموجودة فوق «المزيد» و«الإعدادات». يمكنك أيضًا الضغط مطولًا على اختصار في الشريط الجانبي.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'تغيير الاختصار';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'يبقى «المزيد» و«الإعدادات» دائمًا في الشريط الجانبي.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'إعادة التعيين إلى الافتراضي';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'الاختصار $number';
+  }
 }

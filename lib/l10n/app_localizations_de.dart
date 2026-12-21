@@ -17560,4 +17560,29 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agenten';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Seitenleisten-Verknüpfungen';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Wähle die vier Verknüpfungen über „Mehr“ und „Einstellungen“. Du kannst eine Verknüpfung in der Seitenleiste auch lange drücken.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Verknüpfung ändern';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      '„Mehr“ und „Einstellungen“ bleiben immer in der Seitenleiste.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Auf Standard zurücksetzen';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Verknüpfung $number';
+  }
 }

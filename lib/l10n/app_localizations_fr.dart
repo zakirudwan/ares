@@ -17634,4 +17634,29 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agents';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Raccourcis de la barre latérale';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Choisissez les quatre raccourcis au-dessus de Plus et Paramètres. Vous pouvez aussi appuyer longuement sur un raccourci dans la barre latérale.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Modifier le raccourci';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Plus et Paramètres restent toujours dans la barre latérale.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Rétablir les valeurs par défaut';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Raccourci $number';
+  }
 }

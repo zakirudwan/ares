@@ -17578,6 +17578,31 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agentes';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Atalhos da barra lateral';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Escolha os quatro atalhos acima de Mais e Definições. Também pode manter premido um atalho na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Alterar atalho';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Mais e Definições ficam sempre na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Repor predefinições';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Atalho $number';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35126,4 +35151,29 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agentes';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Atalhos da barra lateral';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Escolha os quatro atalhos acima de Mais e Configurações. Você também pode tocar e segurar um atalho na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Alterar atalho';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Mais e Configurações sempre ficam na barra lateral.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Restaurar padrão';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Atalho $number';
+  }
 }

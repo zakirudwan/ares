@@ -16839,4 +16839,28 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => '모노';
+
+  @override
+  String get ng_agents => '에이전트';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '사이드바 바로 가기';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '더 보기와 설정 위에 있는 바로 가기 4개를 선택하세요. 사이드바에서 바로 가기를 길게 눌러도 됩니다.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '바로 가기 변경';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '더 보기와 설정은 항상 사이드바에 표시됩니다.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '기본값으로 재설정';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '바로 가기 $number';
+  }
 }

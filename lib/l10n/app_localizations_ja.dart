@@ -16834,4 +16834,28 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'モノクロ';
+
+  @override
+  String get ng_agents => 'エージェント';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'サイドバーのショートカット';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '「もっと見る」と「設定」の上にある4つのショートカットを選びます。サイドバーのショートカットを長押ししても変更できます。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'ショートカットを変更';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '「もっと見る」と「設定」は常にサイドバーに表示されます。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '既定に戻す';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'ショートカット $number';
+  }
 }

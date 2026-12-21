@@ -13820,5 +13820,12 @@
   "ng_pantheon_publish": "Zapisz też jako obraz dla innych aplikacji",
   "ng_pantheon_suggested": "Sugerowane",
   "ng_pantheon_tone_theme": "Twój motyw",
-  "ng_pantheon_tone_mono": "Mono"
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agenci",
+  "ng_sidebar_shortcuts_title": "Skróty na pasku bocznym",
+  "ng_sidebar_shortcuts_subtitle": "Wybierz cztery skróty nad pozycjami Więcej i Ustawienia. Możesz też przytrzymać skrót na pasku bocznym.",
+  "ng_sidebar_shortcuts_change": "Zmień skrót",
+  "ng_sidebar_shortcuts_fixed": "Więcej i Ustawienia zawsze zostają na pasku bocznym.",
+  "ng_sidebar_shortcuts_reset": "Przywróć domyślne",
+  "ng_sidebar_shortcuts_slot": "Skrót {number}"
 }

@@ -8899,5 +8899,12 @@
   "ng_pantheon_publish": "الحفظ أيضًا كصورة للتطبيقات الأخرى",
   "ng_pantheon_suggested": "مقترح",
   "ng_pantheon_tone_theme": "سمتك",
-  "ng_pantheon_tone_mono": "أحادي اللون"
+  "ng_pantheon_tone_mono": "أحادي اللون",
+  "ng_agents": "الوكلاء",
+  "ng_sidebar_shortcuts_title": "اختصارات الشريط الجانبي",
+  "ng_sidebar_shortcuts_subtitle": "اختر الاختصارات الأربعة الموجودة فوق «المزيد» و«الإعدادات». يمكنك أيضًا الضغط مطولًا على اختصار في الشريط الجانبي.",
+  "ng_sidebar_shortcuts_change": "تغيير الاختصار",
+  "ng_sidebar_shortcuts_fixed": "يبقى «المزيد» و«الإعدادات» دائمًا في الشريط الجانبي.",
+  "ng_sidebar_shortcuts_reset": "إعادة التعيين إلى الافتراضي",
+  "ng_sidebar_shortcuts_slot": "الاختصار {number}"
 }

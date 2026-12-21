@@ -17535,4 +17535,29 @@ class AppLocalizationsPl extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agenci';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Skróty na pasku bocznym';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Wybierz cztery skróty nad pozycjami Więcej i Ustawienia. Możesz też przytrzymać skrót na pasku bocznym.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Zmień skrót';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'Więcej i Ustawienia zawsze zostają na pasku bocznym.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Przywróć domyślne';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Skrót $number';
+  }
 }

@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "Auch als Bild für andere Apps speichern",
   "ng_pantheon_suggested": "Vorschlag",
   "ng_pantheon_tone_theme": "Dein Design",
-  "ng_pantheon_tone_mono": "Mono"
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agenten",
+  "ng_sidebar_shortcuts_title": "Seitenleisten-Verknüpfungen",
+  "ng_sidebar_shortcuts_subtitle": "Wähle die vier Verknüpfungen über „Mehr“ und „Einstellungen“. Du kannst eine Verknüpfung in der Seitenleiste auch lange drücken.",
+  "ng_sidebar_shortcuts_change": "Verknüpfung ändern",
+  "ng_sidebar_shortcuts_fixed": "„Mehr“ und „Einstellungen“ bleiben immer in der Seitenleiste.",
+  "ng_sidebar_shortcuts_reset": "Auf Standard zurücksetzen",
+  "ng_sidebar_shortcuts_slot": "Verknüpfung {number}"
 }

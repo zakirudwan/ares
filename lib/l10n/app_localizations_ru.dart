@@ -17540,4 +17540,29 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Моно';
+
+  @override
+  String get ng_agents => 'Агенты';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Ярлыки боковой панели';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Выберите четыре ярлыка над пунктами «Ещё» и «Настройки». Также можно нажать и удерживать ярлык на боковой панели.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Изменить ярлык';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      '«Ещё» и «Настройки» всегда остаются на боковой панели.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Сбросить по умолчанию';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Ярлык $number';
+  }
 }

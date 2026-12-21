@@ -8069,5 +8069,12 @@
   "ng_pantheon_publish": "Також зберегти як зображення для інших застосунків",
   "ng_pantheon_suggested": "Радимо",
   "ng_pantheon_tone_theme": "Ваша тема",
-  "ng_pantheon_tone_mono": "Моно"
+  "ng_pantheon_tone_mono": "Моно",
+  "ng_agents": "Агенти",
+  "ng_sidebar_shortcuts_title": "Ярлики бічної панелі",
+  "ng_sidebar_shortcuts_subtitle": "Виберіть чотири ярлики над пунктами «Ще» та «Налаштування». Також можна натиснути й утримувати ярлик на бічній панелі.",
+  "ng_sidebar_shortcuts_change": "Змінити ярлик",
+  "ng_sidebar_shortcuts_fixed": "«Ще» та «Налаштування» завжди залишаються на бічній панелі.",
+  "ng_sidebar_shortcuts_reset": "Скинути до типових",
+  "ng_sidebar_shortcuts_slot": "Ярлик {number}"
 }

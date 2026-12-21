@@ -17327,4 +17327,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Mono';
+
+  @override
+  String get ng_agents => 'Agents';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Sidebar shortcuts';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Change shortcut';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      'More and Settings always stay in the sidebar.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Reset to default';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Shortcut $number';
+  }
 }

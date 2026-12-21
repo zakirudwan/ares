@@ -16490,6 +16490,30 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => '单色';
+
+  @override
+  String get ng_agents => '智能体';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '侧边栏快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '选择“更多”和“设置”上方的四个快捷方式。也可以在侧边栏中长按快捷方式进行更改。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '更改快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '“更多”和“设置”始终保留在侧边栏中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '恢复默认';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '快捷方式 $number';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -32978,6 +33002,30 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_pantheon_tone_mono => '单色';
+
+  @override
+  String get ng_agents => '智能体';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '侧边栏快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '选择“更多”和“设置”上方的四个快捷方式。也可以在侧边栏中长按快捷方式进行更改。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '更改快捷方式';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '“更多”和“设置”始终保留在侧边栏中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '恢复默认';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '快捷方式 $number';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49477,4 +49525,28 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_pantheon_tone_mono => '單色';
+
+  @override
+  String get ng_agents => '智慧代理';
+
+  @override
+  String get ng_sidebar_shortcuts_title => '側邊欄捷徑';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      '選擇「更多」和「設定」上方的四個捷徑。也可以在側邊欄中長按捷徑進行變更。';
+
+  @override
+  String get ng_sidebar_shortcuts_change => '變更捷徑';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed => '「更多」和「設定」一律保留在側邊欄中。';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => '還原預設值';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return '捷徑 $number';
+  }
 }

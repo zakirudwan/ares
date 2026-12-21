@@ -20,6 +20,7 @@ void main() {
         'lib/core/bots/mention_directory.dart',
         'lib/core/bots/room_medallion.dart',
         'lib/nextgen/ui/markdown_prose.dart',
+        'lib/nextgen/ui/sidebar_shortcuts_ui.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,

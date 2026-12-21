@@ -17530,4 +17530,29 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get ng_pantheon_tone_mono => 'Моно';
+
+  @override
+  String get ng_agents => 'Агенти';
+
+  @override
+  String get ng_sidebar_shortcuts_title => 'Ярлики бічної панелі';
+
+  @override
+  String get ng_sidebar_shortcuts_subtitle =>
+      'Виберіть чотири ярлики над пунктами «Ще» та «Налаштування». Також можна натиснути й утримувати ярлик на бічній панелі.';
+
+  @override
+  String get ng_sidebar_shortcuts_change => 'Змінити ярлик';
+
+  @override
+  String get ng_sidebar_shortcuts_fixed =>
+      '«Ще» та «Налаштування» завжди залишаються на бічній панелі.';
+
+  @override
+  String get ng_sidebar_shortcuts_reset => 'Скинути до типових';
+
+  @override
+  String ng_sidebar_shortcuts_slot(int number) {
+    return 'Ярлик $number';
+  }
 }

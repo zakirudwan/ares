@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "同时保存为图片供其他应用使用",
   "ng_pantheon_suggested": "推荐",
   "ng_pantheon_tone_theme": "你的主题",
-  "ng_pantheon_tone_mono": "单色"
+  "ng_pantheon_tone_mono": "单色",
+  "ng_agents": "智能体",
+  "ng_sidebar_shortcuts_title": "侧边栏快捷方式",
+  "ng_sidebar_shortcuts_subtitle": "选择“更多”和“设置”上方的四个快捷方式。也可以在侧边栏中长按快捷方式进行更改。",
+  "ng_sidebar_shortcuts_change": "更改快捷方式",
+  "ng_sidebar_shortcuts_fixed": "“更多”和“设置”始终保留在侧边栏中。",
+  "ng_sidebar_shortcuts_reset": "恢复默认",
+  "ng_sidebar_shortcuts_slot": "快捷方式 {number}"
 }

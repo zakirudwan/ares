@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "Enregistrer aussi comme image pour les autres apps",
   "ng_pantheon_suggested": "Suggéré",
   "ng_pantheon_tone_theme": "Votre thème",
-  "ng_pantheon_tone_mono": "Mono"
+  "ng_pantheon_tone_mono": "Mono",
+  "ng_agents": "Agents",
+  "ng_sidebar_shortcuts_title": "Raccourcis de la barre latérale",
+  "ng_sidebar_shortcuts_subtitle": "Choisissez les quatre raccourcis au-dessus de Plus et Paramètres. Vous pouvez aussi appuyer longuement sur un raccourci dans la barre latérale.",
+  "ng_sidebar_shortcuts_change": "Modifier le raccourci",
+  "ng_sidebar_shortcuts_fixed": "Plus et Paramètres restent toujours dans la barre latérale.",
+  "ng_sidebar_shortcuts_reset": "Rétablir les valeurs par défaut",
+  "ng_sidebar_shortcuts_slot": "Raccourci {number}"
 }

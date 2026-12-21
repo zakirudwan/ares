@@ -8911,5 +8911,12 @@
   "ng_pantheon_publish": "同時儲存為圖片供其他 App 使用",
   "ng_pantheon_suggested": "推薦",
   "ng_pantheon_tone_theme": "你的主題",
-  "ng_pantheon_tone_mono": "單色"
+  "ng_pantheon_tone_mono": "單色",
+  "ng_agents": "智慧代理",
+  "ng_sidebar_shortcuts_title": "側邊欄捷徑",
+  "ng_sidebar_shortcuts_subtitle": "選擇「更多」和「設定」上方的四個捷徑。也可以在側邊欄中長按捷徑進行變更。",
+  "ng_sidebar_shortcuts_change": "變更捷徑",
+  "ng_sidebar_shortcuts_fixed": "「更多」和「設定」一律保留在側邊欄中。",
+  "ng_sidebar_shortcuts_reset": "還原預設值",
+  "ng_sidebar_shortcuts_slot": "捷徑 {number}"
 }

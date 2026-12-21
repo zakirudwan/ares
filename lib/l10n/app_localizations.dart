@@ -28339,6 +28339,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mono'**
   String get ng_pantheon_tone_mono;
+
+  /// No description provided for @ng_agents.
+  ///
+  /// In en, this message translates to:
+  /// **'Agents'**
+  String get ng_agents;
+
+  /// Sidebar shortcut setting: Sidebar shortcuts
+  ///
+  /// In en, this message translates to:
+  /// **'Sidebar shortcuts'**
+  String get ng_sidebar_shortcuts_title;
+
+  /// Sidebar shortcut setting: Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the four shortcuts above More and Settings. You can also long-press a shortcut in the sidebar.'**
+  String get ng_sidebar_shortcuts_subtitle;
+
+  /// Sidebar shortcut setting: Change shortcut
+  ///
+  /// In en, this message translates to:
+  /// **'Change shortcut'**
+  String get ng_sidebar_shortcuts_change;
+
+  /// Sidebar shortcut setting: More and Settings always stay in the sidebar.
+  ///
+  /// In en, this message translates to:
+  /// **'More and Settings always stay in the sidebar.'**
+  String get ng_sidebar_shortcuts_fixed;
+
+  /// Sidebar shortcut setting: Reset to default
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to default'**
+  String get ng_sidebar_shortcuts_reset;
+
+  /// Sidebar shortcut setting: Shortcut {number}
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcut {number}'**
+  String ng_sidebar_shortcuts_slot(int number);
 }
 
 class _AppLocalizationsDelegate

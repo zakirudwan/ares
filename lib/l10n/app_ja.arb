@@ -7953,5 +7953,12 @@
   "ng_pantheon_publish": "他のアプリ用に画像としても保存",
   "ng_pantheon_suggested": "おすすめ",
   "ng_pantheon_tone_theme": "あなたのテーマ",
-  "ng_pantheon_tone_mono": "モノクロ"
+  "ng_pantheon_tone_mono": "モノクロ",
+  "ng_agents": "エージェント",
+  "ng_sidebar_shortcuts_title": "サイドバーのショートカット",
+  "ng_sidebar_shortcuts_subtitle": "「もっと見る」と「設定」の上にある4つのショートカットを選びます。サイドバーのショートカットを長押ししても変更できます。",
+  "ng_sidebar_shortcuts_change": "ショートカットを変更",
+  "ng_sidebar_shortcuts_fixed": "「もっと見る」と「設定」は常にサイドバーに表示されます。",
+  "ng_sidebar_shortcuts_reset": "既定に戻す",
+  "ng_sidebar_shortcuts_slot": "ショートカット {number}"
 }
