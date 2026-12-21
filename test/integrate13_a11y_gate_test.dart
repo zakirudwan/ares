@@ -42,8 +42,10 @@ void main() {
       'l10n key in the ARB files',
       'same key in every locale file -- all 15',
       'pt_BR/zh_Hans/zh_Hant variants',
-      'identical placeholder',
-      'ICU plural/select structure across',
+      'identical placeholder\n'
+          '// names (types from the app_en.arb template @meta), identical\n'
+          '// ICU select options, and plural categories as each locale\n'
+          '// requires (other always present)',
       // Contiguous across line-breaks: separate contains() checks
       // passed even when this clause was split, with its middle
       // line orphaned at the top of the file (fix2).
@@ -84,7 +86,10 @@ void main() {
       'same key in every locale file -- all 15',
       'pt_BR/zh_Hans/zh_Hant variants',
       'variants -- with identical',
-      'placeholder names/types and identical ICU plural/select',
+      'placeholder names (types from the app_en.arb template\n'
+          '//     @meta), identical ICU select options, and plural\n'
+          '//     categories as each locale requires (other always\n'
+          '//     present)',
       'ONE ARB message with\n'
           '//     placeholders, never string concatenation of fragments and\n'
           '//     never hardcoded English in the widget or semantics tree',

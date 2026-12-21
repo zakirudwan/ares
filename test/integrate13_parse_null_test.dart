@@ -115,6 +115,14 @@ void main() {
     ('sudo', {'prompt': 42, 'command': 'apt update'}, false),
     ('vault.code', {}, true),
     ('vault.unlock_prompt', {}, true),
+    ('vault.code', {'site': 42}, false),
+    ('vault.code', {'site': 'github.com', 'hint': 42}, false),
+    ('vault.code', {'hint': 'x' * (ngPromptFieldCapRunes + 1)}, false),
+    ('vault.unlock_prompt', {'display_name': 42}, false),
+    ('vault.unlock_prompt', {'backend': 'x' * (ngPromptFieldCapRunes + 1)}, false),
+    ('approval', {'command': 'ls', 'description': 42}, false),
+    ('secret', {'env_var': 'API_KEY', 'prompt': 42}, false),
+    ('vault.save_login', {'site': 'github.com', 'origin': 42}, false),
     // Pre-existing tier: clarify/setup_beat/client.tool.
     ('clarify', {'question': 'Which?'}, true),
     ('clarify', {}, false),
@@ -158,6 +166,35 @@ void main() {
     ('setup_beat', {'beat': 'nope'}, false),
     ('client.tool', {'toolset': 'phone'}, true),
     ('client.tool', {'toolset': 'other'}, false),
+    ('client.tool', {'toolset': 'phone', 'tool': 42}, false),
+    ('clarify', {'question': '   '}, false),
+    (
+      'clarify',
+      {
+        'questions': [
+          {'qid': 42, 'question': 'Which?'},
+        ],
+      },
+      false,
+    ),
+    (
+      'clarify',
+      {
+        'questions': [
+          {'qid': 'q1', 'question': null},
+        ],
+      },
+      false,
+    ),
+    (
+      'clarify',
+      {
+        'questions': [
+          for (var i = 0; i < 65; i++) {'qid': 'q$i', 'question': 'Which?'},
+        ],
+      },
+      false,
+    ),
     ('unknown.method', {}, false),
   ];
 

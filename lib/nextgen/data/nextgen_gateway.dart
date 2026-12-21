@@ -184,22 +184,38 @@ bool ngServerRequestParseable({
       return _ngField(params, 'command') != _NgField.invalid &&
           _ngField(params, 'prompt') != _NgField.invalid;
     case 'vault.code':
+      // Bare still parses (generic prompt); a malformed site/hint
+      // declines instead of being stringified into the label.
+      return _ngField(params, 'site') != _NgField.invalid &&
+          _ngField(params, 'hint') != _NgField.invalid;
     case 'vault.unlock_prompt':
-      return true;
+      return _ngField(params, 'display_name') != _NgField.invalid &&
+          _ngField(params, 'backend') != _NgField.invalid;
     case 'clarify':
       if (_ngField(params, 'question') == _NgField.invalid) return false;
       final raw = params['questions'];
       if (raw is List) {
+        // Cap before scan: an unbounded questions list is declined
+        // outright, never walked entry by entry.
+        if (raw.length > 64) return false;
+        var anyQid = false;
         for (final q in raw) {
-          if (q is Map &&
-              _ngField({'question': q['question']}, 'question') ==
-                  _NgField.invalid) {
+          if (q is! Map || q['qid'] == null) continue;
+          anyQid = true;
+          final qid = q['qid'];
+          if (qid is! String || qid.trim().isEmpty || qid.length > 256) {
+            return false;
+          }
+          // A qid entry with a missing/blank/malformed question is
+          // a blind prompt, not a parseable one.
+          if (_ngField({'question': q['question']}, 'question') !=
+              _NgField.valid) {
             return false;
           }
         }
-        if (raw.any((q) => q is Map && q['qid'] != null)) return true;
+        if (anyQid) return true;
       }
-      return (params['question']?.toString() ?? '').isNotEmpty;
+      return _ngField(params, 'question') == _NgField.valid;
     case 'setup_beat':
       return id.isNotEmpty &&
           const {
@@ -212,7 +228,10 @@ bool ngServerRequestParseable({
             'build',
           }.contains(params['beat']);
     case 'client.tool':
-      return params['toolset']?.toString() == 'phone';
+      final args = params['args'];
+      return params['toolset'] == 'phone' &&
+          _ngField(params, 'tool') != _NgField.invalid &&
+          (args is! Map || args.length <= 64);
     default:
       return false;
   }

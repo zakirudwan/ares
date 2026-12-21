@@ -705,10 +705,14 @@ class NgInputRequest {
     this.setupBeat,
   });
 
+  // Bounded and type-checked: never toString() arbitrary list
+  // elements (a nested map would be scanned/copied whole), and
+  // never walk more than the first 64 entries.
   static List<String> _strings(Object? value) => value is List
       ? value
-            .map((e) => e?.toString() ?? '')
-            .where((e) => e.isNotEmpty)
+            .take(64)
+            .whereType<String>()
+            .where((e) => e.isNotEmpty && e.length <= 1024)
             .toList()
       : const [];
 
@@ -829,11 +833,11 @@ class NgInputRequest {
         final raw = p['questions'];
         if (raw is List) {
           for (final q in raw) {
-            if (q is! Map || q['qid'] == null) continue;
+            if (q is! Map || q['qid'] is! String) continue;
             batch.add(
               NgClarifyQuestion(
-                q['qid'].toString(),
-                q['question']?.toString() ?? '',
+                q['qid'] as String,
+                q['question'] is String ? q['question'] as String : '',
                 _strings(q['choices']),
                 q['multi_select'] == true,
               ),

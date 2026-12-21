@@ -51,8 +51,10 @@
 //     (lib/l10n/app_*.arb; ng_ keys for NextGen), present under
 //     the same key in every locale file -- all 15, including
 //     the pt_BR/zh_Hans/zh_Hant variants -- with identical
-//     placeholder names/types and identical ICU plural/select
-//     structure across locales. A composed label (handle, link
+//     placeholder names (types from the app_en.arb template
+//     @meta), identical ICU select options, and plural
+//     categories as each locale requires (other always
+//     present). A composed label (handle, link
 //     text, title, host/address) is ONE ARB message with
 //     placeholders, never string concatenation of fragments and
 //     never hardcoded English in the widget or semantics tree;
