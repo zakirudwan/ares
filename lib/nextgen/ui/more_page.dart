@@ -299,6 +299,8 @@ class NgMorePage extends StatelessWidget {
                       owner: scope.gateway.workspace,
                       route: scope.gateway.workspace.route(),
                       connection: conn,
+                      events: scope.gateway.events,
+                      reconnected: scope.gateway.reconnected,
                     ),
                   ),
                 ),

@@ -17676,4 +17676,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Partage refusé par le serveur ($reason). Aucun mode local de secours n’a été lancé.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Récupération de salon (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Activé, un salon ouvert se met à jour après une reconnexion et à l’arrivée des nouveautés. Désactivé par défaut.';
+
+  @override
+  String get ng_bots_room_recovered => 'Reconnecté. Ce salon est à jour.';
 }

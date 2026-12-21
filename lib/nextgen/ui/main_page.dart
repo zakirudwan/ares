@@ -1174,6 +1174,8 @@ class _NgMainPageState extends State<_NgMainContent>
           owner: scope.gateway.workspace,
           route: scope.gateway.workspace.route(),
           connection: scope.connection,
+          events: scope.gateway.events,
+          reconnected: scope.gateway.reconnected,
         ),
       ),
     );

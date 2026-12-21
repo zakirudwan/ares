@@ -9,7 +9,10 @@ import '../services/connection_manager.dart';
 import '../services/connection_mutation_barrier.dart';
 import '../services/bot_desktop_session.dart';
 import '../services/bot_sections.dart';
+import '../services/live_change_refresher.dart';
 import '../services/remote_workspace.dart';
+import '../services/room_recovery_canary.dart';
+import '../services/ws_client.dart' show StreamEvent;
 import '../theme/hermes_theme.dart';
 import '../widgets/bot_desktop_viewer.dart';
 import '../../nextgen/data/chat_controller.dart';
@@ -92,6 +95,8 @@ class BotsScreen extends StatefulWidget {
     this.displayConnector,
     this.openBotChat,
     this.pickAvatarImage,
+    this.events,
+    this.reconnected,
   });
 
   final RemoteWorkspaceOwner owner;
@@ -112,6 +117,11 @@ class BotsScreen extends StatefulWidget {
   @visibleForTesting
   final Future<void> Function(BuildContext context, BotChatPage page)?
   openBotChat;
+
+  /// Gateway event stream + reconnect signal, forwarded to an opened
+  /// room for canary room recovery. Null (tests/legacy) = no wiring.
+  final Stream<StreamEvent>? events;
+  final Stream<void>? reconnected;
 
   @override
   State<BotsScreen> createState() => _BotsScreenState();
@@ -2436,6 +2446,8 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           route: widget.route,
           connection: widget.connection,
           room: room,
+          events: widget.events,
+          reconnected: widget.reconnected,
         ),
       ),
     );
@@ -3966,7 +3978,17 @@ class _BotChatPageState extends State<BotChatPage> {
   }
 }
 
+/// Poll cadence for canary room recovery while a room is open.
+const roomLiveRefreshPollInterval = Duration(seconds: 15);
+
 /// Full-page room view: members, driver status, send form, history.
+///
+/// With the room-recovery canary ON (see room_recovery_canary.dart),
+/// the open room also refreshes itself on reconnect, on a matching
+/// `groups.changed` broadcast, and on a 15 s poll — hint + coalesce +
+/// snapshot re-read, never per-event replay. With the canary OFF it
+/// loads once and only refreshes manually, exactly as before: zero
+/// subscriptions, zero timers.
 class BotRoomScreen extends StatefulWidget {
   const BotRoomScreen({
     super.key,
@@ -3974,12 +3996,18 @@ class BotRoomScreen extends StatefulWidget {
     required this.route,
     required this.connection,
     required this.room,
+    this.events,
+    this.reconnected,
   });
 
   final RemoteWorkspaceOwner owner;
   final WorkspaceRoute route;
   final SavedConnection connection;
   final RoomSummary room;
+
+  /// Gateway event stream + reconnect signal (canary wiring only).
+  final Stream<StreamEvent>? events;
+  final Stream<void>? reconnected;
 
   @override
   State<BotRoomScreen> createState() => _BotRoomScreenState();
@@ -4000,21 +4028,139 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   final _messageInput = TextEditingController();
   bool _sending = false;
 
+  // Canary recovery state. All of it stays inert while the flag is OFF.
+  int _generation = 0;
+  bool _everLoaded = false;
+  bool _loadInFlight = false;
+  bool _loadTrailing = false;
+  bool _trailingAnnounce = false;
+  bool _announcePending = false;
+  String _recoveryAnnouncement = '';
+  String _recoveredLabel = '';
+  bool _canaryActive = false;
+  LiveChangeRefresher? _refresher;
+  final _deduper = BroadcastIdDeduper();
+  StreamSubscription<StreamEvent>? _eventsSub;
+  StreamSubscription<void>? _reconnectedSub;
+  Timer? _pollTimer;
+
   @override
   void initState() {
     super.initState();
     _room = widget.room;
     _account = ConnectionMutationBarrier.capture(widget.route.connectionId);
     ConnectionMutationBarrier.addListener(_onAccountChanged);
+    roomRecoveryCanaryEnabled.addListener(_onCanaryChanged);
+    if (roomRecoveryCanaryEnabled.value) _startCanary();
     unawaited(_load());
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _recoveredLabel = context.sharedL10n.ng_bots_room_recovered;
+  }
+
+  @override
+  void didUpdateWidget(covariant BotRoomScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.room.roomId != widget.room.roomId ||
+        oldWidget.route != widget.route ||
+        oldWidget.owner != widget.owner) {
+      // A different room/route invalidates everything in flight.
+      _generation++;
+      _loadTrailing = false;
+      _trailingAnnounce = false;
+      _announcePending = false;
+      _refresher?.cancelPending();
+      _pane?.invalidate();
+      _target = null;
+      _room = widget.room;
+      _account = ConnectionMutationBarrier.capture(widget.route.connectionId);
+      _everLoaded = false;
+      _loading = true;
+      _error = null;
+      _recoveryAnnouncement = '';
+      unawaited(_load());
+      return;
+    }
+    if (_canaryActive &&
+        (!identical(oldWidget.events, widget.events) ||
+            !identical(oldWidget.reconnected, widget.reconnected))) {
+      // Rebind to the new streams without reloading the room.
+      _subscribeCanary();
+    }
+  }
+
+  @override
   void dispose() {
+    _generation++;
+    roomRecoveryCanaryEnabled.removeListener(_onCanaryChanged);
     ConnectionMutationBarrier.removeListener(_onAccountChanged);
+    _teardownCanary(clearAnnouncement: false);
     _messageInput.dispose();
     _pane?.close();
     super.dispose();
+  }
+
+  void _onCanaryChanged() {
+    if (roomRecoveryCanaryEnabled.value) {
+      if (!_canaryActive) _startCanary();
+    } else {
+      _teardownCanary();
+    }
+  }
+
+  void _startCanary() {
+    _canaryActive = true;
+    _refresher = LiveChangeRefresher(
+      refresh: () => _load(silent: true, announce: _announcePending),
+      debounce: const Duration(milliseconds: 300),
+      isVisible: () => isWidgetRouteVisible(context, mounted: mounted),
+    );
+    _subscribeCanary();
+    _pollTimer = Timer.periodic(roomLiveRefreshPollInterval, (_) {
+      _refresher?.notify();
+    });
+  }
+
+  void _subscribeCanary() {
+    unawaited(_eventsSub?.cancel());
+    unawaited(_reconnectedSub?.cancel());
+    _eventsSub = widget.events?.listen(_onGatewayEvent);
+    _reconnectedSub = widget.reconnected?.listen((_) {
+      _announcePending = true;
+      _refresher?.notify();
+    });
+  }
+
+  void _teardownCanary({bool clearAnnouncement = true}) {
+    _canaryActive = false;
+    unawaited(_eventsSub?.cancel());
+    unawaited(_reconnectedSub?.cancel());
+    _eventsSub = null;
+    _reconnectedSub = null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _refresher?.dispose();
+    _refresher = null;
+    _announcePending = false;
+    _loadTrailing = false;
+    _trailingAnnounce = false;
+    if (clearAnnouncement && _recoveryAnnouncement.isNotEmpty && mounted) {
+      setState(() => _recoveryAnnouncement = '');
+    } else {
+      _recoveryAnnouncement = '';
+    }
+  }
+
+  void _onGatewayEvent(StreamEvent event) {
+    if (event.type != 'groups.changed') return;
+    if (!_deduper.accept(event.data['broadcast_id'])) return;
+    if (!matchesGroupsChanged(event.data, roomId: widget.room.roomId)) {
+      return;
+    }
+    _refresher?.notify();
   }
 
   void _onAccountChanged() {
@@ -4024,6 +4170,11 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     )) {
       return;
     }
+    _generation++;
+    _refresher?.cancelPending();
+    _loadTrailing = false;
+    _trailingAnnounce = false;
+    _announcePending = false;
     _pane?.invalidate();
     _target = null;
     if (mounted) {
@@ -4044,13 +4195,55 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     return bound;
   }
 
-  Future<void> _load() async {
+  bool _isCurrentLoad(int generation, String roomId) =>
+      mounted &&
+      generation == _generation &&
+      roomId == widget.room.roomId &&
+      ConnectionMutationBarrier.isCurrent(widget.route.connectionId, _account);
+
+  /// Singleflight load with one trailing re-read: every trigger
+  /// (initial, manual, reconnect, groups.changed, poll, send/stop)
+  /// funnels through here, so reads never overlap and an update that
+  /// lands mid-read is re-read once instead of dropped.
+  Future<void> _load({bool silent = false, bool announce = false}) async {
+    if (_loadInFlight) {
+      _loadTrailing = true;
+      if (announce) _trailingAnnounce = true;
+      return;
+    }
+    _loadInFlight = true;
+    try {
+      var nextSilent = silent;
+      var nextAnnounce = announce;
+      do {
+        _loadTrailing = false;
+        await _loadOnce(silent: nextSilent, announce: nextAnnounce);
+        nextSilent = true;
+        nextAnnounce = _trailingAnnounce;
+        _trailingAnnounce = false;
+      } while (_loadTrailing && mounted);
+    } finally {
+      _loadInFlight = false;
+    }
+  }
+
+  Future<void> _loadOnce({required bool silent, required bool announce}) async {
+    final generation = _generation;
+    final roomId = widget.room.roomId;
+    final recoveredLabel = _recoveredLabel;
+    if (!silent && !_everLoaded && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final target = await _bound();
-      if (!mounted) return;
-      final state = await target.roomState(widget.room.roomId);
-      final log = await target.roomLog(widget.room.roomId, limit: 60);
-      if (!mounted) return;
+      if (!_isCurrentLoad(generation, roomId)) return;
+      final state = await target.roomState(roomId);
+      if (!_isCurrentLoad(generation, roomId)) return;
+      final log = await target.roomLog(roomId, limit: 60);
+      if (!_isCurrentLoad(generation, roomId)) return;
       setState(() {
         _room = state.room;
         _driver = state.driverStatus;
@@ -4058,9 +4251,29 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
         _log = log.events;
         _loading = false;
         _error = null;
+        _everLoaded = true;
       });
+      if (announce && _announcePending) {
+        // Exactly one polite announcement per reconnect recovery,
+        // clear-then-set so a repeat recovery announces again. Focus,
+        // draft and scroll are never touched.
+        _announcePending = false;
+        final label = recoveredLabel;
+        setState(() => _recoveryAnnouncement = '');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_isCurrentLoad(generation, roomId)) {
+            setState(() => _recoveryAnnouncement = label);
+          }
+        });
+      }
     } catch (e) {
-      if (!mounted) return;
+      if (!_isCurrentLoad(generation, roomId)) return;
+      if (_everLoaded) {
+        // Silent refresh failure keeps the content already on screen;
+        // a full error page is only for a room that never loaded.
+        if (_loading) setState(() => _loading = false);
+        return;
+      }
       setState(() {
         _loading = false;
         _error = context.sharedL10n.ng_bots_room_load_failed('$e');
@@ -4142,76 +4355,85 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
           ),
         ],
       ),
-      body: _loading
-          ? Center(
-              child: CircularProgressIndicator(
-                semanticsLabel: context.sharedL10n.loading,
-              ),
-            )
-          : _error != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(_error!, textAlign: TextAlign.center),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _roomHeaderCard(room, driver),
-                const SizedBox(height: 12),
-                _membersCard(room),
-                const SizedBox(height: 12),
-                _contextCard(),
-                const SizedBox(height: 16),
-                Text(
-                  context.sharedL10n.ng_bots_send_message,
-                  style: TextStyle(fontWeight: FontWeight.w600),
+      // The recovery live region exists (empty) from the first frame
+      // so assistive tech registers it before any announcement; the
+      // label is set once per reconnect recovery and has no visual
+      // duplicate to exclude.
+      body: Semantics(
+        container: true,
+        liveRegion: true,
+        label: _recoveryAnnouncement,
+        child: _loading
+            ? Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: context.sharedL10n.loading,
                 ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _messageInput,
-                  maxLines: 4,
-                  maxLength: 65536,
-                  decoration: InputDecoration(
-                    hintText: context.sharedL10n.ng_bots_room_hint,
-                    border: OutlineInputBorder(),
-                    alignLabelWithHint: true,
-                    counterText: '',
+              )
+            : _error != null
+            ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(_error!, textAlign: TextAlign.center),
+                ),
+              )
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _roomHeaderCard(room, driver),
+                  const SizedBox(height: 12),
+                  _membersCard(room),
+                  const SizedBox(height: 12),
+                  _contextCard(),
+                  const SizedBox(height: 16),
+                  Text(
+                    context.sharedL10n.ng_bots_send_message,
+                    style: TextStyle(fontWeight: FontWeight.w600),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _sending ? null : _send,
-                        icon: const Icon(Icons.send),
-                        label: Text(context.sharedL10n.send),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _messageInput,
+                    maxLines: 4,
+                    maxLength: 65536,
+                    decoration: InputDecoration(
+                      hintText: context.sharedL10n.ng_bots_room_hint,
+                      border: OutlineInputBorder(),
+                      alignLabelWithHint: true,
+                      counterText: '',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _sending ? null : _send,
+                          icon: const Icon(Icons.send),
+                          label: Text(context.sharedL10n.send),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  context.sharedL10n.ng_bots_history,
-                  style: TextStyle(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 8),
-                for (final ev in _log)
-                  ListTile(
-                    dense: true,
-                    leading: Icon(
-                      ev.kind.startsWith('message')
-                          ? Icons.chat_bubble_outline
-                          : Icons.circle_outlined,
-                      size: 18,
-                    ),
-                    title: Text(ev.kind),
-                    subtitle: Text('#${ev.seq} · ${ev.actor}'),
+                    ],
                   ),
-              ],
-            ),
+                  const SizedBox(height: 16),
+                  Text(
+                    context.sharedL10n.ng_bots_history,
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final ev in _log)
+                    ListTile(
+                      dense: true,
+                      leading: Icon(
+                        ev.kind.startsWith('message')
+                            ? Icons.chat_bubble_outline
+                            : Icons.circle_outlined,
+                        size: 18,
+                      ),
+                      title: Text(ev.kind),
+                      subtitle: Text('#${ev.seq} · ${ev.actor}'),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 

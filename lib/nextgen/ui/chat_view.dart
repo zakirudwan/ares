@@ -3079,6 +3079,8 @@ class _NgChatViewState extends State<NgChatView>
               owner: gateway.workspace,
               route: gateway.workspace.route(),
               connection: conn,
+              events: gateway.events,
+              reconnected: gateway.reconnected,
             ),
           ),
         );

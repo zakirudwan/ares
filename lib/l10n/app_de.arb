@@ -7964,5 +7964,8 @@
   "ng_shared_unavailable": "Geteilte Durchläufe benötigen ein kompatibles Server-Update. Kein lokaler Ersatz wurde gestartet.",
   "ng_shared_protocol_error": "Die Freigabeantwort des Servers ist inkompatibel. Kein lokaler Ersatz wurde gestartet.",
   "ng_shared_unknown": "Die Freigabe ist nicht bestätigt. Server erneut prüfen; dieses Gerät wiederholt Bot-Anfragen nicht automatisch.",
-  "ng_shared_refused": "Serverfreigabe abgelehnt ({reason}). Kein lokaler Ersatz wurde gestartet."
+  "ng_shared_refused": "Serverfreigabe abgelehnt ({reason}). Kein lokaler Ersatz wurde gestartet.",
+  "room_recovery_canary_title": "Raum-Wiederherstellung (Canary)",
+  "room_recovery_canary_subtitle": "Wenn aktiv, aktualisiert sich ein offener Raum nach dem Wiederverbinden und bei neuen Updates selbst. Standardmäßig aus.",
+  "ng_bots_room_recovered": "Wieder verbunden. Dieser Raum ist auf dem neuesten Stand."
 }

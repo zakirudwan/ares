@@ -23,6 +23,7 @@ import 'core/services/auto_messaging_service.dart';
 import 'core/services/auto_speak_replies.dart';
 import 'core/services/background_work_prefs.dart';
 import 'core/services/barge_in_preference.dart';
+import 'core/services/room_recovery_canary.dart';
 import 'core/services/client_certificate_service.dart';
 import 'core/services/completion_cue_player.dart';
 import 'core/services/connection_keepalive_service.dart';
@@ -621,6 +622,7 @@ class HermesAppState extends State<HermesApp> with WidgetsBindingObserver {
       unawaited(HandsFreePreferenceStore.load());
       unawaited(AutoSpeakRepliesStore.load());
       unawaited(BargeInPreferenceStore.load());
+      unawaited(RoomRecoveryCanaryStore.load());
       unawaited(PromptCacheUiPreferenceStore.load());
       _restoreNormalSessions();
       unawaited(

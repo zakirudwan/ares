@@ -16528,6 +16528,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return '服务器拒绝共享（$reason）。未启动任何本地回退。';
   }
+
+  @override
+  String get room_recovery_canary_title => '房间恢复（灰度）';
+
+  @override
+  String get room_recovery_canary_subtitle => '开启后，打开的房间会在重新连接后和有更新时自动刷新。默认关闭。';
+
+  @override
+  String get ng_bots_room_recovered => '已重新连接。此房间已是最新状态。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -33054,6 +33063,15 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String ng_shared_refused(String reason) {
     return '服务器拒绝共享（$reason）。未启动任何本地回退。';
   }
+
+  @override
+  String get room_recovery_canary_title => '房间恢复（灰度）';
+
+  @override
+  String get room_recovery_canary_subtitle => '开启后，打开的房间会在重新连接后和有更新时自动刷新。默认关闭。';
+
+  @override
+  String get ng_bots_room_recovered => '已重新连接。此房间已是最新状态。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49591,4 +49609,14 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String ng_shared_refused(String reason) {
     return '伺服器拒絕共用（$reason）。未啟動任何本機備援。';
   }
+
+  @override
+  String get room_recovery_canary_title => '房間恢復（灰度）';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      '開啟後，開啟的房間會在重新連線後和有更新時自動重新整理。預設關閉。';
+
+  @override
+  String get ng_bots_room_recovered => '已重新連線。此房間已是最新狀態。';
 }

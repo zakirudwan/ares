@@ -17572,4 +17572,15 @@ class AppLocalizationsUk extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Сервер відмовив у спільному доступі ($reason). Локальний запасний режим не запущено.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Відновлення кімнати (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Коли ввімкнено, відкрита кімната оновлюється після повторного підключення та надходження оновлень. За замовчуванням вимкнено.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'З’єднання відновлено. Кімната актуальна.';
 }

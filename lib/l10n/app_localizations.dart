@@ -28405,6 +28405,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Server sharing refused ({reason}). No local fallback was started.'**
   String ng_shared_refused(String reason);
+
+  /// No description provided for @room_recovery_canary_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Room recovery (canary)'**
+  String get room_recovery_canary_title;
+
+  /// No description provided for @room_recovery_canary_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'When on, an open room refreshes itself after reconnecting and as updates arrive. Off by default.'**
+  String get room_recovery_canary_subtitle;
+
+  /// No description provided for @ng_bots_room_recovered.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnected. This room is up to date.'**
+  String get ng_bots_room_recovered;
 }
 
 class _AppLocalizationsDelegate

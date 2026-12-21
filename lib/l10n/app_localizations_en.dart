@@ -17369,4 +17369,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Server sharing refused ($reason). No local fallback was started.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Room recovery (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'When on, an open room refreshes itself after reconnecting and as updates arrive. Off by default.';
+
+  @override
+  String get ng_bots_room_recovered => 'Reconnected. This room is up to date.';
 }
