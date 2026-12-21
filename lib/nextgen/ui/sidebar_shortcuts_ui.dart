@@ -1,15 +1,33 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart), no callers wired.
 // WIRING GATE (a11y, pre-wiring): do not wire the shortcut tiles,
-// picker or setting row until kanban/projects/memory/skills/models
-// each open an adopted page (or stop being offered): today _go in
-// main_page.dart early-returns for those five, so a wired tile would
-// announce its label as a button, accept tap/Enter/screen-reader
-// activation, then silently do nothing -- no navigation, no drawer
-// close, no announcement. A control that looks and sounds operable
-// must not be a silent no-op; hiding or disabling one needs disabled
-// semantics plus a reason, not a live-looking dead tile. Dormant
-// tests pin the current mapping/picker state only; they do not make
-// wiring acceptable.
+// picker or setting row until every destination below is handled
+// per-destination, proven by semantics tests written at wiring
+// time. Destination state today (main_page.dart _go):
+//   scheduled/insights/capabilities/archived: page pushed.
+//   agents/discover: opened via _openAgents/_openDiscover.
+//   kanban/projects/memory/skills/models: PARKED -- _go returns
+//     early, no page, no drawer close, no announcement.
+// A parked destination must never render as a live button that
+// silently does nothing. For each parked destination, wiring must
+// either (a) adopt its page so activation navigates, or (b) keep
+// it out of the picker AND render any tile already holding it
+// disabled: Semantics(enabled: false) / ListTile(enabled: false)
+// (isEnabled false in the semantics tree), no tap/Enter/SR
+// activation, and a visible+announced reason it is unavailable.
+// Stored state counts, not just the picker: normaliseSidebarShortcuts
+// accepts kanban/projects/memory/skills/models from storage (a
+// list written by a newer/older build), so a stored parked tile
+// reaches the sidebar even if the picker stops offering it; that
+// stored tile needs the same disabled+reason treatment, and must
+// not be silently swapped for another shortcut without telling
+// the user. Discover on parked Android Automotive already maps
+// to Agents (effectiveSidebarShortcut); that substitution must be
+// announced as Agents, never labelled Discover while opening
+// Agents. Picker rows for parked destinations, if shown at all,
+// are disabled with the same reason; the selected check must not
+// be the only selected indicator (selected semantics required).
+// Dormant tests pin the current mapping/picker state only; they
+// do not make wiring acceptable.
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

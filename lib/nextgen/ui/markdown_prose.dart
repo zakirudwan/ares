@@ -1,32 +1,51 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/markdown_prose.dart), no callers wired.
-// WIRING GATE (a11y, pre-wiring) -- do not wire until ALL hold, each
-// proven by a semantics test written at wiring time:
+// WIRING GATE (a11y, pre-wiring) -- do not wire until ALL hold,
+// each proven by a semantics test written at wiring time:
 // (a) Mentions: interactive only when BOTH isAgentMention and
-//     onAgentMention are supplied; isAgentMention alone renders plain
-//     text (never an accented tap target wired to a no-op), and
+//     onAgentMention are supplied. isAgentMention alone must
+//     render plain text (today the builder is installed with a
+//     no-op onTap: an accented GestureDetector that does nothing);
 //     onAgentMention alone is a caller error, not silently dead.
-//     Interactive mentions carry Semantics(button/link, label
-//     '@handle, agent', hint opens agent card), a tap action, and
-//     keyboard/switch focus; interactivity is shown without colour
-//     alone (underline or chip), not primary+w500 only. Mentions are a
-//     GestureDetector+Text, not a recognizer span -- the fix lives in
-//     the mention builder, not link handling.
-// (b) Links: Semantics(link) with purpose in the label (visible text
-//     + title if present, else host/scheme action, e.g. 'docs, link,
-//     example.com, opens in browser'; mailto/tel named as such),
-//     underline (not accent colour alone), keyboard/switch focus and
-//     activation. Non-openable hrefs (non-http/mailto/tel, userinfo,
-//     relative) render as plain text -- no link style, recognizer, or
-//     link semantics -- unless the onTapLink caller contractually
-//     handles every href. Link text/title must not be discarded.
-// (c) Headings: every heading level exposes header semantics, styles
-//     are explicit and distinguishable h1..h6 (today only h1/h2/h3 are
-//     styled here; h4/h5/h6 fall back to bodyLarge 15sp, identical to
-//     each other), and message headings are demoted
-//     below the screen title so a bubble cannot mint page-level h1s
-//     or skip levels in the semantics tree.
-// Until then markdown_prose_test.dart pins rendering/tap behaviour
-// only and proves nothing about semantics, focus, or link purpose.
+//     An interactive mention is a button, not plain text:
+//     Semantics(button: true, label: '@handle, agent', hint:
+//     opens agent card), a tap action, keyboard/switch focus and
+//     activation, and a non-colour affordance (underline or chip),
+//     not primary+w500 alone. A non-interactive mention is plain
+//     text: no button/link semantics, no recognizer, no accent
+//     that implies tappability. Mentions are a
+//     GestureDetector+Text in AgentMentionBuilder, not a
+//     recognizer span -- the fix lives in the mention builder.
+// (b) Links: label algorithm, in order -- visible link text
+//     (trimmed; if empty, the title; if both empty, the host for
+//     http/https or the address/number for mailto/tel), then the
+//     title in parentheses when present and different from the
+//     text, then the destination kind ('link, example.com, opens
+//     in browser' / 'email link' / 'phone link'). Link text and
+//     title are never discarded. Semantics(link: true) with that
+//     label, underline (not accent colour alone), keyboard/switch
+//     focus and activation. Non-openable hrefs render as plain
+//     text -- no link style, recognizer, or link semantics. The
+//     non-openable set is exactly what openMarkdownWebLink
+//     refuses today: null/unparseable href; any scheme other than
+//     http/https/mailto/tel; http/https with an empty host or
+//     with userinfo; mailto/tel with an authority part or an
+//     empty address/number; relative hrefs. If an onTapLink
+//     caller contractually handles every href, that contract must
+//     be stated at the call site and the label algorithm still
+//     applies; otherwise non-openable stays plain text.
+// (c) Headings: flutter_markdown 0.7.7+1 (pubspec.lock) emits NO
+//     header semantics -- there is no Semantics(header: true) /
+//     isHeader anywhere in its builder; h1..h6 are styled text
+//     only, so screen-reader heading navigation sees nothing.
+//     Wiring must add header semantics per level (custom builder
+//     or Semantics wrapper), explicit distinguishable h1..h6
+//     styles (today only h1/h2/h3 are styled here; h4/h5/h6 fall
+//     back to bodyLarge 15sp, identical to each other), and demote
+//     message headings below the screen title so a bubble cannot
+//     mint page-level h1s or skip levels in the semantics tree.
+// Until then markdown_prose_test.dart pins rendering/tap
+// behaviour only and proves nothing about semantics, focus, or
+// link purpose.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
