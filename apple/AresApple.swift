@@ -307,6 +307,27 @@ private final class AresAttachmentSaver: NSObject {
     return name
   }
 
+  /// The name the file is staged/exported under. When the caller
+  /// filename sanitizes to the bare fallback ("attachment" from an
+  /// empty/dots-only name), the source file's extension is kept:
+  /// "attachment.<ext>", so the exported file still opens as its
+  /// real type. A caller who literally named it "attachment"
+  /// keeps exactly that. The extension is taken from the cached
+  /// source path only, alphanumerics, at most 16 characters.
+  static func stagedFilename(_ filename: String, source: URL) -> String {
+    let safe = safeFilename(filename)
+    if safe != "attachment" || filename == "attachment" {
+      return safe
+    }
+    let ext = source.pathExtension.lowercased()
+    guard !ext.isEmpty, ext.count <= 16,
+      ext.allSatisfy({ $0.isLetter || $0.isNumber })
+    else {
+      return safe
+    }
+    return "attachment." + ext
+  }
+
   private static func truncatingUTF8(_ value: String, maxBytes: Int) -> String {
     var result = ""
     var bytes = 0
@@ -355,7 +376,7 @@ private final class AresAttachmentSaver: NSObject {
       result(value)
     }
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = Self.safeFilename(filename)
+    panel.nameFieldStringValue = Self.stagedFilename(filename, source: source)
     panel.canCreateDirectories = true
     let response = panel.runModal()
     guard response == .OK, let dest = panel.url else {
@@ -433,7 +454,7 @@ private final class AresAttachmentSaver: NSObject {
     let staging = FileManager.default.temporaryDirectory
       .appendingPathComponent(
         "ares-attachment-save-\(UUID().uuidString)", isDirectory: true)
-    let staged = staging.appendingPathComponent(Self.safeFilename(filename))
+    let staged = staging.appendingPathComponent(Self.stagedFilename(filename, source: source))
     do {
       try FileManager.default.createDirectory(
         at: staging, withIntermediateDirectories: true)
@@ -455,6 +476,10 @@ private final class AresAttachmentSaver: NSObject {
     let picker = UIDocumentPickerViewController(forExporting: [staged], asCopy: true)
     pendingPicker = picker
     picker.delegate = self
+    // Swipe-to-dismiss does not reliably call
+    // documentPickerWasCancelled; the presentation delegate is
+    // the dismissal signal that settles the parked result.
+    picker.presentationController?.delegate = self
     presenter.present(picker, animated: true) { [weak self, weak picker] in
       // Completion check: presentation silently no-ops when the
       // presenter left the hierarchy mid-flight; without this the
@@ -484,7 +509,24 @@ private final class AresAttachmentSaver: NSObject {
 }
 
 #if os(iOS)
-extension AresAttachmentSaver: UIDocumentPickerDelegate {
+extension AresAttachmentSaver: UIDocumentPickerDelegate,
+  UIAdaptivePresentationControllerDelegate
+{
+  /// Swipe-dismissed picker: settle through the same single
+  /// funnel as pick/cancel (nil = Cancel). If
+  /// documentPickerWasCancelled also fires, the funnel's identity
+  /// guard makes the second settle a no-op, so the Dart future
+  /// completes exactly once and busy/staging are cleared.
+  func presentationControllerDidDismiss(
+    _ presentationController: UIPresentationController
+  ) {
+    guard
+      presentationController.presentedViewController === pendingPicker,
+      let saveID = pendingSaveID
+    else { return }
+    settle(nil, id: saveID)
+  }
+
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard controller === pendingPicker, let saveID = pendingSaveID else { return }
     settle(urls.first?.path, id: saveID)
@@ -619,8 +661,16 @@ final class AresAppleChannels {
       }
       let args = call.arguments as? [String: Any]
       let path = (args?["path"] as? String) ?? ""
-      let filename = (args?["filename"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "attachment"
-      self.saver.saveFile(path: path, filename: filename.isEmpty ? "attachment" : filename, result: result)
+      // Contract: Dart also sends "mimeType" (the Android channel
+      // needs it); Apple deliberately ignores it. UIDocumentPicker
+      // (asCopy) and NSSavePanel derive the exported type from the
+      // staged filename's extension, and a caller-supplied MIME
+      // must never override that extension (type spoofing). When
+      // the filename falls back to bare "attachment", the source
+      // extension is restored instead (stagedFilename). An empty
+      // filename stays empty here so that fallback can trigger.
+      let filename = (args?["filename"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      self.saver.saveFile(path: path, filename: filename, result: result)
     }
   }
 }
