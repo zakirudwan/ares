@@ -19,17 +19,25 @@ final ValueNotifier<bool> roomRecoveryCanaryEnabled = ValueNotifier(false);
 abstract final class RoomRecoveryCanaryStore {
   static const storageKey = 'hermes_room_recovery_canary_enabled';
 
+  /// True once the user toggles during a [load] still in flight: the
+  /// load must not overwrite that toggle with the stored value it
+  /// read. Reset at the start of each load.
+  static bool _userTouched = false;
+
   static Future<void> load() async {
+    _userTouched = false;
     try {
       final store = await SharedPreferences.getInstance();
+      if (_userTouched) return;
       final value = store.get(storageKey);
       roomRecoveryCanaryEnabled.value = value is bool ? value : false;
     } catch (_) {
-      roomRecoveryCanaryEnabled.value = false;
+      if (!_userTouched) roomRecoveryCanaryEnabled.value = false;
     }
   }
 
   static Future<void> setEnabled(bool enabled) async {
+    _userTouched = true;
     roomRecoveryCanaryEnabled.value = enabled;
     try {
       final store = await SharedPreferences.getInstance();

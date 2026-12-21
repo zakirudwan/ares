@@ -6,11 +6,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/bots_screen.dart';
+import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/services/room_recovery_canary.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+import 'package:shared_preferences_platform_interface/method_channel_shared_preferences.dart';
 
 import 'support/bots_review_fixture.dart';
 
@@ -34,7 +38,10 @@ void main() {
     await reconnected.close();
   });
 
-  Future<void> openRoom(WidgetTester tester, {required bool canary}) async {
+  Future<RemoteWorkspaceOwner> openRoom(
+    WidgetTester tester, {
+    required bool canary,
+  }) async {
     roomRecoveryCanaryEnabled.value = canary;
     final owner = botsReviewOwner(gateway);
     addTearDown(owner.close);
@@ -47,6 +54,7 @@ void main() {
     );
     await botsShown(tester, find.textContaining('revision 3'));
     await botsStep(tester);
+    return owner;
   }
 
   void groupsChanged(String broadcastId, List<String> roomIds) {
@@ -89,6 +97,54 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('hermes_room_recovery_canary_enabled'), isTrue);
     });
+
+    test('throwing store channel: load stays OFF, setEnabled never '
+        'throws', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('plugins.flutter.io/shared_preferences');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      SharedPreferences.setMockInitialValues({});
+      SharedPreferencesStorePlatform.instance =
+          MethodChannelSharedPreferencesStore();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'store-down');
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      // Even a stale ON is forced OFF when the store throws.
+      roomRecoveryCanaryEnabled.value = true;
+      await RoomRecoveryCanaryStore.load();
+      expect(roomRecoveryCanaryEnabled.value, isFalse);
+
+      // The live value still changes; persistence failure is swallowed.
+      await RoomRecoveryCanaryStore.setEnabled(true);
+      expect(roomRecoveryCanaryEnabled.value, isTrue);
+      await RoomRecoveryCanaryStore.setEnabled(false);
+      expect(roomRecoveryCanaryEnabled.value, isFalse);
+    });
+
+    test(
+      'load does not overwrite a toggle made while it is in flight',
+      () async {
+        // Warm the store cache with OFF, then start a load whose
+        // continuation is queued ahead of the toggle's persistence:
+        // the load would read the stale OFF after the user toggled ON.
+        SharedPreferences.setMockInitialValues({
+          'hermes_room_recovery_canary_enabled': false,
+        });
+        await SharedPreferences.getInstance();
+        final loading = RoomRecoveryCanaryStore.load();
+        final toggling = RoomRecoveryCanaryStore.setEnabled(true);
+        expect(roomRecoveryCanaryEnabled.value, isTrue);
+        await loading;
+        await toggling;
+        expect(roomRecoveryCanaryEnabled.value, isTrue);
+      },
+    );
   });
 
   testWidgets('canary OFF: reconnect/groups/poll cause zero refreshes', (
@@ -235,5 +291,160 @@ void main() {
     groupsChanged('b-after-dispose', ['room-ops']);
     await tester.pump(const Duration(seconds: 20));
     expect(stateCalls(), 1);
+  });
+
+  testWidgets('canary OFF: manual refresh failure after a successful '
+      'load shows the old full error page', (tester) async {
+    await openRoom(tester, canary: false);
+    gateway.roomStateFails = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(find.textContaining('Could not load room'), findsOneWidget);
+    expect(find.textContaining('revision 3'), findsNothing);
+  });
+
+  testWidgets('canary ON: manual refresh failure is non-silent and '
+      'shows the full error page', (tester) async {
+    await openRoom(tester, canary: true);
+    gateway.roomStateFails = true;
+    await tester.tap(find.byIcon(Icons.refresh));
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(find.textContaining('Could not load room'), findsOneWidget);
+    expect(find.textContaining('revision 3'), findsNothing);
+  });
+
+  testWidgets('toggle OFF to ON while the room is open wires recovery '
+      'live', (tester) async {
+    await openRoom(tester, canary: false);
+    reconnected.add(null);
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+
+    gateway.roomRevision = 9;
+    await RoomRecoveryCanaryStore.setEnabled(true);
+    await tester.pump();
+    reconnected.add(null);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(find.textContaining('revision 9'), findsWidgets);
+  });
+
+  testWidgets('didUpdateWidget stream swap rebinds without reloading', (
+    tester,
+  ) async {
+    final owner = await openRoom(tester, canary: true);
+    final events2 = StreamController<StreamEvent>.broadcast();
+    final reconnected2 = StreamController<void>.broadcast();
+    addTearDown(events2.close);
+    addTearDown(reconnected2.close);
+
+    await tester.pumpWidget(
+      botsRoomApp(
+        owner,
+        events: events2.stream,
+        reconnected: reconnected2.stream,
+      ),
+    );
+    await botsStep(tester);
+    // Rebind only: the room is not reloaded.
+    expect(stateCalls(), 1);
+    expect(find.textContaining('revision 3'), findsWidgets);
+
+    // The old streams are dead.
+    reconnected.add(null);
+    groupsChanged('b-old-stream', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+
+    // The new streams drive recovery.
+    gateway.roomRevision = 11;
+    reconnected2.add(null);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(find.textContaining('revision 11'), findsWidgets);
+
+    events2.add(
+      StreamEvent(
+        type: 'groups.changed',
+        data: {
+          'broadcast_id': 'b-new-stream',
+          'room_ids': ['room-ops'],
+        },
+      ),
+    );
+    await botsStep(tester);
+    expect(stateCalls(), 3);
+  });
+
+  testWidgets('didUpdateWidget room swap invalidates and loads the new '
+      'room', (tester) async {
+    final owner = await openRoom(tester, canary: true);
+    groupsChanged('b-same', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    gateway.roomRevision = 5;
+    await tester.pumpWidget(
+      botsRoomApp(
+        owner,
+        events: events.stream,
+        reconnected: reconnected.stream,
+        room: const RoomSummary(
+          roomId: 'room-other',
+          name: 'Other Room',
+          revision: 1,
+        ),
+      ),
+    );
+    await botsShown(tester, find.textContaining('revision 5'));
+    await botsStep(tester);
+    expect(stateCalls(), 3);
+    expect(gateway.named('groups.state').last.params['room_id'], 'room-other');
+
+    // The deduper was cleared on the room change: the same broadcast
+    // id, now for the new room, refreshes again.
+    groupsChanged('b-same', ['room-other']);
+    await botsStep(tester);
+    expect(stateCalls(), 4);
+
+    // Broadcasts for the old room no longer match.
+    groupsChanged('b-old-room', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 4);
+  });
+
+  testWidgets('live region is a 1x1 sibling that overlaps no control', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    await openRoom(tester, canary: true);
+
+    const key = Key('room-recovery-live-region');
+    // Present (empty) from the first frame, already 1x1.
+    expect(tester.getRect(find.byKey(key)).size, const Size(1, 1));
+
+    reconnected.add(null);
+    await botsStep(tester);
+    const label = 'Reconnected. This room is up to date.';
+    final finder = find.bySemanticsLabel(label);
+    expect(finder, findsOneWidget);
+    final node = tester.getSemantics(finder);
+    expect(node.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+    expect(node.rect.width, lessThanOrEqualTo(1));
+    expect(node.rect.height, lessThanOrEqualTo(1));
+
+    final regionRect = tester.getRect(find.byKey(key));
+    expect(regionRect.size, const Size(1, 1));
+    expect(
+      regionRect.overlaps(tester.getRect(find.byType(TextField))),
+      isFalse,
+    );
+    expect(regionRect.overlaps(tester.getRect(find.text('Send'))), isFalse);
+    semantics.dispose();
   });
 }

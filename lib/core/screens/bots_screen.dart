@@ -4034,6 +4034,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   bool _loadInFlight = false;
   bool _loadTrailing = false;
   bool _trailingAnnounce = false;
+  bool _trailingNonSilent = false;
   bool _announcePending = false;
   String _recoveryAnnouncement = '';
   String _recoveredLabel = '';
@@ -4071,7 +4072,9 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
       _generation++;
       _loadTrailing = false;
       _trailingAnnounce = false;
+      _trailingNonSilent = false;
       _announcePending = false;
+      _deduper.clear();
       _refresher?.cancelPending();
       _pane?.invalidate();
       _target = null;
@@ -4147,6 +4150,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     _announcePending = false;
     _loadTrailing = false;
     _trailingAnnounce = false;
+    _trailingNonSilent = false;
     if (clearAnnouncement && _recoveryAnnouncement.isNotEmpty && mounted) {
       setState(() => _recoveryAnnouncement = '');
     } else {
@@ -4174,7 +4178,9 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     _refresher?.cancelPending();
     _loadTrailing = false;
     _trailingAnnounce = false;
+    _trailingNonSilent = false;
     _announcePending = false;
+    _deduper.clear();
     _pane?.invalidate();
     _target = null;
     if (mounted) {
@@ -4209,6 +4215,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     if (_loadInFlight) {
       _loadTrailing = true;
       if (announce) _trailingAnnounce = true;
+      if (!silent) _trailingNonSilent = true;
       return;
     }
     _loadInFlight = true;
@@ -4217,8 +4224,12 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
       var nextAnnounce = announce;
       do {
         _loadTrailing = false;
+        _trailingNonSilent = false;
         await _loadOnce(silent: nextSilent, announce: nextAnnounce);
-        nextSilent = true;
+        // The trailing re-read stays silent only if every trigger
+        // queued during the load was silent; a queued manual/send/stop
+        // refresh keeps its non-silent error surface.
+        nextSilent = !_trailingNonSilent;
         nextAnnounce = _trailingAnnounce;
         _trailingAnnounce = false;
       } while (_loadTrailing && mounted);
@@ -4268,9 +4279,10 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
       }
     } catch (e) {
       if (!_isCurrentLoad(generation, roomId)) return;
-      if (_everLoaded) {
-        // Silent refresh failure keeps the content already on screen;
-        // a full error page is only for a room that never loaded.
+      if (silent && _everLoaded) {
+        // Silent refresh failure keeps the content already on screen.
+        // A non-silent load (manual refresh, send, stop) keeps the
+        // pre-canary behaviour: the full error page, flag OFF or ON.
         if (_loading) setState(() => _loading = false);
         return;
       }
@@ -4358,81 +4370,96 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
       // The recovery live region exists (empty) from the first frame
       // so assistive tech registers it before any announcement; the
       // label is set once per reconnect recovery and has no visual
-      // duplicate to exclude.
-      body: Semantics(
-        container: true,
-        liveRegion: true,
-        label: _recoveryAnnouncement,
-        child: _loading
-            ? Center(
-                child: CircularProgressIndicator(
-                  semanticsLabel: context.sharedL10n.loading,
-                ),
-              )
-            : _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!, textAlign: TextAlign.center),
-                ),
-              )
-            : ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _roomHeaderCard(room, driver),
-                  const SizedBox(height: 12),
-                  _membersCard(room),
-                  const SizedBox(height: 12),
-                  _contextCard(),
-                  const SizedBox(height: 16),
-                  Text(
-                    context.sharedL10n.ng_bots_send_message,
-                    style: TextStyle(fontWeight: FontWeight.w600),
+      // duplicate to exclude. It is a 1x1 invisible sibling of the
+      // body content, never a wrapper around it: wrapping the body
+      // gave the live-region node the body's full rect, overlaying
+      // every control in the accessibility tree.
+      body: Stack(
+        children: [
+          _loading
+              ? Center(
+                  child: CircularProgressIndicator(
+                    semanticsLabel: context.sharedL10n.loading,
                   ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _messageInput,
-                    maxLines: 4,
-                    maxLength: 65536,
-                    decoration: InputDecoration(
-                      hintText: context.sharedL10n.ng_bots_room_hint,
-                      border: OutlineInputBorder(),
-                      alignLabelWithHint: true,
-                      counterText: '',
+                )
+              : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(_error!, textAlign: TextAlign.center),
+                  ),
+                )
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    _roomHeaderCard(room, driver),
+                    const SizedBox(height: 12),
+                    _membersCard(room),
+                    const SizedBox(height: 12),
+                    _contextCard(),
+                    const SizedBox(height: 16),
+                    Text(
+                      context.sharedL10n.ng_bots_send_message,
+                      style: TextStyle(fontWeight: FontWeight.w600),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _sending ? null : _send,
-                          icon: const Icon(Icons.send),
-                          label: Text(context.sharedL10n.send),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _messageInput,
+                      maxLines: 4,
+                      maxLength: 65536,
+                      decoration: InputDecoration(
+                        hintText: context.sharedL10n.ng_bots_room_hint,
+                        border: OutlineInputBorder(),
+                        alignLabelWithHint: true,
+                        counterText: '',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _sending ? null : _send,
+                            icon: const Icon(Icons.send),
+                            label: Text(context.sharedL10n.send),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    context.sharedL10n.ng_bots_history,
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final ev in _log)
-                    ListTile(
-                      dense: true,
-                      leading: Icon(
-                        ev.kind.startsWith('message')
-                            ? Icons.chat_bubble_outline
-                            : Icons.circle_outlined,
-                        size: 18,
-                      ),
-                      title: Text(ev.kind),
-                      subtitle: Text('#${ev.seq} · ${ev.actor}'),
+                      ],
                     ),
-                ],
-              ),
+                    const SizedBox(height: 16),
+                    Text(
+                      context.sharedL10n.ng_bots_history,
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final ev in _log)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          ev.kind.startsWith('message')
+                              ? Icons.chat_bubble_outline
+                              : Icons.circle_outlined,
+                          size: 18,
+                        ),
+                        title: Text(ev.kind),
+                        subtitle: Text('#${ev.seq} · ${ev.actor}'),
+                      ),
+                  ],
+                ),
+          Positioned(
+            left: 0,
+            top: 0,
+            width: 1,
+            height: 1,
+            child: Semantics(
+              key: const Key('room-recovery-live-region'),
+              container: true,
+              liveRegion: true,
+              label: _recoveryAnnouncement,
+              child: const SizedBox(width: 1, height: 1),
+            ),
+          ),
+        ],
       ),
     );
   }

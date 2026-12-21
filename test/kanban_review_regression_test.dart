@@ -242,7 +242,7 @@ void main() {
   group('K6 live events', () {
     late KanbanEventsServer events;
 
-    /// `board:id,id` per batch the board passed on.
+    /// `board:id:kind,id:kind` per batch the board passed on.
     late List<String> delivered;
 
     Future<KanbanReviewApi> openLive(
@@ -262,8 +262,9 @@ void main() {
         kanbanReviewApp(
           owner,
           live: true,
-          onLiveEvents: (board, batch) =>
-              delivered.add('$board:${batch.map((e) => e.id).join(',')}'),
+          onLiveEvents: (board, batch) => delivered.add(
+            '$board:${batch.map((e) => '${e.id}:${e.kind}').join(',')}',
+          ),
         ),
       );
       return api;
@@ -306,7 +307,7 @@ void main() {
         {'profile': 'work', 'since': '14'},
       ]);
       expect(events.open, hasLength(1));
-      expect(delivered, ['default:13', 'default:14']);
+      expect(delivered, ['default:13:heartbeat', 'default:14:completed']);
       // Two batches, two debounced board reads; nothing else reloaded.
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 2);
       expect(api.count('GET', '/plugins/kanban/profiles'), 1);
@@ -325,10 +326,10 @@ void main() {
         }
       });
       await kanbanLive(tester, const Duration(seconds: 2));
-      expect(delivered.join(';'), contains('default:13'));
+      expect(delivered.join(';'), contains('default:13:commented'));
       expect(
-        delivered.map((d) => d.split(':').last).join(','),
-        '13,14,15,16,17',
+        delivered.map((d) => d.substring('default:'.length)).join(','),
+        '13:commented,14:commented,15:commented,16:commented,17:commented',
       );
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
       for (final path in ['/boards', '/profiles', '/projects']) {
@@ -351,7 +352,9 @@ void main() {
         );
       });
       await kanbanLive(tester, const Duration(seconds: 2));
-      expect(delivered, ['default:13,null,14']);
+      // First copy wins, pinned by kind: id 13 stays heartbeat (not the
+      // later completed copy) and id 14 stays completed (not heartbeat).
+      expect(delivered, ['default:13:heartbeat,null:commented,14:completed']);
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
       await leave(tester);
     });

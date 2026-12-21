@@ -1042,6 +1042,11 @@ Widget botsRoomApp(
   RemoteWorkspaceOwner owner, {
   Stream<StreamEvent>? events,
   Stream<void>? reconnected,
+  RoomSummary room = const RoomSummary(
+    roomId: 'room-ops',
+    name: 'Ops Room',
+    revision: 3,
+  ),
 }) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
@@ -1049,7 +1054,7 @@ Widget botsRoomApp(
     owner: owner,
     route: owner.route(),
     connection: botsReviewConnection,
-    room: const RoomSummary(roomId: 'room-ops', name: 'Ops Room', revision: 3),
+    room: room,
     events: events,
     reconnected: reconnected,
   ),
