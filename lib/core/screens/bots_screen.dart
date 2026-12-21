@@ -4065,6 +4065,9 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   @override
   void didUpdateWidget(covariant BotRoomScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final streamsChanged =
+        !identical(oldWidget.events, widget.events) ||
+        !identical(oldWidget.reconnected, widget.reconnected);
     if (oldWidget.room.roomId != widget.room.roomId ||
         oldWidget.route != widget.route ||
         oldWidget.owner != widget.owner) {
@@ -4084,12 +4087,13 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
       _loading = true;
       _error = null;
       _recoveryAnnouncement = '';
+      // A stream swap in the same update must rebind too: returning
+      // here without it would keep listening to the old streams.
+      if (_canaryActive && streamsChanged) _subscribeCanary();
       unawaited(_load());
       return;
     }
-    if (_canaryActive &&
-        (!identical(oldWidget.events, widget.events) ||
-            !identical(oldWidget.reconnected, widget.reconnected))) {
+    if (_canaryActive && streamsChanged) {
       // Rebind to the new streams without reloading the room.
       _subscribeCanary();
     }
@@ -4148,9 +4152,13 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     _refresher?.dispose();
     _refresher = null;
     _announcePending = false;
-    _loadTrailing = false;
     _trailingAnnounce = false;
-    _trailingNonSilent = false;
+    // Drop a queued trailing re-read only when every queued trigger
+    // was silent (canary work the toggle just switched off). A queued
+    // manual refresh is the user's own action: it still runs to
+    // completion after teardown, with the old non-silent error
+    // surface if it fails.
+    if (!_trailingNonSilent) _loadTrailing = false;
     if (clearAnnouncement && _recoveryAnnouncement.isNotEmpty && mounted) {
       setState(() => _recoveryAnnouncement = '');
     } else {

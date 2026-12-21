@@ -4,11 +4,13 @@
 // silent-error preservation and one live-region announcement per
 // reconnect recovery.
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/bots_screen.dart';
+import 'package:hermes_android/core/services/connection_mutation_barrier.dart';
 import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/services/room_recovery_canary.dart';
 import 'package:hermes_android/core/services/ws_client.dart';
@@ -145,6 +147,35 @@ void main() {
         expect(roomRecoveryCanaryEnabled.value, isTrue);
       },
     );
+
+    test('throwing store: load catch does not overwrite a toggle made '
+        'while the load is in flight', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      const channel = MethodChannel('plugins.flutter.io/shared_preferences');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      SharedPreferences.setMockInitialValues({});
+      SharedPreferencesStorePlatform.instance =
+          MethodChannelSharedPreferencesStore();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        throw PlatformException(code: 'store-down');
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(channel, null);
+        SharedPreferences.setMockInitialValues({});
+      });
+
+      // The toggle lands synchronously while the load is suspended on
+      // the throwing store; the load's catch must not force OFF over
+      // the user's toggle.
+      roomRecoveryCanaryEnabled.value = false;
+      final loading = RoomRecoveryCanaryStore.load();
+      final toggling = RoomRecoveryCanaryStore.setEnabled(true);
+      expect(roomRecoveryCanaryEnabled.value, isTrue);
+      await loading;
+      await toggling;
+      expect(roomRecoveryCanaryEnabled.value, isTrue);
+    });
   });
 
   testWidgets('canary OFF: reconnect/groups/poll cause zero refreshes', (
@@ -446,5 +477,186 @@ void main() {
     );
     expect(regionRect.overlaps(tester.getRect(find.text('Send'))), isFalse);
     semantics.dispose();
+  });
+
+  testWidgets('manual refresh queued behind a held silent load keeps '
+      'its full error surface when the trailing load fails', (tester) async {
+    await openRoom(tester, canary: true);
+    final hold = Completer<void>();
+    gateway.holds['groups.state:null:'] = hold;
+    groupsChanged('b-held-silent', ['room-ops']);
+    await botsStep(tester);
+    // The silent load is in flight, held at the gateway.
+    expect(stateCalls(), 2);
+    expect(find.textContaining('revision 3'), findsWidgets);
+
+    // Manual refresh queues behind it as a non-silent trailing load.
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    gateway.roomStateFails = true;
+    gateway.holds.remove('groups.state:null:');
+    hold.complete();
+    await botsStep(tester);
+
+    // The trailing load ran and, being non-silent, its failure shows
+    // the full error page instead of silently keeping the content.
+    expect(stateCalls(), 3);
+    expect(find.textContaining('Could not load room'), findsOneWidget);
+    expect(find.textContaining('revision 3'), findsNothing);
+  });
+
+  testWidgets('toggle OFF preserves a queued manual refresh: it still '
+      'runs and fails with the old full error surface', (tester) async {
+    await openRoom(tester, canary: true);
+    final hold = Completer<void>();
+    gateway.holds['groups.state:null:'] = hold;
+    groupsChanged('b-held-before-off', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    await tester.tap(find.byIcon(Icons.refresh));
+    await tester.pump();
+    // Teardown must not discard the user's queued manual refresh.
+    await RoomRecoveryCanaryStore.setEnabled(false);
+    await tester.pump();
+
+    gateway.roomStateFails = true;
+    gateway.holds.remove('groups.state:null:');
+    hold.complete();
+    await botsStep(tester);
+
+    expect(stateCalls(), 3);
+    expect(find.textContaining('Could not load room'), findsOneWidget);
+    expect(find.textContaining('revision 3'), findsNothing);
+  });
+
+  testWidgets('toggle OFF drops a queued silent-only trailing load', (
+    tester,
+  ) async {
+    await openRoom(tester, canary: true);
+    final hold = Completer<void>();
+    gateway.holds['groups.state:null:'] = hold;
+    // A held manual load: the refresher is idle, so a silent trigger
+    // queues directly as a silent-only trailing re-read in _load.
+    await tester.tap(find.byIcon(Icons.refresh));
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    groupsChanged('b-queued-silent', ['room-ops']);
+    await tester.pump(const Duration(milliseconds: 400));
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    await RoomRecoveryCanaryStore.setEnabled(false);
+    await tester.pump();
+    gateway.holds.remove('groups.state:null:');
+    hold.complete();
+    await botsStep(tester);
+
+    // The silent trailing re-read was canary work: dropped on OFF.
+    expect(stateCalls(), 2);
+    expect(find.textContaining('revision 3'), findsWidgets);
+  });
+
+  testWidgets('account change clears the deduper: the same broadcast '
+      'id refreshes again under the new owner', (tester) async {
+    final owner = await openRoom(tester, canary: true);
+    groupsChanged('b-acct', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    // Account mutation on this connection: the room is invalidated.
+    final lease = ConnectionMutationBarrier.begin(['c-bots']);
+    await tester.pump();
+    expect(
+      find.textContaining('Account changed. Refresh before continuing.'),
+      findsOneWidget,
+    );
+    lease.release();
+
+    // The stale owner can never bind again, so the parent supplies a
+    // fresh owner for the same room; it loads once...
+    final owner2 = botsReviewOwner(gateway);
+    addTearDown(owner2.close);
+    await tester.pumpWidget(
+      botsRoomApp(
+        owner2,
+        events: events.stream,
+        reconnected: reconnected.stream,
+      ),
+    );
+    await botsShown(tester, find.textContaining('revision 3'));
+    await botsStep(tester);
+    expect(stateCalls(), 3);
+    expect(owner, isNot(same(owner2)));
+
+    // ...and the same broadcast id refreshes again instead of being
+    // deduped against the pre-change account.
+    groupsChanged('b-acct', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 4);
+
+    // Behaviour alone cannot isolate the _onAccountChanged clear:
+    // the forced owner swap above also clears in didUpdateWidget.
+    // Pin the account-change site itself so removing it goes red.
+    final source = File('lib/core/screens/bots_screen.dart').readAsStringSync();
+    final roomState = source.substring(
+      source.indexOf('class _BotRoomScreenState'),
+    );
+    final onAccountChanged = roomState.substring(
+      roomState.indexOf('void _onAccountChanged()'),
+      roomState.indexOf('Future<WorkspaceTarget> _bound()'),
+    );
+    expect(onAccountChanged, contains('_deduper.clear();'));
+  });
+
+  testWidgets('didUpdateWidget room and stream swap together rebinds '
+      'to the new streams and loads the new room', (tester) async {
+    final owner = await openRoom(tester, canary: true);
+    final events2 = StreamController<StreamEvent>.broadcast();
+    final reconnected2 = StreamController<void>.broadcast();
+    addTearDown(events2.close);
+    addTearDown(reconnected2.close);
+
+    gateway.roomRevision = 5;
+    await tester.pumpWidget(
+      botsRoomApp(
+        owner,
+        events: events2.stream,
+        reconnected: reconnected2.stream,
+        room: const RoomSummary(
+          roomId: 'room-other',
+          name: 'Other Room',
+          revision: 1,
+        ),
+      ),
+    );
+    await botsShown(tester, find.textContaining('revision 5'));
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    expect(gateway.named('groups.state').last.params['room_id'], 'room-other');
+
+    // The old streams are dead even though the room also changed.
+    reconnected.add(null);
+    groupsChanged('b-old-combo', ['room-other']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+
+    // The new streams drive recovery for the new room.
+    reconnected2.add(null);
+    await botsStep(tester);
+    expect(stateCalls(), 3);
+
+    events2.add(
+      StreamEvent(
+        type: 'groups.changed',
+        data: {
+          'broadcast_id': 'b-new-combo',
+          'room_ids': ['room-other'],
+        },
+      ),
+    );
+    await botsStep(tester);
+    expect(stateCalls(), 4);
   });
 }
