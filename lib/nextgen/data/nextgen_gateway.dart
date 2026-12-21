@@ -1289,6 +1289,29 @@ class NextGenGateway extends ChangeNotifier {
         : <String, dynamic>{};
   }
 
+  /// Additive prerequisite for the dormant server_plugins leaf
+  /// (upstream v5.5.2 callGuarded shape): refuses to send when
+  /// [maySend] is already false, and re-checks after the call so a
+  /// superseded owner never acts on the reply. NOTE: unlike
+  /// upstream's WsClient.sendGuarded this is not yet atomic with
+  /// wire dispatch across a resume handshake -- see the wiring
+  /// gate in server_plugins.dart before wiring install/enable.
+  Future<Map<String, dynamic>> callGuarded(
+    String method,
+    Map<String, dynamic> params, {
+    Duration timeout = const Duration(seconds: 30),
+    bool Function()? maySend,
+  }) async {
+    if (maySend != null && !maySend()) {
+      throw StateError('stale_server_plugin_owner');
+    }
+    final result = await call(method, params, timeout: timeout);
+    if (maySend != null && !maySend()) {
+      throw StateError('stale_server_plugin_owner');
+    }
+    return result;
+  }
+
   /// Waits until connected (or gives up after [timeout]).
   Future<WsClient> connected({
     Duration timeout = const Duration(seconds: 20),
