@@ -19,13 +19,55 @@ String botDisplayViewerHash(String viewerId) =>
 
 /// One session attached to a [BotRosterProfile] returned by `profiles.list`
 /// (`include_sessions: true`).
+/// Bounded rune count: counts at most [cap] + 1 runes, so checking
+/// a giant gateway string against a cap never scans the whole
+/// string. A code-unit length at or under [cap] cannot exceed it
+/// (runes never outnumber code units), which short-circuits first.
+int _runeCountUpTo(String value, int cap) {
+  if (value.length <= cap) return value.runes.length;
+  var count = 0;
+  for (final _ in value.runes) {
+    if (++count > cap) return count;
+  }
+  return count;
+}
+
+bool _runesExceed(String value, int max) => _runeCountUpTo(value, max) > max;
+
+bool _isTrimSpace(int unit) =>
+    (unit >= 0x09 && unit <= 0x0d) ||
+    unit == 0x20 ||
+    unit == 0x85 ||
+    unit == 0xa0 ||
+    unit == 0x1680 ||
+    (unit >= 0x2000 && unit <= 0x200a) ||
+    unit == 0x2028 ||
+    unit == 0x2029 ||
+    unit == 0x202f ||
+    unit == 0x205f ||
+    unit == 0x3000 ||
+    unit == 0xfeff;
+
 /// Trim then cap per-rune (never substring: an astral character must
-/// not be split into an unpaired surrogate).
+/// not be split into an unpaired surrogate). Never trims/copies a
+/// giant string: leading/trailing space is skipped by index and
+/// only a bounded slice (at most 2 code units per kept rune) is
+/// materialised.
 String _cappedRosterText(Object? raw, int maxLength) {
   if (raw is! String) return '';
-  final trimmed = raw.trim();
-  if (trimmed.runes.length <= maxLength) return trimmed;
-  return String.fromCharCodes(trimmed.runes.take(maxLength));
+  var start = 0;
+  while (start < raw.length && _isTrimSpace(raw.codeUnitAt(start))) {
+    start++;
+  }
+  var end = raw.length;
+  while (end > start && _isTrimSpace(raw.codeUnitAt(end - 1))) {
+    end--;
+  }
+  if (end - start <= maxLength) return raw.substring(start, end);
+  final sliceEnd = start + maxLength * 2 < end ? start + maxLength * 2 : end;
+  return String.fromCharCodes(
+    raw.substring(start, sliceEnd).runes.take(maxLength),
+  );
 }
 
 final class BotRosterSession {
@@ -72,10 +114,13 @@ final class BotRosterSession {
     // aliases instead of discarding an otherwise usable session.
     final id = [raw['id'], raw['session_id'], raw['resolved_id']]
         .whereType<String>()
+        // Identity length precheck: a giant candidate is never
+        // trimmed/copied; it simply is not a usable id.
+        .where((value) => value.length <= 512)
         .map((value) => value.trim())
         .firstWhere((value) => value.isNotEmpty, orElse: () => '');
     // Identity is never truncated: an oversize id drops this session.
-    if (id.isEmpty || id.runes.length > 200) return null;
+    if (id.isEmpty || _runesExceed(id, 200)) return null;
     // Security deviation from the verbatim Ares v5.5.2 port (which cast
     // `as String?`/`as num?`): a malformed session degrades or drops
     // alone; roster-level shape errors (profiles not a list, a non-map
@@ -223,9 +268,11 @@ final class BotRosterProfile {
         case null:
           return null;
         case final String text:
-          if (text.runes.length > maxMetaStringLength) return invalid;
-          if (text.runes.length > budget) return invalid;
-          budget -= text.runes.length;
+          final count = _runeCountUpTo(text, maxMetaStringLength);
+          if (count > maxMetaStringLength || count > budget) {
+            return invalid;
+          }
+          budget -= count;
           return text;
         case bool():
           return value;
@@ -241,18 +288,17 @@ final class BotRosterProfile {
               break;
             }
             final key = entry.key;
-            if (key is! String ||
-                key.isEmpty ||
-                key.runes.length > maxMetaKeyLength ||
-                key.runes.length > budget) {
+            if (key is! String || key.isEmpty) continue;
+            final keyCount = _runeCountUpTo(key, maxMetaKeyLength);
+            if (keyCount > maxMetaKeyLength || keyCount > budget) {
               continue;
             }
-            budget -= key.runes.length;
+            budget -= keyCount;
             final cleaned = cleanValue(entry.value, depth + 1);
             if (!identical(cleaned, invalid)) {
               out[key] = cleaned;
             } else {
-              budget += key.runes.length;
+              budget += keyCount;
             }
           }
           return Map<String, dynamic>.unmodifiable(out);
@@ -276,13 +322,14 @@ final class BotRosterProfile {
     void take(String key) {
       if (out.length >= maxMetaEntries || out.containsKey(key)) return;
       if (!raw.containsKey(key)) return;
-      if (key.runes.length > budget) return;
-      budget -= key.runes.length;
+      final keyCount = _runeCountUpTo(key, maxMetaKeyLength);
+      if (keyCount > budget) return;
+      budget -= keyCount;
       final cleaned = cleanValue(raw[key], 1);
       if (!identical(cleaned, invalid)) {
         out[key] = cleaned;
       } else {
-        budget += key.runes.length;
+        budget += keyCount;
       }
     }
 
@@ -294,7 +341,7 @@ final class BotRosterProfile {
       if (out.length >= maxMetaEntries || ++scanned > 512) break;
       if (key is! String ||
           key.isEmpty ||
-          key.runes.length > maxMetaKeyLength) {
+          _runesExceed(key, maxMetaKeyLength)) {
         continue;
       }
       take(key);
@@ -426,7 +473,8 @@ final class BotRosterProfile {
     // Identity cap: an oversize/control-char name fails like an empty
     // one; identities are never truncated.
     if (name is String &&
-        (name.runes.length > 200 ||
+        (name.length > 400 ||
+            _runesExceed(name, 200) ||
             name.runes.any((r) => r < 0x20 || r == 0x7f))) {
       _fail(WorkspaceFailure.invalid);
     }
@@ -489,10 +537,12 @@ final class BotRosterProfile {
       if (session is! Map) return null;
       for (final key in keys) {
         final value = session[key];
-        if (value is String &&
-            value.trim().isNotEmpty &&
-            value.trim().runes.length <= 200) {
-          return value.trim();
+        // Identity length precheck before any trim/copy.
+        if (value is String && value.length <= 512) {
+          final trimmed = value.trim();
+          if (trimmed.isNotEmpty && !_runesExceed(trimmed, 200)) {
+            return trimmed;
+          }
         }
       }
       return null;
@@ -875,7 +925,6 @@ final class BotProfileConfigured {
   }
 }
 
-/// How a look save ended (Desktop's `serverOutcome`).
 /// Keys that must never ride `ui_meta['hermes-bots']` on either side
 /// of a save: image/pet payloads and the chat record are not look
 /// fields, whether they arrive in the caller's patch or sit in the
@@ -949,6 +998,7 @@ Map<String, dynamic>? botLookMergedRecord(
   return merged;
 }
 
+/// How a look save ended (Desktop's `serverOutcome`).
 enum BotLookSave { persisted, failed, unsupported }
 
 final class BotRoster {
@@ -1018,8 +1068,9 @@ final class BotRoster {
       installId: switch (raw['install_id']) {
         final String id
             when id.isNotEmpty &&
+                id.length <= maxInstallIdLength * 2 &&
                 id == id.trim() &&
-                id.runes.length <= maxInstallIdLength =>
+                !_runesExceed(id, maxInstallIdLength) =>
           id,
         _ => null,
       },
