@@ -876,6 +876,79 @@ final class BotProfileConfigured {
 }
 
 /// How a look save ended (Desktop's `serverOutcome`).
+/// Keys that must never ride `ui_meta['hermes-bots']` on either side
+/// of a save: image/pet payloads and the chat record are not look
+/// fields, whether they arrive in the caller's patch or sit in the
+/// stored base record read back from the gateway.
+const botLookForbiddenKeys = {'image', 'pet', 'chat'};
+
+bool _metaValueEquals(Object? a, Object? b) {
+  if (a is Map && b is Map) {
+    return a.length == b.length &&
+        a.entries.every(
+          (e) => b.containsKey(e.key) && _metaValueEquals(e.value, b[e.key]),
+        );
+  }
+  if (a is List && b is List) {
+    return a.length == b.length &&
+        [
+          for (var i = 0; i < a.length; i++) _metaValueEquals(a[i], b[i]),
+        ].every((v) => v);
+  }
+  return a == b;
+}
+
+/// Sanitizes a save patch. [ok] is false when an intended field
+/// (anything except forbidden keys and [remove] keys) does not
+/// survive sanitizing unchanged -- oversize, invalid, or evicted by
+/// the entry/budget caps. The caller must then fail the save with
+/// zero configure calls instead of silently persisting a partial
+/// patch. Explicit null is an intended clearing write and survives.
+({Map<String, dynamic> fields, bool ok}) botLookPatchFields(
+  Map<String, dynamic> patch, {
+  Set<String> remove = const {},
+}) {
+  final fields = Map<String, dynamic>.from(BotRosterProfile.sanitizeLook(patch))
+    ..removeWhere((key, _) => botLookForbiddenKeys.contains(key));
+  for (final entry in patch.entries) {
+    if (botLookForbiddenKeys.contains(entry.key) ||
+        remove.contains(entry.key)) {
+      continue;
+    }
+    if (!fields.containsKey(entry.key) ||
+        !_metaValueEquals(fields[entry.key], entry.value)) {
+      return (fields: fields, ok: false);
+    }
+  }
+  return (fields: fields, ok: true);
+}
+
+/// Merges sanitized [fields] over the stored [base] record and
+/// re-sanitizes. Returns null when the merged sanitizing evicts or
+/// alters an intended field (entry/budget caps): the save must fail
+/// rather than configure a record missing what the user just set.
+/// Forbidden keys are stripped from the base too; explicit-null
+/// fields stay present as null.
+Map<String, dynamic>? botLookMergedRecord(
+  Map<String, dynamic> base,
+  Map<String, dynamic> fields, {
+  Set<String> remove = const {},
+}) {
+  final cleanBase = Map<String, dynamic>.from(base)
+    ..removeWhere((key, _) => botLookForbiddenKeys.contains(key));
+  final merged = Map<String, dynamic>.from(
+    BotRosterProfile.sanitizeLook({...cleanBase, ...fields}),
+  )..removeWhere((key, _) => remove.contains(key));
+  for (final entry in fields.entries) {
+    if (remove.contains(entry.key)) continue;
+    if (!merged.containsKey(entry.key) ||
+        !_metaValueEquals(merged[entry.key], entry.value)) {
+      return null;
+    }
+  }
+  return merged;
+}
+
 enum BotLookSave { persisted, failed, unsupported }
 
 final class BotRoster {
@@ -1899,27 +1972,27 @@ extension WorkspaceBots on WorkspaceTarget {
   }) async {
     // The patch is capped with the same meta sanitizer as parsing, so
     // a save can never write an unbounded record back to the gateway.
-    final fields =
-        Map<String, dynamic>.from(BotRosterProfile.sanitizeLook(patch))
-          ..remove('image')
-          ..remove('pet');
+    // An intended field that does not survive sanitizing fails the
+    // whole save here, before any network call -- never a partial
+    // persist reported as success.
+    final plan = botLookPatchFields(patch, remove: remove);
+    if (!plan.ok) return BotLookSave.failed;
+    final fields = plan.fields;
     for (var attempt = 0; attempt < 3; attempt++) {
       final roster = await botRoster(includeSessions: false);
       final row = roster.find(name);
       if (row == null) return BotLookSave.failed;
-      final base = Map<String, dynamic>.from(row.look)..remove('chat');
+      // Sanitize the merged record too: base+fields must not exceed
+      // the meta caps either. Eviction of an intended field fails
+      // the save with zero configure calls.
+      final merged = botLookMergedRecord(row.look, fields, remove: remove);
+      if (merged == null) return BotLookSave.failed;
       final revision = row.lookRevision;
       final BotProfileConfigured result;
       try {
         result = await botProfileConfigure(
           name,
-          uiMeta: {
-            // Sanitize the merged record too: base+fields must not
-            // exceed the meta caps either.
-            'hermes-bots': Map<String, dynamic>.from(
-              BotRosterProfile.sanitizeLook({...base, ...fields}),
-            )..removeWhere((key, _) => remove.contains(key)),
-          },
+          uiMeta: {'hermes-bots': merged},
           expectedRevisions: revision == null
               ? null
               : {'hermes-bots': revision},
