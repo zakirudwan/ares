@@ -17611,4 +17611,21 @@ class AppLocalizationsEs extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Acceso directo $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Los turnos compartidos necesitan una actualización compatible del servidor. No se inició un modo local alternativo.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'La respuesta del servidor es incompatible. No se inició un modo local alternativo.';
+
+  @override
+  String get ng_shared_unknown =>
+      'El uso compartido no está confirmado. Comprueba el servidor; este dispositivo no reenviará solicitudes al bot automáticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'El servidor rechazó compartir ($reason). No se inició un modo local alternativo.';
+  }
 }

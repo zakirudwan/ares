@@ -21,6 +21,8 @@ void main() {
         'lib/core/bots/room_medallion.dart',
         'lib/nextgen/ui/markdown_prose.dart',
         'lib/nextgen/ui/sidebar_shortcuts_ui.dart',
+        'lib/nextgen/data/shared_chat_bridge.dart',
+        'lib/nextgen/data/shared_chat_bridge_strings.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,

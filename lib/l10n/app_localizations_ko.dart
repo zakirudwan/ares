@@ -16863,4 +16863,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return '바로 가기 $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      '호환되는 서버 업데이트가 필요합니다. 로컬 대체 실행은 시작하지 않았습니다.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      '서버가 호환되지 않는 공유 응답을 반환했습니다. 로컬 대체 실행은 시작하지 않았습니다.';
+
+  @override
+  String get ng_shared_unknown =>
+      '공유를 확인할 수 없습니다. 서버를 재확인하세요. 이 기기는 봇 제출을 자동으로 재시도하지 않습니다.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '서버가 공유를 거부했습니다($reason). 로컬 대체 실행은 시작하지 않았습니다.';
+  }
 }

@@ -28381,6 +28381,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Shortcut {number}'**
   String ng_sidebar_shortcuts_slot(int number);
+
+  /// No description provided for @ng_shared_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared turns need a compatible server update. No local fallback was started.'**
+  String get ng_shared_unavailable;
+
+  /// No description provided for @ng_shared_protocol_error.
+  ///
+  /// In en, this message translates to:
+  /// **'The server returned an incompatible sharing response. No local fallback was started.'**
+  String get ng_shared_protocol_error;
+
+  /// No description provided for @ng_shared_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing confirmation is unavailable. Recheck the server; this device will not retry a bot submission automatically.'**
+  String get ng_shared_unknown;
+
+  /// No description provided for @ng_shared_refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Server sharing refused ({reason}). No local fallback was started.'**
+  String ng_shared_refused(String reason);
 }
 
 class _AppLocalizationsDelegate

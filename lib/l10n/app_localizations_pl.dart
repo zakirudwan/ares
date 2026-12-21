@@ -17560,4 +17560,21 @@ class AppLocalizationsPl extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Skrót $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Wspólne tury wymagają zgodnej aktualizacji serwera. Nie uruchomiono lokalnego trybu zastępczego.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Serwer zwrócił niezgodną odpowiedź udostępniania. Nie uruchomiono lokalnego trybu zastępczego.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Potwierdzenie udostępniania jest niedostępne. Sprawdź serwer ponownie; to urządzenie nie ponowi automatycznie zgłoszenia do bota.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Serwer odmówił udostępniania ($reason). Nie uruchomiono lokalnego trybu zastępczego.';
+  }
 }

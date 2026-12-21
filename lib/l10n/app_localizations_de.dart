@@ -17585,4 +17585,21 @@ class AppLocalizationsDe extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Verknüpfung $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Geteilte Durchläufe benötigen ein kompatibles Server-Update. Kein lokaler Ersatz wurde gestartet.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Die Freigabeantwort des Servers ist inkompatibel. Kein lokaler Ersatz wurde gestartet.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Die Freigabe ist nicht bestätigt. Server erneut prüfen; dieses Gerät wiederholt Bot-Anfragen nicht automatisch.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Serverfreigabe abgelehnt ($reason). Kein lokaler Ersatz wurde gestartet.';
+  }
 }

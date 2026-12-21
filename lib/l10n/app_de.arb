@@ -7960,5 +7960,9 @@
   "ng_sidebar_shortcuts_change": "Verknüpfung ändern",
   "ng_sidebar_shortcuts_fixed": "„Mehr“ und „Einstellungen“ bleiben immer in der Seitenleiste.",
   "ng_sidebar_shortcuts_reset": "Auf Standard zurücksetzen",
-  "ng_sidebar_shortcuts_slot": "Verknüpfung {number}"
+  "ng_sidebar_shortcuts_slot": "Verknüpfung {number}",
+  "ng_shared_unavailable": "Geteilte Durchläufe benötigen ein kompatibles Server-Update. Kein lokaler Ersatz wurde gestartet.",
+  "ng_shared_protocol_error": "Die Freigabeantwort des Servers ist inkompatibel. Kein lokaler Ersatz wurde gestartet.",
+  "ng_shared_unknown": "Die Freigabe ist nicht bestätigt. Server erneut prüfen; dieses Gerät wiederholt Bot-Anfragen nicht automatisch.",
+  "ng_shared_refused": "Serverfreigabe abgelehnt ({reason}). Kein lokaler Ersatz wurde gestartet."
 }

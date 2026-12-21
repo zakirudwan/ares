@@ -16858,4 +16858,20 @@ class AppLocalizationsJa extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'ショートカット $number';
   }
+
+  @override
+  String get ng_shared_unavailable => '対応するサーバー更新が必要です。ローカル代替処理は開始していません。';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'サーバーの共有応答に互換性がありません。ローカル代替処理は開始していません。';
+
+  @override
+  String get ng_shared_unknown =>
+      '共有を確認できません。サーバーを再確認してください。この端末はボットへの送信を自動再試行しません。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'サーバーが共有を拒否しました（$reason）。ローカル代替処理は開始していません。';
+  }
 }

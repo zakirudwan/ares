@@ -7960,5 +7960,9 @@
   "ng_sidebar_shortcuts_change": "ショートカットを変更",
   "ng_sidebar_shortcuts_fixed": "「もっと見る」と「設定」は常にサイドバーに表示されます。",
   "ng_sidebar_shortcuts_reset": "既定に戻す",
-  "ng_sidebar_shortcuts_slot": "ショートカット {number}"
+  "ng_sidebar_shortcuts_slot": "ショートカット {number}",
+  "ng_shared_unavailable": "対応するサーバー更新が必要です。ローカル代替処理は開始していません。",
+  "ng_shared_protocol_error": "サーバーの共有応答に互換性がありません。ローカル代替処理は開始していません。",
+  "ng_shared_unknown": "共有を確認できません。サーバーを再確認してください。この端末はボットへの送信を自動再試行しません。",
+  "ng_shared_refused": "サーバーが共有を拒否しました（{reason}）。ローカル代替処理は開始していません。"
 }

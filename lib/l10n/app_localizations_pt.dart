@@ -17603,6 +17603,23 @@ class AppLocalizationsPt extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Atalho $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'É necessária uma atualização compatível do servidor. Não foi iniciado um modo local alternativo.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'A resposta de partilha do servidor é incompatível. Não foi iniciado um modo local alternativo.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Partilha por confirmar. Verifique o servidor; este dispositivo não repete pedidos ao bot automaticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'O servidor recusou a partilha ($reason). Não foi iniciado um modo local alternativo.';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35175,5 +35192,22 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Atalho $number';
+  }
+
+  @override
+  String get ng_shared_unavailable =>
+      'É necessária uma atualização compatível do servidor. Nenhum modo local alternativo foi iniciado.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'A resposta de compartilhamento do servidor é incompatível. Nenhum modo local alternativo foi iniciado.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Compartilhamento não confirmado. Verifique o servidor; este dispositivo não repete solicitações ao bot automaticamente.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'O servidor recusou o compartilhamento ($reason). Nenhum modo local alternativo foi iniciado.';
   }
 }

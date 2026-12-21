@@ -16514,6 +16514,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return '快捷方式 $number';
   }
+
+  @override
+  String get ng_shared_unavailable => '共享轮次需要兼容的服务器更新。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_protocol_error => '服务器返回了不兼容的共享响应。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_unknown => '共享确认不可用。请复查服务器；本设备不会自动重试机器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '服务器拒绝共享（$reason）。未启动任何本地回退。';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -33025,6 +33039,20 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String ng_sidebar_shortcuts_slot(int number) {
     return '快捷方式 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable => '共享轮次需要兼容的服务器更新。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_protocol_error => '服务器返回了不兼容的共享响应。未启动任何本地回退。';
+
+  @override
+  String get ng_shared_unknown => '共享确认不可用。请复查服务器；本设备不会自动重试机器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '服务器拒绝共享（$reason）。未启动任何本地回退。';
   }
 }
 
@@ -49548,5 +49576,19 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String ng_sidebar_shortcuts_slot(int number) {
     return '捷徑 $number';
+  }
+
+  @override
+  String get ng_shared_unavailable => '共用回合需要相容的伺服器更新。未啟動任何本機備援。';
+
+  @override
+  String get ng_shared_protocol_error => '伺服器傳回了不相容的共用回應。未啟動任何本機備援。';
+
+  @override
+  String get ng_shared_unknown => '無法確認共用狀態。請複查伺服器；本裝置不會自動重試機器人提交。';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return '伺服器拒絕共用（$reason）。未啟動任何本機備援。';
   }
 }

@@ -8918,5 +8918,9 @@
   "ng_sidebar_shortcuts_change": "變更捷徑",
   "ng_sidebar_shortcuts_fixed": "「更多」和「設定」一律保留在側邊欄中。",
   "ng_sidebar_shortcuts_reset": "還原預設值",
-  "ng_sidebar_shortcuts_slot": "捷徑 {number}"
+  "ng_sidebar_shortcuts_slot": "捷徑 {number}",
+  "ng_shared_unavailable": "共用回合需要相容的伺服器更新。未啟動任何本機備援。",
+  "ng_shared_protocol_error": "伺服器傳回了不相容的共用回應。未啟動任何本機備援。",
+  "ng_shared_unknown": "無法確認共用狀態。請複查伺服器；本裝置不會自動重試機器人提交。",
+  "ng_shared_refused": "伺服器拒絕共用（{reason}）。未啟動任何本機備援。"
 }

@@ -17352,4 +17352,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Shortcut $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Shared turns need a compatible server update. No local fallback was started.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'The server returned an incompatible sharing response. No local fallback was started.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Sharing confirmation is unavailable. Recheck the server; this device will not retry a bot submission automatically.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Server sharing refused ($reason). No local fallback was started.';
+  }
 }

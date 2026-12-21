@@ -17555,4 +17555,21 @@ class AppLocalizationsUk extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Ярлик $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Потрібне сумісне оновлення сервера. Локальний запасний режим не запущено.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'Сервер повернув несумісну відповідь. Локальний запасний режим не запущено.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Підтвердження недоступне. Перевірте сервер; пристрій не повторює запити до бота автоматично.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Сервер відмовив у спільному доступі ($reason). Локальний запасний режим не запущено.';
+  }
 }

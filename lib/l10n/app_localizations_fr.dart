@@ -17659,4 +17659,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'Raccourci $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'Une mise à jour compatible du serveur est nécessaire. Aucun mode local de secours n’a été lancé.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'La réponse de partage du serveur est incompatible. Aucun mode local de secours n’a été lancé.';
+
+  @override
+  String get ng_shared_unknown =>
+      'Le partage n’est pas confirmé. Revérifiez le serveur ; cet appareil ne renvoie pas automatiquement les demandes aux bots.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'Partage refusé par le serveur ($reason). Aucun mode local de secours n’a été lancé.';
+  }
 }

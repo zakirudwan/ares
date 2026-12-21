@@ -17343,4 +17343,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String ng_sidebar_shortcuts_slot(int number) {
     return 'الاختصار $number';
   }
+
+  @override
+  String get ng_shared_unavailable =>
+      'تحتاج الجولات المشتركة إلى تحديث خادم متوافق. لم يبدأ أي بديل محلي.';
+
+  @override
+  String get ng_shared_protocol_error =>
+      'أعاد الخادم استجابة مشاركة غير متوافقة. لم يبدأ أي بديل محلي.';
+
+  @override
+  String get ng_shared_unknown =>
+      'تأكيد المشاركة غير متاح. أعد فحص الخادم؛ لن يعيد هذا الجهاز إرسال طلبات الروبوت تلقائيًا.';
+
+  @override
+  String ng_shared_refused(String reason) {
+    return 'رفض الخادم المشاركة ($reason). لم يبدأ أي بديل محلي.';
+  }
 }

@@ -8906,5 +8906,9 @@
   "ng_sidebar_shortcuts_change": "تغيير الاختصار",
   "ng_sidebar_shortcuts_fixed": "يبقى «المزيد» و«الإعدادات» دائمًا في الشريط الجانبي.",
   "ng_sidebar_shortcuts_reset": "إعادة التعيين إلى الافتراضي",
-  "ng_sidebar_shortcuts_slot": "الاختصار {number}"
+  "ng_sidebar_shortcuts_slot": "الاختصار {number}",
+  "ng_shared_unavailable": "تحتاج الجولات المشتركة إلى تحديث خادم متوافق. لم يبدأ أي بديل محلي.",
+  "ng_shared_protocol_error": "أعاد الخادم استجابة مشاركة غير متوافقة. لم يبدأ أي بديل محلي.",
+  "ng_shared_unknown": "تأكيد المشاركة غير متاح. أعد فحص الخادم؛ لن يعيد هذا الجهاز إرسال طلبات الروبوت تلقائيًا.",
+  "ng_shared_refused": "رفض الخادم المشاركة ({reason}). لم يبدأ أي بديل محلي."
 }
