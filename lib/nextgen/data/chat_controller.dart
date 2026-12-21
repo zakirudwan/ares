@@ -785,7 +785,9 @@ class NgInputRequest {
         final ordered = order.where(choices.contains).toList();
         final kind = s('kind');
         if (kind == 'access' || kind == 'network') {
-          final description = s('description');
+          final description = s('description').isNotEmpty
+              ? s('description')
+              : s('reason');
           final level = switch (s('access')) {
             'read' => ngL.ng_folder_read_only,
             'read_write' => ngL.ng_folder_read_write,
@@ -813,6 +815,8 @@ class NgInputRequest {
           title: ngL.ng_allow_this_command,
           body: s('description').isNotEmpty
               ? s('description')
+              : s('reason').isNotEmpty
+              ? s('reason')
               : s('tool_name').isNotEmpty
               ? ngL.ng_hermes_wants_to_run_this_with(s('tool_name'))
               : ngL.ng_hermes_wants_to_run_this,

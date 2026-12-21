@@ -164,7 +164,9 @@ void main() {
     ('approval', {'command': '\u00a0ls\u3000'}, true),
     ('setup_beat', {'beat': 'name'}, true),
     ('setup_beat', {'beat': 'nope'}, false),
-    ('client.tool', {'toolset': 'phone'}, true),
+    // Integrate14: tool name required non-blank (was accept).
+    ('client.tool', {'toolset': 'phone'}, false),
+    ('client.tool', {'toolset': 'phone', 'tool': 'tap'}, true),
     ('client.tool', {'toolset': 'other'}, false),
     ('client.tool', {'toolset': 'phone', 'tool': 42}, false),
     ('clarify', {'question': '   '}, false),

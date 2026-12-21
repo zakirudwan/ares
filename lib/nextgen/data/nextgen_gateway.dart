@@ -142,6 +142,19 @@ bool ngServerRequestParseable({
   required String id,
   required Map<String, dynamic> params,
 }) {
+  // Tier 2 (integrate14): a malformed session_id can never route to
+  // its chat, whatever the method. Absent/null/number accept (the
+  // number stringifies as before); a map/list/bool, a blank string,
+  // or an overlong string declines instead of being stringified
+  // into a session identity nobody sent.
+  final sessionId = params['session_id'];
+  if (sessionId != null &&
+      sessionId is! num &&
+      (sessionId is! String ||
+          sessionId.trim().isEmpty ||
+          sessionId.length > 1024)) {
+    return false;
+  }
   bool anyValid(List<String> keys) {
     var valid = false;
     for (final key in keys) {
@@ -159,6 +172,24 @@ bool ngServerRequestParseable({
 
   switch (method) {
     case 'approval':
+      // Tier 2: present-but-malformed choice/flag/access fields
+      // decline. A non-list choices or a non-bool flag would
+      // otherwise be silently read as "not offered / not denied",
+      // widening what the user can grant beyond what was sent.
+      final choices = params['choices'];
+      if (choices != null && choices is! List) return false;
+      for (final flag in const [
+        'smart_denied',
+        'allow_permanent',
+        'allow_session',
+      ]) {
+        final value = params[flag];
+        if (value != null && value is! bool) return false;
+      }
+      final access = params['access'];
+      if (access != null && access != 'read' && access != 'read_write') {
+        return false;
+      }
       final kind = params['kind'];
       if (kind != null && kind is! String) return false;
       if (kind is String && kind.length > ngPromptFieldCapRunes) {
@@ -168,11 +199,15 @@ bool ngServerRequestParseable({
         'access' =>
           _ngField(params, 'path') == _NgField.valid &&
               _ngField(params, 'description') != _NgField.invalid &&
-              _ngField(params, 'access') != _NgField.invalid,
+              _ngField(params, 'reason') != _NgField.invalid,
         'network' =>
           _ngField(params, 'host') == _NgField.valid &&
-              _ngField(params, 'description') != _NgField.invalid,
-        _ => anyValid(['command', 'description', 'tool_name']),
+              _ngField(params, 'description') != _NgField.invalid &&
+              _ngField(params, 'reason') != _NgField.invalid,
+        // reason is the classic description fallback: a valid one
+        // beside the command (or alone) is a judgeable prompt, a
+        // malformed one declines like any prompt field.
+        _ => anyValid(['command', 'description', 'tool_name', 'reason']),
       };
     case 'secret':
       return anyValid(['env_var', 'prompt']);
@@ -199,9 +234,14 @@ bool ngServerRequestParseable({
         // outright, never walked entry by entry.
         if (raw.length > 64) return false;
         var anyQid = false;
+        final seenQids = <String>{};
         for (final q in raw) {
           if (q is! Map || q['qid'] == null) continue;
           anyQid = true;
+          // Duplicate qids make answers ambiguous: decline.
+          if (q['qid'] is String && !seenQids.add(q['qid'] as String)) {
+            return false;
+          }
           final qid = q['qid'];
           if (qid is! String || qid.trim().isEmpty || qid.length > 256) {
             return false;
@@ -217,8 +257,8 @@ bool ngServerRequestParseable({
       }
       return _ngField(params, 'question') == _NgField.valid;
     case 'setup_beat':
-      return id.isNotEmpty &&
-          const {
+      if (id.isEmpty ||
+          !const {
             'name',
             'theme',
             'layout',
@@ -226,11 +266,28 @@ bool ngServerRequestParseable({
             'plugins',
             'tour',
             'build',
-          }.contains(params['beat']);
+          }.contains(params['beat'])) {
+        return false;
+      }
+      // Question cap: wrong-type/oversize declines, missing keeps
+      // the card's fallback title.
+      if (_ngField(params, 'question') == _NgField.invalid) return false;
+      // Scan cap: card lists over 64 entries decline outright,
+      // never walked entry by entry.
+      final card = params['card'];
+      if (card is Map) {
+        for (final key in const ['options', 'plugins', 'suggested']) {
+          final list = card[key];
+          if (list is List && list.length > 64) return false;
+        }
+      }
+      return true;
     case 'client.tool':
       final args = params['args'];
+      // The tool name is what the user approves: it must be
+      // present and non-blank, not merely not-malformed.
       return params['toolset'] == 'phone' &&
-          _ngField(params, 'tool') != _NgField.invalid &&
+          _ngField(params, 'tool') == _NgField.valid &&
           (args is! Map || args.length <= 64);
     default:
       return false;

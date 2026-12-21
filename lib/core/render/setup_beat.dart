@@ -116,7 +116,9 @@ class SetupBeatRequest {
         return const [];
       }
       return [
-        for (final item in value as List)
+        // Scan cap mirrors the gateway predicate: never walk an
+        // unbounded card list even on a direct parse.
+        for (final item in (value as List).take(64))
           if (_sbBool(
             () => rust_sb.sbStringKeep(
               isString: item is String,
@@ -134,7 +136,7 @@ class SetupBeatRequest {
           1,
         ) ==
         1) {
-      for (final raw in rawOptions as List) {
+      for (final raw in (rawOptions as List).take(64)) {
         if (_sbBool(() => rust_sb.sbOptionSkip(isMap: raw is Map))) {
           continue;
         }
