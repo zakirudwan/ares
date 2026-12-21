@@ -89,7 +89,7 @@ void main() {
 
     test('smart-denied approval only allows once or deny', () {
       final parsed = NgInputRequest.parse(
-        _request('approval', {'smart_denied': true}),
+        _request('approval', {'smart_denied': true, 'command': 'rm x'}),
       )!;
       expect(parsed.choices, ['once', 'deny']);
     });
@@ -122,7 +122,9 @@ void main() {
       )!;
       expect(code.masked, isFalse);
       expect(
-        NgInputRequest.parse(_request('vault.save_login', {}))!.kind,
+        NgInputRequest.parse(
+          _request('vault.save_login', {'site': 'github.com'}),
+        )!.kind,
         NgRequestKind.saveLogin,
       );
       expect(NgInputRequest.parse(_request('unknown', {})), isNull);

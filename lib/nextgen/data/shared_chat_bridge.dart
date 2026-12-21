@@ -343,12 +343,43 @@ final class NgSharedChatBridge {
 
   Future<NgBridgeDescription> describe() async =>
       NgBridgeDescription.fromJson(await _call('describe', {}));
+
+  /// Enabling sharing requires complete explicit consent, refused
+  /// locally with zero network (same gate as [stage]); disabling
+  /// (revoke) is always free and needs no consent. Targets are
+  /// validated locally too: 1-8 unique bridge ids when enabling,
+  /// at most 8 unique bridge ids when disabling.
   Future<NgBridgeSettings> configure(
     List<String> targets, {
     required bool enabled,
-  }) async => NgBridgeSettings.fromJson(
-    await _call('settings', {'enabled': enabled, 'targets': targets}),
-  );
+    NgBridgeConsent? consent,
+  }) async {
+    if (enabled && !(consent?.isComplete ?? false)) {
+      throw const NgBridgeException(
+        NgBridgeFailure.refused,
+        'consent_incomplete',
+      );
+    }
+    _validateTargets(targets, requireNonEmpty: enabled);
+    if (!_bridgeId.hasMatch(session)) _invalid();
+    return NgBridgeSettings.fromJson(
+      await _call('settings', {'enabled': enabled, 'targets': targets}),
+    );
+  }
+
+  static void _validateTargets(
+    List<String> targets, {
+    required bool requireNonEmpty,
+  }) {
+    if (targets.length > 8 || (requireNonEmpty && targets.isEmpty)) {
+      _invalid();
+    }
+    if (targets.toSet().length != targets.length) _invalid();
+    for (final target in targets) {
+      if (!_bridgeId.hasMatch(target)) _invalid();
+    }
+  }
+
   Future<NgBridgePage> stage(
     String sourceSubmission,
     String stageKey,
@@ -360,6 +391,15 @@ final class NgSharedChatBridge {
         NgBridgeFailure.refused,
         'consent_incomplete',
       );
+    }
+    // Local validation, zero network on refusal: 1-8 unique target
+    // ids, and source submission / stage key / session ids must all
+    // match the bridge id grammar before anything is sent.
+    _validateTargets(targets, requireNonEmpty: true);
+    if (!_bridgeId.hasMatch(sourceSubmission) ||
+        !_bridgeId.hasMatch(stageKey) ||
+        !_bridgeId.hasMatch(session)) {
+      _invalid();
     }
     return NgBridgePage.fromJson(
       await _call('stage', {

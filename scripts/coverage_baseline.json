@@ -5,9 +5,9 @@
         "**/*.g.dart",
         "**/*.freezed.dart"
     ],
-    "floor_percent": null,
+    "floor_percent": 79.5,
     "flutter": "3.44.0",
-    "phase": "measure",
+    "phase": "ratchet",
     "scope": "authored-lib-loaded",
     "tolerance_percent": 0.1
 }

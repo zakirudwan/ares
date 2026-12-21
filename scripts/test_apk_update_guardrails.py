@@ -61,10 +61,25 @@ class ApkUpdateGuardrailsTest(unittest.TestCase):
                 if path.suffix in {".dart", ".kt", ".swift", ".m", ".mm", ".cpp", ".h"}
             )
         self.assertTrue(sources)
+        # One narrow exception: the dormant desktop-installer leaf
+        # ported verbatim from Ares v5.5.2 names the official Hermes
+        # Agent release API (desktop server install, not an APK
+        # self-update). It has no callers; the exemption is exactly
+        # this path + this marker, and only while it stays dormant
+        # (header present, nothing in lib/ imports or exports it).
+        dormant_leaf = "lib/core/services/desktop_local_runtime/hermes_install_paths.dart"
+        leaf_text = (ROOT / dormant_leaf).read_text(encoding="utf-8")
+        self.assertIn("Dormant leaf ported from Ares v5.5.2", leaf_text)
+        self.assertIn("no callers wired", leaf_text)
         for source in sources:
             text = source.read_text(encoding="utf-8")
+            rel = source.relative_to(ROOT).as_posix()
+            if rel != dormant_leaf:
+                self.assertNotIn("hermes_install_paths", text, rel)
             for marker in ("api.github.com", "application/vnd.android.package-archive", "ACTION_INSTALL_PACKAGE", "PackageInstaller", "AppUpdateService", "ApkUpdateInstaller", "supportsApkSelfUpdate", "update_available_dialog", "checkForUpdate"):
-                self.assertNotIn(marker, text, f"{marker} in {source.relative_to(ROOT)}")
+                if rel == dormant_leaf and marker == "api.github.com":
+                    continue
+                self.assertNotIn(marker, text, f"{marker} in {rel}")
 
     def test_retired_update_strings_are_absent_in_every_locale(self):
         removed_keys = {

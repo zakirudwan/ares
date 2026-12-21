@@ -705,14 +705,28 @@ class NgInputRequest {
     this.setupBeat,
   });
 
+  // Bounded and type-checked: never toString() arbitrary list
+  // elements (a nested map would be scanned/copied whole), and
+  // never walk more than the first 64 entries.
   static List<String> _strings(Object? value) => value is List
       ? value
-            .map((e) => e?.toString() ?? '')
-            .where((e) => e.isNotEmpty)
+            .take(64)
+            .whereType<String>()
+            .where((e) => e.isNotEmpty && e.length <= 1024)
             .toList()
       : const [];
 
   static NgInputRequest? parse(NgServerRequest request) {
+    // Single source of truth with the gateway decline gate: a
+    // blind/malformed tier-1 prompt parses to null here and is
+    // declined at the socket, never shown as a generic card.
+    if (!ngServerRequestParseable(
+      method: request.method,
+      id: request.id,
+      params: request.params,
+    )) {
+      return null;
+    }
     final p = request.params;
     String s(String key) => p[key]?.toString() ?? '';
     switch (request.method) {
@@ -733,11 +747,22 @@ class NgInputRequest {
           choices: const ['once', 'deny'],
         );
       case 'approval':
-        final offered = _strings(p['choices']);
-        final choices = <String>{'once'};
+        // Choices clamp mirrors classic GatewayApprovalRequest:
+        // offered known choices are taken as offered (once is never
+        // forced when the server did not offer it), deny is always
+        // available, and smart_denied / allow_permanent:false /
+        // allow_session:false strip session/always even when the
+        // server offered them. No parseable offered choice falls
+        // back to the default set.
+        const knownChoices = {'once', 'session', 'always', 'deny'};
+        final offered = _strings(
+          p['choices'],
+        ).where(knownChoices.contains).toSet();
+        final choices = <String>{};
         if (offered.isNotEmpty) {
           choices.addAll(offered);
         } else {
+          choices.add('once');
           final mask = _ccCode(
             () => rust_cc.ccApprovalChoicesMask(
               offeredEmpty: offered.isEmpty,
@@ -750,6 +775,11 @@ class NgInputRequest {
           if (mask & 1 != 0) choices.add('session');
           if (mask & 2 != 0) choices.add('always');
         }
+        if (p['smart_denied'] == true) {
+          choices.removeAll({'session', 'always'});
+        }
+        if (p['allow_permanent'] == false) choices.remove('always');
+        if (p['allow_session'] == false) choices.remove('session');
         choices.add('deny');
         const order = ['once', 'session', 'always', 'deny'];
         final ordered = order.where(choices.contains).toList();
@@ -803,11 +833,11 @@ class NgInputRequest {
         final raw = p['questions'];
         if (raw is List) {
           for (final q in raw) {
-            if (q is! Map || q['qid'] == null) continue;
+            if (q is! Map || q['qid'] is! String) continue;
             batch.add(
               NgClarifyQuestion(
-                q['qid'].toString(),
-                q['question']?.toString() ?? '',
+                q['qid'] as String,
+                q['question'] is String ? q['question'] as String : '',
                 _strings(q['choices']),
                 q['multi_select'] == true,
               ),
@@ -838,15 +868,22 @@ class NgInputRequest {
           request,
           kind: NgRequestKind.secret,
           title: ngL.ng_password_for_sudo,
-          body: ngL.ng_hermes_needs_your_sudo_password_to,
+          // The server's prompt when it sent one; the fixed
+          // fallback body otherwise. Bare sudo is never declined:
+          // the fallback always says what is being asked.
+          body: s('prompt').trim().isNotEmpty
+              ? s('prompt')
+              : ngL.ng_hermes_needs_your_sudo_password_to,
           command: s('command'),
         );
       case 'secret':
         return NgInputRequest._(
           request,
           kind: NgRequestKind.secret,
-          title: s('env_var').isNotEmpty ? s('env_var') : ngL.ng_a_secret_value,
-          body: s('prompt').isNotEmpty
+          title: s('env_var').trim().isNotEmpty
+              ? s('env_var')
+              : ngL.ng_a_secret_value,
+          body: s('prompt').trim().isNotEmpty
               ? s('prompt')
               : ngL.ng_value_for(s('env_var')),
         );
@@ -877,11 +914,11 @@ class NgInputRequest {
           masked: false,
         );
       case 'vault.save_login':
-        final site = s('site').isNotEmpty ? s('site') : s('origin');
+        final site = s('site').trim().isNotEmpty ? s('site') : s('origin');
         return NgInputRequest._(
           request,
           kind: NgRequestKind.saveLogin,
-          title: site.isEmpty
+          title: site.trim().isEmpty
               ? ngL.ng_save_a_login
               : ngL.ng_save_your_login(site),
           body: s('origin'),

@@ -26,6 +26,9 @@ void main() {
         'lib/core/services/server_maintenance_payload.dart',
         'lib/core/services/server_maintenance_release.dart',
         'lib/core/agent_browser/agent_browser_engine.dart',
+        'lib/core/services/desktop_local_runtime/hermes_install_paths.dart',
+        'lib/core/services/desktop_local_runtime/ares_catalog_patch.dart',
+        'lib/nextgen/data/server_plugins.dart',
       };
       final offenders = dormantImportOffenders(
         adopted: adopted,

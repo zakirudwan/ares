@@ -99,6 +99,144 @@ class NgServerRequest {
   Map<String, dynamic> get params => raw.params;
 }
 
+/// Cap for a single prompt field (command, description, path,
+/// host, env var, prompt, site, origin, question): an oversize
+/// field declines the request outright, never truncates -- a
+/// truncated command/path is a different approval than the one
+/// the server asked about.
+const ngPromptFieldCapRunes = 8192;
+
+enum _NgField { missing, valid, invalid }
+
+_NgField _ngField(Map<String, dynamic> params, String key) {
+  final value = params[key];
+  // Absent and explicit null are both simply missing: one missing
+  // field beside a valid sibling still parses.
+  if (value == null) return _NgField.missing;
+  // Wrong type declines: stringifying a number/map into a command
+  // or path would show the user something the server never said.
+  if (value is! String) return _NgField.invalid;
+  if (value.length > ngPromptFieldCapRunes * 2 ||
+      value.runes.length > ngPromptFieldCapRunes) {
+    return _NgField.invalid;
+  }
+  return value.trim().isEmpty ? _NgField.missing : _NgField.valid;
+}
+
+/// Single source of truth for whether a server request can be
+/// parsed into a prompt the user can actually judge. Both the
+/// gateway decline gate ([NextGenGateway.acceptServerRequest]) and
+/// `NgInputRequest.parse` consult this predicate, so the two can
+/// never drift: a request accepted at the socket always parses,
+/// and a blind/malformed one is declined (-32601) instead of
+/// hanging in openRequests.
+///
+/// Tier 1 (blind decline): approval needs its target -- path for
+/// access, host for network, command/description/tool_name for a
+/// command; secret needs env_var or prompt; vault.save_login
+/// needs site or origin. Tier 2 (never decline here): sudo (the
+/// fixed fallback body always says what is being asked),
+/// vault.code and vault.unlock_prompt (generic sign-in prompts).
+bool ngServerRequestParseable({
+  required String method,
+  required String id,
+  required Map<String, dynamic> params,
+}) {
+  bool anyValid(List<String> keys) {
+    var valid = false;
+    for (final key in keys) {
+      switch (_ngField(params, key)) {
+        case _NgField.invalid:
+          return false;
+        case _NgField.valid:
+          valid = true;
+        case _NgField.missing:
+          break;
+      }
+    }
+    return valid;
+  }
+
+  switch (method) {
+    case 'approval':
+      final kind = params['kind'];
+      if (kind != null && kind is! String) return false;
+      if (kind is String && kind.length > ngPromptFieldCapRunes) {
+        return false;
+      }
+      return switch (kind) {
+        'access' =>
+          _ngField(params, 'path') == _NgField.valid &&
+              _ngField(params, 'description') != _NgField.invalid &&
+              _ngField(params, 'access') != _NgField.invalid,
+        'network' =>
+          _ngField(params, 'host') == _NgField.valid &&
+              _ngField(params, 'description') != _NgField.invalid,
+        _ => anyValid(['command', 'description', 'tool_name']),
+      };
+    case 'secret':
+      return anyValid(['env_var', 'prompt']);
+    case 'vault.save_login':
+      return anyValid(['site', 'origin']);
+    case 'sudo':
+      // Bare sudo still parses (fallback body); only a malformed
+      // or oversize command/prompt field declines.
+      return _ngField(params, 'command') != _NgField.invalid &&
+          _ngField(params, 'prompt') != _NgField.invalid;
+    case 'vault.code':
+      // Bare still parses (generic prompt); a malformed site/hint
+      // declines instead of being stringified into the label.
+      return _ngField(params, 'site') != _NgField.invalid &&
+          _ngField(params, 'hint') != _NgField.invalid;
+    case 'vault.unlock_prompt':
+      return _ngField(params, 'display_name') != _NgField.invalid &&
+          _ngField(params, 'backend') != _NgField.invalid;
+    case 'clarify':
+      if (_ngField(params, 'question') == _NgField.invalid) return false;
+      final raw = params['questions'];
+      if (raw is List) {
+        // Cap before scan: an unbounded questions list is declined
+        // outright, never walked entry by entry.
+        if (raw.length > 64) return false;
+        var anyQid = false;
+        for (final q in raw) {
+          if (q is! Map || q['qid'] == null) continue;
+          anyQid = true;
+          final qid = q['qid'];
+          if (qid is! String || qid.trim().isEmpty || qid.length > 256) {
+            return false;
+          }
+          // A qid entry with a missing/blank/malformed question is
+          // a blind prompt, not a parseable one.
+          if (_ngField({'question': q['question']}, 'question') !=
+              _NgField.valid) {
+            return false;
+          }
+        }
+        if (anyQid) return true;
+      }
+      return _ngField(params, 'question') == _NgField.valid;
+    case 'setup_beat':
+      return id.isNotEmpty &&
+          const {
+            'name',
+            'theme',
+            'layout',
+            'connectors',
+            'plugins',
+            'tour',
+            'build',
+          }.contains(params['beat']);
+    case 'client.tool':
+      final args = params['args'];
+      return params['toolset'] == 'phone' &&
+          _ngField(params, 'tool') != _NgField.invalid &&
+          (args is! Map || args.length <= 64);
+    default:
+      return false;
+  }
+}
+
 class NextGenGateway extends ChangeNotifier {
   NextGenGateway(this.connection, {DashboardClient? dashboard})
     : url = GatewayUrl.parse(
@@ -1170,6 +1308,29 @@ class NextGenGateway extends ChangeNotifier {
         : <String, dynamic>{};
   }
 
+  /// Additive prerequisite for the dormant server_plugins leaf
+  /// (upstream v5.5.2 callGuarded shape): refuses to send when
+  /// [maySend] is already false, and re-checks after the call so a
+  /// superseded owner never acts on the reply. NOTE: unlike
+  /// upstream's WsClient.sendGuarded this is not yet atomic with
+  /// wire dispatch across a resume handshake -- see the wiring
+  /// gate in server_plugins.dart before wiring install/enable.
+  Future<Map<String, dynamic>> callGuarded(
+    String method,
+    Map<String, dynamic> params, {
+    Duration timeout = const Duration(seconds: 30),
+    bool Function()? maySend,
+  }) async {
+    if (maySend != null && !maySend()) {
+      throw StateError('stale_server_plugin_owner');
+    }
+    final result = await call(method, params, timeout: timeout);
+    if (maySend != null && !maySend()) {
+      throw StateError('stale_server_plugin_owner');
+    }
+    return result;
+  }
+
   /// Waits until connected (or gives up after [timeout]).
   Future<WsClient> connected({
     Duration timeout = const Duration(seconds: 20),
@@ -1231,15 +1392,14 @@ class NextGenGateway extends ChangeNotifier {
     )) {
       return false;
     }
-    // Parse-null decline (P0): a known method whose payload cannot be
-    // parsed into a prompt must be declined here (returning false makes
-    // the socket send -32601), never accepted and then silently dropped
-    // by the chat layer -- that left the server waiting forever. Only
-    // the three methods whose parser can return null are checked, with
-    // exactly the parser's null conditions; the six never-null prompt
-    // methods keep their generic-prompt behaviour until the wire
-    // contract for empty payloads is confirmed. Params are never logged
-    // (sudo/secret/vault ride this path).
+    // Parse-null decline: a known method whose payload cannot be
+    // parsed into a prompt the user can judge must be declined here
+    // (returning false makes the socket send -32601), never accepted
+    // and then silently dropped by the chat layer -- that left the
+    // server waiting forever. Tier-1 blind approvals/secrets/logins
+    // decline; sudo and vault.code/unlock keep their generic-prompt
+    // behaviour. Params are never logged (sudo/secret/vault ride
+    // this path).
     if (!_isParseable(request)) return false;
     final wrapped = NgServerRequest(request);
     _dropped.remove(request.id); // still open: redelivered on this socket
@@ -1252,34 +1412,14 @@ class NextGenGateway extends ChangeNotifier {
     return true;
   }
 
-  /// Mirrors NgInputRequest.parse's null conditions for the methods
-  /// that can parse to null (clarify/setup_beat/client.tool).
-  static bool _isParseable(GatewayServerRequest request) {
-    final p = request.params;
-    switch (request.method) {
-      case 'clarify':
-        final raw = p['questions'];
-        if (raw is List && raw.any((q) => q is Map && q['qid'] != null)) {
-          return true;
-        }
-        return (p['question']?.toString() ?? '').isNotEmpty;
-      case 'setup_beat':
-        return request.id.isNotEmpty &&
-            const {
-              'name',
-              'theme',
-              'layout',
-              'connectors',
-              'plugins',
-              'tour',
-              'build',
-            }.contains(p['beat']);
-      case 'client.tool':
-        return p['toolset']?.toString() == 'phone';
-      default:
-        return true;
-    }
-  }
+  /// Delegates to [ngServerRequestParseable], the single source
+  /// of truth shared with NgInputRequest.parse.
+  static bool _isParseable(GatewayServerRequest request) =>
+      ngServerRequestParseable(
+        method: request.method,
+        id: request.id,
+        params: request.params,
+      );
 
   /// Feeds a server event as if it arrived on the socket.
   @visibleForTesting

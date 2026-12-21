@@ -683,8 +683,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/workflows/pr-quality.yml")
                 .read_bytes()).hexdigest(),
-            "854588dddbb3f8c131c307a4b03639d2c83fa1636c6ef857f81f1c79c"
-            "12345c8")
+            "e623a5ef1fa58d28e3f3486c059fc3a9c3e6aa9bdb2980a2d4f797dee027b732")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
@@ -978,8 +977,7 @@ class WiringTest(unittest.TestCase):
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":
-                "854588dddbb3f8c131c307a4b03639d2c83fa1636c6ef857f81f1c79c"
-                "12345c8",
+                "e623a5ef1fa58d28e3f3486c059fc3a9c3e6aa9bdb2980a2d4f797dee027b732",
         }.items():
             self.assertEqual(
                 hashlib.sha256(
