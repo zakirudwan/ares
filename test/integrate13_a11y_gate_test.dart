@@ -44,10 +44,12 @@ void main() {
       'pt_BR/zh_Hans/zh_Hant variants',
       'identical placeholder',
       'ICU plural/select structure across',
-      'ONE ARB message with placeholders',
-      'never string concatenation of fragments and',
-      'never hardcoded',
-      'English in the widget or semantics tree',
+      // Contiguous across line-breaks: separate contains() checks
+      // passed even when this clause was split, with its middle
+      // line orphaned at the top of the file (fix2).
+      'ONE ARB message with placeholders,\n'
+          '// never string concatenation of fragments and never hardcoded\n'
+          '// English in the widget or semantics tree',
     ]) {
       expect(header, contains(clause), reason: clause);
     }
@@ -83,9 +85,9 @@ void main() {
       'pt_BR/zh_Hans/zh_Hant variants',
       'variants -- with identical',
       'placeholder names/types and identical ICU plural/select',
-      'ONE ARB message with',
-      'never string concatenation of fragments and',
-      'never hardcoded English in the widget or semantics tree',
+      'ONE ARB message with\n'
+          '//     placeholders, never string concatenation of fragments and\n'
+          '//     never hardcoded English in the widget or semantics tree',
       'passes through untranslated as a placeholder',
     ]) {
       expect(header, contains(clause), reason: clause);

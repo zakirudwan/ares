@@ -1,4 +1,3 @@
-// never string concatenation of fragments and never hardcoded
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart), no callers wired.
 // WIRING GATE (a11y, pre-wiring): do not wire the shortcut tiles,
 // picker or setting row until every destination below is handled
@@ -35,6 +34,7 @@
 // names/types and identical ICU plural/select structure across
 // locales. A composed label (destination plus unavailable
 // reason, selected state) is ONE ARB message with placeholders,
+// never string concatenation of fragments and never hardcoded
 // English in the widget or semantics tree; the English wording
 // above is illustrative, not a literal to ship.
 // Dormant tests pin the current mapping/picker state only; they
