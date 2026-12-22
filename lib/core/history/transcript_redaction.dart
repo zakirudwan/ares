@@ -191,6 +191,26 @@ const _tailSep =
 
 String _tailSeq(String token) => '$token(?:$_tailSep$_tailNext)*';
 
+/// A following assignment/header label at the very start of a
+/// tail is never part of the value span: the first tail token is
+/// otherwise unrestricted, so a benign head at the end of a line
+/// swallowed the next line's assignment whole
+/// (`api_key = os.environ["X"]` + newline + ``` + `api_key=***`
+/// lost the label, and `api_key=*** note: hello` mangled the
+/// label). The label gets its own match instead. Bare `:` labels
+/// are letters/`-`/`_` only, so a token-shaped tail
+/// (`abc123:def456`) still redacts; `=` labels need a value, so
+/// base64 padding (`abc123==`) still redacts; a quoted label
+/// needs its closing quote before `:` (a quoted secret
+/// `"abc:def123"` still redacts), while a quote run before a
+/// label is a markdown fence, not a quote pair.
+const _tailLabelLookahead =
+    '(?!(?:[{\\[(][ \\t]*)?(?:'
+    '$_q{2,}[A-Za-z_][A-Za-z0-9_-]{0,63}[ \\t]*[:=]|'
+    '$_q+[A-Za-z_][A-Za-z0-9_-]{0,63}(?:$_q[ \\t]*[:=]|[ \\t]*=[^\\s=])|'
+    '[A-Za-z_][A-Za-z0-9_-]{0,63}$_q?[ \\t]*=[^\\s=]|'
+    '[A-Za-z_][A-Za-z_-]{0,63}$_q?[ \\t]*:))';
+
 /// Value alternatives shared by assignment/header/query/AWS rules.
 /// Groups relative to the scheme group: scheme, separator, open
 /// quote, tail, close quote, head, separator, open quote, tail,
@@ -203,11 +223,20 @@ String _tailSeq(String token) => '$token(?:$_tailSep$_tailNext)*';
 /// head-alone outcome when its tail is plain prose.
 String _valueAlt(String token, String plain) =>
     '(?:($_scheme)($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
-    '($_q*)(${_tailSeq(token)})($_q*)'
+    '$_tailLabelLookahead($_q*)(${_tailSeq(token)})($_q*)'
     '|($_benignHead|[(\\[{](?:$_benignHead|$_plainWord)|$_plainWord)'
     '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
-    '($_q*)(${_tailSeq(token)})($_q*)'
+    '$_tailLabelLookahead($_q*)(${_tailSeq(token)})($_q*)'
     '|($plain))';
+
+/// A bare assignment/header label where a scheme value would
+/// start (`Bearer<LF>api_key=...`, `Token<LF>note: ...`): the
+/// label is the next assignment, not the credential. Token-shaped
+/// colon values (`abc123:def456`) and base64 padding
+/// (`abc123==`) are not labels and still redact.
+const _labelValueLookahead =
+    '(?!(?:[A-Za-z_][A-Za-z0-9_-]{0,63}$_q?[ \\t]*=[^\\s=]|'
+    '[A-Za-z_][A-Za-z_-]{0,63}$_q?[ \\t]*:))';
 
 /// `Bearer <credential>` outside a header line. The separator may be
 /// whitespace, `:`/`=` (`Bearer:<token>`), or a quote with optional
@@ -215,7 +244,7 @@ String _valueAlt(String token, String plain) =>
 /// after the quote during normalisation must not break the shape.
 final _bearer = RegExp(
   '\\b(Bearer(?:\\s*(?::|=(?:\\s*=)*)\\s*(?:$_q\\s*)*|\\s+(?:$_q\\s*)*|(?:$_q\\s*)+))'
-  '([A-Za-z0-9._~+/-]{4,}(?::[A-Za-z0-9._~+/-]+)*=*)($_q*)',
+  '$_labelValueLookahead([A-Za-z0-9._~+/-]{4,}(?::[A-Za-z0-9._~+/-]+)*=*)($_q*)',
   caseSensitive: false,
 );
 
@@ -230,7 +259,7 @@ final _basic = RegExp(
 final _schemeStandalone = RegExp(
   '\\b((?:token|apikey|api[_-]+key)'
   '(?:\\s*(?::|=(?:\\s*=)*)\\s*(?:$_q\\s*)*|\\s+(?:$_q\\s*)*|(?:$_q\\s*)+))'
-  '([A-Za-z0-9._~+/-]{4,}(?::[A-Za-z0-9._~+/-]+)*=*)($_q*)',
+  '$_labelValueLookahead([A-Za-z0-9._~+/-]{4,}(?::[A-Za-z0-9._~+/-]+)*=*)($_q*)',
   caseSensitive: false,
 );
 
@@ -263,7 +292,7 @@ final _authorization = RegExp(
   '((?:$_q{0,16}authorization$_q*\\s*(?::|=(?:\\s*=)*)\\s*(?:$_q\\s*)*))'
   '((?:bearer|basic|token|apikey|api[_-]+key)'
   '(?:\\s+|\\s*(?::|=(?:\\s*=)*)\\s*|(?:\\s*$_q\\s*)+))?'
-  "(?:$_q\\s*)*([^\\s'\"$_qChars]+)"
+  "(?:$_q\\s*)*$_labelValueLookahead([^\\s'\"$_qChars]+)"
   '(?![A-Za-z0-9._~+/-])'
   '(?!(?:[ ]+|$_q[ ]*|[ ]+$_q[ ]*)(?:\\[redacted\\]|'
   '[A-Za-z0-9._~+/-]{16,}))',
@@ -289,7 +318,7 @@ final _authorizationUnknown = RegExp(
   '((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\\s|$_q))'
   '$_benignHead|[([{](?:$_benignHead|$_plainWord)|$_plainWord)'
   '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
-  '($_q*)(${_tailSeq(_tailToken)})($_q*)',
+  '$_tailLabelLookahead($_q*)(${_tailSeq(_tailToken)})($_q*)',
   caseSensitive: false,
 );
 
@@ -2086,6 +2115,104 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     return secretShapeAdjacency(nextIdx);
   }
 
+  /// A complete assignment/header label right after an invisible
+  /// run (`Custom<LF>api_key=...`, `Bearer<NBSP>note: ...`): the
+  /// invisible is a real separator before that label, not a joiner
+  /// splitting a secret shape, so joining would merge the previous
+  /// word into the label and swallow it. A split name
+  /// (`api<LF>_key=...`, `access<NBSP>token=...`), a split scheme
+  /// word (`Bea<NBSP>rer:`) and a split token-shaped value
+  /// (`abc123<NBSP>def=ghi`) still join.
+  bool completeLabelAfter(int idx) {
+    if (currentWord.isNotEmpty && insideQuotedKeyTail()) return false;
+    if (currentWord.isEmpty) {
+      // After a complete value (`os.environ["X"]<LF>api_key=...`,
+      // `api_key=***<LF>api_key=...`) the label still starts a
+      // new assignment; after an opening quote
+      // (`{"<ZWSP>api_key":...}`) it is the quoted key itself.
+      if (out.isEmpty) return false;
+      final last = out.last;
+      final closedValue =
+          last == 0x5D ||
+          last == 0x29 ||
+          last == 0x7D ||
+          last == 0x2A ||
+          last == 0x3D ||
+          last == 0x3A ||
+          (_isQuoteRune(last) &&
+              out.length > 1 &&
+              (_isWordRune(out[out.length - 2]) ||
+                  out[out.length - 2] == 0x2A));
+      if (!closedValue) return false;
+    }
+    var j = skipSpaceInvisible(idx);
+    if (j < runes.length &&
+        (runes[j] == 0x7B || runes[j] == 0x28 || runes[j] == 0x5B)) {
+      j = skipSpaceInvisible(j + 1);
+    }
+    var quoted = false;
+    while (j < runes.length && _isQuoteRune(runes[j])) {
+      quoted = true;
+      j++;
+    }
+    if (quoted) j = skipSpaceInvisible(j);
+    final start = j;
+    while (j < runes.length && _isWordRune(runes[j]) && j - start <= 64) {
+      j++;
+    }
+    if (j == start) return false;
+    // A fragment (`_key`, `-token`) is a split name, not a label.
+    final first = runes[start];
+    if (!((first >= 0x41 && first <= 0x5A) ||
+        (first >= 0x61 && first <= 0x7A))) {
+      return false;
+    }
+    final word = String.fromCharCodes(runes.sublist(start, j));
+    var k = skipSpaceInvisible(j);
+    if (quoted && k < runes.length && _isQuoteRune(runes[k])) {
+      k = skipSpaceInvisible(k + 1);
+    }
+    if (k >= runes.length || (runes[k] != 0x3A && runes[k] != 0x3D)) {
+      return false;
+    }
+    if (runes[k] == 0x3A &&
+        !quoted &&
+        word.runes.any((r) => r >= 0x30 && r <= 0x39)) {
+      // Token-shaped colon tail (`abc123:def456`), not a label.
+      return false;
+    }
+    if (runes[k] == 0x3D && k + 1 < runes.length && runes[k + 1] == 0x3D) {
+      // Base64 padding (`abc123==`) is a value, not a label; a
+      // comparison label (`api_key == ready`) has a value after.
+      final v = skipSpaceInvisible(k + 2);
+      if (v >= runes.length ||
+          (!_isWordRune(runes[v]) && !_isQuoteRune(runes[v]))) {
+        return false;
+      }
+    }
+    // A right word that is already a whole secret name is a
+    // complete label even when the joined form also ends in a
+    // secret suffix (`Custom` + `api_key`); a fragment that only
+    // joins into a name (`secret` + `key`) still joins.
+    if (joinActionFor(currentWord, word) != 0 &&
+        !_isSecretAssignmentName(word)) {
+      return false;
+    }
+    final combined = (currentWord + word).toLowerCase();
+    if (_schemeWords.contains(combined) ||
+        combined == 'authorization' ||
+        combined == 'begin' ||
+        combined == 'end' ||
+        combined == 'private' ||
+        combined == 'pgp' ||
+        combined == 'block' ||
+        combined == 'digest' ||
+        combined == 'cookie') {
+      return false;
+    }
+    return _isSecretAssignmentName(word) || !_tokenLike(currentWord);
+  }
+
   /// Decide one invisible run as a unit: a cluster of NBSP or a
   /// Bearer NUL run is one decision with the lookahead taken after
   /// the whole run, never a rescan per rune (quadratic on clusters).
@@ -2096,6 +2223,20 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     bool forceContextual = false,
   }) {
     final hasNewline = segment.any((r) => r == 0x0A || r == 0x0D);
+    if (completeLabelAfter(nextIdx)) {
+      // Separator before a complete label: keep the original
+      // separator runes (line break, tab, NBSP), never join into
+      // the label; a control-only run becomes one space.
+      var emitted = false;
+      for (final r in segment) {
+        if (_preserveEligible(r)) {
+          emit(r);
+          emitted = true;
+        }
+      }
+      if (!emitted) emit(0x20);
+      return;
+    }
     // Transcript line breaks are real separators unless they split
     // a secret shape; patterns already allow \s around separators.
     if (!aggressive && hasNewline) {

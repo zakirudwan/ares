@@ -1008,6 +1008,39 @@ void main() {
       }
     });
 
+    test('must-fix9: following label is never swallowed as a tail', () {
+      for (final (body, expected) in [
+        (
+          'api_key = os.environ["X"]\napi_key=***',
+          'HTTP 401: api_key = os.environ["X"]\napi_key=***',
+        ),
+        (
+          'Authorization: Custom\napi_key=***',
+          'HTTP 401: Authorization: [redacted]\napi_key=***',
+        ),
+        (
+          'Authorization: Custom\u00a0api_key=***',
+          'HTTP 401: Authorization: [redacted]\u00a0api_key=***',
+        ),
+        ('Bearer\napi_key=***', 'HTTP 401: Bearer\napi_key=***'),
+        ('api_key=***\napi_key=***', 'HTTP 401: api_key=***\napi_key=***'),
+        ('api_key="***"\napi_key=***', 'HTTP 401: api_key="***"\napi_key=***'),
+        ('api_key=*** note: hello', 'HTTP 401: api_key=*** note: hello'),
+      ]) {
+        expect(ngHttpErrorMessage(401, body), expected, reason: body);
+      }
+      for (final body in [
+        'api_key = os.environ["X"]\napi_key=$assigned',
+        'Authorization: Custom\napi_key=$assigned',
+        'api_key=*** abc123:def456',
+        'api\n_key=$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

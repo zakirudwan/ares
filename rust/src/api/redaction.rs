@@ -127,6 +127,32 @@ fn tail_seq(token: &str) -> String {
     format!("{token}(?:{}{})*", tail_sep(), tail_next())
 }
 
+/// A following assignment/header label at the very start of a
+/// tail is never part of the value span: the first tail token is
+/// otherwise unrestricted, so a benign head at the end of a line
+/// swallowed the next line's assignment whole. The label gets
+/// its own match instead. Bare `:` labels are letters/`-`/`_`
+/// only, so a token-shaped tail (`abc123:def456`) still
+/// redacts; `=` labels need a value, so base64 padding
+/// (`abc123==`) still redacts; a quoted label needs its closing
+/// quote before `:` (a quoted secret `"abc:def123"` still
+/// redacts), while a quote run before a label is a markdown
+/// fence, not a quote pair.
+fn tail_label_lookahead() -> String {
+    format!(
+        r#"(?!(?:[{{\[(][ \t]*)?(?:{Q}{{2,}}[A-Za-z_][A-Za-z0-9_-]{{0,63}}[ \t]*[:=]|{Q}+[A-Za-z_][A-Za-z0-9_-]{{0,63}}(?:{Q}[ \t]*[:=]|[ \t]*=[^\s=])|[A-Za-z_][A-Za-z0-9_-]{{0,63}}{Q}?[ \t]*=[^\s=]|[A-Za-z_][A-Za-z_-]{{0,63}}{Q}?[ \t]*:))"#
+    )
+}
+
+/// A bare assignment/header label where a scheme value would
+/// start (`Bearer<LF>api_key=...`, `Token<LF>note: ...`): the
+/// label is the next assignment, not the credential.
+fn label_value_lookahead() -> String {
+    format!(
+        r#"(?!(?:[A-Za-z_][A-Za-z0-9_-]{{0,63}}{Q}?[ \t]*=[^\s=]|[A-Za-z_][A-Za-z_-]{{0,63}}{Q}?[ \t]*:))"#
+    )
+}
+
 /// Value alternatives shared by assignment/header/query/AWS rules.
 /// Groups relative to the scheme group: scheme, separator, open
 /// quote, tail, close quote, head, separator, open quote, tail,
@@ -140,8 +166,9 @@ fn value_alt(token: &str, plain: &str) -> String {
     let tail = tail_seq(token);
     let sep = tail_sep();
     let plain_word = plain_word();
+    let tail_label = tail_label_lookahead();
     format!(
-        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+)({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[(\\[{{](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+)({Q}*)({tail})({Q}*)|({plain}))"
+        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[(\\[{{](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({plain}))"
     )
 }
 
@@ -210,14 +237,14 @@ fn rules() -> &'static Rules {
             // retried at every delimiter of a nested run and rescans
             // the rest each time (quadratic). Run after the word
             // stays unbounded so Authorization<run>: still redacts.
-            authorization: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*))((?:bearer|basic|token|apikey|api[_-]+key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+))?(?:{Q}\s*)*([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}}))"#), "authorization pattern"),
-            bearer: build(&format!(r#"(?i)\b(Bearer(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#), "bearer pattern"),
+            authorization: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*))((?:bearer|basic|token|apikey|api[_-]+key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+))?(?:{Q}\s*)*{label}([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}}))"#, label = label_value_lookahead()), "authorization pattern"),
+            bearer: build(&format!(r#"(?i)\b(Bearer(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+)){label}([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#, label = label_value_lookahead()), "bearer pattern"),
             basic: build(&format!(r#"(?i)\b(basic(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9+/]{{4,}}={{0,2}})({Q}*)"#), "basic pattern"),
-            scheme_standalone: build(&format!(r#"(?i)\b((?:token|apikey|api[_-]+key)(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#), "scheme_standalone pattern"),
+            scheme_standalone: build(&format!(r#"(?i)\b((?:token|apikey|api[_-]+key)(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+)){label}([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#, label = label_value_lookahead()), "scheme_standalone pattern"),
             sensitive_header: build(&format!(r#"(?i)\b(x[_-]+api[_-]+key|x[_-]+auth[_-]+token|api[_-]+key|apikey|proxy[_-]+authorization|x[_-]+[a-z_-]*auth[a-z_-]*)(\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "sensitive_header pattern"),
             cookie_header: build("(?i)\\b(cookie|set[_-]+cookie)(\\s*(?::|=(?:\\s*=)*)\\s*)([^\\n]*=[^\\n]*)", "cookie_header pattern"),
             authorization_digest: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*digest(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:{Q}\s*)+)))([^\n]+)"#), "authorization_digest pattern"),
-            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[(\[{{](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({tail_sep}|[ \t\r\n]*(?:{Q}[ \t\r\n]*)+)({Q}*)({tail})({Q}*)"#, plain_word = plain_word(), tail_sep = tail_sep(), tail = tail_seq(TAIL_TOKEN)), "authorization_unknown pattern"),
+            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[(\[{{](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({tail_sep}|[ \t\r\n]*(?:{Q}[ \t\r\n]*)+){tail_label}({Q}*)({tail})({Q}*)"#, plain_word = plain_word(), tail_sep = tail_sep(), tail = tail_seq(TAIL_TOKEN), tail_label = tail_label_lookahead()), "authorization_unknown pattern"),
             keyed_inline: build(&format!(r#"(?i)([{{,]\s*{Q})({SECRET_NAMES})({Q}\s*(?::|=(?:\s*=)*)\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_inline pattern"),
             quoted_assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=(?:\s*=)*\s*)({Q})((?:(?!\3).)+)({Q})"#), "quoted_assigned pattern"),
             quoted_key_assigned: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=(?:\s*=)*\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned pattern"),
@@ -2065,6 +2092,117 @@ impl Normalizer {
         self.secret_shape_adjacency(next_idx)
     }
 
+    /// A complete assignment/header label right after an
+    /// invisible run (`Custom<LF>api_key=...`,
+    /// `Bearer<NBSP>note: ...`): the invisible is a real
+    /// separator before that label, not a joiner splitting a
+    /// secret shape, so joining would merge the previous word
+    /// into the label and swallow it. A split name
+    /// (`api<LF>_key=...`, `access<NBSP>token=...`), a split
+    /// scheme word (`Bea<NBSP>rer:`) and a split token-shaped
+    /// value (`abc123<NBSP>def=ghi`) still join.
+    fn complete_label_after(&self, idx: usize) -> bool {
+        if !self.current_word.is_empty() && self.inside_quoted_key_tail() {
+            return false;
+        }
+        if self.current_word.is_empty() {
+            // After a complete value
+            // (`os.environ["X"]<LF>api_key=...`,
+            // `api_key=***<LF>api_key=...`) the label still
+            // starts a new assignment; after an opening quote
+            // (`{"<ZWSP>api_key":...}`) it is the quoted key
+            // itself.
+            if self.out.is_empty() {
+                return false;
+            }
+            let last = *self.out.last().unwrap();
+            let closed_value = matches!(last, 0x5D | 0x29 | 0x7D | 0x2A | 0x3D | 0x3A)
+                || (is_quote_rune(last)
+                    && self.out.len() > 1
+                    && (is_word_rune(self.out[self.out.len() - 2])
+                        || self.out[self.out.len() - 2] == 0x2A));
+            if !closed_value {
+                return false;
+            }
+        }
+        let mut j = self.skip_space_invisible(idx);
+        if j < self.runes.len() && matches!(self.runes[j], 0x7B | 0x28 | 0x5B) {
+            j = self.skip_space_invisible(j + 1);
+        }
+        let mut quoted = false;
+        while j < self.runes.len() && is_quote_rune(self.runes[j]) {
+            quoted = true;
+            j += 1;
+        }
+        if quoted {
+            j = self.skip_space_invisible(j);
+        }
+        let start = j;
+        while j < self.runes.len() && is_word_rune(self.runes[j]) && j - start <= 64 {
+            j += 1;
+        }
+        if j == start {
+            return false;
+        }
+        // A fragment (`_key`, `-token`) is a split name, not a label.
+        let first = self.runes[start];
+        if !((0x41..=0x5A).contains(&first) || (0x61..=0x7A).contains(&first)) {
+            return false;
+        }
+        let word: String = self.runes[start..j]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        let mut k = self.skip_space_invisible(j);
+        if quoted && k < self.runes.len() && is_quote_rune(self.runes[k]) {
+            k = self.skip_space_invisible(k + 1);
+        }
+        if k >= self.runes.len() || !matches!(self.runes[k], 0x3A | 0x3D) {
+            return false;
+        }
+        if self.runes[k] == 0x3A && !quoted && word.chars().any(|c| c.is_ascii_digit()) {
+            // Token-shaped colon tail (`abc123:def456`), not a label.
+            return false;
+        }
+        if self.runes[k] == 0x3D && k + 1 < self.runes.len() && self.runes[k + 1] == 0x3D {
+            // Base64 padding (`abc123==`) is a value, not a
+            // label; a comparison label (`api_key == ready`)
+            // has a value after.
+            let v = self.skip_space_invisible(k + 2);
+            if v >= self.runes.len()
+                || (!is_word_rune(self.runes[v]) && !is_quote_rune(self.runes[v]))
+            {
+                return false;
+            }
+        }
+        // A right word that is already a whole secret name is a
+        // complete label even when the joined form also ends in
+        // a secret suffix (`Custom` + `api_key`); a fragment
+        // that only joins into a name (`secret` + `key`) still
+        // joins.
+        if self.join_action_for(&self.current_word, &word) != 0 && !is_secret_assignment_name(&word)
+        {
+            return false;
+        }
+        let combined = format!("{}{}", self.current_word, word).to_lowercase();
+        if is_scheme_word(&combined)
+            || matches!(
+                combined.as_str(),
+                "authorization"
+                    | "begin"
+                    | "end"
+                    | "private"
+                    | "pgp"
+                    | "block"
+                    | "digest"
+                    | "cookie"
+            )
+        {
+            return false;
+        }
+        is_secret_assignment_name(&word) || !token_like(&self.current_word)
+    }
+
     /// Decide one invisible run as a unit: a cluster is one
     /// decision with lookahead after the whole run, never a
     /// rescan per rune (quadratic on clusters).
@@ -2076,6 +2214,23 @@ impl Normalizer {
         force: bool,
     ) {
         let has_newline = segment.iter().any(|r| matches!(r, 0x0A | 0x0D));
+        if self.complete_label_after(next_idx) {
+            // Separator before a complete label: keep the
+            // original separator runes (line break, tab, NBSP),
+            // never join into the label; a control-only run
+            // becomes one space.
+            let mut emitted = false;
+            for &r in segment {
+                if preserve_eligible(r) {
+                    self.emit(r);
+                    emitted = true;
+                }
+            }
+            if !emitted {
+                self.emit(0x20);
+            }
+            return;
+        }
         if has_newline {
             if self.underscore_join_adjacency(next_idx) {
                 self.emit(0x5F);
@@ -4690,6 +4845,86 @@ mod tests {
         assert!(!amps.contains(secret));
         assert!(!lines.contains(secret));
         assert!(started.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn must_fix9_following_label_never_swallowed() {
+        let secret = "S3cr3tValue12345";
+        // Benign head at the end of a line plus the next line's
+        // assignment (session-history R2 export shape) stays
+        // byte-identical.
+        let r2 =
+            "# Chat\n\n```python\napi_key = os.environ[\"OPENAI_API_KEY\"]\n```\napi_key=***\n";
+        assert_eq!(redact(r2), r2);
+        for benign in [
+            "api_key = os.environ[\"X\"]\nhello world\n",
+            "api_key=*** note: hello\n",
+            "api_key=***\napi_key=***\n",
+            "OPENAI_API_KEY=***\napi_key=***\n",
+            "X-Api-Key: ***\napi_key=***\n",
+            "https://x/?api_key=***\napi_key=***\n",
+            "api_key=*** \"api_key\": \"***\"\n",
+            "api_key=*** {\"api_key\": \"***\"}\n",
+            "Bearer\napi_key=***\n",
+            "Token\napi_key=***\n",
+            "hello\u{a0}api_key=***\n",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+        // The following label still gets its own match.
+        for (input, expected) in [
+            (
+                format!("api_key = os.environ[\"X\"]\napi_key={secret}\n"),
+                "api_key = os.environ[\"X\"]\napi_key=[redacted]\n".to_string(),
+            ),
+            (
+                "Authorization: Custom\napi_key=***\n".to_string(),
+                "Authorization: [redacted]\napi_key=***\n".to_string(),
+            ),
+            (
+                format!("Authorization: Custom\napi_key={secret}\n"),
+                "Authorization: [redacted]\napi_key=[redacted]\n".to_string(),
+            ),
+            (
+                "Authorization: Custom\u{a0}api_key=***\n".to_string(),
+                "Authorization: [redacted]\u{a0}api_key=***\n".to_string(),
+            ),
+            (
+                "api_key=Bearer\napi_key=***\n".to_string(),
+                "api_key=[redacted]\napi_key=***\n".to_string(),
+            ),
+            (
+                "Authorization: Bearer\napi_key=***\n".to_string(),
+                "Authorization: [redacted]\napi_key=***\n".to_string(),
+            ),
+            (
+                "api_key=Custom Signature=abc123\n".to_string(),
+                "api_key=[redacted] Signature=[redacted]\n".to_string(),
+            ),
+            (
+                format!("Credential=Custom {secret}, Signature=abc123\n"),
+                "Credential=Custom [redacted], Signature=[redacted]\n".to_string(),
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(&expected), expected, "idempotent {expected:?}");
+        }
+        // Token-shaped tails and split shapes still redact/join.
+        for input in [
+            "api_key=*** abc123:def456".to_string(),
+            "api_key=*** abc123==".to_string(),
+            "api_key=Custom \"abc:def123\"".to_string(),
+            "Bearer abc123:def456".to_string(),
+            format!("api\n_key={secret}"),
+            "Bearer abc123\ntail456".to_string(),
+            format!("{{\"api\n_key\": \"{secret}\"}}"),
+            format!("api_key = ready\nnow {secret}"),
+        ] {
+            let out = redact(&input);
+            assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+            assert!(!out.contains(secret), "{input:?} -> {out:?}");
+            assert_eq!(redact(&out), out, "idempotent {input:?}");
+        }
     }
 
     #[test]

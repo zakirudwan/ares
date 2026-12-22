@@ -1769,6 +1769,84 @@ void main() {
       expect(sw.elapsedMilliseconds, lessThan(2000));
     });
 
+    test('must-fix9: following label is never swallowed as a tail', () {
+      // A benign head at the end of a line plus the next line's
+      // assignment (the session-history R2 export shape): the
+      // whole transcript stays byte-identical.
+      const r2 =
+          '# Chat\n\n```python\n'
+          'api_key = os.environ["OPENAI_API_KEY"]\n```\n'
+          'api_key=***\n';
+      expect(redactSecrets(r2), r2);
+      for (final benign in [
+        'api_key = os.environ["X"]\nhello world\n',
+        'api_key=*** note: hello\n',
+        'api_key=***\napi_key=***\n',
+        'OPENAI_API_KEY=***\napi_key=***\n',
+        'X-Api-Key: ***\napi_key=***\n',
+        'https://x/?api_key=***\napi_key=***\n',
+        'api_key=*** "api_key": "***"\n',
+        'api_key=*** {"api_key": "***"}\n',
+        'Bearer\napi_key=***\n',
+        'Token\napi_key=***\n',
+        'hello\u00a0api_key=***\n',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+      // The following label still gets its own match: a secret
+      // there redacts, and the head before it is judged alone.
+      for (final (input, expected) in [
+        (
+          'api_key = os.environ["X"]\napi_key=$secret\n',
+          'api_key = os.environ["X"]\napi_key=[redacted]\n',
+        ),
+        (
+          'Authorization: Custom\napi_key=***\n',
+          'Authorization: [redacted]\napi_key=***\n',
+        ),
+        (
+          'Authorization: Custom\napi_key=$secret\n',
+          'Authorization: [redacted]\napi_key=[redacted]\n',
+        ),
+        (
+          'Authorization: Custom\u00a0api_key=***\n',
+          'Authorization: [redacted]\u00a0api_key=***\n',
+        ),
+        ('api_key=Bearer\napi_key=***\n', 'api_key=[redacted]\napi_key=***\n'),
+        (
+          'Authorization: Bearer\napi_key=***\n',
+          'Authorization: [redacted]\napi_key=***\n',
+        ),
+        (
+          'api_key=Custom Signature=abc123\n',
+          'api_key=[redacted] Signature=[redacted]\n',
+        ),
+        (
+          'Credential=Custom $secret, Signature=abc123\n',
+          'Credential=Custom [redacted], Signature=[redacted]\n',
+        ),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      // Token-shaped tails and split shapes still redact/join.
+      for (final input in [
+        'api_key=*** abc123:def456',
+        'api_key=*** abc123==',
+        'api_key=Custom "abc:def123"',
+        'Bearer abc123:def456',
+        'api\n_key=$secret',
+        'Bearer abc123\ntail456',
+        '{"api\n_key": "$secret"}',
+        'api_key = ready\nnow $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),
