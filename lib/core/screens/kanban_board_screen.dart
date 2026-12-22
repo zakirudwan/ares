@@ -739,17 +739,21 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     KanbanEventsFrame frame,
   ) {
     final seen = _cursorByBoard[slug] ?? 0;
+    // Intra-frame dedupe: the first copy of an id wins; id-less
+    // events are always kept (they carry no cursor identity).
+    final frameIds = <int>{};
     final fresh = [
       for (final event in frame.events)
         if (_kb2Plan(
-              () => rust_kb.kb2FreshEventKeep(
-                idPresent: event.id != null,
-                id: event.id ?? 0,
-                seen: seen,
-              ),
-              1,
-            ) ==
-            1)
+                  () => rust_kb.kb2FreshEventKeep(
+                    idPresent: event.id != null,
+                    id: event.id ?? 0,
+                    seen: seen,
+                  ),
+                  1,
+                ) ==
+                1 &&
+            (event.id == null || frameIds.add(event.id!)))
           event,
     ];
     var cursor = seen;
@@ -779,18 +783,30 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     // Fence: hoist the fresh-empty plan before the cursor write, so a
     // plan throw does not advance the stored cursor past events that
     // were never delivered.
-    final freshEmpty =
-        _kb2Plan(
-          () => rust_kb.kb2FreshEmptyAfterCursor(
-            freshCount: fresh.length,
-            cursor: cursor,
-            seen: seen,
-          ),
-          1,
-        ) ==
-        1;
+    final freshPlan = _kb2Plan(
+      () => rust_kb.kb2FreshEmptyAfterCursor(
+        freshCount: fresh.length,
+        cursor: cursor,
+        seen: seen,
+      ),
+      2,
+    );
+    if (freshPlan == 2) {
+      // Gap frame: cursor claims progress but no fresh event arrived.
+      // Hold the cursor at `seen` (never ack the gap) and reload the
+      // snapshot so the missed range is re-read, not skipped.
+      _frameReload?.cancel();
+      final generation = _realtimeGeneration;
+      _frameReload = Timer(_frameDebounce, () {
+        _frameReload = null;
+        if (_liveCurrent(target, generation)) {
+          unawaited(_refreshSnapshot());
+        }
+      });
+      return;
+    }
     _cursorByBoard[slug] = cursor;
-    if (freshEmpty) {
+    if (freshPlan == 1) {
       return;
     }
     widget.onLiveEvents?.call(slug, List.unmodifiable(fresh));

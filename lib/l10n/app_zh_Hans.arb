@@ -7964,5 +7964,8 @@
   "ng_shared_unavailable": "共享轮次需要兼容的服务器更新。未启动任何本地回退。",
   "ng_shared_protocol_error": "服务器返回了不兼容的共享响应。未启动任何本地回退。",
   "ng_shared_unknown": "共享确认不可用。请复查服务器；本设备不会自动重试机器人提交。",
-  "ng_shared_refused": "服务器拒绝共享（{reason}）。未启动任何本地回退。"
+  "ng_shared_refused": "服务器拒绝共享（{reason}）。未启动任何本地回退。",
+  "room_recovery_canary_title": "房间恢复（灰度）",
+  "room_recovery_canary_subtitle": "开启后，打开的房间会在重新连接后和有更新时自动刷新。默认关闭。",
+  "ng_bots_room_recovered": "已重新连接。此房间已是最新状态。"
 }

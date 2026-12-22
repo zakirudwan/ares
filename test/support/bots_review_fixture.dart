@@ -74,6 +74,14 @@ class BotsReviewGateway {
   /// Merged into every display status (e.g. a pending `image_switch`).
   Map<String, dynamic>? displayOverride;
 
+  /// Mutable room state for canary recovery tests: revision/log can
+  /// change between reads, and `groups.state` can start failing.
+  int roomRevision = 3;
+  bool roomStateFails = false;
+  List<Map<String, dynamic>> roomLogEvents = [
+    {'seq': 1, 'event_id': 'ev-1', 'kind': 'message', 'actor': 'workbot'},
+  ];
+
   /// Profiles whose host has the screen packages / a running screen.
   final installed = <String>{'workbot'};
   final running = <String>{'workbot'};
@@ -673,6 +681,7 @@ class BotsReviewGateway {
           'next_offset': null,
         });
       case 'groups.state':
+        if (roomStateFails) return _error(5031, 'room state down');
         return _ok({
           'room': _room('room-ops', 'Ops Room'),
           'driver_status': {
@@ -696,14 +705,7 @@ class BotsReviewGateway {
         });
       case 'groups.log':
         return _ok({
-          'events': [
-            {
-              'seq': 1,
-              'event_id': 'ev-1',
-              'kind': 'message',
-              'actor': 'workbot',
-            },
-          ],
+          'events': roomLogEvents,
           'cursor': 1,
           'latest_seq': 1,
           'has_more': false,
@@ -845,7 +847,7 @@ class BotsReviewGateway {
   );
 
   /// `groups.list` rows as `tui_gateway` serves them: every member has a target.
-  static Map<String, dynamic> _room(String id, String name) => {
+  Map<String, dynamic> _room(String id, String name) => {
     'room_id': id,
     'name': name,
     'members': [
@@ -862,7 +864,7 @@ class BotsReviewGateway {
         'target': {'kind': 'local', 'profile': 'researchbot'},
       },
     ],
-    'revision': 3,
+    'revision': roomRevision,
   };
 
   /// `tui_gateway/methods_tools.py` cron.manage with `CronManageParams`.
@@ -1010,6 +1012,8 @@ Widget botsReviewApp(
   BotDisplayConnector? displayConnector,
   ThemeData? theme,
   Future<String?> Function()? pickAvatarImage,
+  Stream<StreamEvent>? events,
+  Stream<void>? reconnected,
 }) => MaterialApp(
   theme: theme,
   locale: locale,
@@ -1027,6 +1031,32 @@ Widget botsReviewApp(
     connection: botsReviewConnection,
     displayConnector: displayConnector,
     pickAvatarImage: pickAvatarImage,
+    events: events,
+    reconnected: reconnected,
+  ),
+);
+
+/// The room page alone, for canary room-recovery tests. The flag is
+/// the global [roomRecoveryCanaryEnabled] notifier (set by the test).
+Widget botsRoomApp(
+  RemoteWorkspaceOwner owner, {
+  Stream<StreamEvent>? events,
+  Stream<void>? reconnected,
+  RoomSummary room = const RoomSummary(
+    roomId: 'room-ops',
+    name: 'Ops Room',
+    revision: 3,
+  ),
+}) => MaterialApp(
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: BotRoomScreen(
+    owner: owner,
+    route: owner.route(),
+    connection: botsReviewConnection,
+    room: room,
+    events: events,
+    reconnected: reconnected,
   ),
 );
 

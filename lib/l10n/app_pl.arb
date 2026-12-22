@@ -13838,5 +13838,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "room_recovery_canary_title": "Odzyskiwanie pokoju (canary)",
+  "room_recovery_canary_subtitle": "Po włączeniu otwarty pokój odświeża się po ponownym połączeniu i gdy pojawiają się aktualizacje. Domyślnie wyłączone.",
+  "ng_bots_room_recovered": "Połączono ponownie. Ten pokój jest aktualny."
 }

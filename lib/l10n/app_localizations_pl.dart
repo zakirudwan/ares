@@ -17577,4 +17577,15 @@ class AppLocalizationsPl extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Serwer odmówił udostępniania ($reason). Nie uruchomiono lokalnego trybu zastępczego.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Odzyskiwanie pokoju (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Po włączeniu otwarty pokój odświeża się po ponownym połączeniu i gdy pojawiają się aktualizacje. Domyślnie wyłączone.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Połączono ponownie. Ten pokój jest aktualny.';
 }

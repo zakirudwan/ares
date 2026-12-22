@@ -13732,5 +13732,8 @@
         "type": "String"
       }
     }
-  }
+  },
+  "room_recovery_canary_title": "Room recovery (canary)",
+  "room_recovery_canary_subtitle": "When on, an open room refreshes itself after reconnecting and as updates arrive. Off by default.",
+  "ng_bots_room_recovered": "Reconnected. This room is up to date."
 }

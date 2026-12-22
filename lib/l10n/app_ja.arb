@@ -7964,5 +7964,8 @@
   "ng_shared_unavailable": "対応するサーバー更新が必要です。ローカル代替処理は開始していません。",
   "ng_shared_protocol_error": "サーバーの共有応答に互換性がありません。ローカル代替処理は開始していません。",
   "ng_shared_unknown": "共有を確認できません。サーバーを再確認してください。この端末はボットへの送信を自動再試行しません。",
-  "ng_shared_refused": "サーバーが共有を拒否しました（{reason}）。ローカル代替処理は開始していません。"
+  "ng_shared_refused": "サーバーが共有を拒否しました（{reason}）。ローカル代替処理は開始していません。",
+  "room_recovery_canary_title": "ルーム復旧（カナリア）",
+  "room_recovery_canary_subtitle": "オンにすると、開いているルームは再接続後や更新到着時に自動で更新されます。既定ではオフです。",
+  "ng_bots_room_recovered": "再接続しました。このルームは最新です。"
 }

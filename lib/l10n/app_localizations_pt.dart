@@ -17620,6 +17620,17 @@ class AppLocalizationsPt extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'O servidor recusou a partilha ($reason). Não foi iniciado um modo local alternativo.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Recuperação da sala (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Quando ativado, uma sala aberta atualiza-se após reconectar e quando chegam novidades. Desativado por predefinição.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Reconectado. Esta sala está atualizada.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35210,4 +35221,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String ng_shared_refused(String reason) {
     return 'O servidor recusou o compartilhamento ($reason). Nenhum modo local alternativo foi iniciado.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Recuperação da sala (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Quando ativado, uma sala aberta se atualiza após reconectar e quando chegam novidades. Desativado por padrão.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Reconectado. Esta sala está atualizada.';
 }

@@ -17602,4 +17602,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Serverfreigabe abgelehnt ($reason). Kein lokaler Ersatz wurde gestartet.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Raum-Wiederherstellung (Canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Wenn aktiv, aktualisiert sich ein offener Raum nach dem Wiederverbinden und bei neuen Updates selbst. Standardmäßig aus.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Wieder verbunden. Dieser Raum ist auf dem neuesten Stand.';
 }

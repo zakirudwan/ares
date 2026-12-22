@@ -7964,5 +7964,8 @@
   "ng_shared_unavailable": "Los turnos compartidos necesitan una actualización compatible del servidor. No se inició un modo local alternativo.",
   "ng_shared_protocol_error": "La respuesta del servidor es incompatible. No se inició un modo local alternativo.",
   "ng_shared_unknown": "El uso compartido no está confirmado. Comprueba el servidor; este dispositivo no reenviará solicitudes al bot automáticamente.",
-  "ng_shared_refused": "El servidor rechazó compartir ({reason}). No se inició un modo local alternativo."
+  "ng_shared_refused": "El servidor rechazó compartir ({reason}). No se inició un modo local alternativo.",
+  "room_recovery_canary_title": "Recuperación de sala (canary)",
+  "room_recovery_canary_subtitle": "Si está activado, una sala abierta se actualiza tras reconectarse y cuando llegan novedades. Desactivado por defecto.",
+  "ng_bots_room_recovered": "Reconectado. Esta sala está actualizada."
 }

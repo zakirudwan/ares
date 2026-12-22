@@ -18,6 +18,7 @@ import '../services/config_backup_service.dart';
 import '../services/connection_manager.dart';
 import '../services/auto_speak_replies.dart';
 import '../services/barge_in_preference.dart';
+import '../services/room_recovery_canary.dart';
 import '../services/prompt_cache_ui_preference.dart';
 import '../services/notification_prefs.dart';
 import '../widgets/background_work_settings.dart';
@@ -434,6 +435,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         SettingsItem(
+          id: 'connection.room-recovery-canary',
+          category: SettingsCategory.connections,
+          title: (l) => l.room_recovery_canary_title,
+          builder: (_) => const _RoomRecoveryCanaryToggle(),
+        ),
+        SettingsItem(
           id: 'provider.oauth',
           category: SettingsCategory.connections,
           title: (l) => l.provider_oauth_title,
@@ -651,6 +658,30 @@ class _BargeInToggle extends StatelessWidget {
             subtitle: Text(context.l10n.barge_in_subtitle),
             value: enabled,
             onChanged: (on) => unawaited(BargeInPreferenceStore.setEnabled(on)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoomRecoveryCanaryToggle extends StatelessWidget {
+  const _RoomRecoveryCanaryToggle();
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: roomRecoveryCanaryEnabled,
+      builder: (context, enabled, _) => Card(
+        child: A11ySwitchTile(
+          child: SwitchListTile(
+            key: const ValueKey('room-recovery-canary-switch'),
+            secondary: const Icon(Icons.sync_outlined),
+            title: Text(context.l10n.room_recovery_canary_title),
+            subtitle: Text(context.l10n.room_recovery_canary_subtitle),
+            value: enabled,
+            onChanged: (on) =>
+                unawaited(RoomRecoveryCanaryStore.setEnabled(on)),
           ),
         ),
       ),

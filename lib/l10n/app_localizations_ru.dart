@@ -17582,4 +17582,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'Сервер отказал в общем доступе ($reason). Локальный запасной режим не запущен.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Восстановление комнаты (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Когда включено, открытая комната обновляется после переподключения и при поступлении обновлений. По умолчанию выключено.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Соединение восстановлено. Комната актуальна.';
 }

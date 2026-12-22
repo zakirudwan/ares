@@ -16874,4 +16874,14 @@ class AppLocalizationsJa extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'サーバーが共有を拒否しました（$reason）。ローカル代替処理は開始していません。';
   }
+
+  @override
+  String get room_recovery_canary_title => 'ルーム復旧（カナリア）';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'オンにすると、開いているルームは再接続後や更新到着時に自動で更新されます。既定ではオフです。';
+
+  @override
+  String get ng_bots_room_recovered => '再接続しました。このルームは最新です。';
 }

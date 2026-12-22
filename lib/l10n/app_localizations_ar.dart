@@ -17360,4 +17360,14 @@ class AppLocalizationsAr extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'رفض الخادم المشاركة ($reason). لم يبدأ أي بديل محلي.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'استعادة الغرفة (تجريبي)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'عند التفعيل، تُحدّث الغرفة المفتوحة نفسها بعد إعادة الاتصال وعند وصول التحديثات. متوقف افتراضيًا.';
+
+  @override
+  String get ng_bots_room_recovered => 'أعيد الاتصال. هذه الغرفة محدّثة.';
 }

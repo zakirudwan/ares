@@ -242,7 +242,7 @@ void main() {
   group('K6 live events', () {
     late KanbanEventsServer events;
 
-    /// `board:id,id` per batch the board passed on.
+    /// `board:id:kind,id:kind` per batch the board passed on.
     late List<String> delivered;
 
     Future<KanbanReviewApi> openLive(
@@ -262,8 +262,9 @@ void main() {
         kanbanReviewApp(
           owner,
           live: true,
-          onLiveEvents: (board, batch) =>
-              delivered.add('$board:${batch.map((e) => e.id).join(',')}'),
+          onLiveEvents: (board, batch) => delivered.add(
+            '$board:${batch.map((e) => '${e.id}:${e.kind}').join(',')}',
+          ),
         ),
       );
       return api;
@@ -306,7 +307,7 @@ void main() {
         {'profile': 'work', 'since': '14'},
       ]);
       expect(events.open, hasLength(1));
-      expect(delivered, ['default:13', 'default:14']);
+      expect(delivered, ['default:13:heartbeat', 'default:14:completed']);
       // Two batches, two debounced board reads; nothing else reloaded.
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 2);
       expect(api.count('GET', '/plugins/kanban/profiles'), 1);
@@ -325,15 +326,56 @@ void main() {
         }
       });
       await kanbanLive(tester, const Duration(seconds: 2));
-      expect(delivered.join(';'), contains('default:13'));
+      expect(delivered.join(';'), contains('default:13:commented'));
       expect(
-        delivered.map((d) => d.split(':').last).join(','),
-        '13,14,15,16,17',
+        delivered.map((d) => d.substring('default:'.length)).join(','),
+        '13:commented,14:commented,15:commented,16:commented,17:commented',
       );
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
       for (final path in ['/boards', '/profiles', '/projects']) {
         expect(api.count('GET', '/plugins/kanban$path'), 1, reason: path);
       }
+      await leave(tester);
+    });
+
+    testWidgets('intra-frame duplicates apply once, first copy wins, '
+        'id-less events are kept', (tester) async {
+      final api = await openLive(tester, (socket, uri, index) async {
+        socket.add(
+          kanbanEventsFrame([
+            {'id': 13, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+            {'id': 13, 'task_id': 't_run_1', 'kind': 'completed'},
+            {'task_id': 't_run_1', 'kind': 'commented'},
+            {'id': 14, 'task_id': 't_run_1', 'kind': 'completed'},
+            {'id': 14, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+          ], 14),
+        );
+      });
+      await kanbanLive(tester, const Duration(seconds: 2));
+      // First copy wins, pinned by kind: id 13 stays heartbeat (not the
+      // later completed copy) and id 14 stays completed (not heartbeat).
+      expect(delivered, ['default:13:heartbeat,null:commented,14:completed']);
+      expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
+      await leave(tester);
+    });
+
+    testWidgets('an empty frame past the cursor holds the cursor and '
+        'reloads instead of acking the gap', (tester) async {
+      final api = await openLive(tester, (socket, uri, index) async {
+        if (index == 0) {
+          // Gap: cursor jumps 12 -> 20 with no events delivered.
+          socket.add(kanbanEventsFrame([], 20));
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          await socket.close(WebSocketStatus.goingAway);
+        }
+      });
+      await kanbanLive(tester, const Duration(seconds: 6));
+      // Redial resumes from the held cursor 12, never the gap's 20.
+      expect(events.dials.first, {'profile': 'work', 'since': '12'});
+      expect(events.dials.map((d) => d['since']), isNot(contains('20')));
+      expect(delivered, isEmpty);
+      // The gap triggered exactly one snapshot re-read.
+      expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
       await leave(tester);
     });
 

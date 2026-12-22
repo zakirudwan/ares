@@ -8922,5 +8922,8 @@
   "ng_shared_unavailable": "共用回合需要相容的伺服器更新。未啟動任何本機備援。",
   "ng_shared_protocol_error": "伺服器傳回了不相容的共用回應。未啟動任何本機備援。",
   "ng_shared_unknown": "無法確認共用狀態。請複查伺服器；本裝置不會自動重試機器人提交。",
-  "ng_shared_refused": "伺服器拒絕共用（{reason}）。未啟動任何本機備援。"
+  "ng_shared_refused": "伺服器拒絕共用（{reason}）。未啟動任何本機備援。",
+  "room_recovery_canary_title": "房間恢復（灰度）",
+  "room_recovery_canary_subtitle": "開啟後，開啟的房間會在重新連線後和有更新時自動重新整理。預設關閉。",
+  "ng_bots_room_recovered": "已重新連線。此房間已是最新狀態。"
 }

@@ -17628,4 +17628,15 @@ class AppLocalizationsEs extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return 'El servidor rechazó compartir ($reason). No se inició un modo local alternativo.';
   }
+
+  @override
+  String get room_recovery_canary_title => 'Recuperación de sala (canary)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      'Si está activado, una sala abierta se actualiza tras reconectarse y cuando llegan novedades. Desactivado por defecto.';
+
+  @override
+  String get ng_bots_room_recovered =>
+      'Reconectado. Esta sala está actualizada.';
 }

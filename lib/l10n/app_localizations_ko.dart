@@ -16880,4 +16880,14 @@ class AppLocalizationsKo extends AppLocalizations {
   String ng_shared_refused(String reason) {
     return '서버가 공유를 거부했습니다($reason). 로컬 대체 실행은 시작하지 않았습니다.';
   }
+
+  @override
+  String get room_recovery_canary_title => '룸 복구(카나리)';
+
+  @override
+  String get room_recovery_canary_subtitle =>
+      '켜면 열린 룸이 재연결 후와 업데이트가 도착할 때 자동으로 새로고침됩니다. 기본값은 꺼짐입니다.';
+
+  @override
+  String get ng_bots_room_recovered => '다시 연결되었습니다. 이 룸은 최신 상태입니다.';
 }
