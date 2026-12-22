@@ -41,6 +41,7 @@ import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../core/widgets/a11y_controls.dart';
 import 'reply_bubbles_setting.dart';
+import 'sidebar_attention_first_settings.dart';
 
 final class _SpPlanError extends StateError {
   _SpPlanError(super.message);
@@ -457,6 +458,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             ngSeparateReplyBubblesSettingsItem(scope.prefs),
+            ngSidebarAttentionFirstSettingsItem(scope.prefs),
             SettingsItem(
               id: 'ng.chat.reopen',
               category: SettingsCategory.chat,

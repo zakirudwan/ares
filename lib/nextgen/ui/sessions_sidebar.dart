@@ -26,6 +26,7 @@ import '../../core/widgets/session_organisation.dart';
 import '../data/nextgen_projects.dart' show NgProjectsPlanError;
 import '../data/routines_inbox.dart';
 import '../data/seen_chats.dart';
+import '../data/sidebar_attention_first_setting.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
@@ -1512,7 +1513,11 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     final scope = NgScope.of(context);
     final content = SafeArea(
       child: ListenableBuilder(
-        listenable: Listenable.merge([widget.model, scope.gateway]),
+        listenable: Listenable.merge([
+          widget.model,
+          scope.gateway,
+          nextGenSidebarAttentionFirst,
+        ]),
         builder: (context, _) {
           final needsYou = scope.gateway.needsYou;
           final all = widget.model.sessions;
@@ -1532,7 +1537,16 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           final pinned = _filter == NgSidebarFilter.all
               ? filtered.where((s) => s.pinned).toList()
               : <Session>[];
-          final rest = filtered.where((s) => !pinned.contains(s)).toList();
+          final rest = ngAttentionFirstPartition(
+            filtered.where((s) => !pinned.contains(s)).toList(),
+            (s) => needsYou.contains(s.id),
+            enabled:
+                nextGenSidebarAttentionFirst.value &&
+                _filter == NgSidebarFilter.all &&
+                widget.model.sort == SessionSort.recent &&
+                widget.model.group == SessionGroup.standard &&
+                widget.model.query.isEmpty,
+          );
           final listPlan = _ss2Plan(
             () => rust_ss.ss2ListPlan(
               filter: _filter.index,

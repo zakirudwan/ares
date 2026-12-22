@@ -12,15 +12,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
-
-
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     nextGenSidebarAttentionFirst.value = false;
   });
   tearDown(() => nextGenSidebarAttentionFirst.value = false);
-
 
   testWidgets('switch row toggles the preference and search finds it', (
     tester,
@@ -68,4 +65,41 @@ void main() {
     expect(prefs.getBool(ngSidebarAttentionFirstKey), isFalse);
   });
 
+  test('partition: OFF order identical, ON waiting first stable', () {
+    final rows = ['a', 'w1', 'b', 'w2', 'c'];
+    bool waiting(String r) => r.startsWith('w');
+    expect(ngAttentionFirstPartition(rows, waiting, enabled: false), [
+      'a',
+      'w1',
+      'b',
+      'w2',
+      'c',
+    ]);
+    expect(ngAttentionFirstPartition(rows, waiting, enabled: true), [
+      'w1',
+      'w2',
+      'a',
+      'b',
+      'c',
+    ]);
+    expect(
+      ngAttentionFirstPartition(<String>[], waiting, enabled: true),
+      isEmpty,
+    );
+  });
+
+  test('preferences load: absent/non-bool OFF, stored true ON', () async {
+    SharedPreferences.setMockInitialValues({});
+    var prefs = await SharedPreferences.getInstance();
+    NextGenPreferences.load(prefs);
+    expect(nextGenSidebarAttentionFirst.value, isFalse);
+    SharedPreferences.setMockInitialValues({ngSidebarAttentionFirstKey: 'yes'});
+    prefs = await SharedPreferences.getInstance();
+    NextGenPreferences.load(prefs);
+    expect(nextGenSidebarAttentionFirst.value, isFalse);
+    SharedPreferences.setMockInitialValues({ngSidebarAttentionFirstKey: true});
+    prefs = await SharedPreferences.getInstance();
+    NextGenPreferences.load(prefs);
+    expect(nextGenSidebarAttentionFirst.value, isTrue);
+  });
 }

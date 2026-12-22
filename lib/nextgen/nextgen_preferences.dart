@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
 import 'data/session_links.dart';
+import 'data/sidebar_attention_first_setting.dart';
 
 /// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
 /// Dart keeps only documented declines.
@@ -313,6 +314,7 @@ abstract final class NextGenPreferences {
     look.pureBlack = prefs.getBool(pureBlackKey) ?? false;
     look.glow = prefs.getBool(glowKey) ?? true;
     nextGenSeparateReplyBubbles.value = separateReplyBubbles(prefs);
+    nextGenSidebarAttentionFirst.value = ngSidebarAttentionFirstEnabled(prefs);
     nextGenHistoryLinePosition.value = historyLinePosition(prefs);
     nextGenReplyStartInView.value = replyStartInView(prefs);
     PromptCacheUiPreferenceStore.loadFromPrefs(prefs);
