@@ -1093,6 +1093,73 @@ void main() {
       }
     });
 
+    test('must-fix11: all trailing punct, encoded, scheme space, pipe, '
+        'fullwidth', () {
+      const puncts = '!"#\$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
+      for (final ch in puncts.split('')) {
+        for (final body in [
+          'api_key$ch=$assigned',
+          'Bearer$ch $bearer',
+          '{"api_key$ch":"$assigned"}',
+          '{"api_key"$ch:"$assigned"}',
+        ]) {
+          final msg = ngHttpErrorMessage(401, body);
+          expect(msg, contains('[redacted]'), reason: body);
+          expect(msg, isNot(contains(assigned)), reason: body);
+          expect(msg, isNot(contains(bearer)), reason: body);
+        }
+      }
+      for (final body in [
+        'api_key\\!= $assigned',
+        'Bearer\\! $bearer',
+        'api_key%21=$assigned',
+        'api_key%25=$assigned',
+        'api_key\\u0021=$assigned',
+        '{"api_key"\\!:"$assigned"}',
+        'Bearer ... $bearer',
+        'Bearer ! $bearer',
+        'Bearer\u200b... $bearer',
+        'Authorization\u200b...: $assigned',
+        '{"api_key ...":"$assigned"}',
+        'password ! $assigned',
+        'Bearer certificate | $bearer',
+        'Token certificate | plain $bearer',
+        'api_key！=$assigned',
+        'Bearer！ $bearer',
+        '{"api_key"！:"$assigned"}',
+        'api_key＝$assigned',
+        'Authorization：$assigned',
+        'api_key == ready｜$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'Bearer certificate | denied',
+        'note： hello',
+        'api_key == ready｜denied',
+        'curl -H "Authorization: Bearer ***"',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive normalisation drops the trailing punctuation
+      // before a benign comparison/plain word; nothing redacts.
+      expect(
+        ngHttpErrorMessage(401, 'api_key! == ready'),
+        'HTTP 401: api_key== ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer ! certificate is ready'),
+        'HTTP 401: Bearer certificate is ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key！ == ready'),
+        'HTTP 401: api_key== ready',
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

@@ -119,7 +119,7 @@ fn tail_next() -> String {
 /// (a bare dot is member access: `process.env.GITHUB_TOKEN`).
 fn tail_sep() -> String {
     format!(
-        "(?:[ \\t\\r\\n]+(?:[&|/+—–]+[ \\t\\r\\n]*)*|(?:[&|]+[ \\t\\r\\n]*){{1,16}}|[,;!?:…|/+—–\\])}}]+[ \\t\\r\\n]*|\\.{{2,}}[ \\t\\r\\n]*|\\.[ \\t\\r\\n]+|['’](?={LETTER}))"
+        "(?:[ \\t\\r\\n]+(?:[&|/+—–\u{ff06}\u{ff5c}\u{ff0f}\u{ff0b}]+[ \\t\\r\\n]*)*|(?:[&|\u{ff06}\u{ff5c}]+[ \\t\\r\\n]*){{1,16}}|[,;!?:…|/+—–\u{ff06}\u{ff5c}\u{ff0f}\u{ff0b}\\])}}]+[ \\t\\r\\n]*|\\.{{2,}}[ \\t\\r\\n]*|\\.[ \\t\\r\\n]+|['’](?={LETTER}))"
     )
 }
 
@@ -170,7 +170,7 @@ fn value_alt(token: &str, plain: &str) -> String {
     let plain_word = plain_word();
     let tail_label = tail_label_lookahead();
     format!(
-        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[(\\[{{&|](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({plain}))"
+        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[(\\[{{&|＆｜](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({sep}|[ \\t\\r\\n]*(?:{Q}[ \\t\\r\\n]*)+){tail_label}({Q}*)({tail})({Q}*)|({plain}))"
     )
 }
 
@@ -184,6 +184,7 @@ struct Rules {
     bearer: Regex,
     basic: Regex,
     scheme_standalone: Regex,
+    scheme_plain_pipe: Regex,
     sensitive_header: Regex,
     cookie_header: Regex,
     authorization_digest: Regex,
@@ -239,14 +240,15 @@ fn rules() -> &'static Rules {
             // retried at every delimiter of a nested run and rescans
             // the rest each time (quadratic). Run after the word
             // stays unbounded so Authorization<run>: still redacts.
-            authorization: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*))((?:bearer|basic|token|apikey|api[_-]+key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+))?(?:{Q}\s*)*{label}([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}}))"#, label = label_value_lookahead()), "authorization pattern"),
+            authorization: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*))((?:bearer|basic|token|apikey|api[_-]+key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+))?(?:{Q}\s*)*{label}([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}})|[ ]+{plain_word}(?:[ ]+{plain_word}){{0,7}}[ ]*(?:\|\|?|\u{{FF5C}}+)[ ]*\[redacted\])"#, label = label_value_lookahead(), plain_word = plain_word()), "authorization pattern"),
             bearer: build(&format!(r#"(?i)\b(Bearer(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+)){label}([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#, label = label_value_lookahead()), "bearer pattern"),
             basic: build(&format!(r#"(?i)\b(basic(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9+/]{{4,}}={{0,2}})({Q}*)"#), "basic pattern"),
             scheme_standalone: build(&format!(r#"(?i)\b((?:token|apikey|api[_-]+key)(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+)){label}([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#, label = label_value_lookahead()), "scheme_standalone pattern"),
+            scheme_plain_pipe: build(&format!(r#"(?i)\b((?:bearer|basic|token|apikey|api[_-]+key)\s+)({plain_word}(?:[ \t]+{plain_word}){{0,7}})(\s*(?:\|\|?|\u{{FF5C}}+)\s*){tail_label}({tail})({Q}*)"#, plain_word = plain_word(), tail_label = tail_label_lookahead(), tail = tail_seq(TAIL_TOKEN)), "scheme_plain_pipe pattern"),
             sensitive_header: build(&format!(r#"(?i)\b(x[_-]+api[_-]+key|x[_-]+auth[_-]+token|api[_-]+key|apikey|proxy[_-]+authorization|x[_-]+[a-z_-]*auth[a-z_-]*)(\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "sensitive_header pattern"),
             cookie_header: build("(?i)\\b(cookie|set[_-]+cookie)(\\s*(?::|=(?:\\s*=)*)\\s*)([^\\n]*=[^\\n]*)", "cookie_header pattern"),
             authorization_digest: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*digest(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:{Q}\s*)+)))([^\n]+)"#), "authorization_digest pattern"),
-            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[(\[{{&|](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({tail_sep}|[ \t\r\n]*(?:{Q}[ \t\r\n]*)+){tail_label}({Q}*)({tail})({Q}*)"#, plain_word = plain_word(), tail_sep = tail_sep(), tail = tail_seq(TAIL_TOKEN), tail_label = tail_label_lookahead()), "authorization_unknown pattern"),
+            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[(\[{{&|\u{{ff06}}\u{{ff5c}}](?:{BENIGN_HEAD}|{plain_word})|{plain_word})({tail_sep}|[ \t\r\n]*(?:{Q}[ \t\r\n]*)+){tail_label}({Q}*)({tail})({Q}*)"#, plain_word = plain_word(), tail_sep = tail_sep(), tail = tail_seq(TAIL_TOKEN), tail_label = tail_label_lookahead()), "authorization_unknown pattern"),
             keyed_inline: build(&format!(r#"(?i)([{{,]\s*{Q})({SECRET_NAMES})({Q}\s*(?::|=(?:\s*=)*)\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_inline pattern"),
             quoted_assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=(?:\s*=)*\s*)({Q})((?:(?!\3).)+)({Q})"#), "quoted_assigned pattern"),
             quoted_key_assigned: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=(?:\s*=)*\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned pattern"),
@@ -316,9 +318,10 @@ fn is_plain_word_value(value: &str) -> bool {
     // other symbols stay token-shaped.
     let core = value
         .trim_end_matches([
-            ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', ')', ']', '}',
+            ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', '＆', '｜', '／',
+            '＋', ')', ']', '}',
         ])
-        .trim_start_matches(['(', '[', '{', '&', '|']);
+        .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜']);
     !core.is_empty()
         && core.split(['-', '_', '\'', '’', '—', '–', '/', '+']).all(|part| {
             !part.is_empty()
@@ -358,6 +361,10 @@ fn tail_tokens(tail: &str) -> Vec<&str> {
                 | '+'
                 | '—'
                 | '–'
+                | '＆'
+                | '｜'
+                | '／'
+                | '＋'
                 | '\''
                 | '’'
                 | ')'
@@ -444,9 +451,10 @@ fn tail_has_credential_like(rules: &Rules, tail: &str) -> bool {
         }
         let core = token
             .trim_end_matches([
-                ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', ')', ']', '}',
+                ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', '＆', '｜', '／',
+                '＋', ')', ']', '}',
             ])
-            .trim_start_matches(['(', '[', '{', '&', '|']);
+            .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜']);
         (!is_plain_word_value(token) && is_secret_value(rules, token))
             || (is_plain_word_value(token) && core.len() >= 12)
     })
@@ -459,6 +467,44 @@ fn tail_has_credential_like(rules: &Rules, tail: &str) -> bool {
 /// credential-like when it is the first tail token and
 /// secret-valued, token-shaped, or a long plain word (>= 12).
 fn redact_tail_span(rules: &Rules, tail: &str) -> String {
+    // A pipe is a clause boundary: plain/scheme words before it
+    // stay, only the secret behind it redacts
+    // (`certificate | <secret>`, `Custom certificate | <secret>`).
+    // Plain words after the pipe still cannot shield the secret
+    // (`certificate | plain <secret>` -> `certificate | [redacted]`).
+    // No credential behind the pipe: the whole tail is the plain
+    // clause (`certificate | denied`, `certificate | [redacted]`
+    // after the standalone pipe rule already redacted it).
+    if let Some(pipe_at) = tail.find(['|', '｜']) {
+        let mut pipe_end = pipe_at + tail[pipe_at..].chars().next().unwrap().len_utf8();
+        if tail[pipe_at..].starts_with("||") {
+            pipe_end += 1;
+        } else if tail[pipe_at..].starts_with('｜') {
+            while tail[pipe_end..].starts_with('｜') {
+                pipe_end += '｜'.len_utf8();
+            }
+        }
+        let rest_at = pipe_end
+            + tail[pipe_end..]
+                .chars()
+                .take_while(|c| c.is_whitespace())
+                .map(|c| c.len_utf8())
+                .sum::<usize>();
+        if rest_at < tail.len()
+            && tail_tokens(&tail[..rest_at])
+                .iter()
+                .all(|token| is_plain_word_value(token) || is_benign_head(rules, token))
+        {
+            if !tail_has_credential_like(rules, &tail[rest_at..]) {
+                return tail.to_string();
+            }
+            return format!(
+                "{}{}",
+                &tail[..rest_at],
+                redact_tail_span(rules, &tail[rest_at..])
+            );
+        }
+    }
     let tokens: Vec<&str> = tail.split([' ', '\t', '\r', '\n']).collect();
     let mut last: Option<usize> = None;
     let mut last_end = 0usize;
@@ -472,15 +518,19 @@ fn redact_tail_span(rules: &Rules, tail: &str) -> String {
         }
         let core = token
             .trim_end_matches([
-                ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', ')', ']', '}',
+                ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', '＆', '｜', '／',
+                '＋', ')', ']', '}',
             ])
-            .trim_start_matches(['(', '[', '{', '&', '|']);
+            .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜']);
         let credential_like = (i == 0 && is_secret_value(rules, token))
             || (!is_plain_word_value(token) && is_secret_value(rules, token))
             || (is_plain_word_value(token) && core.len() >= 12);
         if credential_like {
             last = Some(i);
-            let lead_len = token.len() - token.trim_start_matches(['(', '[', '{', '&', '|']).len();
+            let lead_len = token.len()
+                - token
+                    .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜'])
+                    .len();
             last_end = (start + lead_len + core.len()).min(end);
         }
     }
@@ -494,11 +544,14 @@ fn redact_tail_span(rules: &Rules, tail: &str) -> String {
             (
                 first
                     .trim_end_matches([
-                        ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', ')', ']',
-                        '}',
+                        ',', ';', '.', '!', '?', ':', '…', '&', '|', '/', '+', '—', '–', '＆',
+                        '｜', '／', '＋', ')', ']', '}',
                     ])
-                    .trim_start_matches(['(', '[', '{', '&', '|']),
-                first.len() - first.trim_start_matches(['(', '[', '{', '&', '|']).len(),
+                    .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜']),
+                first.len()
+                    - first
+                        .trim_start_matches(['(', '[', '{', '&', '|', '＆', '｜'])
+                        .len(),
             )
         };
         let end = lead_len + core.len();
@@ -821,34 +874,56 @@ fn hex_value(r: u32) -> Option<u32> {
     }
 }
 
+/// ASCII punctuation/symbols (`!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~`).
+fn is_ascii_punct(r: u32) -> bool {
+    (0x21..=0x2F).contains(&r)
+        || (0x3A..=0x40).contains(&r)
+        || (0x5B..=0x60).contains(&r)
+        || (0x7B..=0x7E).contains(&r)
+}
+
+/// Fullwidth punctuation/symbols (U+FF01-U+FF5E forms of the ASCII
+/// set, halfwidth brackets U+FF5F-U+FF65, CJK `、。・`): the same
+/// trailing shape as their ASCII counterparts (`api_key！=`,
+/// `Bearer｜ <secret>`, `{"api_key"＃:"..."}`).
+fn is_fullwidth_punct(r: u32) -> bool {
+    (0xFF01..=0xFF0F).contains(&r)
+        || (0xFF1A..=0xFF20).contains(&r)
+        || (0xFF3B..=0xFF40).contains(&r)
+        || (0xFF5B..=0xFF65).contains(&r)
+        || matches!(r, 0x3001 | 0x3002 | 0x30FB)
+}
+
+/// A fullwidth separator (`＝` U+FF1D, `：` U+FF1A): in secret
+/// context it is the `=`/`:` separator itself
+/// (`api_key＝<secret>`, `Authorization：<secret>`).
+fn is_fullwidth_separator(r: u32) -> bool {
+    matches!(r, 0xFF1D | 0xFF1A)
+}
+
+/// Characters a backslash escape can expose: every ASCII or
+/// fullwidth punctuation/symbol (`api\_key\=...`, `api_key\!=...`,
+/// `{"api_key":...}`, `Bearer\ token`), ellipsis/dashes and space.
 fn is_escapable(r: u32) -> bool {
-    matches!(
-        r,
-        0x22 | 0x27
-            | 0x5F
-            | 0x3D
-            | 0x3A
-            | 0x2D
-            | 0x2F
-            | 0x2E
-            | 0x26
-            | 0x7C
-            | 0x2026
-            | 0x2014
-            | 0x2013
-            | 0x20
-    )
+    is_ascii_punct(r) || is_fullwidth_punct(r) || matches!(r, 0x2026 | 0x2014 | 0x2013 | 0x20)
 }
 
 /// Trailing punctuation that can hide between a whole secret name
-/// and its separator (`api_key...=`, `api_key&=`, `api_key—:`,
-/// `{"api_key"...:}`, `Bearer... <secret>`): ellipsis/dot runs,
-/// `&`/`&&`, em/en dash and `|`/`||`, plain or escaped/encoded.
+/// and its separator or value (`api_key...=`, `api_key&=`,
+/// `api_key!=`, `api_key#=`, `api_key(`, `{"api_key"...:}`,
+/// `{"api_key"!:}`, `Bearer... <secret>`, `Bearer! <secret>`,
+/// fullwidth `api_key！=`): every ASCII punctuation/symbol except
+/// the separators `:`/`=` themselves and the escape introducers
+/// `\`/`%` (handled as escape forms), every fullwidth counterpart
+/// except `：`/`＝`, ellipsis/dashes, and every quote/bracket rune,
+/// plain or escaped/encoded. Dropping is context-gated by the
+/// callers (secret name, scheme, quoted secret key), so benign
+/// punctuation in prose stays byte-identical.
 fn is_trailing_punct(r: u32) -> bool {
-    matches!(
-        r,
-        0x2E | 0x2026 | 0x26 | 0x2014 | 0x2013 | 0x7C | 0x2D | 0x5F | 0x2F
-    )
+    (is_ascii_punct(r) && !matches!(r, 0x3A | 0x3D | 0x5C | 0x25))
+        || (is_fullwidth_punct(r) && !is_fullwidth_separator(r))
+        || matches!(r, 0x2026 | 0x2014 | 0x2013)
+        || is_quote_rune(r)
 }
 
 fn is_quote_rune(r: u32) -> bool {
@@ -1330,6 +1405,33 @@ impl Normalizer {
         (is_secret_assignment_name(&word) || word.to_lowercase() == "authorization").then_some(word)
     }
 
+    /// The tail ends in a quoted secret name (`{"api_key"`), so an
+    /// escaped slash between the closing quote and the JSON
+    /// separator (`{"api_key"\/:"..."}`) is in secret context even
+    /// though the quote cleared `current_word`.
+    fn quoted_secret_name_tail(&self) -> bool {
+        let mut end = self.out.len();
+        while end > 0 && matches!(self.out[end - 1], 0x20 | 0x09) {
+            end -= 1;
+        }
+        if end == 0 || !is_quote_rune(self.out[end - 1]) {
+            return false;
+        }
+        end -= 1;
+        let mut start = end;
+        while start > 0 && is_word_rune(self.out[start - 1]) && end - start <= 64 {
+            start -= 1;
+        }
+        if start == end {
+            return false;
+        }
+        let word: String = self.out[start..end]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        is_secret_assignment_name(&word) || word.to_lowercase() == "authorization"
+    }
+
     fn ends_word_at(&self, end: usize, word: &str) -> bool {
         let w: Vec<u32> = word.chars().map(|c| c as u32).collect();
         if end < w.len() || end > self.out.len() {
@@ -1469,7 +1571,8 @@ impl Normalizer {
     /// spaces/invisibles).
     fn separator_after(&self, idx: usize) -> bool {
         let j = self.skip_space_invisible(idx);
-        j < self.runes.len() && matches!(self.runes[j], 0x3A | 0x3D)
+        j < self.runes.len()
+            && (matches!(self.runes[j], 0x3A | 0x3D) || is_fullwidth_separator(self.runes[j]))
     }
 
     /// A quote or `:`/`=` right after `idx`: a decoded slash there
@@ -1478,7 +1581,9 @@ impl Normalizer {
     fn separator_or_quote_after(&self, idx: usize) -> bool {
         let j = self.skip_space_invisible(idx);
         j < self.runes.len()
-            && (matches!(self.runes[j], 0x3A | 0x3D) || is_quote_rune(self.runes[j]))
+            && (matches!(self.runes[j], 0x3A | 0x3D)
+                || is_fullwidth_separator(self.runes[j])
+                || is_quote_rune(self.runes[j]))
     }
 
     /// A closing quote then a `:`/`=` separator right after
@@ -1490,41 +1595,134 @@ impl Normalizer {
         j < self.runes.len() && is_quote_rune(self.runes[j]) && self.separator_after(j + 1)
     }
 
+    /// The last word emitted, ignoring trailing spaces: after a
+    /// space/invisible before trailing punctuation
+    /// (`Bearer ... <secret>`, `Bearer%20! <secret>`) the space
+    /// cleared `current_word`, but the scheme/secret context is
+    /// still the word before it.
+    fn tail_word(&self) -> String {
+        if !self.current_word.is_empty() {
+            return self.current_word.clone();
+        }
+        let mut end = self.out.len();
+        while end > 0 && matches!(self.out[end - 1], 0x20 | 0x09) {
+            end -= 1;
+        }
+        let mut start = end;
+        while start > 0 && is_word_rune(self.out[start - 1]) && end - start <= 64 {
+            start -= 1;
+        }
+        self.out[start..end]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect()
+    }
+
     /// The tail word is a scheme name whose space-separated value
     /// already redacts (`Bearer <secret>`, `api_key <secret>`), so
     /// trailing punctuation before that space is the same shape
-    /// (`Bearer... <secret>`). Names whose space form is prose
-    /// (`password correct horse`) are excluded.
+    /// (`Bearer... <secret>`, `Bearer! <secret>`, `api_key& "<secret>"`).
+    /// Names whose space form is prose (`password correct horse`)
+    /// are excluded; they take the strong-value path below.
     fn scheme_name_tail(&self) -> bool {
-        is_scheme_word(&self.current_word)
-            || collapse_sep(&self.current_word.to_lowercase(), '-') == "x-api-key"
+        let cur = collapse_sep(&self.tail_word().to_lowercase(), '-');
+        matches!(
+            cur.as_str(),
+            "bearer" | "basic" | "token" | "apikey" | "api-key" | "x-api-key"
+        )
+    }
+
+    /// `current_word` is a quoted key name (`{"api_key"`): a quote
+    /// right after it is its closing delimiter, never trailing
+    /// punctuation to drop. An extra quote after that
+    /// (`{"api_key"" :...}`) has an empty `current_word` and drops.
+    fn name_preceded_by_quote(&self) -> bool {
+        if self.current_word.is_empty() || self.current_word.len() >= 64 {
+            return false;
+        }
+        let start = self.out.len() - self.current_word.chars().count();
+        start > 0 && is_quote_rune(self.out[start - 1])
+    }
+
+    /// A token-shaped or quoted value after a trailing punctuation
+    /// run at `idx` (`password!<secret>`, `password! "<secret>"`,
+    /// `Authorization![<secret>]`): the punctuation is a separator
+    /// substitute for a strong secret name. A plain prose word
+    /// (`password! correct`, `Authorization! certificate`) and a
+    /// following label (`password! note: hello`) are not values.
+    fn strong_value_punct_drop(&self, idx: usize) -> bool {
+        let word = self.tail_word();
+        if !is_strong_colon_name(&word) && word.to_lowercase() != "authorization" {
+            return false;
+        }
+        let mut j = self.skip_space_invisible(idx);
+        let mut quoted = false;
+        while j < self.runes.len() && is_quote_rune(self.runes[j]) {
+            quoted = true;
+            j = self.skip_space_invisible(j + 1);
+        }
+        let start = j;
+        while j < self.runes.len()
+            && (is_word_rune(self.runes[j]) || matches!(self.runes[j], 0x2E | 0x7E | 0x2B | 0x2F))
+        {
+            j += 1;
+        }
+        if j == start {
+            return false;
+        }
+        let value: String = self.runes[start..j]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        if !quoted && !token_like(&value) {
+            return false;
+        }
+        // A plain label after the punctuation is the next
+        // assignment, not this name's value.
+        let k = self.skip_space_invisible(j);
+        if k < self.runes.len()
+            && matches!(self.runes[k], 0x3A | 0x3D)
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c == '_' || c == '-')
+        {
+            return false;
+        }
+        true
     }
 
     /// A trailing punctuation run at `idx` (or just decoded,
-    /// ending at `idx`) after a scheme name, followed by
-    /// space/quote and a value: drop the run, keep the separator
-    /// space/quote. A run glued to the value (`Bearer...secret`)
-    /// is not this shape.
+    /// ending at `idx`) after a scheme name, followed by a value
+    /// word or quote, spaced or glued (`Bearer... <secret>`,
+    /// `Bearer!<secret>`, `Bearer(<secret>)`): drop the run and
+    /// keep one separator space. A plain word after it
+    /// (`Bearer! certificate`) stays prose through the fidelity
+    /// return.
     fn scheme_trailing_punct_drop(&self, idx: usize) -> bool {
         if !self.scheme_name_tail() {
             return false;
         }
-        let run_end = self.separator_run_end(idx);
+        let run_end = self.separator_run_end(idx, false);
         let j = self.skip_space_invisible(run_end);
         if j >= self.runes.len() {
             return false;
         }
-        if is_quote_rune(self.runes[j]) {
-            return true;
+        if is_word_rune(self.runes[j]) && j == run_end && run_end > idx {
+            // A glued `_`/`-` run before a word fragment is a name
+            // continuation (`bearer___token=<secret>`,
+            // `api_key--denied`), not trailing punctuation. Spaced
+            // (`Bearer- <secret>`) and other glued punctuation
+            // (`Bearer!<secret>`) drop.
+            let units: Vec<u32> = self.runes[idx..run_end]
+                .iter()
+                .copied()
+                .filter(|r| *r != 0x5C && *r != 0x25 && !is_invisible(*r))
+                .collect();
+            if !units.is_empty() && units.iter().all(|r| matches!(r, 0x5F | 0x2D)) {
+                return false;
+            }
         }
-        // separator_run_end already consumed spaces between/after
-        // the run units, so a value word right at run_end still
-        // had its separator space when the run ends in one.
-        let spaced = j > run_end
-            || (run_end > idx
-                && (matches!(self.runes[run_end - 1], 0x20 | 0x09)
-                    || is_invisible(self.runes[run_end - 1])));
-        spaced && is_word_rune(self.runes[j])
+        is_quote_rune(self.runes[j]) || is_word_rune(self.runes[j])
     }
 
     /// JSON key shape to the right of `idx`: word fragments, a
@@ -2383,8 +2581,8 @@ impl Normalizer {
             if (is_secret_assignment_name(&self.current_word)
                 || self.current_word.to_lowercase() == "authorization"
                 || self.secret_name_before_separator().is_some())
-                && (self.separator_after(self.separator_run_end(next_idx))
-                    || self.json_quote_separator_after(self.separator_run_end(next_idx)))
+                && (self.separator_after(self.separator_run_end(next_idx, false))
+                    || self.json_quote_separator_after(self.separator_run_end(next_idx, false)))
             {
                 // Trailing mixed separator run (`api_key\/\_=`,
                 // `{"api_key"\/-:...}`): drop the slash like the
@@ -2395,6 +2593,8 @@ impl Normalizer {
                 self.emit(0x5F);
             } else if self.needs_space_tail() && !self.separator_or_quote_after(next_idx) {
                 self.emit(0x20);
+            } else if self.strong_value_punct_drop(next_idx) {
+                self.emit(0x3D);
             }
             return;
         }
@@ -2422,27 +2622,85 @@ impl Normalizer {
                 return;
             }
         }
-        if matches!(code, 0x5F | 0x2D) || is_trailing_punct(code) {
+        if is_fullwidth_separator(code) {
+            // Encoded fullwidth separator in secret context
+            // (`api_key\uFF1D<secret>`): the ASCII separator itself.
+            self.emit(if code == 0xFF1D { 0x3D } else { 0x3A });
+            return;
+        }
+        if matches!(code, 0x3A | 0x3D)
+            && ((is_secret_assignment_name(&self.current_word)
+                && self.name_preceded_by_quote()
+                && self.json_quote_separator_after(next_idx))
+                || (self.quoted_secret_name_tail()
+                    && next_idx < self.runes.len()
+                    && ((code == 0x3D && self.runes[next_idx] == 0x3A)
+                        || (code == 0x3A && self.runes[next_idx] == 0x3D)
+                        || (code == 0x3A && self.runes[next_idx] == 0x3A))))
+        {
+            // Encoded separator char trailing inside/after a quoted
+            // secret key (`{"api_key\u003a":"..."}`, `{"api_key"\u003d:"..."}`):
+            // drop it, the real separator follows.
+            return;
+        }
+        if matches!(code, 0x5F | 0x2D | 0x25 | 0x5C) || is_trailing_punct(code) {
             // Trailing escaped separator/punctuation run after a
             // whole secret name (`api_key\_\_=`,
-            // `{"api_key\_":...}`, `api_key\.=`, `api_key\&=`,
+            // `{"api_key\_":...}`, `api_key\.=`, `api_key\!=`,
             // `{"api_key"\_:"..."}` -- escape after the closing
-            // quote, where the quote cleared current_word, so the
-            // quoted tail is scanned too): drop it, so the plain
-            // assignment shape reaches the rules. A separator
-            // before a word fragment is kept. After a scheme name
-            // the run before the value space drops too
-            // (`Bearer\. <secret>`).
-            if is_secret_assignment_name(&self.current_word)
-                || self.current_word.to_lowercase() == "authorization"
-                || self.secret_name_before_separator().is_some()
-            {
-                let run_end = self.separator_run_end(next_idx);
+            // quote, where the quote cleared `current_word`, so the
+            // quoted tail is scanned too; also after a space before
+            // the escape, `api_key \%21=...`, where `tail_word`
+            // carries the context): drop it, so the plain
+            // assignment shape reaches the rules instead of
+            // splitting name from separator. A separator before a
+            // word fragment (`api_key\_key=`) is kept. After a
+            // scheme name the run before the value drops too
+            // (`Bearer\. <secret>`, `Bearer\!<secret>`), with one
+            // separator space when the value is glued; a strong name
+            // takes `=` instead (`password\!<secret>`). The closing
+            // quote of a quoted key (`{"api_key\":...}`) is never
+            // dropped.
+            let secret_context = is_secret_assignment_name(&self.tail_word())
+                || self.tail_word().to_lowercase() == "authorization"
+                || self.quoted_secret_name_tail();
+            if secret_context && !(is_quote_rune(code) && self.name_preceded_by_quote()) {
+                let run_end = self.separator_run_end(next_idx, true);
                 if self.separator_after(run_end) || self.json_quote_separator_after(run_end) {
                     return;
                 }
             }
-            if is_trailing_punct(code) && self.scheme_trailing_punct_drop(next_idx) {
+            if (is_trailing_punct(code) || matches!(code, 0x25 | 0x5C))
+                && self.scheme_trailing_punct_drop(next_idx)
+            {
+                let run_end = self.separator_run_end(next_idx, false);
+                let j = self.skip_space_invisible(run_end);
+                if j < self.runes.len()
+                    && is_word_rune(self.runes[j])
+                    && j == run_end
+                    && !self.runes[next_idx..run_end]
+                        .iter()
+                        .any(|r| matches!(r, 0x20 | 0x09) || is_invisible(*r))
+                    && (self.out.is_empty() || !matches!(self.out.last(), Some(0x20 | 0x09)))
+                {
+                    self.emit(0x20);
+                } else if j < self.runes.len()
+                    && is_quote_rune(self.runes[j])
+                    && !self.name_preceded_by_quote()
+                    && j > run_end
+                    && (self.out.is_empty() || !matches!(self.out.last(), Some(0x20 | 0x09)))
+                {
+                    // `Bearer\. "<secret>"`: keep the separator
+                    // space before the quote.
+                    self.emit(0x20);
+                }
+                return;
+            }
+            if (is_trailing_punct(code) || matches!(code, 0x25 | 0x5C))
+                && !(is_quote_rune(code) && self.name_preceded_by_quote())
+                && self.strong_value_punct_drop(next_idx)
+            {
+                self.emit(0x3D);
                 return;
             }
         }
@@ -2532,6 +2790,7 @@ impl Normalizer {
                     if code > 0xFF
                         && !is_invisible(code)
                         && !is_quote_rune(code)
+                        && !is_fullwidth_punct(code)
                         && !matches!(code, 0x2026 | 0x2014 | 0x2013)
                     {
                         return None;
@@ -2576,7 +2835,12 @@ impl Normalizer {
                 }
                 return Some((code, end, false));
             } else {
-                let (mut code, mut end) = self.parse_hex(idx, 2)?;
+                // A decoded `%` with no hex after it is the trailing
+                // percent itself (`api_key\%=...`, `api_key\u0025=...`),
+                // not a failed escape.
+                let Some((mut code, mut end)) = self.parse_hex(idx, 2) else {
+                    return Some((0x25, idx, false));
+                };
                 while code == 0x25 {
                     let Some((next_code, next_end)) = self.parse_hex(end, 2) else {
                         break;
@@ -2595,15 +2859,23 @@ impl Normalizer {
     }
 
     /// End of a mixed trailing separator run at `idx`: plain,
-    /// escaped, percent/unicode-encoded `_`/`-`/`/` and trailing
-    /// punctuation (`.`/`…`/`&`/`—`/`–`/`|`) units in any mix,
-    /// with invisibles or spaces between them (`\_-`, `_\_`,
-    /// `\/_`, `%5f-`, `- %5f`, `...\_`, `\&...`), scanned as
-    /// one unit and dropped whole by the caller, so a huge run
-    /// (4000 dots, 4000 escapes) is one linear scan, never a
-    /// rescan per unit. Callers check the secret context before
-    /// scanning, so a huge benign run is never scanned at all.
-    fn separator_run_end(&self, idx: usize) -> usize {
+    /// escaped, percent/unicode-encoded separator and trailing
+    /// punctuation units in any mix (every ASCII/fullwidth
+    /// punctuation, quote/bracket when `allow_quotes`), with
+    /// invisibles or spaces between them (`\_-`, `_\_`, `\/_`,
+    /// `%5f-`, `- %5f`, `...\_`, `\&...`, `!#%21`). Quotes are
+    /// excluded unless `allow_quotes`, so the closing quote of a
+    /// quoted key (`{"api_key!":...}`) survives the run; a caller
+    /// that has ruled that out scans with quotes to drop an extra
+    /// quote run whole (`api_key""=`, `{"api_key"" :...}`). A plain
+    /// `%` that is not a percent escape is a trailing unit too
+    /// (`api_key%=...`). Each escape in the run decodes to a
+    /// separator, so the run is scanned as one unit and dropped
+    /// whole by the caller, so a huge run (4000 dots, 4000
+    /// escapes) is one linear scan, never a rescan per unit.
+    /// Callers check the secret context before scanning, so a huge
+    /// benign run is never scanned at all.
+    fn separator_run_end(&self, idx: usize, allow_quotes: bool) -> usize {
         let mut j = idx;
         while j < self.runes.len() {
             j = self.skip_invisible(j);
@@ -2615,15 +2887,28 @@ impl Normalizer {
                 break;
             }
             let r = self.runes[j];
-            if matches!(r, 0x5F | 0x2D | 0x2F) || is_trailing_punct(r) {
+            if matches!(r, 0x5F | 0x2D | 0x2F)
+                || (is_trailing_punct(r) && (allow_quotes || !is_quote_rune(r)))
+            {
                 j += 1;
                 continue;
             }
             if matches!(r, 0x5C | 0x25) {
-                if let Some((resolved, resolved_end, _)) = self.resolve_chain(r, j + 1) {
-                    if matches!(resolved, 0x5F | 0x2D | 0x2F) || is_trailing_punct(resolved) {
-                        j = resolved_end;
-                        continue;
+                match self.resolve_chain(r, j + 1) {
+                    Some((resolved, resolved_end, _)) => {
+                        if matches!(resolved, 0x5F | 0x2D | 0x2F | 0x25 | 0x5C)
+                            || (is_trailing_punct(resolved)
+                                && (allow_quotes || !is_quote_rune(resolved)))
+                        {
+                            j = resolved_end;
+                            continue;
+                        }
+                    }
+                    None => {
+                        if r == 0x25 {
+                            j += 1;
+                            continue;
+                        }
                     }
                 }
             }
@@ -2647,16 +2932,20 @@ impl Normalizer {
         let code_is_separator = code == 0x20
             || is_invisible(code)
             || is_quote_rune(code)
-            || matches!(code, 0x3D | 0x3A | 0x2D | 0x2F)
+            || matches!(code, 0x3D | 0x3A | 0x2D | 0x2F | 0x25 | 0x5C)
+            || is_fullwidth_separator(code)
             || is_trailing_punct(code);
         // `{"api_key"\/:"..."}`: escaped slash between the closing
         // quote of a secret key and its separator. The quote
         // cleared current_word, so scan the tail for the quoted
         // name (quoted_name_before_separator).
-        if code_is_separator
-            && self.secret_name_before_separator().is_some()
-            && self.separator_after(self.separator_run_end(end))
+        if (code_is_separator || code == 0x5F)
+            && self.quoted_secret_name_tail()
+            && (is_fullwidth_separator(code)
+                || self.separator_after(self.separator_run_end(end, true)))
         {
+            // Includes a trailing escape after the closing quote
+            // (`{"api_key"\_:"..."}`, `{"api_key"\-:"..."}`).
             return true;
         }
         if matches!(code, 0x5F | 0x2D) {
@@ -2707,11 +2996,29 @@ impl Normalizer {
                 return true;
             }
             if is_secret_name || cur == "authorization" {
-                let run_end = self.separator_run_end(end);
+                let run_end = self.separator_run_end(end, true);
                 if self.separator_after(run_end) || self.json_quote_separator_after(run_end) {
                     return true;
                 }
             }
+        }
+        if code_is_separator
+            && self.current_word.is_empty()
+            && (is_secret_assignment_name(&self.tail_word())
+                || self.tail_word().to_lowercase() == "authorization"
+                || self.scheme_name_tail())
+            && (self.separator_after(self.separator_run_end(end, true))
+                || self.json_quote_separator_after(self.separator_run_end(end, true))
+                || self.scheme_trailing_punct_drop(end)
+                || self.strong_value_punct_drop(end)
+                || is_fullwidth_separator(code))
+        {
+            // Space/invisible before an encoded trailing unit
+            // (`api_key %21=...`, `password %21<secret>`,
+            // `Bearer %21 <secret>`): the space cleared
+            // `current_word`, `tail_word` still carries the
+            // secret/scheme context.
+            return true;
         }
         if (is_scheme
             || is_secret_name
@@ -2828,34 +3135,219 @@ impl Normalizer {
     }
 
     /// A plain trailing separator/punctuation run after a whole
-    /// secret name (`api_key--=`, `api_key_-=`, `api_key - =`,
-    /// `{"api_key"-:...}`, `x-api-key--:`, `api_key...=`,
-    /// `api_key&=`, `api_key—:`, `{"api_key"...:}`,
-    /// `{"api_key&":...}`) drops whole, mixed with escaped
-    /// units, so the plain assignment shape reaches the rules.
-    /// After a scheme name a punctuation run before the value
-    /// space drops too (`Bearer... <secret>`). A run before a
+    /// secret name (`api_key--=`, `api_key!=`, `api_key#=`,
+    /// `{"api_key"-:...}`, `x-api-key!:`, `api_key...=`,
+    /// `{"api_key"...:}`, `{"api_key!":...}`, fullwidth
+    /// `api_key！=`) drops whole, mixed with escaped units, so the
+    /// plain assignment shape reaches the rules. After a scheme
+    /// name a punctuation run before the value drops too
+    /// (`Bearer... <secret>`, `Bearer!<secret>`), keeping one
+    /// separator space; a strong name takes `=` before a
+    /// token-shaped value (`password!<secret>`). A run before a
     /// word fragment (`secret-key=`, `api_key--denied`) is not
     /// trailing and stays; benign comparison text stays
     /// byte-identical through the fidelity return. The secret
     /// context is checked before scanning the run, so a huge
     /// benign punctuation run is never scanned (linear work).
-    fn trailing_separator_drop(&self, idx: usize) -> bool {
-        let context = is_secret_assignment_name(&self.current_word)
-            || self.current_word.to_lowercase() == "authorization"
-            || self.secret_name_before_separator().is_some()
+    /// Returns 0 = keep, 1 = drop the run, 2 = drop + emit space,
+    /// 3 = drop + emit `=`.
+    fn trailing_separator_action(&self, idx: usize) -> u8 {
+        if is_quote_rune(self.runes[idx]) && self.name_preceded_by_quote() {
+            return 0;
+        }
+        // An already-redacted value is not trailing punctuation
+        // (`Bearer [redacted]`, `Bearer <redacted>` stay idempotent).
+        let rest: String = self.runes[idx..(idx + 10).min(self.runes.len())]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        if rest.starts_with("[redacted]") || rest.starts_with("<redacted>") {
+            return 0;
+        }
+        // A benign masked head (`Bearer ***"`, `Bearer ..."`)
+        // before a closing quote/end is the value itself, not
+        // trailing punctuation hiding a secret.
+        if self.scheme_name_tail()
+            && !self.name_preceded_by_quote()
+            && matches!(self.runes[idx], 0x2A | 0x2E | 0x2026)
+        {
+            let mut j = idx;
+            while j < self.runes.len() && self.runes[j] == self.runes[idx] {
+                j += 1;
+            }
+            let masked = if self.runes[idx] == 0x2026 {
+                j > idx
+            } else {
+                j - idx >= 2
+            };
+            let k = self.skip_space_invisible(j);
+            if masked && k >= self.runes.len() {
+                return 0;
+            }
+            if masked && is_quote_rune(self.runes[k]) {
+                // A token-shaped word after the quote is a quoted
+                // value (`api_key... "<secret>"`), not a closing
+                // quote.
+                let mut m = self.skip_space_invisible(k + 1);
+                let start = m;
+                while m < self.runes.len()
+                    && (is_word_rune(self.runes[m])
+                        || matches!(self.runes[m], 0x2E | 0x7E | 0x2B | 0x2F))
+                {
+                    m += 1;
+                }
+                let after: String = self.runes[start..m]
+                    .iter()
+                    .filter_map(|r| char::from_u32(*r))
+                    .collect();
+                if after.is_empty() || !token_like(&after) {
+                    return 0;
+                }
+            }
+        }
+        let word = self.tail_word();
+        let context = is_secret_assignment_name(&word)
+            || word.to_lowercase() == "authorization"
+            || self.quoted_secret_name_tail()
             || self.scheme_name_tail();
         if !context {
-            return false;
+            return 0;
         }
-        let run_end = self.separator_run_end(idx);
-        if run_end == idx {
-            return false;
+        let run_end_quotes = self.separator_run_end(idx, true);
+        if run_end_quotes == idx {
+            return 0;
         }
-        if self.separator_after(run_end) || self.json_quote_separator_after(run_end) {
+        if self.separator_after(run_end_quotes) || self.json_quote_separator_after(run_end_quotes) {
+            return 1;
+        }
+        if is_quote_rune(self.runes[idx]) && self.scheme_name_tail() {
+            // `Bearer"<secret>` / `Bearer" <secret>`: the quote is
+            // the value delimiter the scheme rules already own.
+            return 0;
+        }
+        if self.scheme_trailing_punct_drop(idx) {
+            let run_end = self.separator_run_end(idx, false);
+            let j = self.skip_space_invisible(run_end);
+            return if j < self.runes.len() && is_quote_rune(self.runes[j]) {
+                1
+            } else {
+                2
+            };
+        }
+        if self.strong_value_punct_drop(run_end_quotes) {
+            return 3;
+        }
+        0
+    }
+
+    /// End of the run `trailing_separator_action` drops at `idx`:
+    /// with quotes when the whole quote run goes before a
+    /// separator or a strong value (`api_key""=`,
+    /// `password!"<secret>"`), without when only the punctuation
+    /// before a quote goes (`Bearer("<secret>")` keeps its quote).
+    fn trailing_run_end(&self, idx: usize, action: u8) -> usize {
+        if self.name_preceded_by_quote() {
+            return self.separator_run_end(idx, false);
+        }
+        if action == 2 || action == 3 {
+            return self.separator_run_end(idx, true);
+        }
+        let run_end_quotes = self.separator_run_end(idx, true);
+        if self.separator_after(run_end_quotes) || self.json_quote_separator_after(run_end_quotes) {
+            return run_end_quotes;
+        }
+        self.separator_run_end(idx, false)
+    }
+
+    /// Space/invisible before a trailing punctuation run after a
+    /// scheme/secret name (`Bearer ... <secret>`,
+    /// `Bearer<ZWSP>! <secret>`, `{"api_key ...":"..."}`,
+    /// `Authorization<ZWSP>...: <secret>`, `password ! <secret>`):
+    /// the space and the run drop together, keeping one separator
+    /// space for a scheme value or `=` for a strong value. Benign
+    /// forms (`Bearer ! certificate`, `api_key ! == ready`) stay
+    /// byte-identical through the fidelity return.
+    fn space_trailing_run(&self, idx: usize, invisible: bool) -> Option<(u8, usize)> {
+        if self.in_secret_value || self.value_pending || self.in_scheme_value {
+            return None;
+        }
+        let j = self.skip_space_invisible(idx);
+        if j >= self.runes.len() {
+            return None;
+        }
+        let r = self.runes[j];
+        if !is_trailing_punct(r) && r != 0x25 && r != 0x5C {
+            return None;
+        }
+        if r == 0x5C || r == 0x25 {
+            match self.resolve_chain(r, j + 1) {
+                None => {
+                    if r == 0x5C {
+                        return None;
+                    }
+                }
+                Some((resolved, _, _)) => {
+                    if resolved != 0x25
+                        && !is_trailing_punct(resolved)
+                        && !matches!(resolved, 0x5F | 0x2D | 0x2F)
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
+        let action = self.trailing_separator_action(j);
+        if action == 0 {
+            return None;
+        }
+        // Only intercept where the space itself hides the shape:
+        // a scheme value (`Bearer ... <secret>`), inside a quoted
+        // key (`{"api_key ...":"..."}`) or a strong value
+        // (`password ! <secret>`). A secret name before a separator
+        // (`api_key - = <secret>`, `{"api_key" ! :...}`) already
+        // redacts through the trailing drop after the space, with
+        // its original spacing preserved.
+        if !self.scheme_name_tail()
+            && !self.name_preceded_by_quote()
+            && action != 3
+            && !(invisible && self.tail_word().to_lowercase() == "authorization")
+        {
+            return None;
+        }
+        if action == 1
+            && !self.name_preceded_by_quote()
+            && !(invisible && self.tail_word().to_lowercase() == "authorization")
+            && !matches!(
+                collapse_sep(&self.tail_word().to_lowercase(), '-').as_str(),
+                "bearer" | "basic" | "token" | "apikey"
+            )
+        {
+            // `api_key & = <secret>` / `x-api-key & : <secret>`
+            // already redact after the space with spacing preserved.
+            return None;
+        }
+        Some((action, self.trailing_run_end(j, action)))
+    }
+
+    /// A fullwidth separator in secret context is the ASCII
+    /// separator (`api_key＝<secret>`, `Authorization：<secret>`,
+    /// `{"api_key"：...}`, `api_key＝＝ready`); benign fullwidth
+    /// prose (`note： hello`) keeps its bytes.
+    fn fullwidth_separator_context(&self) -> bool {
+        let word = self.tail_word();
+        if is_secret_assignment_name(&word)
+            || word.to_lowercase() == "authorization"
+            || self.quoted_secret_name_tail()
+            || self.scheme_name_tail()
+        {
             return true;
         }
-        is_trailing_punct(self.runes[idx]) && self.scheme_trailing_punct_drop(idx)
+        self.out
+            .last()
+            .is_some_and(|last| matches!(last, 0x3D | 0x3A))
+            && (is_secret_assignment_name(&self.word_before_separator)
+                || self.word_before_separator.to_lowercase() == "authorization"
+                || is_scheme_word(&self.word_before_separator.to_lowercase()))
     }
 
     fn parse_chain(&mut self, intro: u32, start: usize) {
@@ -2872,7 +3364,7 @@ impl Normalizer {
             self.i = end;
             return;
         }
-        if is_trailing_punct(code) && code != 0x2F {
+        if (is_trailing_punct(code) || code == 0x25) && code != 0x2F {
             // A trailing escaped run after a whole secret name,
             // after the closing quote of a JSON secret key, or
             // after a scheme name drops WHOLE in one scan
@@ -2881,11 +3373,11 @@ impl Normalizer {
             // linear instead of rescanning the remainder at
             // every unit. Small runs keep the per-unit path,
             // which preserves the original spacing.
-            let secret_context = is_secret_assignment_name(&self.current_word)
-                || self.current_word.to_lowercase() == "authorization"
-                || self.secret_name_before_separator().is_some();
+            let secret_context = is_secret_assignment_name(&self.tail_word())
+                || self.tail_word().to_lowercase() == "authorization"
+                || self.quoted_secret_name_tail();
             if secret_context || self.scheme_name_tail() {
-                let run_end = self.separator_run_end(end);
+                let run_end = self.separator_run_end(end, true);
                 if run_end - self.i > 256 {
                     if secret_context
                         && (self.separator_after(run_end)
@@ -2895,10 +3387,13 @@ impl Normalizer {
                         return;
                     }
                     if self.scheme_trailing_punct_drop(end) {
-                        let spaced =
-                            run_end > end && matches!(self.runes[run_end - 1], 0x20 | 0x09);
+                        let j = self.skip_space_invisible(run_end);
                         self.i = run_end;
-                        if spaced {
+                        if j < self.runes.len()
+                            && is_word_rune(self.runes[j])
+                            && (self.out.is_empty()
+                                || !matches!(self.out.last(), Some(0x20 | 0x09)))
+                        {
                             self.emit(0x20);
                         }
                         return;
@@ -2926,26 +3421,80 @@ fn normalize_redaction_input(input: &str) -> String {
     };
     while normalizer.i < normalizer.runes.len() {
         let r = normalizer.runes[normalizer.i];
-        if r == 0x5C || r == 0x25 {
+        let trailing_action = if is_trailing_punct(r) || r == 0x25 {
+            normalizer.trailing_separator_action(normalizer.i)
+        } else {
+            0
+        };
+        if trailing_action != 0 {
+            normalizer.i = normalizer.trailing_run_end(normalizer.i, trailing_action);
+            if trailing_action == 1
+                && normalizer.i < normalizer.runes.len()
+                && is_quote_rune(normalizer.runes[normalizer.i])
+                && normalizer.scheme_name_tail()
+                && !normalizer.name_preceded_by_quote()
+                && (normalizer.out.is_empty()
+                    || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+            {
+                // `api_key... "<secret>"`: keep the separator space.
+                normalizer.emit(0x20);
+            } else if trailing_action == 2
+                && (normalizer.out.is_empty()
+                    || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+            {
+                normalizer.emit(0x20);
+            } else if trailing_action == 3 {
+                normalizer.emit(0x3D);
+            }
+        } else if r == 0x5C || r == 0x25 {
             let start = normalizer.i + 1;
             normalizer.parse_chain(r, start);
-        } else if (matches!(r, 0x5F | 0x2D | 0x2F) || is_trailing_punct(r))
-            && normalizer.trailing_separator_drop(normalizer.i)
+        } else if (matches!(r, 0x3A | 0x3D) || is_fullwidth_separator(r))
+            && ((is_secret_assignment_name(&normalizer.current_word)
+                && normalizer.name_preceded_by_quote()
+                && normalizer.json_quote_separator_after(normalizer.i + 1))
+                || (normalizer.quoted_secret_name_tail()
+                    && normalizer.i + 1 < normalizer.runes.len()
+                    && ((r == 0x3D && normalizer.runes[normalizer.i + 1] == 0x3A)
+                        || (r == 0x3A && normalizer.runes[normalizer.i + 1] == 0x3D)
+                        || (r == 0x3A && normalizer.runes[normalizer.i + 1] == 0x3A)
+                        || (r == 0xFF1D && normalizer.runes[normalizer.i + 1] == 0x3A)
+                        || (r == 0xFF1A && normalizer.runes[normalizer.i + 1] == 0x3D)
+                        || (r == 0xFF1A && normalizer.runes[normalizer.i + 1] == 0x3A))))
         {
-            let run_end = normalizer.separator_run_end(normalizer.i);
-            // Scheme-space form (`Bearer... <secret>`): the run
-            // consumed the separator space, so put one back
-            // instead of gluing name and value.
-            let scheme_space = is_trailing_punct(r)
-                && !normalizer.separator_after(run_end)
-                && !normalizer.json_quote_separator_after(run_end)
-                && run_end > normalizer.i
-                && matches!(normalizer.runes[run_end - 1], 0x20 | 0x09);
-            normalizer.i = run_end;
-            if scheme_space {
-                normalizer.emit(0x20);
-            }
+            // Separator char trailing inside a quoted secret key
+            // (`{"api_key:":"..."}`, `{"api_key=":"..."}`, fullwidth
+            // `{"api_key：":"..."}`) or glued before the real
+            // separator after the closing quote
+            // (`{"api_key"=:"..."}`): drop it. A split comparison
+            // (`{"api_key" = = ...}`, `== ready`) is a real
+            // separator and stays.
+            normalizer.i += 1;
+        } else if is_fullwidth_separator(r) && normalizer.fullwidth_separator_context() {
+            normalizer.emit(if r == 0xFF1D { 0x3D } else { 0x3A });
+            normalizer.i += 1;
         } else if r == 0x20 {
+            if let Some((action, run_end)) = normalizer.space_trailing_run(normalizer.i, false) {
+                normalizer.i = run_end;
+                if action == 1
+                    && normalizer.i < normalizer.runes.len()
+                    && is_quote_rune(normalizer.runes[normalizer.i])
+                    && normalizer.scheme_name_tail()
+                    && !normalizer.name_preceded_by_quote()
+                    && (normalizer.out.is_empty()
+                        || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+                {
+                    normalizer.emit(0x20);
+                } else if action == 2
+                    && (normalizer.out.is_empty()
+                        || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+                {
+                    normalizer.emit(0x20);
+                } else if action == 3 {
+                    normalizer.emit(0x3D);
+                }
+                continue;
+            }
             // A real space splitting a JSON quoted key name drops
             // (or becomes the two-word name's underscore); every
             // other space is ordinary text.
@@ -2966,6 +3515,27 @@ fn normalize_redaction_input(input: &str) -> String {
         } else if r == 0x2F && normalizer.slash_join_context(normalizer.i) {
             normalizer.i += 1;
         } else if is_invisible(r) {
+            if let Some((action, run_end)) = normalizer.space_trailing_run(normalizer.i, true) {
+                normalizer.i = run_end;
+                if action == 1
+                    && normalizer.i < normalizer.runes.len()
+                    && is_quote_rune(normalizer.runes[normalizer.i])
+                    && normalizer.scheme_name_tail()
+                    && !normalizer.name_preceded_by_quote()
+                    && (normalizer.out.is_empty()
+                        || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+                {
+                    normalizer.emit(0x20);
+                } else if action == 2
+                    && (normalizer.out.is_empty()
+                        || !matches!(normalizer.out.last(), Some(0x20 | 0x09)))
+                {
+                    normalizer.emit(0x20);
+                } else if action == 3 {
+                    normalizer.emit(0x3D);
+                }
+                continue;
+            }
             let mut j = normalizer.i;
             while j < normalizer.runes.len() && is_invisible(normalizer.runes[j]) {
                 j += 1;
@@ -3150,6 +3720,24 @@ pub fn redact_secrets_large(input: String) -> String {
             let value = group(caps, 2);
             if !comparison_plain(caps) && token_like(value) && is_secret_value(rules, value) {
                 format!("{}{}{}", group(caps, 1), REDACTED, group(caps, 3))
+            } else {
+                group(caps, 0).to_string()
+            }
+        })
+        .into_owned();
+    let out = rules
+        .scheme_plain_pipe
+        .replace_all(&out, |caps: &Captures| {
+            let tail = group(caps, 4);
+            if tail_has_credential_like(rules, tail) {
+                format!(
+                    "{}{}{}{}{}",
+                    group(caps, 1),
+                    group(caps, 2),
+                    group(caps, 3),
+                    redact_tail_span(rules, tail),
+                    group(caps, 5)
+                )
             } else {
                 group(caps, 0).to_string()
             }
@@ -5217,6 +5805,280 @@ mod tests {
         assert!(!dots.contains(secret));
         assert!(!escapes.contains(secret));
         assert!(!quoted.contains(secret));
+        assert!(!pipes.contains(secret));
+        assert!(started.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn must_fix11_all_trailing_punct_encoded_scheme_space_pipe_fullwidth() {
+        let secret = "S3cr3tValue12345";
+        // 1. Every ASCII punctuation/symbol trailing a whole secret
+        // name before its separator, a scheme name before its
+        // value, inside a quoted key and after its closing quote
+        // (quote/bracket delimiters included).
+        for ch in "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".chars() {
+            for input in [
+                format!("api_key{ch}={secret}"),
+                format!("Bearer{ch} {secret}"),
+                format!("{{\"api_key{ch}\":\"{secret}\"}}"),
+                format!("{{\"api_key\"{ch}:\"{secret}\"}}"),
+            ] {
+                let out = redact(&input);
+                assert!(!out.contains(secret), "{input:?} -> {out:?}");
+                assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+                assert_eq!(redact(&out), out, "idempotent {input:?}");
+            }
+        }
+        for (input, expected) in [
+            (format!("api_key!={secret}"), "api_key=[redacted]"),
+            (format!("api_key#={secret}"), "api_key=[redacted]"),
+            (format!("api_key(={secret}"), "api_key=[redacted]"),
+            (format!("api_key[={secret}"), "api_key=[redacted]"),
+            (format!("api_key{{={secret}"), "api_key=[redacted]"),
+            (format!("api_key<={secret}"), "api_key=[redacted]"),
+            (format!("api_key\"={secret}"), "api_key=[redacted]"),
+            (format!("api_key'={secret}"), "api_key=[redacted]"),
+            (format!("api_key`={secret}"), "api_key=[redacted]"),
+            (format!("api_key@={secret}"), "api_key=[redacted]"),
+            (format!("api_key~={secret}"), "api_key=[redacted]"),
+            (format!("api_key%={secret}"), "api_key=[redacted]"),
+            (
+                format!("{{\"api_key!\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\"!: \"{secret}\"}}"),
+                "{\"api_key\": \"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key(\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\"(\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key:\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key=\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\"=:\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\"\" :\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (format!("api_key\"\"={secret}"), "api_key=[redacted]"),
+            (format!("Bearer! {secret}"), "Bearer [redacted]"),
+            (format!("Bearer({secret})"), "Bearer [redacted])"),
+            (format!("api_key({secret})"), "api_key [redacted])"),
+            (format!("password!{secret}"), "password=[redacted]"),
+            (
+                format!("Authorization!{secret}"),
+                "Authorization=[redacted]",
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
+        for benign in [
+            "api_key! == ready",
+            "note!: hello",
+            "Bearer! certificate is ready",
+            "{\"note!\":\"hello\"}",
+            "password! certificate",
+            "bearer___token == ready",
+            "Bearer [redacted]",
+            "Bearer <redacted>",
+            "curl -H \"Authorization: Bearer ***\"",
+            "curl -H \"Authorization: Bearer ...\"",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+
+        // 2. Escaped/encoded trailing forms of the same set.
+        for e in [
+            r"\!", r"\#", r"\(", r"\[", r"\@", r"\~", r"\%", r"\'", r#"\""#, "%21", "%23", "%28",
+            "%5b", "%40", "%7e", "%25", "%2521", r"\u0021", r"\u0023", r"\u0028", r"\u0025",
+            r"\x21", r"\\!", r"\\u0021", r"\uFF01",
+        ] {
+            for input in [
+                format!("api_key{e}={secret}"),
+                format!("Bearer{e} {secret}"),
+                format!("{{\"api_key\"{e}:\"{secret}\"}}"),
+                format!("{{\"api_key{e}\":\"{secret}\"}}"),
+            ] {
+                let out = redact(&input);
+                assert!(!out.contains(secret), "{input:?} -> {out:?}");
+                assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+                assert_eq!(redact(&out), out, "idempotent {input:?}");
+            }
+        }
+        assert_eq!(redact(&format!(r"Bearer\! {secret}")), "Bearer [redacted]");
+        assert_eq!(
+            redact(&format!(r"api_key\!= {secret}")),
+            "api_key= [redacted]"
+        );
+
+        // 3. Space/invisible before the trailing run.
+        for (input, expected) in [
+            (format!("Bearer ... {secret}"), "Bearer [redacted]"),
+            (format!("Bearer ! {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\u{200b}... {secret}"), "Bearer [redacted]"),
+            (format!("Bearer ...\u{200b}{secret}"), "Bearer [redacted]"),
+            (format!("Bearer \u{200b}... {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\u{a0}! {secret}"), "Bearer [redacted]"),
+            (format!("Token ... {secret}"), "Token [redacted]"),
+            (format!("Basic ! {secret}"), "Basic [redacted]"),
+            (format!("ApiKey ... {secret}"), "ApiKey [redacted]"),
+            (
+                format!("Authorization\u{200b}...: {secret}"),
+                "Authorization: [redacted]",
+            ),
+            (
+                format!("{{\"api_key ...\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key !\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (format!("password ! {secret}"), "password=[redacted]"),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
+        for benign in [
+            "Bearer ... certificate",
+            "Bearer ! certificate is ready",
+            "api_key ! == ready",
+            "{\"api_key !\":\"***\"}",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+
+        // 4. Secret behind a pipe after scheme+plain / plain words:
+        // the plain clause stays, the secret redacts.
+        for (input, expected) in [
+            (
+                format!("Bearer certificate | {secret}"),
+                "Bearer certificate | [redacted]",
+            ),
+            (
+                format!("Bearer certificate || {secret}"),
+                "Bearer certificate || [redacted]",
+            ),
+            (
+                format!("Token certificate | plain {secret}"),
+                "Token certificate | [redacted]",
+            ),
+            (
+                format!("Basic certificate | {secret}"),
+                "Basic certificate | [redacted]",
+            ),
+            (
+                format!("ApiKey certificate | {secret}"),
+                "ApiKey certificate | [redacted]",
+            ),
+            (
+                format!("Bearer certificate ready | {secret}"),
+                "Bearer certificate ready | [redacted]",
+            ),
+            (
+                format!("api_key=Bearer certificate | {secret}"),
+                "api_key=Bearer certificate | [redacted]",
+            ),
+            (
+                format!("Authorization: Custom certificate | {secret}"),
+                "Authorization: Custom certificate | [redacted]",
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
+        for benign in [
+            "Bearer certificate | denied",
+            "Bearer certificate | ready now",
+            "api_key == ready | Bearer certificate denied",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+
+        // 5. Fullwidth punctuation and separators.
+        for ch in "！＂＃＄％＆＇（）＊＋，－．／：；＜＝＞？＠［＼］＾＿｀｛｜｝～".chars()
+        {
+            for input in [
+                format!("api_key{ch}={secret}"),
+                format!("Bearer{ch} {secret}"),
+                format!("{{\"api_key{ch}\":\"{secret}\"}}"),
+                format!("{{\"api_key\"{ch}:\"{secret}\"}}"),
+            ] {
+                let out = redact(&input);
+                assert!(!out.contains(secret), "{input:?} -> {out:?}");
+                assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+            }
+        }
+        for (input, expected) in [
+            (format!("api_key！={secret}"), "api_key=[redacted]"),
+            (format!("Bearer！ {secret}"), "Bearer [redacted]"),
+            (
+                format!("{{\"api_key！\":\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\"！:\"{secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (format!("api_key＝{secret}"), "api_key=[redacted]"),
+            (format!("api_key：{secret}"), "api_key:[redacted]"),
+            (
+                format!("Authorization：{secret}"),
+                "Authorization:[redacted]",
+            ),
+            (
+                format!("{{\"api_key\"： \"{secret}\"}}"),
+                "{\"api_key\": \"[redacted]\"}",
+            ),
+            (
+                format!("api_key == ready｜{secret}"),
+                "api_key == ready｜[redacted]",
+            ),
+            (
+                format!("Bearer certificate｜{secret}"),
+                "Bearer certificate｜[redacted]",
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
+        for benign in [
+            "note： hello",
+            "api_key！ == ready",
+            "Bearer！ certificate",
+            "{\"note！\":\"hello\"}",
+            "hello！ world",
+            "api_key＝＝ready",
+            "api_key == ready｜denied",
+            "password == correct｜horse",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+
+        // Perf: long all-punct trailing runs stay one scan.
+        let started = std::time::Instant::now();
+        let bangs = redact(&format!("api_key{}={secret}", "!".repeat(4000)));
+        let escapes = redact(&format!("api_key{}={secret}", r"\!".repeat(4000)));
+        let spaced = redact(&format!("Bearer {} {secret}", "!".repeat(4000)));
+        let pipes = redact(&format!("Bearer certificate{} {secret}", " |".repeat(2000)));
+        assert!(!bangs.contains(secret));
+        assert!(!escapes.contains(secret));
+        assert!(!spaced.contains(secret));
         assert!(!pipes.contains(secret));
         assert!(started.elapsed().as_millis() < 2000);
     }
