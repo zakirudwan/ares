@@ -154,6 +154,162 @@ void main() {
       expect(redactSecrets('a%3Db'), 'a%3Db');
     });
 
+    test('must-fix transcript: quote, scheme tail, Bearer[:=]', () {
+      for (final input in [
+        'Authorization:" $secret',
+        'Authorization:" Token $secret',
+        "Authorization:' $secret",
+        'Bearer" $secret',
+        "Bearer' $secret",
+        'Bearer"$secret"',
+        'Bearer:$secret',
+        'Bearer=$secret',
+        'Bearer: abc123',
+        'api_key=Token $secret',
+        'password=ApiKey $secret',
+        'api_key=Bearer ab12',
+        'api_key=Basic ab12',
+        'note: password: Bearer ab12',
+        'X-Api-Key: Token $secret',
+        'https://x/?token=Bearer ab12&ok=1',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, isNot(contains('ab12')), reason: input);
+        expect(out, isNot(contains('abc123')), reason: input);
+      }
+      expect(
+        redactSecrets('OPENAI_API_KEY=Token $secret denied'),
+        'OPENAI_API_KEY=Token [redacted] denied',
+      );
+      expect(
+        redactSecrets('https://x/?token=Bearer ab12&ok=1'),
+        'https://x/?token=Bearer [redacted]&ok=1',
+      );
+      // Scheme + already-redacted tail is benign as a whole.
+      expect(redactSecrets('api_key=Bearer ***'), 'api_key=Bearer ***');
+      expect(
+        redactSecrets('api_key=Token [redacted]'),
+        'api_key=Token [redacted]',
+      );
+    });
+
+    test('must-fix5 transcript: benign anchored to whole value', () {
+      for (final input in [
+        'api_key=***$secret',
+        'api_key=[redacted]$secret',
+        'api_key=<redacted>$secret',
+        'api_key=...$secret',
+        'password=none-$secret',
+        'password=null.$secret',
+        'api_key=os.environ-$secret',
+        'api_key=\${TOKEN}$secret',
+        'api_key={{TOKEN}}$secret',
+        'api_key=<TOKEN>$secret',
+        'api_key=%TOKEN%$secret',
+      ]) {
+        expect(redactSecrets(input), isNot(contains(secret)), reason: input);
+      }
+      for (final input in [
+        'api_key=***',
+        'api_key=[redacted]',
+        'api_key=<redacted>',
+        'api_key=...',
+        'password=none',
+        'token=null',
+        'api_key=os.environ["OPENAI_API_KEY"]',
+        'token=process.env.GITHUB_TOKEN',
+        'Authorization: Bearer ***',
+        'api_key=\$TOKEN',
+        'api_key=\${TOKEN}',
+        'api_key={{TOKEN}}',
+        'api_key=<TOKEN>',
+        'api_key=%TOKEN%',
+      ]) {
+        expect(redactSecrets(input), input, reason: input);
+      }
+    });
+
+    test('must-fix6/plus transcript: percent and backslash-x', () {
+      final bs = r'\';
+      for (final input in [
+        'api%5fkey=$secret',
+        'Bearer%20$secret',
+        'api%20_key=$secret',
+        'Authorization:%22$secret%22',
+        'api%00_key=$secret',
+        'Bearer%00$secret',
+        'api%255fkey=$secret',
+        'Bearer%2520$secret',
+        'api%2520_key=$secret',
+        'Authorization:%2522$secret',
+        'api%2500_key=$secret',
+        'Bearer%2500$secret',
+        'api${bs}x5fkey=$secret',
+        'Bearer${bs}x20$secret',
+        'api${bs}x20_key=$secret',
+        'Authorization:${bs}x22$secret',
+        'api${bs}x00_key=$secret',
+        'api$bs\x00_key=$secret',
+        'api\u1680_key=$secret',
+        'Bearer\ufe0f$secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+      }
+      expect(redactSecrets('hello%20world'), 'hello%20world');
+      expect(
+        redactSecrets('the secret\u00a0plan is ready'),
+        'the secret\u00a0plan is ready',
+      );
+      // A real separator before a secret name is preserved, not
+      // joined into the previous word.
+      expect(
+        redactSecrets('ordinary line\napi_key=$secret\n'),
+        'ordinary line\napi_key=[redacted]\n',
+      );
+      expect(
+        redactSecrets('hello\u00a0api_key=$secret'),
+        'hello\u00a0api_key=[redacted]',
+      );
+    });
+
+    test('must-fix7 transcript: private key spacing variants', () {
+      for (final input in [
+        '-----BEGINPRIVATEKEY-----\n$secret',
+        '-----BEGIN  RSA   PRIVATE   KEY-----\n$secret',
+        '-----BEGIN\x00RSA PRIVATE KEY-----\n$secret',
+        '-----BEGIN\nRSA\nPRIVATE\nKEY-----\n$secret',
+        '-----BEGIN RSA PRIVATEKEY-----\n$secret\n'
+            '-----END RSA PRIVATEKEY-----',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+      }
+    });
+
+    test('benign prefix whole-line and token prose regressions', () {
+      // Benign prefix + a second assignment: second secret redacts,
+      // the line is not swallowed whole.
+      expect(
+        redactSecrets('cvc: [redacted] card_number: 4111111111111111'),
+        'cvc: [redacted] card_number: [redacted]',
+      );
+      // Benign prefix + bare secret tail: whole value redacts.
+      expect(
+        redactSecrets('password: *** $secret'),
+        isNot(contains(secret)),
+      );
+      expect(
+        redactSecrets('Set the password in Settings, then pick a token '
+            'budget.'),
+        'Set the password in Settings, then pick a token budget.',
+      );
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

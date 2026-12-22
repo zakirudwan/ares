@@ -481,6 +481,199 @@ void main() {
         expect(msg, isNot(contains(bearer)), reason: body);
       }
     });
+
+    test('must-fix1: quote before invisible cannot bypass redaction', () {
+      for (final body in [
+        'Authorization:"\x00$assigned denied',
+        "Authorization:'\x00$assigned denied",
+        'Authorization:"\x00Token $assigned denied',
+        "Authorization:'\x00Token $assigned denied",
+        'Bearer"\x00$bearer denied',
+        "Bearer'\x00$bearer denied",
+        'Authorization:" $assigned denied',
+        'Bearer" $bearer denied',
+        "Bearer' $bearer denied",
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix2: scheme inside assignment value, short tails', () {
+      for (final body in [
+        'api_key=Token\x00$assigned denied',
+        'api_key=ApiKey\x00$assigned denied',
+        'api-key=ApiKey\u0085$assigned denied',
+        'password=ApiKey\u0085$assigned denied',
+        'api_key=Token $assigned denied',
+        'api_key=Bearer\x00ab12 denied',
+        'api_key=Basic\x00ab12 denied',
+        'api_key=Bearer ab12 denied',
+        'password=Basic ab12 denied',
+        'Bearer\x00abc123 denied',
+        'Basic\x00abc123 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains('ab12')), reason: body);
+        expect(msg, isNot(contains('abc123')), reason: body);
+      }
+    });
+
+    test('must-fix3: invisible between backslash and escape', () {
+      final bs = r'\';
+      for (final body in [
+        'api$bs\x00_key=$assigned denied',
+        'api$bs\x00u005fkey=$assigned denied',
+        'api${bs}u00\x005fkey=$assigned denied',
+        'api$bs\u200b_key=$assigned denied',
+        '{$bs\x00"api_key":$bs\x00"$assigned"}',
+        'Bearer$bs\x00 $bearer denied',
+        'Bearer$bs\x00u0020$bearer denied',
+        'api$bs\x00x5fkey=$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix4: extended invisible class split shapes', () {
+      for (final code in [
+        0x1680,
+        0x034F,
+        0x115F,
+        0x1160,
+        0x17B4,
+        0x17B5,
+        0x180B,
+        0x180C,
+        0x180D,
+        0x180F,
+        0x2065,
+        0xFE00,
+        0xFE0F,
+        0xFFF0,
+        0xFFF9,
+        0xFFFA,
+        0xFFFB,
+        0xE0001,
+        0xE0020,
+        0xE007F,
+        0xE0100,
+        0xE01EF,
+        0x1BCA0,
+        0x1BCA3,
+        0x1D173,
+        0x1D17A,
+        0x2800,
+        0x3164,
+        0xFFA0,
+      ]) {
+        final ch = String.fromCharCode(code);
+        final named = ngHttpErrorMessage(401, 'api${ch}_key=$assigned');
+        expect(named, contains('[redacted]'), reason: 'U+$code name');
+        expect(named, isNot(contains(assigned)), reason: 'U+$code name');
+        final bearerMsg = ngHttpErrorMessage(401, 'Bearer$ch$bearer');
+        expect(bearerMsg, contains('[redacted]'), reason: 'U+$code bearer');
+        expect(bearerMsg, isNot(contains(bearer)), reason: 'U+$code bearer');
+      }
+    });
+
+    test('must-fix5: benign prefix cannot shield a secret tail', () {
+      for (final body in [
+        'api_key=***$assigned denied',
+        'api_key=[redacted]$assigned denied',
+        'api_key=<redacted>$assigned denied',
+        'password=none-$assigned denied',
+        'api_key=os.environ-$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      expect(ngHttpErrorMessage(401, 'api_key=***'), contains('api_key=***'));
+      expect(
+        ngHttpErrorMessage(401, 'password=none'),
+        contains('password=none'),
+      );
+    });
+
+    test('must-fix6: percent separators, repeated encoding', () {
+      for (final body in [
+        'api%5fkey=$assigned denied',
+        'api%5Fkey=$assigned denied',
+        'Bearer%20$bearer denied',
+        'api%20_key=$assigned denied',
+        'Authorization:%22$assigned%22 denied',
+        'api%00_key=$assigned denied',
+        'Bearer%00$bearer denied',
+        'api%255fkey=$assigned denied',
+        'Bearer%2520$bearer denied',
+        'api%2520_key=$assigned denied',
+        'Authorization:%2522$assigned denied',
+        'api%2500_key=$assigned denied',
+        'Bearer%2500$bearer denied',
+        'api_key%253d$assigned denied',
+        'Bearer%252520$bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix7: private key invisible spacing, perf shapes', () {
+      for (final body in [
+        '-----BEGIN\x00RSA PRIVATE KEY-----\n$assigned\n'
+            '-----END RSA PRIVATE KEY-----',
+        '-----BEGIN\x00PRIVATE\x00KEY-----\n$assigned',
+        '-----BEGINRSA PRIVATE KEY-----\n$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      final bs = r'\';
+      final manyInvisible = ngHttpErrorMessage(
+        401,
+        'Bearer${'\x00' * 2000}$bearer',
+      );
+      expect(manyInvisible, isNot(contains(bearer)));
+      final manyBackslash = ngHttpErrorMessage(
+        401,
+        'api${bs * 1000}_key=$assigned',
+      );
+      expect(manyBackslash, isNot(contains(assigned)));
+    });
+
+    test('plus: backslash-x escapes and Bearer colon/equals', () {
+      final bs = r'\';
+      for (final body in [
+        'api${bs}x5fkey=$assigned denied',
+        'api_key${bs}x3d$assigned denied',
+        'Bearer${bs}x20$bearer denied',
+        'api${bs}x20_key=$assigned denied',
+        'Authorization:${bs}x22$assigned denied',
+        'api${bs}x00_key=$assigned denied',
+        'Bearer${bs}x00$bearer denied',
+        'api$bs${bs}x5fkey=$assigned denied',
+        'Bearer:$bearer denied',
+        'Bearer=$bearer denied',
+        'Bearer: $bearer denied',
+        'Bearer=abc123 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('abc123')), reason: body);
+      }
+    });
   });
 
   group('SavedConnection', () {
