@@ -299,14 +299,229 @@ void main() {
         'cvc: [redacted] card_number: [redacted]',
       );
       // Benign prefix + bare secret tail: whole value redacts.
+      expect(redactSecrets('password: *** $secret'), isNot(contains(secret)));
       expect(
-        redactSecrets('password: *** $secret'),
+        redactSecrets(
+          'Set the password in Settings, then pick a token '
+          'budget.',
+        ),
+        'Set the password in Settings, then pick a token budget.',
+      );
+    });
+
+    test('revise2-1: unknown scheme and benign head consume the tail', () {
+      // Assignment / query / AWS: unknown scheme + tail and benign
+      // head + space + tail are one span; benign only when the
+      // whole remainder is benign.
+      expect(
+        redactSecrets('api_key=Custom $secret'),
+        'api_key=Custom [redacted]',
+      );
+      expect(redactSecrets('api_key=Custom ab12'), 'api_key=Custom [redacted]');
+      expect(
+        redactSecrets('OPENAI_API_KEY=Custom $secret denied'),
+        'OPENAI_API_KEY=Custom [redacted] denied',
+      );
+      expect(redactSecrets('api_key=*** $secret'), 'api_key=*** [redacted]');
+      expect(
+        redactSecrets('password=none $secret'),
+        'password=none [redacted]',
+      );
+      expect(
+        redactSecrets('api_key=\$TOKEN $secret'),
+        'api_key=\$TOKEN [redacted]',
+      );
+      expect(
+        redactSecrets('https://x/?token=Custom $secret&ok=1'),
+        'https://x/?token=Custom [redacted]&ok=1',
+      );
+      expect(
+        redactSecrets('https://x/?token=*** $secret&ok=1'),
+        'https://x/?token=*** [redacted]&ok=1',
+      );
+      expect(
+        redactSecrets('Credential=Custom $secret, Signature=abc123'),
+        'Credential=Custom [redacted], Signature=[redacted]',
+      );
+      expect(
+        redactSecrets('Credential=*** $secret, x=1'),
+        'Credential=*** [redacted], x=1',
+      );
+      expect(
+        redactSecrets('Signature=none $secret'),
+        'Signature=none [redacted]',
+      );
+      // Whole remainder benign stays byte-identical.
+      for (final input in [
+        'api_key=*** ***',
+        'api_key=*** [redacted]',
+        'password=none none',
+        'api_key=Custom ***',
+        'https://x/?token=*** ***&ok=1',
+        'Credential=*** ***, x=1',
+        'api_key=[redacted] denied',
+        'api_key=*** is set',
+      ]) {
+        expect(redactSecrets(input), input, reason: input);
+      }
+      // Already-redacted head plus a token-shaped tail still redacts.
+      expect(
+        redactSecrets('api_key=[redacted] abc123'),
+        'api_key=[redacted] [redacted]',
+      );
+    });
+
+    test('revise2-2: invisible splits scheme/value/prefix/dashes', () {
+      for (final input in [
+        'Bea\u00a0rer $secret',
+        'Tok\u200ben $secret',
+        'Auth\u00a0orization: $secret',
+        'Bearer abc123\u00a0tail456',
+        'Bearer super\u200b$secret',
+        'Authorization: abc123\u00a0tail456',
+        'sk\u00a0-proj1234abcdefghij',
+        'ghp\u200b_abcdefgh12345678',
+        'AK\u00a0IAIOSFODNN7EXAMPLE',
+        '--\u00a0---BEGIN RSA PRIVATE KEY-----\n$secret',
+        '-----BEGIN RSA PRIVATE KEY--\u00a0---\n$secret',
+        'api\u070f_key=$secret',
+        'api\u08e2_key=$secret',
+        'api\ufffc_key=$secret',
+        'Bearer\u070f$secret',
+        'Bearer\u08e2$secret',
+        'Bearer\ufffc$secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, isNot(contains('tail456')), reason: input);
+        expect(containsSecret(out), isFalse, reason: input);
+      }
+      // Benign invisible prose stays intact.
+      expect(
+        redactSecrets('hello\u070fworld api_key=***'),
+        'hello\u070fworld api_key=***',
+      );
+      expect(
+        redactSecrets('the bearer certificate\u00a0is ready'),
+        'the bearer certificate\u00a0is ready',
+      );
+    });
+
+    test('revise2-3: PGP private key block', () {
+      expect(
+        redactSecrets(
+          '-----BEGIN PGP PRIVATE KEY BLOCK-----\n$secret\n'
+          '-----END PGP PRIVATE KEY BLOCK-----',
+        ),
+        '[redacted]',
+      );
+      expect(
+        redactSecrets('-----BEGIN PGP PRIVATE KEY BLOCK-----\n$secret'),
+        isNot(contains(secret)),
+      );
+    });
+
+    test('revise2-4: JSON escapes and unicode brace escapes', () {
+      final bs = r'\';
+      for (final input in [
+        'Bearer${bs}n$secret',
+        'Bearer${bs}t$secret',
+        'Token${bs}r$secret',
+        'pass${bs}tword=$secret',
+        'api_key${bs}n=$secret',
+        'password${bs}b=$secret',
+        'api_key:${bs}f$secret',
+        'Bearer${bs}f$secret',
+        'api_key=${bs}b$secret',
+        'Authorization:${bs}n$secret',
+        'api${bs}u{5f}key=$secret',
+        'Bearer${bs}u{20}$secret',
+        'api${bs}u{0}_key=$secret',
+        '${bs}u{22}api_key${bs}u{22}:$secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+      }
+      // Benign JSON escapes in prose stay literal.
+      expect(
+        redactSecrets('line1${bs}nline2 api_key=***'),
+        'line1${bs}nline2 api_key=***',
+      );
+      expect(
+        redactSecrets('hello${bs}tworld password=none'),
+        'hello${bs}tworld password=none',
+      );
+    });
+
+    test('revise2-5: non-ASCII quote after scheme', () {
+      expect(
+        redactSecrets('Bearer\u201c$secret\u201d'),
+        'Bearer\u201c[redacted]\u201d',
+      );
+      expect(
+        redactSecrets('Bearer \u201c$secret\u201d'),
+        'Bearer \u201c[redacted]\u201d',
+      );
+      expect(redactSecrets('Bearer`$secret`'), 'Bearer`[redacted]`');
+      expect(
+        redactSecrets('Bearer\u00ab$secret\u00bb'),
+        'Bearer\u00ab[redacted]\u00bb',
+      );
+      expect(
+        redactSecrets('Bearer\u00bb$secret\u00ab'),
+        'Bearer\u00bb[redacted]\u00ab',
+      );
+      expect(
+        redactSecrets('Token\u2018$secret\u2019'),
+        'Token\u2018[redacted]\u2019',
+      );
+      for (final input in [
+        'Basic\u201e$secret\u201c',
+        'api_key=Bearer \u201c$secret\u201d',
+        'api_key=Bearer "$secret"',
+        'Authorization: Bearer\u201c$secret\u201d',
+        'Authorization: Custom \u201c$secret\u201d',
+      ]) {
+        expect(redactSecrets(input), isNot(contains(secret)), reason: input);
+      }
+      expect(
+        redactSecrets('Bearer \u201ccertificate\u201d is ready'),
+        'Bearer \u201ccertificate\u201d is ready',
+      );
+    });
+
+    test('revise2-6/7: perf clusters and benign fidelity', () {
+      // Invisible clusters are one decision, not a rescan per rune.
+      expect(
+        redactSecrets('Bearer${'\u0000' * 50000}$secret'),
         isNot(contains(secret)),
       );
       expect(
-        redactSecrets('Set the password in Settings, then pick a token '
-            'budget.'),
-        'Set the password in Settings, then pick a token budget.',
+        redactSecrets('api${'\u00a0' * 50000}_key=$secret'),
+        isNot(contains(secret)),
+      );
+      final benignCluster = 'the secret${'\u00a0' * 50000}plan is ready';
+      expect(redactSecrets(benignCluster), benignCluster);
+      // Benign percent/quote forms touching the normaliser stay
+      // byte-faithful, alone and beside a redacted secret.
+      final bs = r'\';
+      for (final input in [
+        'hello%20world',
+        'api_key=%2A%2A%2A',
+        '{$bs"api_key$bs":$bs"***$bs"}',
+        '{"api_key":"***","note":"hi%20there"}',
+      ]) {
+        expect(redactSecrets(input), input, reason: input);
+      }
+      expect(
+        redactSecrets('api_key=$secret hello%20world'),
+        'api_key=[redacted] hello%20world',
+      );
+      expect(
+        redactSecrets('api_key=$secret {$bs"note$bs":$bs"hi$bs"}'),
+        'api_key=[redacted] {$bs"note$bs":$bs"hi$bs"}',
       );
     });
 

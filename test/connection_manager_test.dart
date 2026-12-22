@@ -674,6 +674,75 @@ void main() {
         expect(msg, isNot(contains('abc123')), reason: body);
       }
     });
+
+    test('revise2: unknown/benign tail, invisible joins, PGP, escapes', () {
+      final bs = r'\';
+      for (final body in [
+        'api_key=Custom $assigned denied',
+        'api_key=*** $assigned denied',
+        'password=none $assigned denied',
+        'https://x/?token=Custom $assigned&ok=1',
+        'https://x/?token=*** $assigned&ok=1',
+        'Credential=Custom $assigned, x=1',
+        'Credential=*** $assigned, x=1',
+        'Bea\u00a0rer $bearer denied',
+        'Bearer abc123\u00a0tail456 denied',
+        'sk\u00a0-proj1234abcdefghij denied',
+        '--\u00a0---BEGIN RSA PRIVATE KEY-----\n$assigned',
+        'api\u070f_key=$assigned denied',
+        'api\u08e2_key=$assigned denied',
+        'api\ufffc_key=$assigned denied',
+        '-----BEGIN PGP PRIVATE KEY BLOCK-----\n$assigned\n'
+            '-----END PGP PRIVATE KEY BLOCK-----',
+        'Bearer${bs}n$bearer denied',
+        'pass${bs}tword=$assigned denied',
+        'api_key${bs}n=$assigned denied',
+        'password${bs}b=$assigned denied',
+        'api_key:${bs}f$assigned denied',
+        'api${bs}u{5f}key=$assigned denied',
+        'Bearer${bs}u{20}$bearer denied',
+        'Bearer\u201c$bearer\u201d denied',
+        'Bearer`$bearer` denied',
+        'Bearer\u00ab$bearer\u00bb denied',
+        'Token\u2018$bearer\u2019 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('tail456')), reason: body);
+      }
+      // Benign whole remainder and benign percent/quote fidelity.
+      expect(
+        ngHttpErrorMessage(401, 'api_key=*** ***'),
+        contains('api_key=*** ***'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key=*** hello%20world'),
+        contains('[redacted]'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'denied hello%20world'),
+        contains('hello%20world'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{$bs"note$bs":$bs"hi$bs"} denied'),
+        contains('\\"note\\"'),
+      );
+    });
+
+    test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
+      final bearerRun = ngHttpErrorMessage(
+        401,
+        'Bearer${'\x00' * 3000}$bearer',
+      );
+      expect(bearerRun, isNot(contains(bearer)));
+      final nbspCluster = ngHttpErrorMessage(
+        401,
+        'api${'\u00a0' * 3000}_key=$assigned',
+      );
+      expect(nbspCluster, isNot(contains(assigned)));
+    });
   });
 
   group('SavedConnection', () {
