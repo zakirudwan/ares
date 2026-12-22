@@ -731,6 +731,29 @@ void main() {
       );
     });
 
+    test('must-fix: escaped slash decode and extra quote runes', () {
+      final bs = r'\';
+      for (final body in [
+        'Bearer$bs/$bearer denied',
+        'api_key$bs/=$assigned denied',
+        'api$bs/_key=$assigned denied',
+        'Bearer\u201b$bearer\u201b denied',
+        'Bearer\uff40$bearer\uff40 denied',
+        'Bearer\u00b4$bearer\u00b4 denied',
+        'Bearer\u2032$bearer\u2032 denied',
+        'Bearer\u02bc$bearer\u02bc denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'denied path$bs/to/file'),
+        contains('path$bs/to/file'),
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

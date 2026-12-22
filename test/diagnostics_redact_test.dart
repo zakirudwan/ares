@@ -525,6 +525,52 @@ void main() {
       );
     });
 
+    test('must-fix: escaped slash decode and extra quote runes', () {
+      final bs = r'\';
+      // JSON \/ decodes contextually: separator after a scheme,
+      // joiner inside/before a secret name. Benign path stays literal.
+      expect(redactSecrets('Bearer$bs/$secret'), 'Bearer [redacted]');
+      expect(redactSecrets('Token$bs/$secret'), 'Token [redacted]');
+      expect(redactSecrets('api_key$bs/=$secret'), 'api_key=[redacted]');
+      expect(redactSecrets('api$bs/_key=$secret'), 'api_key=[redacted]');
+      expect(
+        redactSecrets('path$bs/to/file is ready'),
+        'path$bs/to/file is ready',
+      );
+      expect(
+        redactSecrets('path$bs/to api_key=$secret'),
+        'path$bs/to api_key=[redacted]',
+      );
+      // Extra quote runes delimit a scheme credential like the
+      // existing typographic quotes.
+      for (final q in ['\u201b', '\uff40', '\u00b4', '\u2032', '\u02bc']) {
+        expect(
+          redactSecrets('Bearer$q$secret$q'),
+          'Bearer$q[redacted]$q',
+          reason: q,
+        );
+        expect(
+          redactSecrets('Bearer $q$secret$q'),
+          'Bearer $q[redacted]$q',
+          reason: q,
+        );
+        expect(
+          redactSecrets('Authorization: Bearer$q$secret$q'),
+          isNot(contains(secret)),
+          reason: q,
+        );
+        expect(
+          redactSecrets('api_key=Custom $q$secret$q'),
+          isNot(contains(secret)),
+          reason: q,
+        );
+      }
+      expect(
+        redactSecrets('Bearer \u201bcertificate\u201b is ready'),
+        'Bearer \u201bcertificate\u201b is ready',
+      );
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

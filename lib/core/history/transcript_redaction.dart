@@ -91,20 +91,22 @@ const _scheme =
     r'[Aa][Pp][Ii]-[Kk][Ee][Yy])[:=]?';
 
 /// Quote characters that can delimit a credential after a scheme
-/// word: ASCII quotes, backtick, typographic quotes and guillemets
+/// word: ASCII quotes, backtick, typographic quotes, guillemets and
+/// prime/acute/modifier-apostrophe lookalikes (U+201B, U+FF40,
+/// U+00B4, U+2032, U+02BC)
 /// (`Bearer` + curly quote, backtick or guillemet + secret).
 const _q =
-    r'''["'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]''';
+    r'''["'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]''';
 const _qChars =
-    r'''"'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07''';
+    r'''"'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc''';
 
 /// One tail token in an assignment/header value.
 const _tailToken =
-    r'''[^\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''';
+    r'''[^\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
 const _tailTokenQuery =
-    r'''[^&\s#'",}`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''';
+    r'''[^&\s#'",}`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
 const _tailTokenAws =
-    r'''[^,\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''';
+    r'''[^,\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
 
 /// Benign value heads: already-redacted forms, null-ish words and
 /// env lookups. A benign head only stays benign when the WHOLE
@@ -178,7 +180,7 @@ final _schemeStandalone = RegExp(
 final _sensitiveHeader = RegExp(
   r'\b(x-api-key|x-auth-token|api-key|apikey|proxy-authorization|'
   'x-[a-z-]*auth[a-z-]*)(\\s*:\\s*$_q?\\s*)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
   caseSensitive: false,
 );
 
@@ -233,7 +235,7 @@ final _envAssigned = RegExp(
   r'[A-Z0-9_]{0,50})'
   r'(\s*=\s*)'
   '($_q?)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
 );
 
 const _secretNames =
@@ -255,7 +257,7 @@ final _assigned = RegExp(
   '(?<![A-Za-z0-9_-])($_secretNames)'
   r'(\s*=\s*)'
   '($_q?)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
   caseSensitive: false,
 );
 
@@ -779,7 +781,12 @@ bool _isQuoteRune(int r) =>
     r == 0x300E ||
     r == 0x300F ||
     r == 0xFF02 ||
-    r == 0xFF07;
+    r == 0xFF07 ||
+    r == 0x201B ||
+    r == 0xFF40 ||
+    r == 0xB4 ||
+    r == 0x2032 ||
+    r == 0x2BC;
 
 /// Invisibles that may stay in benign transcript text (NBSP prose,
 /// variation selectors, tabs, line breaks). Controls never stay.
@@ -1227,6 +1234,15 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
   }
 
   void emitDecoded(int code, int nextIdx, {bool fromPercent = false}) {
+    if (code == 0x2F) {
+      // Decoded slash (JSON \/, %2f, \u002f) only reaches here in a
+      // secret-shape context: separator after a scheme word
+      // (`Bearer\/<secret>`), joiner inside or before a secret name
+      // (`api\/_key=`, `api_key\/=`). Benign `path\/to` never
+      // decodes (decodeContext), so it stays literal.
+      if (needsSpaceTail()) emit(0x20);
+      return;
+    }
     if (code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D) {
       emitInvisible(0xA0, nextIdx, decodedSpace: true);
       return;
@@ -1421,7 +1437,8 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         _isQuoteRune(code) ||
         code == 0x3D ||
         code == 0x3A ||
-        code == 0x2D;
+        code == 0x2D ||
+        code == 0x2F;
     if ((isScheme ||
             isSecretName ||
             cur == 'authorization' ||

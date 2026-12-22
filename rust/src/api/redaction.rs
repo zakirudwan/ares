@@ -58,13 +58,15 @@ const PREFIXES: &[&str] = &[
 ];
 
 /// Quote characters that can delimit a credential after a scheme
-/// word: ASCII quotes, backtick, typographic quotes and guillemets.
-const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}]";
-const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}";
-const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}]+";
-const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}]+";
-const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}]+";
-const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}]+";
+/// word: ASCII quotes, backtick, typographic quotes, guillemets and
+/// prime/acute/modifier-apostrophe lookalikes (U+201B, U+FF40,
+/// U+00B4, U+2032, U+02BC).
+const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]";
+const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}";
+const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
+const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
+const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
+const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
 
 /// Benign value heads: already-redacted forms, null-ish words and
 /// env lookups. A benign head only stays benign when the WHOLE
@@ -460,6 +462,11 @@ fn is_quote_rune(r: u32) -> bool {
             | 0x300F
             | 0xFF02
             | 0xFF07
+            | 0x201B
+            | 0xFF40
+            | 0xB4
+            | 0x2032
+            | 0x2BC
     )
 }
 
@@ -1129,6 +1136,17 @@ impl Normalizer {
     }
 
     fn emit_decoded(&mut self, code: u32, next_idx: usize, from_percent: bool) {
+        if code == 0x2F {
+            // Decoded slash (JSON \/, %2f, \u002f) only reaches here
+            // in a secret-shape context: separator after a scheme word
+            // (`Bearer\/<secret>`), joiner inside or before a secret
+            // name (`api\/_key=`, `api_key\/=`). Benign `path\/to`
+            // never decodes (decode_context), so it stays literal.
+            if self.needs_space_tail() {
+                self.emit(0x20);
+            }
+            return;
+        }
         if matches!(code, 0x20 | 0x09 | 0x0A | 0x0D) {
             self.emit_invisible(0xA0, next_idx, true, false);
             return;
@@ -1297,7 +1315,7 @@ impl Normalizer {
         let code_is_separator = code == 0x20
             || is_invisible(code)
             || is_quote_rune(code)
-            || matches!(code, 0x3D | 0x3A | 0x2D);
+            || matches!(code, 0x3D | 0x3A | 0x2D | 0x2F);
         if (is_scheme
             || is_secret_name
             || matches!(
@@ -2045,6 +2063,61 @@ mod tests {
         assert_eq!(
             redact(&format!("api_key={secret} hello%20world")),
             "api_key=[redacted] hello%20world"
+        );
+    }
+
+    #[test]
+    fn must_fix_slash_escape_and_quote_runes() {
+        let secret = "S3cr3tValue12345";
+        for (input, expected) in [
+            (
+                format!(r"Bearer\/{secret}"),
+                "Bearer [redacted]".to_string(),
+            ),
+            (format!(r"Token\/{secret}"), "Token [redacted]".to_string()),
+            (
+                format!(r"api_key\/={secret}"),
+                "api_key=[redacted]".to_string(),
+            ),
+            (
+                format!(r"api\/_key={secret}"),
+                "api_key=[redacted]".to_string(),
+            ),
+            (
+                r"path\/to/file is ready".to_string(),
+                r"path\/to/file is ready".to_string(),
+            ),
+            (
+                format!(r"path\/to api_key={secret}"),
+                r"path\/to api_key=[redacted]".to_string(),
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input}");
+            assert_eq!(redact(&expected), expected, "idempotent {expected}");
+        }
+        for q in ['\u{201b}', '\u{ff40}', '\u{b4}', '\u{2032}', '\u{2bc}'] {
+            assert_eq!(
+                redact(&format!("Bearer{q}{secret}{q}")),
+                format!("Bearer{q}[redacted]{q}"),
+                "{q}"
+            );
+            assert_eq!(
+                redact(&format!("Bearer {q}{secret}{q}")),
+                format!("Bearer {q}[redacted]{q}"),
+                "{q}"
+            );
+            assert!(
+                !redact(&format!("Authorization: Bearer{q}{secret}{q}")).contains(secret),
+                "{q}"
+            );
+            assert!(
+                !redact(&format!("api_key=Custom {q}{secret}{q}")).contains(secret),
+                "{q}"
+            );
+        }
+        assert_eq!(
+            redact("Bearer \u{201b}certificate\u{201b} is ready"),
+            "Bearer \u{201b}certificate\u{201b} is ready"
         );
     }
 
