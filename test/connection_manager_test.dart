@@ -374,6 +374,113 @@ void main() {
         expect(msg, isNot(contains(assigned)), reason: body);
       }
     });
+    test('mixed join-and-space controls redact BOTH secrets (union)', () {
+      // api<NUL>_key only matches with the control removed, while
+      // Bearer<NUL>token only matches with it spaced. Picking either
+      // whole-string variant leaks the other secret; per-character
+      // left-context normalisation must redact both, in any order.
+      for (final body in [
+        'api\x00_key=$assigned Bearer\x00$bearer denied',
+        'Bearer\x00$bearer pass\x00word=$assigned denied',
+        'Authorization:\x00Bearer\x00$bearer api\x00_key=$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(
+          '[redacted]'.allMatches(msg).length,
+          greaterThanOrEqualTo(2),
+          reason: body,
+        );
+      }
+    });
+
+    test('control inside the secret value cannot leak the tail', () {
+      // Spacing the control would redact only the head fragment
+      // (api_key=super [redacted]-less tail); joining redacts whole.
+      final msg = ngHttpErrorMessage(
+        401,
+        'api_key=super\x00secretvalue123 denied',
+      );
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains('secretvalue123')));
+      expect(msg, isNot(contains('super')));
+      final bearerMsg = ngHttpErrorMessage(
+        401,
+        'Bearer abcd\x00efgh12345678 denied',
+      );
+      expect(bearerMsg, contains('[redacted]'));
+      expect(bearerMsg, isNot(contains('efgh12345678')));
+      expect(bearerMsg, isNot(contains('abcd')));
+    });
+
+    test('C1, Unicode format and NBSP split shapes are redacted', () {
+      // Invisible class beyond C0: C1 controls, soft hyphen,
+      // zero-width space, word joiner, bidi override, BOM, NBSP and
+      // other Unicode spaces all split a name like NUL does; after
+      // Bearer/Basic/Authorization: they must become the separator.
+      for (final ch in [
+        '\u0085',
+        '\u009F',
+        '\u00AD',
+        '\u200B',
+        '\u2060',
+        '\u202E',
+        '\uFEFF',
+        '\u00A0',
+        '\u2003',
+        '\u202F',
+      ]) {
+        final named = ngHttpErrorMessage(401, 'api${ch}_key=$assigned');
+        expect(
+          named,
+          contains('[redacted]'),
+          reason: 'name U+${ch.codeUnitAt(0).toRadixString(16)}',
+        );
+        expect(named, isNot(contains(assigned)), reason: 'name split');
+        final bearerMsg = ngHttpErrorMessage(401, 'Bearer$ch$bearer');
+        expect(bearerMsg, contains('[redacted]'), reason: 'bearer split');
+        expect(bearerMsg, isNot(contains(bearer)), reason: 'bearer split');
+      }
+      final basic = ngHttpErrorMessage(401, 'Basic\u00A0$bearer');
+      expect(basic, contains('[redacted]'));
+      expect(basic, isNot(contains(bearer)));
+      final auth = ngHttpErrorMessage(
+        401,
+        'Authorization:\u00A0Bearer\u0085$bearer',
+      );
+      expect(auth, contains('[redacted]'));
+      expect(auth, isNot(contains(bearer)));
+    });
+
+    test('escaped separators and \\u00XX cannot bypass redaction', () {
+      final bs = r'\';
+      for (final body in [
+        'api${bs}_key$bs=$assigned denied',
+        'api_key$bs:$assigned denied',
+        'Authorization$bs: Bearer $bearer denied',
+        // Double-escaped separator: unescape must repeat.
+        'api$bs${bs}_key=$assigned denied',
+        // \u00XX forms: underscore, equals, colon, NUL, quote.
+        'api${bs}u005fkey=$assigned denied',
+        'api_key${bs}u003d$assigned denied',
+        'api${bs}u0000_key=$assigned denied',
+        'Bearer${bs}u0000$bearer denied',
+        // Encoded space: separator after Bearer, join inside a name.
+        'Bearer${bs}u0020$bearer denied',
+        'api${bs}u0020_key=$assigned denied',
+        '{${bs}u0022api_key${bs}u0022:${bs}u0022$assigned${bs}u0022}',
+        // Double-encoded: \\u005f -> \_ -> _ across repeated passes.
+        'api$bs${bs}u005fkey=$assigned denied',
+        // Escaped space after the scheme word.
+        'Bearer$bs $bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
   });
 
   group('SavedConnection', () {

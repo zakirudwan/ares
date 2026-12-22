@@ -52,33 +52,85 @@ part 'kanban_dashboard_transport.dart';
 String ngHttpErrorMessage(int statusCode, String body) {
   // Bound work before redacting: only the head can survive the cap.
   final head = body.length <= 4096 ? body : body.substring(0, 4096);
-  // Normalise BEFORE redacting: a control character inside a secret
-  // assignment (api_key<NUL>=...) or an escaped JSON quote
-  // ({\"api_key\":...}) must not hide the secret shape from the
-  // redactor, only to become readable once controls are stripped.
-  // Neither control handling alone is safe: control->space splits a
-  // name the control was hiding inside (api<NUL>_key=, pass<NUL>word=
-  // only match once the control is removed), while removing controls
-  // joins words a secret shape needs apart (Bearer<NUL>token only
-  // matches with a space). Redact BOTH variants and keep whichever
-  // redacted more; ties keep the spaced variant (readable, and the
-  // long-standing Bearer/Authorization behaviour).
-  // Quote unescaping repeats until stable so double-escaped bodies
-  // ({\\"api_key\\":...}, {\'api_key\':...} nested one level deeper)
-  // also expose their secret shape before redaction.
-  String unescapeQuotes(String s) {
+  // Normalise BEFORE redacting: an invisible character inside a secret
+  // assignment (api_key<NUL>=...), an escaped quote ({\"api_key\":...})
+  // or an escaped separator (api\_key\=..., api\u005fkey=...) must not
+  // hide the secret shape from the redactor, only to become readable
+  // once the obfuscation is stripped for display.
+  //
+  // Picking between a control->space variant and a control-removed
+  // variant is NOT a union: a body mixing both shapes
+  // (api<NUL>_key=... Bearer<NUL>token) leaks whichever secret the
+  // winning variant failed to redact. Instead each invisible
+  // character is normalised by its left context in ONE pass: after
+  // Bearer/Basic/Token/ApiKey or Authorization: it becomes a space
+  // (the separator the shape needs); everywhere else it is removed,
+  // joining a name or value the character was splitting
+  // (api<NUL>_key=, pass<NUL>word=, api_key=super<NUL>secret...).
+  // The invisible class covers C0/C1 controls, DEL, NBSP and other
+  // Unicode spaces, and Unicode format characters (soft hyphen,
+  // zero-width/bidi controls, word joiner, BOM, ...), all of which
+  // split a name the same way while rendering as nothing/a gap.
+  //
+  // Unescaping repeats until stable so multiply-escaped bodies
+  // ({\\"api_key\\":...}, api\\_key, api\\u005fkey) also expose their
+  // shape. \u00XX decodes to its ASCII character, except \u0020,
+  // which decodes to NBSP so the contextual pass above decides
+  // space-vs-join (Bearer\u0020token vs api\u0020_key) instead of a
+  // literal space splitting the name before redaction. An escaped
+  // space (Bearer\ token) likewise becomes NBSP first. Every pass
+  // that changes the string shortens it, so the loop terminates.
+  String unescape(String s) {
     var out = s;
-    while (out.contains(r'\"') || out.contains(r"\'")) {
-      out = out.replaceAll(r'\"', '"').replaceAll(r"\'", "'");
+    while (true) {
+      final next = out
+          .replaceAllMapped(RegExp(r'\\u00([0-9a-fA-F]{2})'), (m) {
+            final code = int.parse(m[1]!, radix: 16);
+            return String.fromCharCode(code == 0x20 ? 0xA0 : code);
+          })
+          .replaceAll(r'\"', '"')
+          .replaceAll(r"\'", "'")
+          .replaceAll(r'\_', '_')
+          .replaceAll(r'\=', '=')
+          .replaceAll(r'\:', ':')
+          .replaceAll(r'\-', '-')
+          .replaceAll(r'\ ', '\u00A0');
+      if (next == out) return out;
+      out = next;
     }
-    return out;
   }
 
-  final control = RegExp(r'[\x00-\x1F\x7F]');
-  final spaced = redactSecrets(unescapeQuotes(head.replaceAll(control, ' ')));
-  final joined = redactSecrets(unescapeQuotes(head.replaceAll(control, '')));
-  int marks(String s) => '[redacted]'.allMatches(s).length;
-  final clean = (marks(joined) > marks(spaced) ? joined : spaced).trim();
+  bool invisible(int r) =>
+      r <= 0x1F ||
+      (r >= 0x7F && r <= 0x9F) ||
+      r == 0xA0 ||
+      r == 0xAD ||
+      r == 0x61C ||
+      r == 0x180E ||
+      (r >= 0x2000 && r <= 0x200F) ||
+      (r >= 0x2028 && r <= 0x202E) ||
+      r == 0x202F ||
+      r == 0x205F ||
+      (r >= 0x2060 && r <= 0x2064) ||
+      (r >= 0x2066 && r <= 0x206F) ||
+      r == 0x3000 ||
+      r == 0xFEFF;
+  // Left context that needs a separator after it. A trailing quote is
+  // allowed (Bearer"<NUL>token, Authorization:"<NUL>Bearer ...).
+  final needsSpace = RegExp(
+    r'''(?:\b(?:bearer|basic|token|apikey|api-key)|authorization\s*:)["']?$''',
+    caseSensitive: false,
+  );
+  final buf = StringBuffer();
+  for (final r in unescape(head).runes) {
+    if (!invisible(r)) {
+      buf.writeCharCode(r);
+    } else if (needsSpace.hasMatch(buf.toString().trimRight())) {
+      buf.write(' ');
+    }
+    // Otherwise drop it: join what it was splitting.
+  }
+  final clean = redactSecrets(buf.toString()).trim();
   final capped = clean.runes.length <= 240
       ? clean
       : String.fromCharCodes(clean.runes.take(240));
