@@ -224,6 +224,26 @@ void main() {
     expect(stateCalls(), 3);
   });
 
+  testWidgets('integrate16: other-room broadcast does not consume id, '
+      'malformed room_ids fails closed', (tester) async {
+    await openRoom(tester, canary: true);
+    groupsChanged('shared-id', ['other-room']);
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+    // Same id for this room still refreshes (match before dedupe).
+    groupsChanged('shared-id', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    events.add(
+      StreamEvent(
+        type: 'groups.changed',
+        data: {'broadcast_id': 'bad-1', 'room_ids': 'room-ops'},
+      ),
+    );
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+  });
+
   testWidgets('poll refreshes at 15 s, not before', (tester) async {
     await openRoom(tester, canary: true);
     expect(stateCalls(), 1);

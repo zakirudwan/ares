@@ -4039,6 +4039,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   String _recoveryAnnouncement = '';
   String _recoveredLabel = '';
   bool _canaryActive = false;
+  int _canaryGeneration = 0;
   LiveChangeRefresher? _refresher;
   final _deduper = BroadcastIdDeduper();
   StreamSubscription<StreamEvent>? _eventsSub;
@@ -4132,10 +4133,14 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
   }
 
   void _subscribeCanary() {
+    final generation = ++_canaryGeneration;
     unawaited(_eventsSub?.cancel());
     unawaited(_reconnectedSub?.cancel());
-    _eventsSub = widget.events?.listen(_onGatewayEvent);
+    _eventsSub = widget.events?.listen(
+      (event) => _onGatewayEvent(event, generation),
+    );
     _reconnectedSub = widget.reconnected?.listen((_) {
+      if (!_canaryActive || generation != _canaryGeneration) return;
       _announcePending = true;
       _refresher?.notify();
     });
@@ -4143,6 +4148,7 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
 
   void _teardownCanary({bool clearAnnouncement = true}) {
     _canaryActive = false;
+    _canaryGeneration++;
     unawaited(_eventsSub?.cancel());
     unawaited(_reconnectedSub?.cancel());
     _eventsSub = null;
@@ -4166,12 +4172,14 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     }
   }
 
-  void _onGatewayEvent(StreamEvent event) {
+  void _onGatewayEvent(StreamEvent event, int generation) {
+    if (!_canaryActive || generation != _canaryGeneration) return;
     if (event.type != 'groups.changed') return;
-    if (!_deduper.accept(event.data['broadcast_id'])) return;
+    // Match first: another room's broadcast must not consume the id.
     if (!matchesGroupsChanged(event.data, roomId: widget.room.roomId)) {
       return;
     }
+    if (!_deduper.accept(event.data['broadcast_id'])) return;
     _refresher?.notify();
   }
 

@@ -16,10 +16,6 @@ import 'package:hermes_android/core/services/live_change_refresher.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-
-
-
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -117,6 +113,11 @@ void main() {
       expect(deduper.accept('ep:3'), isTrue);
       // Oldest id evicted at maxEntries=2.
       expect(deduper.accept('ep:1'), isTrue);
+      // Oversized ids dedupe by hash (integrate16 cap).
+      final big = 'x' * 10000;
+      expect(deduper.accept(big), isTrue);
+      expect(deduper.accept(big), isFalse);
+      expect(deduper.accept('${big}y'), isTrue);
     });
 
     test(
@@ -161,6 +162,25 @@ void main() {
           }, roomId: 'room-a'),
           isFalse,
         );
+        // Present but malformed room_ids fails closed (integrate16).
+        expect(
+          matchesGroupsChanged(const {'room_ids': 'room-a'}, roomId: 'room-a'),
+          isFalse,
+        );
+        expect(
+          matchesGroupsChanged(const {'room_ids': 42}, roomId: 'room-a'),
+          isFalse,
+        );
+        expect(
+          matchesGroupsChanged(const {
+            'room_ids': <String>[],
+          }, roomId: 'room-a'),
+          isFalse,
+        );
+        expect(
+          matchesGroupsChanged(const {'room_ids': null}, roomId: 'room-a'),
+          isTrue,
+        );
         // Rooms list view (null roomId) refreshes for any room change.
         expect(
           matchesGroupsChanged(const {
@@ -185,8 +205,4 @@ void main() {
       },
     );
   });
-
-
-
-
 }
