@@ -57,7 +57,16 @@ void main() {
       final path = request.url.path;
       final Object body;
       if (path.endsWith('/runs')) {
-        body = <Object>[];
+        body = {
+          'runs': [
+            {
+              'id': 'cron_job-1_1700000000',
+              'title': 'Run output xyz',
+              'source': 'cron',
+              'last_active': 1700000000,
+            },
+          ],
+        };
       } else if (path.endsWith('/cron/jobs')) {
         body = [
           {
@@ -109,7 +118,7 @@ void main() {
         }
         if (node.flagsCollection.isExpanded != null &&
             node.flagsCollection.isButton &&
-            node.label.contains('Daily task')) {
+            node.label == 'Daily task') {
           found = node.flagsCollection.isExpanded == Tristate.isTrue;
         }
         node.visitChildren((dynamic child) {
@@ -132,9 +141,27 @@ void main() {
     }
 
     expect(expandedState(), isFalse);
+    // Header node label is exactly the job name: prompt/menu/runs
+    // text must not be swallowed into it.
+    final header = tester.getSemantics(find.bySemanticsLabel('Daily task'));
+    expect(header.label, 'Daily task');
+    expect(header.flagsCollection.isButton, isTrue);
+    expect(header.label, isNot(contains('Do work')));
+    // The overflow menu is labelled for this job and is its own
+    // semantics node, separate from the header button.
+    expect(find.byTooltip('Actions for Daily task'), findsOneWidget);
+    final menu = tester.getSemantics(find.byTooltip('Actions for Daily task'));
+    expect(menu.id, isNot(header.id));
+    expect(menu.flagsCollection.isButton, isTrue);
     await tester.tap(find.text('Daily task'));
     await tester.pumpAndSettle();
     expect(expandedState(), isTrue);
+    expect(find.text('Run output xyz'), findsOneWidget);
+    final expandedHeader = tester.getSemantics(
+      find.bySemanticsLabel('Daily task'),
+    );
+    expect(expandedHeader.label, 'Daily task');
+    expect(expandedHeader.label, isNot(contains('Run output xyz')));
     handle.dispose();
   });
 

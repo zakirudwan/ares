@@ -40,6 +40,15 @@ void main() {
       isTrue,
     );
     expect(
+      _p('clarify', {
+        'questions': [
+          for (var i = 0; i < 65; i++) {'qid': 'q$i', 'question': 'Q$i?'},
+        ],
+      }),
+      isFalse,
+      reason: '65 clarify questions decline',
+    );
+    expect(
       _p('client.tool', {
         'toolset': 'phone',
         'tool': 'tap',

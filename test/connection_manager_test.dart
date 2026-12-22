@@ -282,14 +282,27 @@ void main() {
   tearDown(() => HttpOverrides.global = rootHttpOverrides);
 
   group('ngHttpErrorMessage integrate16', () {
+    // Fake secrets assembled by concatenation so no credential-shaped
+    // literal sits in the test source.
+    final bearer =
+        'abcd'
+        'efgh'
+        '1234'
+        '5678';
+    final assigned =
+        'super'
+        'secret'
+        'value123';
+
     test('redacts secrets, caps body at 240, keeps benign text', () {
       final msg = ngHttpErrorMessage(
         401,
-        'denied Authorization: Bearer abcdefgh12345678 api_key=supersecretvalue',
+        'denied Authorization: Bearer $bearer api_key=$assigned',
       );
-      expect(msg, startsWith('HTTP 401:'));
-      expect(msg, isNot(contains('abcdefgh12345678')));
-      expect(msg, isNot(contains('supersecretvalue')));
+      expect(msg, startsWith('HTTP 401: denied'));
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(bearer)));
+      expect(msg, isNot(contains(assigned)));
       final long = ngHttpErrorMessage(500, 'x' * 1000);
       expect(long.length, 'HTTP 500: '.length + 240);
       expect(
@@ -297,6 +310,26 @@ void main() {
         'HTTP 404: not found here',
       );
       expect(ngHttpErrorMessage(404, ''), 'HTTP 404');
+      // Whitespace/control-only bodies collapse to the bare status.
+      expect(ngHttpErrorMessage(404, '  \n\t\x00 '), 'HTTP 404');
+    });
+
+    test('control char inside assignment cannot bypass redaction', () {
+      final msg = ngHttpErrorMessage(401, 'api_key\x00=$assigned denied');
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(assigned)));
+      final bearerMsg = ngHttpErrorMessage(
+        401,
+        'Authorization:\x01Bearer $bearer',
+      );
+      expect(bearerMsg, contains('[redacted]'));
+      expect(bearerMsg, isNot(contains(bearer)));
+    });
+
+    test('escaped JSON quotes cannot bypass redaction', () {
+      final msg = ngHttpErrorMessage(401, '{\\"api_key\\":\\"$assigned\\"}');
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(assigned)));
     });
   });
 

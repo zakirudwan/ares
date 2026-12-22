@@ -52,9 +52,14 @@ part 'kanban_dashboard_transport.dart';
 String ngHttpErrorMessage(int statusCode, String body) {
   // Bound work before redacting: only the head can survive the cap.
   final head = body.length <= 4096 ? body : body.substring(0, 4096);
-  final clean = redactSecrets(
-    head,
-  ).replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ').trim();
+  // Normalise BEFORE redacting: a control character inside a secret
+  // assignment (api_key<NUL>=...) or an escaped JSON quote
+  // ({\"api_key\":...}) must not hide the secret shape from the
+  // redactor, only to become readable once controls are stripped.
+  final normalised = head
+      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+      .replaceAll(r'\"', '"');
+  final clean = redactSecrets(normalised).trim();
   final capped = clean.runes.length <= 240
       ? clean
       : String.fromCharCodes(clean.runes.take(240));

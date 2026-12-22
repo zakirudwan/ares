@@ -526,6 +526,12 @@ class ChatKanbanDockController extends ChangeNotifier {
   ChatKanbanBlock? _block;
   final Map<String, StreamSubscription<KanbanEventsFrame>> _subs = {};
   final Map<String, int> _cursors = {};
+
+  /// Frame cursors whose re-read has not succeeded yet, by board. A
+  /// cursor is acked into [_cursors] only after the board re-read it
+  /// triggered succeeds, so a dropped stream replays from the last
+  /// acked cursor instead of skipping events never applied.
+  final Map<String, int> _pendingCursors = {};
   final Set<String> _noStream = {};
 
   /// Dropped streams waiting to be dialled again, by board, and how many
@@ -637,6 +643,7 @@ class ChatKanbanDockController extends ChangeNotifier {
     // Follow from the board as it is now, not from where an earlier visit
     // stopped: the read that comes first already covers what happened since.
     _cursors.clear();
+    _pendingCursors.clear();
     scheduleMicrotask(() => unawaited(refresh()));
   }
 
@@ -658,6 +665,7 @@ class ChatKanbanDockController extends ChangeNotifier {
     _window?.cancel();
     _window = null;
     _heldBoards.clear();
+    _pendingCursors.clear();
     _dueBoards.clear();
     _dueFull = false;
     _source?.close();
@@ -1132,6 +1140,7 @@ class ChatKanbanDockController extends ChangeNotifier {
       for (final e in _entries.where((e) => e.board == board).toList()) {
         _forget(e);
       }
+      _pendingCursors.remove(board);
       return true;
     }
     if (stale()) return false;
@@ -1154,9 +1163,14 @@ class ChatKanbanDockController extends ChangeNotifier {
       seen.add(task.id);
       _take(entry, board, task);
     }
-    if (snap.latestEventId > (_cursors[board] ?? 0)) {
-      _cursors[board] = snap.latestEventId;
-    }
+    // The re-read succeeded: ack its frame cursor (and the snapshot's
+    // own latest) monotonically.
+    final ack = [
+      snap.latestEventId,
+      _pendingCursors.remove(board) ?? 0,
+      _cursors[board] ?? 0,
+    ].reduce((a, b) => a > b ? a : b);
+    _cursors[board] = ack;
     // Not among the open cards: archived, deleted, or on another board.
     final absent = [
       for (final e in _entries)
@@ -1363,13 +1377,14 @@ class ChatKanbanDockController extends ChangeNotifier {
   void _onFrame(Object epoch, String board, KanbanEventsFrame frame) {
     if (_disposed || !identical(epoch, _epoch)) return;
     final seen = _cursors[board] ?? 0;
-    // Cursor only moves forward; a stale frame never rewinds it.
-    if (frame.cursor > seen) _cursors[board] = frame.cursor;
-    // A new card may be this chat's (provenance); other cards' events are not
-    // this dock's business.
     var relevant = false;
     final ids = <String>{};
+    final namedIds = <int>{};
     for (final event in frame.events) {
+      final eventId = event.id;
+      if (eventId != null && eventId > seen && eventId <= frame.cursor) {
+        namedIds.add(eventId);
+      }
       final id = event.taskId;
       final tracked = id != null && _entries.any((e) => e.id == id);
       if (_ckBool(
@@ -1382,12 +1397,22 @@ class ChatKanbanDockController extends ChangeNotifier {
         if (tracked) ids.add(id);
       }
     }
-    if (relevant) {
+    // Gap: the cursor jumped past events this frame does not name
+    // (seen=10, one named event 20, cursor=20). A created card for
+    // this chat may hide in the unnamed span, so re-read even when
+    // every named event is irrelevant. An empty frame whose cursor
+    // equals the acked cursor names nothing and misses nothing.
+    final gap = frame.cursor > seen && frame.cursor - seen > namedIds.length;
+    if (relevant || gap) {
+      // Hold the ack until the re-read succeeds (see _pendingCursors);
+      // a stale frame never rewinds either cursor.
+      if (frame.cursor > (_pendingCursors[board] ?? 0) && frame.cursor > seen) {
+        _pendingCursors[board] = frame.cursor;
+      }
       _frameRead(board, ids);
-    } else if (frame.events.isEmpty && frame.cursor > seen) {
-      // Gap with nothing relevant named: a created card may have been
-      // missed, so re-read the board instead of acking blindly.
-      _frameRead(board, const {});
+    } else if (frame.cursor > seen) {
+      // Nothing relevant and nothing unnamed: ack at once, forward only.
+      _cursors[board] = frame.cursor;
     }
   }
 

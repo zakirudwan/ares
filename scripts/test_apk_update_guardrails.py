@@ -64,9 +64,11 @@ class ApkUpdateGuardrailsTest(unittest.TestCase):
         # One narrow exception: the dormant desktop-installer leaf
         # ported verbatim from Ares v5.5.2 names the official Hermes
         # Agent release API (desktop server install, not an APK
-        # self-update). It has no callers; the exemption is exactly
-        # this path + this marker, and only while it stays dormant
-        # (header present, nothing in lib/ imports or exports it).
+        # self-update). It has no wired caller; the only lib/
+        # importers are the dormant integrate16 cluster below, which
+        # imports it transitively while staying dormant itself. The
+        # exemption is exactly this path + this marker, and only
+        # while it stays dormant (header present).
         dormant_leaf = "lib/core/services/desktop_local_runtime/hermes_install_paths.dart"
         # Integrate16 cluster: three more dormant v5.5.2 leaves import
         # hermes_install_paths. Exemption stays exact-path + exact-marker
