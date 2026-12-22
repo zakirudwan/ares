@@ -806,6 +806,47 @@ void main() {
       );
     });
 
+    test('must-fix3: JSON key invisible+space, brackets, == assignment', () {
+      final bs = r'\';
+      for (final body in [
+        '{"api\u200b _key":"$assigned"}',
+        '{"api \u200b_key":"$assigned"}',
+        '{"api _key":"$assigned"}',
+        '{" api_key":"$assigned"}',
+        '{"api_key ":"$assigned"}',
+        '{"api_key"\u200b :"$assigned"}',
+        '{"access token":"$assigned"}',
+        '{"api$bs/ _key":"$assigned"}',
+        '{\u27e8api_key\u27e9:"$assigned"}',
+        '{"api_key":\u3010$assigned\u3011}',
+        'Bearer\u27ea$bearer\u27eb denied',
+        'Bearer\u275f$bearer\u275f denied',
+        'Bearer\u2760$bearer\u2760 denied',
+        'Bearer\u3011$bearer\u3011 denied',
+        'api_key == "$assigned"',
+        '{"api_key"=="$assigned"}',
+        'Bearer==$bearer denied',
+        'Authorization==Bearer $bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u27e8certificate\u27e9 is ready'),
+        contains('\u27e8certificate\u27e9'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"my note":"hello world"}'),
+        contains('hello world'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key == null'),
+        contains('api_key == null'),
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,
