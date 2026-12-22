@@ -847,6 +847,58 @@ void main() {
       );
     });
 
+    test('must-fix4: nested delimiters, split ==, two-word names', () {
+      for (final body in [
+        'Bearer\u27e8"$bearer"\u27e9 denied',
+        'Bearer \u27e8"$bearer"\u27e9 denied',
+        'Token\u27e8"$bearer"\u27e9 denied',
+        'api_key = = "$assigned" denied',
+        'api_key =\u200b= "$assigned" denied',
+        '{"api_key" = = "$assigned"}',
+        'Bearer = = $bearer denied',
+        'Bearer=\u200b= $bearer denied',
+        'Api Key=$assigned denied',
+        'Secret Key=$assigned denied',
+        'Token Value=$assigned denied',
+        'Master Key=$assigned denied',
+        '{"api secret":"$assigned"}',
+        '{"bearer token":"$assigned"}',
+        '{"pass-word":"$assigned"}',
+        '{"api__key":"$assigned"}',
+        '{"api--key":"$assigned"}',
+        'Bearer\u3008$bearer\u3009 denied',
+        'Bearer\u3016$bearer\u3017 denied',
+        'Bearer\u3018$bearer\u3019 denied',
+        'Bearer\u301a$bearer\u301b denied',
+        'Bearer\u27e6$bearer\u27e7 denied',
+        'Bearer\uff08$bearer\uff09 denied',
+        'Bearer\uff5b$bearer\uff5d denied',
+        'Bearer\uff62$bearer\uff62 denied',
+        'Bearer\uff63$bearer\uff63 denied',
+        'Bearer\ufe41$bearer\ufe41 denied',
+        'Bearer\ufe43$bearer\ufe43 denied',
+        'Bearer\u2034$bearer\u2034 denied',
+        'Bearer\u2017$bearer\u2017 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      // Benign comparisons stay byte-identical in aggressive mode.
+      for (final body in [
+        'access token == ready',
+        'api key == null',
+        'Access Token == ready',
+        'Api Key == null',
+        'Bearer \u27e8"certificate"\u27e9 is ready',
+        'Bearer \u3008certificate\u3009 is ready',
+        '{"api note":"hello world"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

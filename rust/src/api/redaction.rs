@@ -65,13 +65,16 @@ const PREFIXES: &[&str] = &[
 /// U+275D, U+275E, U+301E, U+301F, U+300A, U+300B, U+276E,
 /// U+276F, U+A78C, U+A78D, U+02C8, U+02CA, U+02CB, U+275F,
 /// U+2760 and the bracket pairs U+27E8/U+27E9, U+27EA/U+27EB,
-/// U+3014/U+3015, U+3010/U+3011, U+FF3B/U+FF3D).
-const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}]";
-const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}";
-const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}]+";
-const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}]+";
-const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}]+";
-const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}]+";
+/// U+3014/U+3015, U+3010/U+3011, U+FF3B/U+FF3D, the sibling
+/// brackets U+3008/U+3009, U+3016/U+3017, U+3018/U+3019,
+/// U+301A/U+301B, U+27E6/U+27E7, U+FF08/U+FF09, U+FF5B/U+FF5D
+/// and quotes U+FF62, U+FF63, U+FE41, U+FE43, U+2034, U+2017).
+const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}]";
+const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}";
+const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}]+";
+const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}]+";
+const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}]+";
+const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}\u{2036}\u{2037}\u{275c}\u{275d}\u{275e}\u{301e}\u{301f}\u{300a}\u{300b}\u{276e}\u{276f}\u{a78c}\u{a78d}\u{2c8}\u{2ca}\u{2cb}\u{275f}\u{2760}\u{27e8}\u{27e9}\u{27ea}\u{27eb}\u{3014}\u{3015}\u{3010}\u{3011}\u{ff3b}\u{ff3d}\u{3008}\u{3009}\u{3016}\u{3017}\u{3018}\u{3019}\u{301a}\u{301b}\u{27e6}\u{27e7}\u{ff08}\u{ff09}\u{ff5b}\u{ff5d}\u{ff62}\u{ff63}\u{fe41}\u{fe43}\u{2034}\u{2017}]+";
 
 /// Benign value heads: already-redacted forms, null-ish words and
 /// env lookups. A benign head only stays benign when the WHOLE
@@ -83,7 +86,7 @@ const BENIGN_HEAD: &str = r#"(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|(?:none
 /// stop it, and a following assignment is never swallowed.
 const TAIL_NEXT: &str = r#"(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|none|null|nil|undefined|true|false|\$[A-Z_][A-Z0-9_]*|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|[A-Za-z0-9._~+/-]*[0-9._~+/-][A-Za-z0-9._~+/-]*|[A-Za-z]{12,})(?![A-Za-z0-9._~+/-])(?![ \t]*[:=])"#;
 
-const SECRET_NAMES: &str = r#"(?:(?:secret|access|private|signing|encryption)[_-]key|token[_-]value|secret[_-]value|pwd|passphrase|aws_secret_access_key|[a-z]+(?:Secret|Token|Password|Passphrase)|(?:private|signing|encryption|access|api)Key|auth|session|jwt|session[_-]?id|sessionId|(?:[a-z0-9]+[_-])+(?:key|pass)|pass|otp|pin|(?:token|secret|auth)Value|(?:session|auth)[_-]cookie|jsessionid|cvc|cvv|card[_-]?number|cardNumber|signature|(?:[a-z0-9]+[_-])*(?:api[_-]?key|token|secret|password|passwd|credentials?))"#;
+const SECRET_NAMES: &str = r#"(?:(?:secret|access|private|signing|encryption|master)[_-]{1,2}key|(?:token|secret)[_-]{1,2}value|api[_-]{1,2}secret|bearer[_-]{1,2}token|pwd|passphrase|pass[_-]{1,2}word|aws_secret_access_key|[a-z]+(?:Secret|Token|Password|Passphrase)|(?:private|signing|encryption|access|api|master|secret)Key|auth|session|jwt|session[_-]{0,2}id|sessionId|(?:[a-z0-9]+[_-]{1,2})+(?:key|pass)|pass|otp|pin|(?:token|secret|auth)Value|(?:session|auth)[_-]{1,2}cookie|jsessionid|cvc|cvv|card[_-]{0,2}number|cardNumber|signature|(?:[a-z0-9]+[_-]{1,2})*(?:api[_-]{0,2}key|token|secret|password|passwd|credentials?))"#;
 
 fn tail_seq(token: &str) -> String {
     format!("{token}(?:[ \\t]+{TAIL_NEXT})*")
@@ -99,12 +102,14 @@ fn tail_seq(token: &str) -> String {
 fn value_alt(token: &str, plain: &str) -> String {
     let tail = tail_seq(token);
     format!(
-        "(?:((?i:bearer|basic|token|apikey|api-key)(?:==?|:)?)([ \\t]+|[ \\t]*{Q}[ \\t]*|{Q}[ \\t]*)({Q}?)({tail})({Q}?)|({BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \\t]+|[ \\t]*{Q}[ \\t]*|{Q}[ \\t]*)({Q}?)({tail})({Q}?)|({plain}))"
+        "(?:((?i:bearer|basic|token|apikey|api-key)(?:=(?:[ \\t]*=)*|:)?)([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+)({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+)({Q}*)({tail})({Q}*)|({plain}))"
     )
 }
 
 struct Rules {
     candidate: Regex,
+    cvc: Regex,
+    card: Regex,
     private_key: Regex,
     token: Regex,
     authorization: Regex,
@@ -152,31 +157,39 @@ fn rules() -> &'static Rules {
         );
         Rules {
             candidate: build(r#"(?i)key|token|secret|passw|pass|otp|pin|cvc|cvv|card|signature|code|credential|authorization|bearer|basic|cookie|api|tok|secr|cred|sess|priv|clie|sign|encr|x-api|pwd|auth|session|jwt|session[_-]?id|sessionId|sig|passphrase|://|PRIVATE KEY|sk-|sk_|gh[pousr]_|github_pat_|xox|xapp-|AIza|AKIA|ASIA|ya29\.|GOCSPX-|hf_|npm_|pypi-|gl[a-z]+-|glsa_|gAAAA|SG\.|AQ\.|1//0|pplx-|fal_|fc-|bb_live_|rk_live_|r8_|do[op]_v1_|tvly-|exa_|gsk_|syt_|xai-|ntn_|eyj|whsec_|sbp_"#, "candidate pattern"),
+            cvc: build(
+                r#"(?i)\b(cvc|cvv|pin|otp)(\s*(?::|=(?:\s*=)*)\s*)\d{3,8}\b"#,
+                "cvc pattern",
+            ),
+            card: build(
+                r#"(?i)\b(card[_-]{0,2}number|cardNumber)(\s*(?::|=(?:\s*=)*)\s*)[0-9][0-9 ]{11,}[0-9]"#,
+                "card pattern",
+            ),
             private_key: build(r#"-----BEGIN[\s\x00-\x1F\x7F-\x9F]*(?:[A-Z0-9]+[\s\x00-\x1F\x7F-\x9F]*)*?PRIVATE[\s\x00-\x1F\x7F-\x9F]*KEY(?:[\s\x00-\x1F\x7F-\x9F]*BLOCK)?[\s\x00-\x1F\x7F-\x9F]*-----[\s\S]*?(?:-----END[\s\x00-\x1F\x7F-\x9F]*(?:[A-Z0-9]+[\s\x00-\x1F\x7F-\x9F]*)*?PRIVATE[\s\x00-\x1F\x7F-\x9F]*KEY(?:[\s\x00-\x1F\x7F-\x9F]*BLOCK)?[\s\x00-\x1F\x7F-\x9F]*-----|$)"#, "private_key pattern"),
             token: build(&token_pattern, "token pattern"),
-            authorization: build(&format!(r#"(?i)((?:{Q}?authorization{Q}?\s*(?::|=+)\s*{Q}?\s*))((?:bearer|basic|token|apikey|api-key)(?:\s+|\s*(?::|=+)\s*|\s*{Q}\s*|{Q}\s*))?{Q}?\s*([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}}))"#), "authorization pattern"),
-            bearer: build(&format!(r#"(?i)\b(Bearer(?:\s*(?::|=+)\s*{Q}?\s*|\s+{Q}?\s*|{Q}\s*))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}?)"#), "bearer pattern"),
-            basic: build(&format!(r#"(?i)\b(basic(?:\s*(?::|=+)\s*{Q}?\s*|\s+{Q}?\s*|{Q}\s*))([A-Za-z0-9+/]{{4,}}={{0,2}})({Q}?)"#), "basic pattern"),
-            scheme_standalone: build(&format!(r#"(?i)\b((?:token|apikey|api-key)(?:\s*(?::|=+)\s*{Q}?\s*|\s+{Q}?\s*|{Q}\s*))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}?)"#), "scheme_standalone pattern"),
-            sensitive_header: build(&format!(r#"(?i)\b(x-api-key|x-auth-token|api-key|apikey|proxy-authorization|x-[a-z-]*auth[a-z-]*)(\s*(?::|=+)\s*{Q}?\s*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "sensitive_header pattern"),
-            cookie_header: build("(?i)\\b(cookie|set-cookie)(\\s*(?::|=+)\\s*)([^\\n]*=[^\\n]*)", "cookie_header pattern"),
-            authorization_digest: build(&format!(r#"(?i)((?:{Q}?authorization{Q}?\s*(?::|=+)\s*{Q}?\s*digest(?:\s+|\s*(?::|=+)\s*|{Q}\s*)))([^\n]+)"#), "authorization_digest pattern"),
-            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=+)\s*{Q}?\s*)((?!(?:bearer|basic|token|apikey|api-key|digest)(?:\s|{Q})){BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \t]+|[ \t]*{Q}[ \t]*|{Q}[ \t]*)({Q}?)({})({Q}?)"#, tail_seq(TAIL_TOKEN)), "authorization_unknown pattern"),
-            keyed_inline: build(&format!(r#"(?i)([{{,]\s*{Q})({SECRET_NAMES})({Q}\s*(?::|=+)\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_inline pattern"),
-            quoted_assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=+\s*)({Q})((?:(?!\3).)+)({Q})"#), "quoted_assigned pattern"),
-            quoted_key_assigned: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=+\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned pattern"),
-            quoted_key_assigned_alt: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=+\s*{Q}?){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned_alt pattern"),
+            authorization: build(&format!(r#"(?i)((?:{Q}*authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*))((?:bearer|basic|token|apikey|api-key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+))?(?:{Q}\s*)*([^\s'\"{QCHARS}]+)(?![A-Za-z0-9._~+/-])(?!(?:[ ]+|{Q}[ ]*|[ ]+{Q}[ ]*)(?:\[redacted\]|[A-Za-z0-9._~+/-]{{16,}}))"#), "authorization pattern"),
+            bearer: build(&format!(r#"(?i)\b(Bearer(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#), "bearer pattern"),
+            basic: build(&format!(r#"(?i)\b(basic(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9+/]{{4,}}={{0,2}})({Q}*)"#), "basic pattern"),
+            scheme_standalone: build(&format!(r#"(?i)\b((?:token|apikey|api-key)(?:\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*|\s+(?:{Q}\s*)*|(?:{Q}\s*)+))([A-Za-z0-9._~+/-]{{4,}}(?::[A-Za-z0-9._~+/-]+)*=*)({Q}*)"#), "scheme_standalone pattern"),
+            sensitive_header: build(&format!(r#"(?i)\b(x-api-key|x-auth-token|api-key|apikey|proxy-authorization|x-[a-z-]*auth[a-z-]*)(\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "sensitive_header pattern"),
+            cookie_header: build("(?i)\\b(cookie|set-cookie)(\\s*(?::|=(?:\\s*=)*)\\s*)([^\\n]*=[^\\n]*)", "cookie_header pattern"),
+            authorization_digest: build(&format!(r#"(?i)((?:{Q}*authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*digest(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:{Q}\s*)+)))([^\n]+)"#), "authorization_digest pattern"),
+            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api-key|digest)(?:\s|{Q})){BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \t]+|[ \t]*(?:{Q}[ \t]*)+)({Q}*)({})({Q}*)"#, tail_seq(TAIL_TOKEN)), "authorization_unknown pattern"),
+            keyed_inline: build(&format!(r#"(?i)([{{,]\s*{Q})({SECRET_NAMES})({Q}\s*(?::|=(?:\s*=)*)\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_inline pattern"),
+            quoted_assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=(?:\s*=)*\s*)({Q})((?:(?!\3).)+)({Q})"#), "quoted_assigned pattern"),
+            quoted_key_assigned: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=(?:\s*=)*\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned pattern"),
+            quoted_key_assigned_alt: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=(?:\s*=)*\s*{Q}*){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned_alt pattern"),
             quoted_key_colon: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*:\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_colon pattern"),
-            json_key_shape: build(&format!(r#"{Q}[^\n]{{0,80}}?{Q}\s*(?::|=+)"#), "json_key_shape pattern"),
+            json_key_shape: build(&format!(r#"{Q}[^\n]{{0,80}}?{Q}\s*(?::|=(?:\s*=)*)"#), "json_key_shape pattern"),
             url_token: build("(://)([A-Za-z0-9._~+/-]{16,})(@)", "url_token pattern"),
-            query_long_param: build("(?i)([?&](?:key|code)=+)([A-Za-z0-9._~+/-]{16,})", "query_long_param pattern"),
-            env_assigned: build(&format!(r#"(?<![A-Za-z0-9_])([A-Z0-9_]{{0,50}}?(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]{{0,50}})(\s*=+\s*)({Q}?){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "env_assigned pattern"),
-            assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=+\s*)({Q}?){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "assigned pattern"),
-            keyed: build(&format!(r#"(?i)(?m)^([ \t]*[-{{,]?[ \t]*{Q}?)({SECRET_NAMES})({Q}?\s*:\s*)({Q}?){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed pattern"),
+            query_long_param: build("(?i)([?&](?:key|code)\\s*=(?:\\s*=)*\\s*)([A-Za-z0-9._~+/-]{16,})", "query_long_param pattern"),
+            env_assigned: build(&format!(r#"(?<![A-Za-z0-9_])([A-Z0-9_-]{{0,50}}?(?:API[_-]{{0,2}}KEY|TOKEN|SECRET|PASSWORD|PASS[_-]{{0,2}}WORD|PASSWD|CREDENTIAL)[A-Z0-9_-]{{0,50}})(\s*=(?:\s*=)*\s*)({Q}*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "env_assigned pattern"),
+            assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=(?:\s*=)*\s*)({Q}*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "assigned pattern"),
+            keyed: build(&format!(r#"(?i)(?m)^([ \t]*[-{{,]?[ \t]*{Q}?)({SECRET_NAMES})({Q}?\s*:\s*)({Q}*){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed pattern"),
             url_password: build("(://[^/\\s:@]+:)([^@\\s/]+)(@)", "url_password pattern"),
-            aws_params: build(&format!(r#"(?i)\b(Credential|Signature)(=+){}"#, value_alt(TAIL_TOKEN_AWS, r#"[^,\s]+"#)), "aws_params pattern"),
-            keyed_mid_line: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*:\s*)({Q}?){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_mid_line pattern"),
-            query_param: build(&format!(r#"(?i)([?&](?:access_token|refresh_token|id_token|token|api_key|apikey|api-key|access-token|refresh-token|id-token|auth|session|jwt|session[_-]?id|sessionId|client_secret|password|secret|signature|sig)=+){}"#, value_alt(TAIL_TOKEN_QUERY, r#"[^&\s#]+"#)), "query_param pattern"),
+            aws_params: build(&format!(r#"(?i)\b(Credential|Signature)(\s*=(?:\s*=)*\s*){}"#, value_alt(TAIL_TOKEN_AWS, r#"[^,\s]+"#)), "aws_params pattern"),
+            keyed_mid_line: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*:\s*)({Q}*){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_mid_line pattern"),
+            query_param: build(&format!(r#"(?i)([?&](?:access[_-]{{1,2}}token|refresh[_-]{{1,2}}token|id[_-]{{1,2}}token|token|api[_-]{{0,2}}key|api[_-]{{1,2}}secret|bearer[_-]{{1,2}}token|auth|session|jwt|session[_-]{{0,2}}id|sessionId|client[_-]{{1,2}}secret|password|pass[_-]{{1,2}}word|secret|signature|sig)\s*=(?:\s*=)*\s*){}"#, value_alt(TAIL_TOKEN_QUERY, r#"[^&\s#]+"#)), "query_param pattern"),
             benign_value: build(r#"(?i)^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|(?:none|null|nil|undefined|true|false)|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|(?:bearer|basic|token|apikey|api-key)\s+(?:\*{3,}|\[redacted\]|<redacted>|\$[A-Z_][A-Z0-9_]*))[,;.)\]}]*$|(?:os\.environ|os\.getenv|getenv|process\.env|import\.meta\.env|System\.getenv|Platform\.environment|env)(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|\([^)]*\)?)?[,;.)\]}]*$)"#, "benign_value pattern"),
             benign_head_re: build(&format!(r#"(?i)^{BENIGN_HEAD}$"#), "benign_head pattern"),
         }
@@ -201,6 +214,26 @@ fn is_secret_value(rules: &Rules, value: &str) -> bool {
 fn is_benign_head(rules: &Rules, head: &str) -> bool {
     rules.benign_value.is_match(head).unwrap_or(false)
         || rules.benign_head_re.is_match(head).unwrap_or(false)
+}
+
+/// Whether `sep` is a comparison (`==`, also split `= =`):
+/// comparing a secret name against a plain word
+/// (`access token == ready`) is a state check, not a credential
+/// assignment. Token-shaped and quoted values still redact.
+fn is_comparison_sep(sep: &str) -> bool {
+    sep.matches('=').count() >= 2
+}
+
+fn is_plain_word_value(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic())
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || c == '_' || c == '-')
+        && !token_like(value)
 }
 
 fn tail_is_secret(rules: &Rules, tail: &str) -> bool {
@@ -551,6 +584,26 @@ fn is_quote_rune(r: u32) -> bool {
             | 0x3011
             | 0xFF3B
             | 0xFF3D
+            | 0x3008
+            | 0x3009
+            | 0x3016
+            | 0x3017
+            | 0x3018
+            | 0x3019
+            | 0x301A
+            | 0x301B
+            | 0x27E6
+            | 0x27E7
+            | 0xFF08
+            | 0xFF09
+            | 0xFF5B
+            | 0xFF5D
+            | 0xFF62
+            | 0xFF63
+            | 0xFE41
+            | 0xFE43
+            | 0x2034
+            | 0x2017
     )
 }
 
@@ -570,7 +623,7 @@ fn scheme_value_tail_re() -> &'static Regex {
     RE.get_or_init(|| {
         build(
             &format!(
-                r#"(?i)(?:\b(?:bearer|basic|token|apikey|api-key)(?:\s+|\s*(?::|=+)\s*|\s*{Q}\s*|{Q}\s*)|\bauthorization\s*(?::|=+)\s*(?:[A-Za-z][A-Za-z_-]{{0,15}}\s+|{Q}\s*)?|\b(?:x-api-key|x-auth-token|api-key|apikey|proxy-authorization|cookie|set-cookie)\s*(?::|=+)\s*{Q}?\s*)([A-Za-z0-9._~+/-]*)$"#
+                r#"(?i)(?:\b(?:bearer|basic|token|apikey|api-key)(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:\s*{Q}\s*)+)|\bauthorization\s*(?::|=(?:\s*=)*)\s*(?:[A-Za-z][A-Za-z_-]{{0,15}}\s+|(?:{Q}\s*)+)?|\b(?:x-api-key|x-auth-token|api-key|apikey|proxy-authorization|cookie|set-cookie)\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)([A-Za-z0-9._~+/-]*)$"#
             ),
             "scheme_value_tail pattern",
         )
@@ -643,6 +696,11 @@ fn is_secret_assignment_name(word: &str) -> bool {
         "cardnumber",
         "token_value",
         "secret_value",
+        "pass-word",
+        "pass_word",
+        "api_secret",
+        "bearer_token",
+        "master_key",
     ];
     if EXACT.contains(&w.as_str()) {
         return true;
@@ -726,6 +784,11 @@ fn is_strong_colon_name(word: &str) -> bool {
         "cardnumber",
         "token_value",
         "secret_value",
+        "pass-word",
+        "pass_word",
+        "api_secret",
+        "bearer_token",
+        "master_key",
     ];
     if EXACT.contains(&w.as_str()) {
         return true;
@@ -736,6 +799,8 @@ fn is_strong_colon_name(word: &str) -> bool {
         "_apikey",
         "_token",
         "-token",
+        "_secret",
+        "-secret",
         "_password",
         "_passwd",
         "_credential",
@@ -830,10 +895,12 @@ impl Normalizer {
         if r == 0x3D || r == 0x3A {
             if !self.current_word.is_empty() {
                 self.word_before_separator = self.current_word.clone();
-            } else if self.out.is_empty() || !matches!(self.out.last(), Some(0x3D | 0x20 | 0x09)) {
+            } else if self.out.is_empty() || self.out.last() != Some(&0x3D) {
+                // Also after a space (`{"api_key" =`): a split
+                // second `=` re-matches the same name.
                 // Quoted secret name before the separator:
                 // {"api_key":...} — the quote cleared current_word.
-                match self.quoted_name_before_separator() {
+                match self.secret_name_before_separator() {
                     Some(word) => {
                         self.word_before_separator = word;
                         self.value_pending = true;
@@ -882,6 +949,32 @@ impl Normalizer {
             .filter_map(|r| char::from_u32(*r))
             .collect();
         is_secret_assignment_name(&word).then_some(word)
+    }
+
+    /// The secret name before a separator being emitted, quoted
+    /// (`{"api_key" =`) or bare with a space (`api_key =`): the
+    /// space/quote cleared `current_word`, but a split second `=`
+    /// (`api_key =<ZWSP>= "..."`) still belongs to the assignment.
+    fn secret_name_before_separator(&self) -> Option<String> {
+        let mut end = self.out.len();
+        while end > 0 && matches!(self.out[end - 1], 0x20 | 0x09) {
+            end -= 1;
+        }
+        if end > 0 && is_quote_rune(self.out[end - 1]) {
+            end -= 1;
+        }
+        let mut start = end;
+        while start > 0 && is_word_rune(self.out[start - 1]) && end - start <= 64 {
+            start -= 1;
+        }
+        if start == end {
+            return None;
+        }
+        let word: String = self.out[start..end]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        (is_secret_assignment_name(&word) || word.to_lowercase() == "authorization").then_some(word)
     }
 
     fn ends_word_at(&self, end: usize, word: &str) -> bool {
@@ -939,10 +1032,10 @@ impl Normalizer {
                 return true;
             }
         }
-        // authorization\s*:
-        if self.out[end - 1] == 0x3A {
+        // authorization\s*[:=]
+        if matches!(self.out[end - 1], 0x3A | 0x3D) {
             let mut e = end - 1;
-            while e > 0 && matches!(self.out[e - 1], 0x20 | 0x09) {
+            while e > 0 && matches!(self.out[e - 1], 0x20 | 0x09 | 0x3D) {
                 e -= 1;
             }
             if self.ends_word_at(e, "authorization") {
@@ -1081,14 +1174,15 @@ impl Normalizer {
         if left.is_empty() || right.is_empty() {
             return 0;
         }
-        if is_secret_assignment_name(&format!("{left}{right}")) {
-            return 1;
-        }
         // Underscore joins only for known two-word names
-        // (`access token`, `secret key`, `client secret`): a
-        // generic suffix join would merge prose into the next
-        // assignment (`hello password=...`).
+        // (`access token`, `secret key`, `client secret`,
+        // `api secret`, `bearer token`): a generic suffix join
+        // would merge prose into the next assignment. The
+        // underscore form is preferred over the direct join so
+        // capitalised pairs (`Secret Key`, `Master Key`) reach a
+        // name the rules recognise; `api key` keeps `apikey`.
         let left_lower = left.to_lowercase();
+        let right_lower = right.to_lowercase();
         let head = [
             "access",
             "secret",
@@ -1102,6 +1196,8 @@ impl Normalizer {
             "master",
             "session",
             "id",
+            "api",
+            "bearer",
         ]
         .iter()
         .any(|h| {
@@ -1111,12 +1207,16 @@ impl Normalizer {
         });
         if head
             && matches!(
-                right.to_lowercase().as_str(),
+                right_lower.as_str(),
                 "token" | "key" | "secret" | "value" | "cookie"
             )
+            && !(left_lower == "api" && right_lower == "key")
             && is_secret_assignment_name(&format!("{left}_{right}"))
         {
             return 2;
+        }
+        if is_secret_assignment_name(&format!("{left}{right}")) {
+            return 1;
         }
         0
     }
@@ -1140,6 +1240,9 @@ impl Normalizer {
                     | "clientsecret"
                     | "tokenvalue"
                     | "secretvalue"
+                    | "apisecret"
+                    | "bearertoken"
+                    | "masterkey"
             )
     }
 
@@ -1165,6 +1268,48 @@ impl Normalizer {
     /// assignment/colon separator (`_key=`, `word:`, `token ==`).
     fn shape_after_fragments(&self, idx: usize) -> bool {
         self.json_key_separator_after(idx) || self.separator_after(self.word_space_end(idx))
+    }
+
+    /// A comparison against a benign plain word after the
+    /// fragments at `idx` (`access token == ready`,
+    /// `{"api key" == null`): the two-word name must not join, so
+    /// benign text stays byte-identical. Token-shaped or quoted
+    /// values still join/redact.
+    fn comparison_benign_after(&self, idx: usize) -> bool {
+        let mut j = self.skip_space_invisible(self.word_space_end(idx));
+        while j < self.runes.len() && is_quote_rune(self.runes[j]) {
+            j = self.skip_space_invisible(j + 1);
+        }
+        if j >= self.runes.len() || self.runes[j] != 0x3D {
+            return false;
+        }
+        j = self.skip_space_invisible(j + 1);
+        if j >= self.runes.len() || self.runes[j] != 0x3D {
+            return false;
+        }
+        j = self.skip_space_invisible(j + 1);
+        if j >= self.runes.len() {
+            return false;
+        }
+        let rest: String = self.runes[j..(j + 24).min(self.runes.len())]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        if rest.starts_with("***") || rest.starts_with("[redacted]") {
+            return true;
+        }
+        let mut k = j;
+        while k < self.runes.len() && is_word_rune(self.runes[k]) && k - j <= 24 {
+            k += 1;
+        }
+        if k == j {
+            return false;
+        }
+        let word: String = self.runes[j..k]
+            .iter()
+            .filter_map(|r| char::from_u32(*r))
+            .collect();
+        is_plain_word_value(&word)
     }
 
     /// The output tail is inside a quoted key: a quote/bracket,
@@ -1195,6 +1340,7 @@ impl Normalizer {
         !right_word.is_empty()
             && (right_first == right_word || self.inside_quoted_key_tail())
             && self.join_action_for(&self.current_word, &right_word) == 2
+            && !self.comparison_benign_after(start)
             && self.shape_after_fragments(start)
     }
 
@@ -1238,6 +1384,16 @@ impl Normalizer {
             return 0;
         }
         if is_scheme_word(&self.current_word.to_lowercase()) && !self.inside_quoted_key_tail() {
+            // A known two-word name headed by a scheme word
+            // (`token value=`, `bearer token=`) still joins.
+            let (scheme_right, _first, _after) = self.right_fragments(j, true);
+            if !scheme_right.is_empty()
+                && self.join_action_for(&self.current_word, &scheme_right) == 2
+                && self.shape_after_fragments(j)
+                && !self.comparison_benign_after(j)
+            {
+                return 2;
+            }
             return 0;
         }
         if is_quote_rune(self.runes[j])
@@ -1270,8 +1426,12 @@ impl Normalizer {
             let action = self.join_action_for(&self.current_word, &right_word);
             if action == 1
                 && is_secret_assignment_name(&right_word)
+                && right_word.to_lowercase() != "key"
                 && !self.inside_quoted_key_tail()
             {
+                return 0;
+            }
+            if self.comparison_benign_after(slash_end) {
                 return 0;
             }
             return action;
@@ -1287,8 +1447,12 @@ impl Normalizer {
         if action == 0 {
             return 0;
         }
+        if self.comparison_benign_after(j) {
+            return 0;
+        }
         if action == 1
             && is_secret_assignment_name(&right_word)
+            && right_word.to_lowercase() != "key"
             && !right_word.starts_with('_')
             && !right_word.starts_with('-')
             && !self.inside_quoted_key_tail()
@@ -1398,7 +1562,9 @@ impl Normalizer {
             && !((is_scheme_word(&self.current_word.to_lowercase())
                 || self.current_word.to_lowercase() == "authorization")
                 && !self.inside_quoted_key_tail())
-            && !(is_secret_assignment_name(&right_word) && !self.inside_quoted_key_tail())
+            && !(is_secret_assignment_name(&right_word)
+                && right_word.to_lowercase() != "key"
+                && !self.inside_quoted_key_tail())
         {
             return true;
         }
@@ -1501,11 +1667,14 @@ impl Normalizer {
                 && (_spaced_first == spaced_word || self.inside_quoted_key_tail())
                 && !((is_scheme_word(&self.current_word.to_lowercase())
                     || self.current_word.to_lowercase() == "authorization")
+                    && join_action != 2
                     && !self.inside_quoted_key_tail())
                 && self.shape_after_fragments(next_idx)
+                && !self.comparison_benign_after(next_idx)
                 && (join_action == 2
                     || spaced_word.starts_with('_')
                     || spaced_word.starts_with('-')
+                    || spaced_word.to_lowercase() == "key"
                     || !is_secret_assignment_name(&spaced_word)
                     || self.inside_quoted_key_tail())
             {
@@ -1596,6 +1765,24 @@ impl Normalizer {
         }
         if self.in_secret_value || self.value_pending {
             return;
+        }
+        // An invisible splitting `==` after a scheme or secret
+        // name (`Bearer=<ZWSP>= <secret>`) joins the two equals.
+        let mut prev_non_space = self.out.len();
+        while prev_non_space > 0 && matches!(self.out[prev_non_space - 1], 0x20 | 0x09) {
+            prev_non_space -= 1;
+        }
+        if prev_non_space > 0 && self.out[prev_non_space - 1] == 0x3D {
+            let j = self.skip_space_invisible(next_idx);
+            if j < self.runes.len()
+                && self.runes[j] == 0x3D
+                && (self.scheme_value_pending
+                    || is_scheme_word(&self.word_before_separator.to_lowercase())
+                    || is_secret_assignment_name(&self.word_before_separator)
+                    || self.word_before_separator.to_lowercase() == "authorization")
+            {
+                return;
+            }
         }
         if self.quote_context_tail() {
             return;
@@ -1916,6 +2103,7 @@ impl Normalizer {
             && self.shape_after_fragments(end)
             && !(decode_join == 1
                 && is_secret_assignment_name(&spaced_word)
+                && spaced_word.to_lowercase() != "key"
                 && !self.inside_quoted_key_tail())
         {
             // Guard keeps benign slash prose literal:
@@ -2067,6 +2255,18 @@ pub fn redact_secrets_large(input: String) -> String {
         .into_owned();
     let out = rules.token.replace_all(&out, REDACTED).into_owned();
     let out = rules
+        .cvc
+        .replace_all(&out, |caps: &Captures| {
+            format!("{}{}{}", group(caps, 1), group(caps, 2), REDACTED)
+        })
+        .into_owned();
+    let out = rules
+        .card
+        .replace_all(&out, |caps: &Captures| {
+            format!("{}{}{}", group(caps, 1), group(caps, 2), REDACTED)
+        })
+        .into_owned();
+    let out = rules
         .authorization_digest
         .replace_all(&out, |caps: &Captures| {
             if is_secret_value(rules, group(caps, 2).trim()) {
@@ -2117,7 +2317,9 @@ pub fn redact_secrets_large(input: String) -> String {
     let out = rules
         .authorization
         .replace_all(&out, |caps: &Captures| {
-            if is_secret_value(rules, group(caps, 3)) {
+            if is_comparison_sep(group(caps, 1)) && is_plain_word_value(group(caps, 3)) {
+                group(caps, 0).to_string()
+            } else if is_secret_value(rules, group(caps, 3)) {
                 format!("{}{}{}", group(caps, 1), group(caps, 2), REDACTED)
             } else {
                 group(caps, 0).to_string()
@@ -2165,6 +2367,9 @@ pub fn redact_secrets_large(input: String) -> String {
     let out = rules
         .sensitive_header
         .replace_all(&out, |caps: &Captures| {
+            if is_comparison_sep(group(caps, 2)) && is_plain_word_value(group(caps, 13)) {
+                return group(caps, 0).to_string();
+            }
             let prefix = format!("{}{}", group(caps, 1), group(caps, 2));
             if let Some(done) = value_alt_dispatch(rules, caps, prefix.clone(), 3, false) {
                 done
@@ -2182,6 +2387,9 @@ pub fn redact_secrets_large(input: String) -> String {
         })
         .into_owned();
     let assigned = |caps: &Captures| {
+        if is_comparison_sep(group(caps, 2)) && is_plain_word_value(group(caps, 14)) {
+            return group(caps, 0).to_string();
+        }
         let prefix = format!("{}{}{}", group(caps, 1), group(caps, 2), group(caps, 3));
         if let Some(done) = value_alt_dispatch(rules, caps, prefix.clone(), 4, false) {
             done
@@ -2211,6 +2419,12 @@ pub fn redact_secrets_large(input: String) -> String {
     let out = rules.env_assigned.replace_all(&out, assigned).into_owned();
     let out = rules.assigned.replace_all(&out, assigned).into_owned();
     let quoted_keyed = |caps: &Captures| {
+        if caps.get(5).is_none()
+            && is_comparison_sep(group(caps, 3))
+            && is_plain_word_value(group(caps, 17))
+        {
+            return group(caps, 0).to_string();
+        }
         let prefix = format!("{}{}{}", group(caps, 1), group(caps, 2), group(caps, 3));
         if let Some(done) = value_alt_dispatch(rules, caps, prefix.clone(), 7, false) {
             done
@@ -2265,6 +2479,9 @@ pub fn redact_secrets_large(input: String) -> String {
     let out = rules
         .aws_params
         .replace_all(&out, |caps: &Captures| {
+            if is_comparison_sep(group(caps, 2)) && is_plain_word_value(group(caps, 13)) {
+                return group(caps, 0).to_string();
+            }
             let prefix = format!("{}{}", group(caps, 1), group(caps, 2));
             if let Some(done) = value_alt_dispatch(rules, caps, prefix.clone(), 3, false) {
                 done
@@ -2289,6 +2506,14 @@ pub fn redact_secrets_large(input: String) -> String {
                 "encryption",
                 "access_key",
                 "access-key",
+                "api_secret",
+                "api-secret",
+                "bearer_token",
+                "bearer-token",
+                "master_key",
+                "master-key",
+                "pass-word",
+                "pass_word",
                 "password",
                 "passwd",
                 "passphrase",
@@ -2350,6 +2575,9 @@ pub fn redact_secrets_large(input: String) -> String {
     let out = rules
         .query_param
         .replace_all(&out, |caps: &Captures| {
+            if is_comparison_sep(group(caps, 1)) && is_plain_word_value(group(caps, 12)) {
+                return group(caps, 0).to_string();
+            }
             if let Some(done) =
                 value_alt_dispatch(rules, caps, group(caps, 1).to_string(), 2, false)
             {
@@ -3089,6 +3317,287 @@ mod tests {
             );
             let benign = format!("Bearer {q}certificate{q} is ready");
             assert_eq!(redact(&benign), benign, "{q}");
+        }
+    }
+
+    #[test]
+    fn must_fix4_nested_split_eq_two_word_names() {
+        let secret = "S3cr3tValue12345";
+        // 1. Bracket+quote nested after a standalone scheme.
+        for input in [
+            format!("Bearer\u{27e8}\"{secret}\"\u{27e9}"),
+            format!("Bearer \u{27e8}\"{secret}\"\u{27e9}"),
+            format!("Bearer\u{27e8}'{secret}'\u{27e9}"),
+            format!("Bearer\"\u{27e8}{secret}\u{27e9}\""),
+            format!("Token\u{27e8}\"{secret}\"\u{27e9}"),
+            format!("Basic\u{27e8}\"{secret}\"\u{27e9}"),
+            format!("ApiKey\u{27e8}\"{secret}\"\u{27e9}"),
+            format!("Bearer\u{27e8}\u{27e8}{secret}\u{27e9}\u{27e9}"),
+            format!("Bearer\"\"{secret}\"\""),
+            format!("Authorization: Bearer\u{27e8}\"{secret}\"\u{27e9}"),
+            format!("api_key=Bearer\u{27e8}\"{secret}\"\u{27e9}"),
+        ] {
+            let out = redact(&input);
+            assert!(!out.contains(secret), "{input} -> {out}");
+            assert!(out.contains("[redacted]"), "{input} -> {out}");
+            assert_eq!(redact(&out), out, "idempotent {input}");
+        }
+        assert_eq!(
+            redact(&format!("Bearer\u{27e8}\"{secret}\"\u{27e9}")),
+            "Bearer\u{27e8}\"[redacted]\"\u{27e9}"
+        );
+        for benign in [
+            "Bearer \u{27e8}\"certificate\"\u{27e9} is ready",
+            "Bearer\u{27e8}\"certificate\"\u{27e9} is ready",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // 2. `==` split by space/invisible, quoted and bare.
+        for (input, expected) in [
+            (
+                format!("api_key = = \"{secret}\""),
+                "api_key = = \"[redacted]\"".to_string(),
+            ),
+            (
+                format!("api_key= = \"{secret}\""),
+                "api_key= = \"[redacted]\"".to_string(),
+            ),
+            (
+                format!("api_key =\u{200b}= \"{secret}\""),
+                "api_key == \"[redacted]\"".to_string(),
+            ),
+            (
+                format!("api_key = = {secret}"),
+                "api_key = = [redacted]".to_string(),
+            ),
+            (
+                format!("{{\"api_key\" = = \"{secret}\"}}"),
+                "{\"api_key\" = = \"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("Bearer = = {secret}"),
+                "Bearer = = [redacted]".to_string(),
+            ),
+            (
+                format!("Bearer=\u{200b}= {secret}"),
+                "Bearer== [redacted]".to_string(),
+            ),
+            (
+                format!("Authorization = = {secret}"),
+                "Authorization = = [redacted]".to_string(),
+            ),
+            (
+                format!("token = = \"{secret}\""),
+                "token = = \"[redacted]\"".to_string(),
+            ),
+            (
+                "password = = \"correct horse battery\"".to_string(),
+                "password = = \"[redacted]\"".to_string(),
+            ),
+            ("cvc = = 123".to_string(), "cvc = = [redacted]".to_string()),
+        ] {
+            assert_eq!(redact(&input), expected, "{input}");
+            assert_eq!(redact(&expected), expected, "idempotent {expected}");
+        }
+        for benign in [
+            "api_key = = \"***\"",
+            "api_key = = null",
+            "note = = hello",
+            "Bearer = = certificate is ready",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // 3. Two-word bare names, any capitalisation.
+        for (input, expected) in [
+            (
+                format!("Access Token={secret}"),
+                "Access_Token=[redacted]".to_string(),
+            ),
+            (
+                format!("ACCESS TOKEN={secret}"),
+                "ACCESS_TOKEN=[redacted]".to_string(),
+            ),
+            (format!("Api Key={secret}"), "ApiKey=[redacted]".to_string()),
+            (format!("API KEY={secret}"), "APIKEY=[redacted]".to_string()),
+            (
+                format!("Secret Key={secret}"),
+                "Secret_Key=[redacted]".to_string(),
+            ),
+            (
+                format!("Client Secret={secret}"),
+                "Client_Secret=[redacted]".to_string(),
+            ),
+            (
+                format!("Private Key={secret}"),
+                "Private_Key=[redacted]".to_string(),
+            ),
+            (
+                format!("Token Value={secret}"),
+                "Token_Value=[redacted]".to_string(),
+            ),
+            (
+                format!("Master Key={secret}"),
+                "Master_Key=[redacted]".to_string(),
+            ),
+            (
+                format!("Secret Key: {secret}"),
+                "Secret_Key: [redacted]".to_string(),
+            ),
+            (
+                format!("Access Token == {secret}"),
+                "Access_Token == [redacted]".to_string(),
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input}");
+            assert_eq!(redact(&expected), expected, "idempotent {expected}");
+        }
+        for benign in [
+            "the Access Token is ready",
+            "the secret key is ready",
+            "api key is ready",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // 4. JSON api secret / bearer token, pass-word, api__key,
+        // api--key (bare forms too).
+        for (input, expected) in [
+            (
+                format!("{{\"api secret\":\"{secret}\"}}"),
+                "{\"api_secret\":\"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("{{\"bearer token\":\"{secret}\"}}"),
+                "{\"bearer_token\":\"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("{{\"pass-word\":\"{secret}\"}}"),
+                "{\"pass-word\":\"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("{{\"api__key\":\"{secret}\"}}"),
+                "{\"api__key\":\"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("{{\"api--key\":\"{secret}\"}}"),
+                "{\"api--key\":\"[redacted]\"}".to_string(),
+            ),
+            (
+                format!("api secret={secret}"),
+                "api_secret=[redacted]".to_string(),
+            ),
+            (
+                format!("bearer token={secret}"),
+                "bearer_token=[redacted]".to_string(),
+            ),
+            (
+                format!("pass-word={secret}"),
+                "pass-word=[redacted]".to_string(),
+            ),
+            (
+                format!("api__key={secret}"),
+                "api__key=[redacted]".to_string(),
+            ),
+            (
+                format!("api--key={secret}"),
+                "api--key=[redacted]".to_string(),
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input}");
+            assert_eq!(redact(&expected), expected, "idempotent {expected}");
+        }
+        for benign in [
+            "{\"note\":\"hello world\"}",
+            "{\"api note\":\"hello world\"}",
+            "{\"api secret recipe\":\"hello world\"}",
+            "{\"pass-word\":\"***\"}",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // 5. Sibling brackets and extra quote runes.
+        for (open, close) in [
+            ('\u{3008}', '\u{3009}'),
+            ('\u{3016}', '\u{3017}'),
+            ('\u{3018}', '\u{3019}'),
+            ('\u{301a}', '\u{301b}'),
+            ('\u{27e6}', '\u{27e7}'),
+            ('\u{ff08}', '\u{ff09}'),
+            ('\u{ff5b}', '\u{ff5d}'),
+        ] {
+            assert_eq!(
+                redact(&format!("Bearer{open}{secret}{close}")),
+                format!("Bearer{open}[redacted]{close}"),
+                "{open}"
+            );
+            assert_eq!(
+                redact(&format!("Bearer {open}{secret}{close}")),
+                format!("Bearer {open}[redacted]{close}"),
+                "{open}"
+            );
+            assert_eq!(
+                redact(&format!("Token{open}{secret}{close}")),
+                format!("Token{open}[redacted]{close}"),
+                "{open}"
+            );
+            assert_eq!(
+                redact(&format!("api_key={open}{secret}{close}")),
+                format!("api_key={open}[redacted]{close}"),
+                "{open}"
+            );
+            assert_eq!(
+                redact(&format!("{{{open}api_key{close}:\"{secret}\"}}")),
+                format!("{{{open}api_key{close}:\"[redacted]\"}}"),
+                "{open}"
+            );
+            assert_eq!(
+                redact(&format!("{{\"api_key\":{open}{secret}{close}}}")),
+                format!("{{\"api_key\":{open}[redacted]{close}}}"),
+                "{open}"
+            );
+            let benign = format!("Bearer {open}certificate{close} is ready");
+            assert_eq!(redact(&benign), benign, "{benign}");
+            let note = format!("{{{open}note{close}:\"path/to\"}}");
+            assert_eq!(redact(&note), note, "{note}");
+        }
+        for q in [
+            '\u{ff62}', '\u{ff63}', '\u{fe41}', '\u{fe43}', '\u{2034}', '\u{2017}',
+        ] {
+            assert_eq!(
+                redact(&format!("Bearer{q}{secret}{q}")),
+                format!("Bearer{q}[redacted]{q}"),
+                "{q}"
+            );
+            assert_eq!(
+                redact(&format!("Bearer {q}{secret}{q}")),
+                format!("Bearer {q}[redacted]{q}"),
+                "{q}"
+            );
+            assert_eq!(
+                redact(&format!("api_key={q}{secret}{q}")),
+                format!("api_key={q}[redacted]{q}"),
+                "{q}"
+            );
+            let benign = format!("Bearer {q}certificate{q} is ready");
+            assert_eq!(redact(&benign), benign, "{benign}");
+        }
+
+        // 6. Benign comparisons stay byte-identical.
+        for benign in [
+            "access token == ready",
+            "api key == null",
+            "Access Token == ready",
+            "Api Key == null",
+            "secret key == ready",
+            "client secret == null",
+            "api_key == ready",
+            "access token == ***",
+            "{\"access token\" == ready}",
+            "{\"api key\" == null}",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
         }
     }
 
