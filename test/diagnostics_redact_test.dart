@@ -1469,6 +1469,118 @@ void main() {
       );
     });
 
+    test('must-fix6: plain words cannot shield, escape runs, punctuation', () {
+      // 1. Benign == plus several plain words must not shield a
+      // secret behind them, in every form.
+      for (final input in [
+        'api_key == ready now please $secret',
+        'password == correct horse battery $secret',
+        '{"api_key" == ready now please $secret}',
+        'Authorization == ready now please $secret',
+        'Authorization == Custom ready now $secret',
+        'api_key == Bearer ready now $secret',
+        'api_key == *** ready now $secret',
+        'api_key == null ready now $secret',
+        'OPENAI_API_KEY == ready now please $secret',
+        'https://x/?token == ready now please $secret',
+        'Credential == ready now please $secret',
+        'Signature == ready now please $secret',
+        'x-api-key == ready now please $secret',
+        'api_key == ready, $secret',
+        'api_key == ready. $secret',
+        'api_key == ready; $secret',
+        'api_key == ready! $secret',
+        'api_key == ready: $secret',
+        'api_key == ready now, please $secret',
+        'api_key == ready now;please $secret',
+        // Assignment and header forms with the same plain shield.
+        'api_key = ready now please $secret',
+        'api_key=ready now please $secret',
+        'note api_key: ready now please $secret',
+        'X-Api-Key: ready now please $secret',
+        'Authorization: ready now please $secret',
+        '{"api_key" = ready now please $secret}',
+        'https://x/?token=ready now please $secret',
+        'Credential=ready now please $secret',
+        'note secret: rotate weekly please $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      // Plain prose after the secret stays.
+      expect(
+        redactSecrets('api_key == ready now please $secret denied'),
+        'api_key == ready [redacted] denied',
+      );
+      expect(
+        redactSecrets('OPENAI_API_KEY=Custom $secret denied'),
+        'OPENAI_API_KEY=Custom [redacted] denied',
+      );
+
+      // 2. Escaped separator runs in secret names.
+      for (final (input, expected) in [
+        (r'api\_\_key=' + secret, 'api__key=[redacted]'),
+        (r'api\_\_\_key=' + secret, 'api___key=[redacted]'),
+        (r'api\-\-key=' + secret, 'api--key=[redacted]'),
+        (r'api\_\-key=' + secret, 'api_-key=[redacted]'),
+        (r'api\\_\\_key=' + secret, 'api__key=[redacted]'),
+        (r'pass\_\_word=' + secret, 'pass__word=[redacted]'),
+        (r'access\_\_token=' + secret, 'access__token=[redacted]'),
+        ('{"api\\_\\_key":"$secret"}', '{"api__key":"[redacted]"}'),
+        (r'api\_\_key: ' + secret, 'api__key: [redacted]'),
+        (r'OPENAI_API\_\_KEY=' + secret, 'OPENAI_API__KEY=[redacted]'),
+        (r'x\-\-api\-\-key: ' + secret, 'x--api--key: [redacted]'),
+        (r'api%5f%5fkey=' + secret, 'api__key=[redacted]'),
+        (r'api\u005f\u005fkey=' + secret, 'api__key=[redacted]'),
+        (r'api_key\_\_=' + secret, 'api_key=[redacted]'),
+        ('{"api_key\\_":"$secret"}', '{"api_key":"[redacted]"}'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final benign in [
+        r'api\_\_key == ready now please',
+        r'path\_to\_file is ready',
+        r'note\_\_x hello world',
+        r'secret\_plan is ready',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // Minor: benign sentence punctuation around plain words.
+      for (final benign in [
+        'api_key == ready!',
+        'api_key == ready?',
+        'api_key == ready:',
+        'api_key == ready…',
+        'api_key == (ready)',
+        'api_key == ready now!',
+        'api_key == ready, now please!',
+        'password == correct horse!',
+        '{"api_key" == ready!}',
+        'Authorization == ready!',
+        'api_key == ready-now please',
+        'api_key == ready_now please',
+        'api_key == pending-review now',
+        'api_key == ready! Next sentence here',
+        'api_key=[redacted] denied access now please',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // Perf: long plain-word tail stays linear.
+      final plainRun = 'ready now please ' * 7000;
+      final sw = Stopwatch()..start();
+      final out = redactSecrets('api_key == $plainRun$secret');
+      sw.stop();
+      expect(out, isNot(contains(secret)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+      final benignRun = 'api_key == $plainRun';
+      expect(redactSecrets(benignRun), benignRun);
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

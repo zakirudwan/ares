@@ -81,15 +81,18 @@ const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{2
 /// remainder after it is benign.
 const BENIGN_HEAD: &str = r#"(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|(?:none|null|nil|undefined|true|false)|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|(?:os\.environ|os\.getenv|getenv|process\.env|import\.meta\.env|System\.getenv|Platform\.environment|env)(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|\([^)]*\)?)?)"#;
 
-/// Further tail tokens after the first: benign forms and
-/// token-shaped tokens keep consuming the span, plain prose words
-/// stop it, and a following assignment is never swallowed.
-const TAIL_NEXT: &str = r#"(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|none|null|nil|undefined|true|false|\$[A-Z_][A-Z0-9_]*|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|[A-Za-z0-9._~+/-]*[0-9._~+/-][A-Za-z0-9._~+/-]*|[A-Za-z]{12,})(?![A-Za-z0-9._~+/-])(?![ \t]*[:=])"#;
+/// Further tail tokens after the first: benign forms, token-shaped
+/// tokens and plain prose words keep consuming the span, so plain
+/// words cannot shield a secret behind them (`api_key == ready now
+/// please <secret>`); a following assignment or header label is
+/// never swallowed (the `[:=]` lookahead). Sentence punctuation
+/// between tail words is part of the span for the same reason.
+const TAIL_NEXT: &str = r#"(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|none|null|nil|undefined|true|false|\$[A-Z_][A-Z0-9_]*|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|[A-Za-z0-9._~+/-]*[0-9._~+/-][A-Za-z0-9._~+/-]*|[A-Za-z]{12,}|[(\[{]?[A-Za-z][A-Za-z_-]*)(?![A-Za-z0-9._~+/-])(?![ \t]*[:=])"#;
 
 const SECRET_NAMES: &str = r#"(?:(?:secret|access|private|signing|encryption|master)[_-]+key|(?:token|secret)[_-]+value|api[_-]+secret|bearer[_-]+token|pwd|passphrase|pass[_-]+word|aws_secret_access_key|[a-z]+(?:Secret|Token|Password|Passphrase)|(?:private|signing|encryption|access|api|master|secret)Key|auth|session|jwt|session[_-]*id|sessionId|(?:[a-z0-9]+[_-]+)+(?:key|pass)|pass|otp|pin|(?:token|secret|auth)Value|(?:session|auth)[_-]+cookie|jsessionid|cvc|cvv|card[_-]*number|cardNumber|signature|(?:[a-z0-9]+[_-]+)*(?:api[_-]*key|api[_-]+secret|bearer[_-]+token|pass[_-]+word|(?:token|secret)[_-]+value|session[_-]*id|card[_-]*number|client[_-]+secret|token|secret|password|passwd|credentials?))"#;
 
 fn tail_seq(token: &str) -> String {
-    format!("{token}(?:[ \\t]+{TAIL_NEXT})*")
+    format!("{token}(?:(?:[ \\t]+|[,;.!?:…\\])}}][ \\t]*){TAIL_NEXT})*")
 }
 
 /// Value alternatives shared by assignment/header/query/AWS rules.
@@ -102,7 +105,7 @@ fn tail_seq(token: &str) -> String {
 fn value_alt(token: &str, plain: &str) -> String {
     let tail = tail_seq(token);
     format!(
-        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+)({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+)({Q}*)({tail})({Q}*)|({plain}))"
+        "(?:((?i:bearer|basic|token|apikey|api[_-]+key)(?:=(?:[ \\t]*=)*|:)?)([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+|[,;.!?:…\\])}}][ \\t]+)({Q}*)({tail})({Q}*)|({BENIGN_HEAD}|[(\\[{{](?:{BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})|[A-Za-z][A-Za-z_-]{{0,15}})([ \\t]+|[ \\t]*(?:{Q}[ \\t]*)+|[,;.!?:…\\])}}][ \\t]+)({Q}*)({tail})({Q}*)|({plain}))"
     )
 }
 
@@ -178,7 +181,7 @@ fn rules() -> &'static Rules {
             sensitive_header: build(&format!(r#"(?i)\b(x[_-]+api[_-]+key|x[_-]+auth[_-]+token|api[_-]+key|apikey|proxy[_-]+authorization|x[_-]+[a-z_-]*auth[a-z_-]*)(\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*){}"#, value_alt(TAIL_TOKEN, PLAIN_VALUE)), "sensitive_header pattern"),
             cookie_header: build("(?i)\\b(cookie|set[_-]+cookie)(\\s*(?::|=(?:\\s*=)*)\\s*)([^\\n]*=[^\\n]*)", "cookie_header pattern"),
             authorization_digest: build(&format!(r#"(?i)((?:{Q}{{0,16}}authorization{Q}*\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*digest(?:\s+|\s*(?::|=(?:\s*=)*)\s*|(?:{Q}\s*)+)))([^\n]+)"#), "authorization_digest pattern"),
-            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})([ \t]+|[ \t]*(?:{Q}[ \t]*)+)({Q}*)({})({Q}*)"#, tail_seq(TAIL_TOKEN)), "authorization_unknown pattern"),
+            authorization_unknown: build(&format!(r#"(?i)(authorization\s*(?::|=(?:\s*=)*)\s*(?:{Q}\s*)*)((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\s|{Q})){BENIGN_HEAD}|[(\[{{](?:{BENIGN_HEAD}|[A-Za-z][A-Za-z_-]{{0,15}})|[A-Za-z][A-Za-z_-]{{0,15}})([ \t]+|[ \t]*(?:{Q}[ \t]*)+|[,;.!?:…\])}}][ \t]+)({Q}*)({})({Q}*)"#, tail_seq(TAIL_TOKEN)), "authorization_unknown pattern"),
             keyed_inline: build(&format!(r#"(?i)([{{,]\s*{Q})({SECRET_NAMES})({Q}\s*(?::|=(?:\s*=)*)\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_inline pattern"),
             quoted_assigned: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*=(?:\s*=)*\s*)({Q})((?:(?!\3).)+)({Q})"#), "quoted_assigned pattern"),
             quoted_key_assigned: build(&format!(r#"(?i)({Q})({SECRET_NAMES})({Q}\s*=(?:\s*=)*\s*)(?:({Q})((?:(?!\4).)+)({Q})|{})"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "quoted_key_assigned pattern"),
@@ -216,8 +219,19 @@ fn is_secret_value(rules: &Rules, value: &str) -> bool {
 }
 
 fn is_benign_head(rules: &Rules, head: &str) -> bool {
-    rules.benign_value.is_match(head).unwrap_or(false)
+    if rules.benign_value.is_match(head).unwrap_or(false)
         || rules.benign_head_re.is_match(head).unwrap_or(false)
+    {
+        return true;
+    }
+    // A leading ASCII bracket is punctuation around the form
+    // (`(***`, `([redacted]`), not part of it.
+    if head.len() > 1 && head.starts_with(['(', '[', '{']) {
+        let core = &head[1..];
+        return rules.benign_value.is_match(core).unwrap_or(false)
+            || rules.benign_head_re.is_match(core).unwrap_or(false);
+    }
+    false
 }
 
 /// Whether `sep` is a comparison (`==`, also split `= =`):
@@ -229,15 +243,31 @@ fn is_comparison_sep(sep: &str) -> bool {
 }
 
 fn is_plain_word_value(value: &str) -> bool {
-    // Trailing sentence punctuation is not part of the word
-    // (`api_key == ready.`, `(api_key == ready)` stay whole).
-    let core = value.trim_end_matches([',', ';', '.', ')', ']', '}']);
+    // Sentence punctuation around the word is not part of it
+    // (`ready!`, `ready?`, `ready:`, `ready…`, `(ready)`), and a
+    // hyphen/underscore between letters is prose (`ready-now`,
+    // `pending_review`), not a credential shape. Digits, slashes
+    // and other symbols stay token-shaped.
+    let core = value
+        .trim_end_matches([',', ';', '.', '!', '?', ':', '…', ')', ']', '}'])
+        .trim_start_matches(['(', '[', '{']);
     !core.is_empty()
-        && core.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
         && core
-            .chars()
-            .all(|c| c.is_ascii_alphabetic() || c == '_' || c == '-')
-        && !token_like(core)
+            .split(['-', '_'])
+            .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
+}
+
+/// Tail tokens split on spaces and on the sentence punctuation
+/// that can separate them (`now,please`, `now; please`).
+fn tail_tokens(tail: &str) -> Vec<&str> {
+    tail.split(|c| {
+        matches!(
+            c,
+            ' ' | '\t' | ',' | ';' | '.' | '!' | '?' | ':' | '…' | ')' | ']' | '}'
+        )
+    })
+    .filter(|token| !token.is_empty())
+    .collect()
 }
 
 /// Whether a quote rune sits after the last `=` of `sep`: the value
@@ -248,6 +278,15 @@ fn quoted_after_comparison(sep: &str) -> bool {
         Some(eq) => sep[eq + 1..].chars().any(|c| is_quote_rune(c as u32)),
         None => false,
     }
+}
+
+/// A comparison against a plain word (`api_key == ready-now`,
+/// `Bearer == pending-review`) is a state check: standalone scheme
+/// rules must not redact the plain word first.
+fn comparison_plain(caps: &Captures) -> bool {
+    is_comparison_sep(group(caps, 1))
+        && !quoted_after_comparison(group(caps, 1))
+        && is_plain_word_value(group(caps, 2))
 }
 
 /// Whether a value-alt match (scheme at `base`, head at base+5,
@@ -285,13 +324,70 @@ fn comparison_benign_value(
         return false;
     }
     let tail = group(caps, if scheme { base + 3 } else { base + 8 });
-    tail.split([' ', '\t'])
+    tail_tokens(tail)
+        .iter()
         .all(|token| is_plain_word_value(token) || is_benign_head(rules, token))
 }
 
 fn tail_is_secret(rules: &Rules, tail: &str) -> bool {
     tail.split([' ', '\t'])
         .any(|token| is_secret_value(rules, token))
+}
+
+/// Redact a tail span up to its last credential-like token,
+/// preserving plain prose after it (`Custom <secret> denied` ->
+/// `Custom [redacted] denied`). Plain words before the secret are
+/// part of the span: they cannot shield it. A token is
+/// credential-like when it is the first tail token and
+/// secret-valued, token-shaped, or a long plain word (>= 12).
+fn redact_tail_span(rules: &Rules, tail: &str) -> String {
+    let tokens: Vec<&str> = tail.split([' ', '\t']).collect();
+    let mut last: Option<usize> = None;
+    let mut last_end = 0usize;
+    let mut pos = 0usize;
+    for (i, token) in tokens.iter().enumerate() {
+        let start = tail[pos..].find(token).map(|off| pos + off).unwrap_or(pos);
+        let end = start + token.len();
+        pos = end;
+        if is_benign_head(rules, token) {
+            continue;
+        }
+        let core = token
+            .trim_end_matches([',', ';', '.', '!', '?', ':', '…', ')', ']', '}'])
+            .trim_start_matches(['(', '[', '{']);
+        let credential_like = (i == 0 && is_secret_value(rules, token))
+            || (!is_plain_word_value(token) && is_secret_value(rules, token))
+            || (is_plain_word_value(token) && core.len() >= 12);
+        if credential_like {
+            last = Some(i);
+            let lead_len = token.len() - token.trim_start_matches(['(', '[', '{']).len();
+            last_end = (start + lead_len + core.len()).min(end);
+        }
+    }
+    if last.is_none() {
+        // No credential-like token: redact the first token only,
+        // keep the prose after it.
+        let first = tokens.first().copied().unwrap_or("");
+        let (core, lead_len) = if is_benign_head(rules, first) {
+            (first, 0)
+        } else {
+            (
+                first
+                    .trim_end_matches([',', ';', '.', '!', '?', ':', '…', ')', ']', '}'])
+                    .trim_start_matches(['(', '[', '{']),
+                first.len() - first.trim_start_matches(['(', '[', '{']).len(),
+            )
+        };
+        let end = lead_len + core.len();
+        if end >= tail.len() {
+            return REDACTED.to_string();
+        }
+        return format!("{REDACTED}{}", &tail[end..]);
+    }
+    if last_end >= tail.len() {
+        return REDACTED.to_string();
+    }
+    format!("{REDACTED}{}", &tail[last_end..])
 }
 
 /// Percent-encoded prose (`hello%20world`) is not a secret tail.
@@ -338,8 +434,15 @@ fn tail_token_like(tail: &str) -> bool {
 
 /// Benign heads that are code forms or our own mark: only a
 /// token-shaped tail after them is a second secret.
-fn is_guarded_benign_head(head: &str) -> bool {
-    head == REDACTED
+fn is_guarded_benign_head(raw_head: &str) -> bool {
+    let head = if raw_head.len() > 1 && raw_head.starts_with(['(', '[', '{']) {
+        &raw_head[1..]
+    } else {
+        raw_head
+    };
+    raw_head == REDACTED
+        || raw_head.starts_with('{')
+        || head == REDACTED
         || head.starts_with('$')
         || head.starts_with('{')
         || (head.starts_with('<') && head != "<redacted>")
@@ -374,7 +477,7 @@ fn scheme_tail(rules: &Rules, caps: &Captures, prefix: String, base: usize) -> S
             group(caps, base),
             group(caps, base + 1),
             group(caps, base + 2),
-            REDACTED,
+            redact_tail_span(rules, tail),
             group(caps, base + 4)
         )
     } else {
@@ -450,7 +553,7 @@ fn head_tail(
                 head,
                 group(caps, base + 6),
                 group(caps, base + 7),
-                REDACTED,
+                redact_tail_span(rules, tail),
                 group(caps, base + 9)
             )
         } else {
@@ -464,7 +567,7 @@ fn head_tail(
             head,
             group(caps, base + 6),
             group(caps, base + 7),
-            REDACTED,
+            redact_tail_span(rules, tail),
             group(caps, base + 9)
         );
     }
@@ -1961,6 +2064,16 @@ impl Normalizer {
                 return;
             }
         }
+        if matches!(code, 0x5F | 0x2D) && is_secret_assignment_name(&self.current_word) {
+            // Trailing escaped separator run after a whole secret
+            // name (`api_key\_\_=`, `{"api_key\_":...}`): drop it,
+            // so the plain `api_key=` shape reaches the rules. A
+            // separator before a word fragment is kept.
+            let run_end = self.separator_run_end(next_idx);
+            if self.separator_after(run_end) || self.json_key_separator_after(run_end) {
+                return;
+            }
+        }
         if from_percent && code >= 0x80 {
             self.emit(0x25);
             for unit in format!("{code:02X}").chars() {
@@ -2108,6 +2221,37 @@ impl Normalizer {
 
     /// Whether a decoded escape sits in a secret-shape context.
     /// Benign percent/quote/JSON escapes in prose stay literal.
+    /// End of an escaped/plain separator run at `idx`
+    /// (`\_\_`, `\-\-`, `\\_\\_`, `%5f%5f`), scanned as one
+    /// unit. Capped, so a huge run stays linear work.
+    fn separator_run_end(&self, idx: usize) -> usize {
+        let mut j = idx;
+        for _ in 0..64 {
+            if j >= self.runes.len() {
+                break;
+            }
+            j = self.skip_invisible(j);
+            if j >= self.runes.len() {
+                break;
+            }
+            let r = self.runes[j];
+            if matches!(r, 0x5F | 0x2D) {
+                j += 1;
+                continue;
+            }
+            if matches!(r, 0x5C | 0x25) {
+                if let Some((resolved, resolved_end, _)) = self.resolve_chain(r, j + 1) {
+                    if matches!(resolved, 0x5F | 0x2D) {
+                        j = resolved_end;
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        j
+    }
+
     fn decode_context(&self, code: u32, end: usize) -> bool {
         if self.in_secret_value || self.value_pending {
             return true;
@@ -2131,6 +2275,60 @@ impl Normalizer {
             && self.separator_after(end)
         {
             return true;
+        }
+        if matches!(code, 0x5F | 0x2D) {
+            // Escaped separator run inside a secret name
+            // (`api\_\_key=`, `pass\_\_word=`, `{"api\_\_key":...}`):
+            // scan through the whole run and the name fragments
+            // after it before judging the shape. Benign
+            // `path\_to\_file` forms no secret name and stays
+            // literal. A trailing run after a whole secret name
+            // decodes too and is dropped in emit_decoded.
+            let mut j = end;
+            let mut collected = String::new();
+            if let Some(c) = char::from_u32(code) {
+                collected.push(c);
+            }
+            for _ in 0..64 {
+                if j >= self.runes.len() {
+                    break;
+                }
+                j = self.skip_invisible(j);
+                if j >= self.runes.len() {
+                    break;
+                }
+                let r = self.runes[j];
+                if is_word_rune(r) {
+                    if let Some(c) = char::from_u32(r) {
+                        collected.push(c);
+                    }
+                    j += 1;
+                    continue;
+                }
+                if matches!(r, 0x5C | 0x25) {
+                    if let Some((resolved, resolved_end, _)) = self.resolve_chain(r, j + 1) {
+                        if matches!(resolved, 0x5F | 0x2D) {
+                            if let Some(c) = char::from_u32(resolved) {
+                                collected.push(c);
+                            }
+                            j = resolved_end;
+                            continue;
+                        }
+                    }
+                }
+                break;
+            }
+            if is_secret_assignment_name(&format!("{}{}", self.current_word, collected))
+                && self.shape_after_fragments(j)
+            {
+                return true;
+            }
+            let run_end = self.separator_run_end(end);
+            if is_secret_name
+                && (self.separator_after(run_end) || self.json_key_separator_after(run_end))
+            {
+                return true;
+            }
         }
         if (is_scheme
             || is_secret_name
@@ -2387,8 +2585,8 @@ pub fn redact_secrets_large(input: String) -> String {
                 && group(caps, 4).is_empty()
                 && group(caps, 6).is_empty()
                 && !group(caps, 3).chars().any(|c| is_quote_rune(c as u32))
-                && group(caps, 5)
-                    .split([' ', '\t'])
+                && tail_tokens(group(caps, 5))
+                    .iter()
                     .all(|token| is_plain_word_value(token) || is_benign_head(rules, token))
             {
                 group(caps, 0).to_string()
@@ -2417,7 +2615,7 @@ pub fn redact_secrets_large(input: String) -> String {
                     group(caps, 2),
                     group(caps, 3),
                     group(caps, 4),
-                    REDACTED,
+                    redact_tail_span(rules, group(caps, 5)),
                     group(caps, 6)
                 )
             } else {
@@ -2444,7 +2642,7 @@ pub fn redact_secrets_large(input: String) -> String {
         .bearer
         .replace_all(&out, |caps: &Captures| {
             let value = group(caps, 2);
-            if token_like(value) && is_secret_value(rules, value) {
+            if !comparison_plain(caps) && token_like(value) && is_secret_value(rules, value) {
                 format!("{}{}{}", group(caps, 1), REDACTED, group(caps, 3))
             } else {
                 group(caps, 0).to_string()
@@ -2460,7 +2658,7 @@ pub fn redact_secrets_large(input: String) -> String {
                     .chars()
                     .any(|c| c.is_ascii_digit() || "+/=".contains(c))
                     || value.len() >= 16);
-            if base64_like && is_secret_value(rules, value) {
+            if !comparison_plain(caps) && base64_like && is_secret_value(rules, value) {
                 format!("{}{}{}", group(caps, 1), REDACTED, group(caps, 3))
             } else {
                 group(caps, 0).to_string()
@@ -2471,7 +2669,7 @@ pub fn redact_secrets_large(input: String) -> String {
         .scheme_standalone
         .replace_all(&out, |caps: &Captures| {
             let value = group(caps, 2);
-            if token_like(value) && is_secret_value(rules, value) {
+            if !comparison_plain(caps) && token_like(value) && is_secret_value(rules, value) {
                 format!("{}{}{}", group(caps, 1), REDACTED, group(caps, 3))
             } else {
                 group(caps, 0).to_string()
@@ -3991,6 +4189,125 @@ mod tests {
         assert_eq!(redact(&benign_run), benign_run);
         assert!(!redact(&format!("Authorization: {run}{secret}")).contains(secret));
         assert!(!redact(&format!("Authorization{run}: {secret}")).contains(secret));
+    }
+
+    #[test]
+    fn must_fix6_plain_shield_escape_runs_punctuation() {
+        let secret = "S3cr3tValue12345";
+        // 1. Benign == plus several plain words must not shield a
+        // secret behind them, in every form, assignment and header
+        // included.
+        for input in [
+            format!("api_key == ready now please {secret}"),
+            format!("password == correct horse battery {secret}"),
+            format!("{{\"api_key\" == ready now please {secret}}}"),
+            format!("Authorization == ready now please {secret}"),
+            format!("Authorization == Custom ready now {secret}"),
+            format!("api_key == Bearer ready now {secret}"),
+            format!("api_key == *** ready now {secret}"),
+            format!("OPENAI_API_KEY == ready now please {secret}"),
+            format!("https://x/?token == ready now please {secret}"),
+            format!("Credential == ready now please {secret}"),
+            format!("x-api-key == ready now please {secret}"),
+            format!("api_key == ready, {secret}"),
+            format!("api_key == ready! {secret}"),
+            format!("api_key == ready now, please {secret}"),
+            format!("api_key = ready now please {secret}"),
+            format!("note api_key: ready now please {secret}"),
+            format!("X-Api-Key: ready now please {secret}"),
+            format!("Authorization: ready now please {secret}"),
+            format!("https://x/?token=ready now please {secret}"),
+            format!("Credential=ready now please {secret}"),
+            format!("note secret: rotate weekly please {secret}"),
+        ] {
+            let out = redact(&input);
+            assert!(!out.contains(secret), "{input} -> {out}");
+            assert!(out.contains("[redacted]"), "{input} -> {out}");
+            assert_eq!(redact(&out), out, "idempotent {input}");
+        }
+        assert_eq!(
+            redact(&format!("api_key == ready now please {secret} denied")),
+            "api_key == ready [redacted] denied"
+        );
+        assert_eq!(
+            redact(&format!("OPENAI_API_KEY=Custom {secret} denied")),
+            "OPENAI_API_KEY=Custom [redacted] denied"
+        );
+
+        // 2. Escaped separator runs in secret names.
+        for (input, expected) in [
+            (format!(r"api\_\_key={secret}"), "api__key=[redacted]"),
+            (format!(r"api\_\_\_key={secret}"), "api___key=[redacted]"),
+            (format!(r"api\-\-key={secret}"), "api--key=[redacted]"),
+            (format!(r"api\_\-key={secret}"), "api_-key=[redacted]"),
+            (format!(r"api\\_\\_key={secret}"), "api__key=[redacted]"),
+            (format!(r"pass\_\_word={secret}"), "pass__word=[redacted]"),
+            (
+                format!(r"access\_\_token={secret}"),
+                "access__token=[redacted]",
+            ),
+            (
+                format!(r#"{{"api\_\_key":"{secret}"}}"#),
+                r#"{"api__key":"[redacted]"}"#,
+            ),
+            (format!(r"api\_\_key: {secret}"), "api__key: [redacted]"),
+            (
+                format!(r"OPENAI_API\_\_KEY={secret}"),
+                "OPENAI_API__KEY=[redacted]",
+            ),
+            (
+                format!(r"x\-\-api\-\-key: {secret}"),
+                "x--api--key: [redacted]",
+            ),
+            (format!(r"api%5f%5fkey={secret}"), "api__key=[redacted]"),
+            (
+                format!(r"api\u005f\u005fkey={secret}"),
+                "api__key=[redacted]",
+            ),
+            (format!(r"api_key\_\_={secret}"), "api_key=[redacted]"),
+            (
+                format!(r#"{{"api_key\_":"{secret}"}}"#),
+                r#"{"api_key":"[redacted]"}"#,
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input}");
+            assert_eq!(redact(expected), expected, "idempotent {expected}");
+        }
+        for benign in [
+            r"api\_\_key == ready now please",
+            r"path\_to\_file is ready",
+            r"note\_\_x hello world",
+            r"secret\_plan is ready",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // Minor: benign sentence punctuation around plain words.
+        for benign in [
+            "api_key == ready!",
+            "api_key == ready?",
+            "api_key == ready:",
+            "api_key == ready…",
+            "api_key == (ready)",
+            "api_key == ready now!",
+            "password == correct horse!",
+            "{\"api_key\" == ready!}",
+            "Authorization == ready!",
+            "api_key == ready-now please",
+            "api_key == pending-review now",
+            "api_key=[redacted] denied access now please",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign}");
+        }
+
+        // Perf: long plain-word tail stays linear.
+        let plain_run = "ready now please ".repeat(7000);
+        let started = std::time::Instant::now();
+        let out = redact(&format!("api_key == {plain_run}{secret}"));
+        assert!(!out.contains(secret));
+        assert!(started.elapsed().as_millis() < 2000);
+        let benign_run = format!("api_key == {plain_run}");
+        assert_eq!(redact(&benign_run), benign_run);
     }
 
     #[test]

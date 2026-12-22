@@ -932,6 +932,42 @@ void main() {
       expect(sw.elapsedMilliseconds, lessThan(2000));
     });
 
+    test('must-fix6: plain shield, escape runs, punctuation', () {
+      for (final body in [
+        'api_key == ready now please $assigned',
+        'password == correct horse battery $assigned',
+        '{"api_key" == ready now please $assigned}',
+        'Authorization == ready now please $assigned',
+        'api_key = ready now please $assigned',
+        'Authorization: ready now please $assigned',
+        'api_key == ready, $assigned',
+        r'api\_\_key=' + assigned,
+        r'api\-\-key=' + assigned,
+        r'pass\_\_word=' + assigned,
+        '{"api\\_\\_key":"$assigned"}',
+        r'api_key\_\_=' + assigned,
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready now please',
+        'api_key == ready!',
+        'api_key == ready-now please',
+        'password == correct horse!',
+        r'path\_to\_file is ready',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive mode shows the normalised name; the benign
+      // comparison itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, r'api\_\_key == ready now please'),
+        'HTTP 401: api__key == ready now please',
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,
