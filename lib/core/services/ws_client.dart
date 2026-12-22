@@ -1039,7 +1039,10 @@ class WsClient {
     }
 
     final id = data['id'];
-    final method = data['method'] as String?;
+    final rawMethod = data['method'];
+    // Malformed method type: drop the frame, keep the socket.
+    if (rawMethod != null && rawMethod is! String) return;
+    final method = rawMethod as String?;
     final params = data['params'];
 
     // JSON-RPC is peer-to-peer. Hermes uses string IDs (`srq-...`) for

@@ -281,6 +281,25 @@ void main() {
   });
   tearDown(() => HttpOverrides.global = rootHttpOverrides);
 
+  group('ngHttpErrorMessage integrate16', () {
+    test('redacts secrets, caps body at 240, keeps benign text', () {
+      final msg = ngHttpErrorMessage(
+        401,
+        'denied Authorization: Bearer abcdefgh12345678 api_key=supersecretvalue',
+      );
+      expect(msg, startsWith('HTTP 401:'));
+      expect(msg, isNot(contains('abcdefgh12345678')));
+      expect(msg, isNot(contains('supersecretvalue')));
+      final long = ngHttpErrorMessage(500, 'x' * 1000);
+      expect(long.length, 'HTTP 500: '.length + 240);
+      expect(
+        ngHttpErrorMessage(404, 'not found here'),
+        'HTTP 404: not found here',
+      );
+      expect(ngHttpErrorMessage(404, ''), 'HTTP 404');
+    });
+  });
+
   group('SavedConnection', () {
     test('normalizes bare HTTP gateway hosts with fallback port', () {
       final normalized = SavedConnection.normalizeHostAndPort(

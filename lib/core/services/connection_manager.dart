@@ -32,6 +32,7 @@ import 'hermes_sign_in.dart';
 import 'tls_client_factory.dart';
 import 'main_model_route.dart';
 import 'gateway_headers.dart';
+import '../history/transcript_redaction.dart' show redactSecrets;
 import 'server_profile_switcher.dart';
 import 'tailnet_runtime.dart';
 import 'tailnet_settings.dart';
@@ -45,6 +46,16 @@ part 'profile_dashboard_transport.dart';
 part 'host_dashboard_transport.dart';
 part 'host_terminal_socket.dart';
 part 'kanban_dashboard_transport.dart';
+
+/// HTTP error text safe to surface: secrets redacted, body capped at
+/// 240 characters, control characters stripped.
+String ngHttpErrorMessage(int statusCode, String body) {
+  final clean = redactSecrets(
+    body,
+  ).replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ').trim();
+  final capped = clean.length <= 240 ? clean : clean.substring(0, 240);
+  return capped.isEmpty ? 'HTTP $statusCode' : 'HTTP $statusCode: $capped';
+}
 
 final class _CmPlanError extends StateError {
   _CmPlanError(super.message);
@@ -2326,7 +2337,7 @@ class ApiClient {
     );
     final res = await _http.get(uri, headers: _headers).timeout(timeout);
     if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode))) != 1) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+      throw Exception(ngHttpErrorMessage(res.statusCode, res.body));
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final list = data['data'] as List? ?? [];
@@ -2513,7 +2524,7 @@ class ApiClient {
           () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
         )) !=
         1) {
-      throw Exception('HTTP ${response.statusCode}: ${response.body}');
+      throw Exception(ngHttpErrorMessage(response.statusCode, response.body));
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
@@ -2581,7 +2592,7 @@ class ApiClient {
           () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
         )) !=
         1) {
-      throw Exception('HTTP ${response.statusCode}: ${response.body}');
+      throw Exception(ngHttpErrorMessage(response.statusCode, response.body));
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
@@ -2679,7 +2690,7 @@ class ApiClient {
           () => rust_cm.cmHttpSuccessCode(statusCode: response.statusCode),
         )) !=
         1) {
-      throw Exception('HTTP ${response.statusCode}: ${response.body}');
+      throw Exception(ngHttpErrorMessage(response.statusCode, response.body));
     }
     final data = jsonDecode(response.body);
     final saved = data is Map ? data['session'] : null;
@@ -2746,7 +2757,7 @@ class ApiClient {
     ).replace(queryParameters: query.isEmpty ? null : query);
     final res = await _http.get(uri, headers: _headers).timeout(requestTimeout);
     if ((_cm(() => rust_cm.cmHttpOkCode(statusCode: res.statusCode))) != 1) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+      throw Exception(ngHttpErrorMessage(res.statusCode, res.body));
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     final list = data['data'] as List? ?? [];
@@ -2768,7 +2779,7 @@ class ApiClient {
     );
     if (deleteCode == 0) return;
     if (deleteCode == 1) {
-      throw Exception('HTTP ${res.statusCode}: ${res.body}');
+      throw Exception(ngHttpErrorMessage(res.statusCode, res.body));
     }
   }
 
@@ -3106,7 +3117,9 @@ class ApiClient {
       );
       if (setModelCode != 2) {
         if (setModelCode == 1) {
-          throw Exception('HTTP ${response.statusCode}: ${response.body}');
+          throw Exception(
+            ngHttpErrorMessage(response.statusCode, response.body),
+          );
         }
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
