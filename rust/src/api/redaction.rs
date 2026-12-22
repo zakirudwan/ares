@@ -60,13 +60,14 @@ const PREFIXES: &[&str] = &[
 /// Quote characters that can delimit a credential after a scheme
 /// word: ASCII quotes, backtick, typographic quotes, guillemets and
 /// prime/acute/modifier-apostrophe lookalikes (U+201B, U+FF40,
-/// U+00B4, U+2032, U+02BC).
-const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]";
-const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}";
-const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
-const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
-const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
-const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}]+";
+/// U+00B4, U+2032, U+02BC, U+2033, U+02B9, U+02BB, U+02BD,
+/// U+2035, U+275B, U+201F, U+301D).
+const Q: &str = "[\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}]";
+const QCHARS: &str = "\"'`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}";
+const TAIL_TOKEN: &str = "[^\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}]+";
+const TAIL_TOKEN_QUERY: &str = "[^&\\s#'\",}`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}]+";
+const TAIL_TOKEN_AWS: &str = "[^,\\s'\",}&;`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}]+";
+const PLAIN_VALUE: &str = "[^\\s'\"`\u{201c}\u{201d}\u{2018}\u{2019}\u{201a}\u{201e}\u{ab}\u{bb}\u{2039}\u{203a}\u{300c}\u{300d}\u{300e}\u{300f}\u{ff02}\u{ff07}\u{201b}\u{ff40}\u{b4}\u{2032}\u{2bc}\u{2033}\u{2b9}\u{2bb}\u{2bd}\u{2035}\u{275b}\u{201f}\u{301d}]+";
 
 /// Benign value heads: already-redacted forms, null-ish words and
 /// env lookups. A benign head only stays benign when the WHOLE
@@ -467,6 +468,14 @@ fn is_quote_rune(r: u32) -> bool {
             | 0xB4
             | 0x2032
             | 0x2BC
+            | 0x2033
+            | 0x2B9
+            | 0x2BB
+            | 0x2BD
+            | 0x2035
+            | 0x275B
+            | 0x201F
+            | 0x301D
     )
 }
 
@@ -891,6 +900,50 @@ impl Normalizer {
         j
     }
 
+    fn skip_space_invisible(&self, idx: usize) -> usize {
+        let mut j = idx;
+        while j < self.runes.len()
+            && (matches!(self.runes[j], 0x20 | 0x09) || is_invisible(self.runes[j]))
+        {
+            j += 1;
+        }
+        j
+    }
+
+    /// A `:`/`=` separator right after `idx` (skipping
+    /// spaces/invisibles).
+    fn separator_after(&self, idx: usize) -> bool {
+        let j = self.skip_space_invisible(idx);
+        j < self.runes.len() && matches!(self.runes[j], 0x3A | 0x3D)
+    }
+
+    /// A quote or `:`/`=` right after `idx`: a decoded slash there
+    /// joins (`{"token\/":"..."}`, `Bearer\/"..."`) instead of
+    /// becoming the separator space a bare scheme value needs.
+    fn separator_or_quote_after(&self, idx: usize) -> bool {
+        let j = self.skip_space_invisible(idx);
+        j < self.runes.len()
+            && (matches!(self.runes[j], 0x3A | 0x3D) || is_quote_rune(self.runes[j]))
+    }
+
+    /// JSON key shape to the right of `idx`: word fragments, a
+    /// closing quote, then `:`/`=` (`_key":"`, `_key" : "`), so a
+    /// split secret name inside a quoted key (`{"api\/_key":...}`)
+    /// decodes like the bare `api\/_key=` form. Capped scan.
+    fn json_key_separator_after(&self, idx: usize) -> bool {
+        let mut j = idx;
+        while j < self.runes.len()
+            && (is_word_rune(self.runes[j]) || is_invisible(self.runes[j]))
+            && j - idx <= 96
+        {
+            j += 1;
+        }
+        if j >= self.runes.len() || !is_quote_rune(self.runes[j]) {
+            return false;
+        }
+        self.separator_after(j + 1)
+    }
+
     /// Word fragments to the right, rejoined across invisible runs,
     /// capped so clusters stay linear. (word, first, after_char)
     fn right_fragments(&self, next_idx: usize) -> (String, String, Option<u32>) {
@@ -1036,7 +1089,7 @@ impl Normalizer {
                 return true;
             }
             if is_secret_assignment_name(&combined)
-                && matches!(after, Some(0x3D | 0x3A))
+                && (matches!(after, Some(0x3D | 0x3A)) || self.json_key_separator_after(next_idx))
                 && (right_word.starts_with('_')
                     || right_word.starts_with('-')
                     || !is_secret_assignment_name(&right_word))
@@ -1140,9 +1193,12 @@ impl Normalizer {
             // Decoded slash (JSON \/, %2f, \u002f) only reaches here
             // in a secret-shape context: separator after a scheme word
             // (`Bearer\/<secret>`), joiner inside or before a secret
-            // name (`api\/_key=`, `api_key\/=`). Benign `path\/to`
+            // name (`api\/_key=`, `api_key\/=`, `{"api\/_key":...}`,
+            // `{"token\/":...}`, `{"api_key"\/:...}`). Before a
+            // quote or `:`/`=` it joins instead of spacing, so the
+            // quoted JSON key stays one name. Benign `path\/to`
             // never decodes (decode_context), so it stays literal.
-            if self.needs_space_tail() {
+            if self.needs_space_tail() && !self.separator_or_quote_after(next_idx) {
                 self.emit(0x20);
             }
             return;
@@ -1316,6 +1372,16 @@ impl Normalizer {
             || is_invisible(code)
             || is_quote_rune(code)
             || matches!(code, 0x3D | 0x3A | 0x2D | 0x2F);
+        // `{"api_key"\/:"..."}`: escaped slash between the closing
+        // quote of a secret key and its separator. The quote
+        // cleared current_word, so scan the tail for the quoted
+        // name (quoted_name_before_separator).
+        if code_is_separator
+            && self.quoted_name_before_separator().is_some()
+            && self.separator_after(end)
+        {
+            return true;
+        }
         if (is_scheme
             || is_secret_name
             || matches!(
@@ -1376,7 +1442,9 @@ impl Normalizer {
         };
         let combined = format!("{}{}{}", self.current_word, code_char, right_word);
         let combined_lower = combined.to_lowercase();
-        if is_secret_assignment_name(&combined) && matches!(after, Some(0x3D | 0x3A)) {
+        if is_secret_assignment_name(&combined)
+            && (matches!(after, Some(0x3D | 0x3A)) || self.json_key_separator_after(end))
+        {
             return true;
         }
         if (is_scheme_word(&combined_lower)
@@ -2083,6 +2151,31 @@ mod tests {
                 format!(r"api\/_key={secret}"),
                 "api_key=[redacted]".to_string(),
             ),
+            // JSON quoted-key forms: slash inside the key name,
+            // slash before the closing quote (scheme name token
+            // must join, not space), slash between closing quote
+            // and colon.
+            (
+                format!(r#"{{"api\/_key":"{secret}"}}"#),
+                r#"{"api_key":"[redacted]"}"#.to_string(),
+            ),
+            (
+                format!(r#"{{"token\/":"{secret}"}}"#),
+                r#"{"token":"[redacted]"}"#.to_string(),
+            ),
+            (
+                format!(r#"{{"api_key"\/:"{secret}"}}"#),
+                r#"{"api_key":"[redacted]"}"#.to_string(),
+            ),
+            // Benign JSON slash forms stay byte-faithful.
+            (
+                r#"{"note":"path\/to/file"}"#.to_string(),
+                r#"{"note":"path\/to/file"}"#.to_string(),
+            ),
+            (
+                r#"{"note"\/:"path\/to"}"#.to_string(),
+                r#"{"note"\/:"path\/to"}"#.to_string(),
+            ),
             (
                 r"path\/to/file is ready".to_string(),
                 r"path\/to/file is ready".to_string(),
@@ -2095,7 +2188,10 @@ mod tests {
             assert_eq!(redact(&input), expected, "{input}");
             assert_eq!(redact(&expected), expected, "idempotent {expected}");
         }
-        for q in ['\u{201b}', '\u{ff40}', '\u{b4}', '\u{2032}', '\u{2bc}'] {
+        for q in [
+            '\u{201b}', '\u{ff40}', '\u{b4}', '\u{2032}', '\u{2bc}', '\u{2033}', '\u{2b9}',
+            '\u{2bb}', '\u{2bd}', '\u{2035}', '\u{275b}', '\u{201f}', '\u{301d}',
+        ] {
             assert_eq!(
                 redact(&format!("Bearer{q}{secret}{q}")),
                 format!("Bearer{q}[redacted]{q}"),
@@ -2119,6 +2215,14 @@ mod tests {
             redact("Bearer \u{201b}certificate\u{201b} is ready"),
             "Bearer \u{201b}certificate\u{201b} is ready"
         );
+        // Benign prose with the new quote runes stays whole.
+        for q in [
+            '\u{2033}', '\u{2b9}', '\u{2bb}', '\u{2bd}', '\u{2035}', '\u{275b}', '\u{201f}',
+            '\u{301d}',
+        ] {
+            let benign = format!("Bearer {q}certificate{q} is ready");
+            assert_eq!(redact(&benign), benign, "{q}");
+        }
     }
 
     #[test]

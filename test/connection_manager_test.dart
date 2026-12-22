@@ -737,11 +737,22 @@ void main() {
         'Bearer$bs/$bearer denied',
         'api_key$bs/=$assigned denied',
         'api$bs/_key=$assigned denied',
+        '{"api$bs/_key":"$assigned"}',
+        '{"token$bs/":"$assigned"}',
+        '{"api_key"$bs/:"$assigned"}',
         'Bearer\u201b$bearer\u201b denied',
         'Bearer\uff40$bearer\uff40 denied',
         'Bearer\u00b4$bearer\u00b4 denied',
         'Bearer\u2032$bearer\u2032 denied',
         'Bearer\u02bc$bearer\u02bc denied',
+        'Bearer\u2033$bearer\u2033 denied',
+        'Bearer\u02b9$bearer\u02b9 denied',
+        'Bearer\u02bb$bearer\u02bb denied',
+        'Bearer\u02bd$bearer\u02bd denied',
+        'Bearer\u2035$bearer\u2035 denied',
+        'Bearer\u275b$bearer\u275b denied',
+        'Bearer\u201f$bearer\u201f denied',
+        'Bearer\u301d$bearer\u301d denied',
       ]) {
         final msg = ngHttpErrorMessage(401, body);
         expect(msg, contains('[redacted]'), reason: body);
@@ -751,6 +762,14 @@ void main() {
       expect(
         ngHttpErrorMessage(401, 'denied path$bs/to/file'),
         contains('path$bs/to/file'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"note":"path$bs/to/file"}'),
+        contains('path$bs/to/file'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u2033certificate\u2033 is ready'),
+        contains('\u2033certificate\u2033'),
       );
     });
 

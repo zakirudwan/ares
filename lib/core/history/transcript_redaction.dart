@@ -93,20 +93,21 @@ const _scheme =
 /// Quote characters that can delimit a credential after a scheme
 /// word: ASCII quotes, backtick, typographic quotes, guillemets and
 /// prime/acute/modifier-apostrophe lookalikes (U+201B, U+FF40,
-/// U+00B4, U+2032, U+02BC)
+/// U+00B4, U+2032, U+02BC, U+2033, U+02B9, U+02BB, U+02BD,
+/// U+2035, U+275B, U+201F, U+301D)
 /// (`Bearer` + curly quote, backtick or guillemet + secret).
 const _q =
-    r'''["'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]''';
+    r'''["'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]''';
 const _qChars =
-    r'''"'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc''';
+    r'''"'`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d''';
 
 /// One tail token in an assignment/header value.
 const _tailToken =
-    r'''[^\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
+    r'''[^\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''';
 const _tailTokenQuery =
-    r'''[^&\s#'",}`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
+    r'''[^&\s#'",}`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''';
 const _tailTokenAws =
-    r'''[^,\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''';
+    r'''[^,\s'",}&;`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''';
 
 /// Benign value heads: already-redacted forms, null-ish words and
 /// env lookups. A benign head only stays benign when the WHOLE
@@ -180,7 +181,7 @@ final _schemeStandalone = RegExp(
 final _sensitiveHeader = RegExp(
   r'\b(x-api-key|x-auth-token|api-key|apikey|proxy-authorization|'
   'x-[a-z-]*auth[a-z-]*)(\\s*:\\s*$_q?\\s*)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''')}",
   caseSensitive: false,
 );
 
@@ -235,7 +236,7 @@ final _envAssigned = RegExp(
   r'[A-Z0-9_]{0,50})'
   r'(\s*=\s*)'
   '($_q?)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''')}",
 );
 
 const _secretNames =
@@ -257,7 +258,7 @@ final _assigned = RegExp(
   '(?<![A-Za-z0-9_-])($_secretNames)'
   r'(\s*=\s*)'
   '($_q?)'
-  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc]+''')}",
+  "${_valueAlt(_tailToken, r'''[^\s'"`\u201c\u201d\u2018\u2019\u201a\u201e\u00ab\u00bb\u2039\u203a\u300c\u300d\u300e\u300f\uff02\uff07\u201b\uff40\u00b4\u2032\u02bc\u2033\u02b9\u02bb\u02bd\u2035\u275b\u201f\u301d]+''')}",
   caseSensitive: false,
 );
 
@@ -786,7 +787,15 @@ bool _isQuoteRune(int r) =>
     r == 0xFF40 ||
     r == 0xB4 ||
     r == 0x2032 ||
-    r == 0x2BC;
+    r == 0x2BC ||
+    r == 0x2033 ||
+    r == 0x2B9 ||
+    r == 0x2BB ||
+    r == 0x2BD ||
+    r == 0x2035 ||
+    r == 0x275B ||
+    r == 0x201F ||
+    r == 0x301D;
 
 /// Invisibles that may stay in benign transcript text (NBSP prose,
 /// variation selectors, tabs, line breaks). Controls never stay.
@@ -995,6 +1004,67 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     return j;
   }
 
+  /// The tail ends in a quoted secret name (`{"api_key"`), so an
+  /// escaped slash between the closing quote and the JSON
+  /// separator (`{"api_key"\/:"..."}`) is in secret context even
+  /// though the quote cleared [currentWord].
+  bool quotedSecretNameTail() {
+    var end = out.length;
+    while (end > 0 && (out[end - 1] == 0x20 || out[end - 1] == 0x09)) {
+      end--;
+    }
+    if (end == 0 || !_isQuoteRune(out[end - 1])) return false;
+    end--;
+    var start = end;
+    while (start > 0 && _isWordRune(out[start - 1]) && end - start <= 64) {
+      start--;
+    }
+    if (start == end) return false;
+    final word = String.fromCharCodes(out.sublist(start, end));
+    return _isSecretAssignmentName(word) ||
+        word.toLowerCase() == 'authorization';
+  }
+
+  int skipSpaceInvisible(int idx) {
+    var j = idx;
+    while (j < runes.length &&
+        (runes[j] == 0x20 || runes[j] == 0x09 || _isInvisibleRune(runes[j]))) {
+      j++;
+    }
+    return j;
+  }
+
+  /// A `:`/`=` separator right after [idx] (skipping
+  /// spaces/invisibles).
+  bool separatorAfter(int idx) {
+    final j = skipSpaceInvisible(idx);
+    return j < runes.length && (runes[j] == 0x3A || runes[j] == 0x3D);
+  }
+
+  /// A quote or `:`/`=` right after [idx]: a decoded slash there
+  /// joins (`{"token\/":"..."}`, `Bearer\/"..."`) instead of
+  /// becoming the separator space a bare scheme value needs.
+  bool separatorOrQuoteAfter(int idx) {
+    final j = skipSpaceInvisible(idx);
+    return j < runes.length &&
+        (runes[j] == 0x3A || runes[j] == 0x3D || _isQuoteRune(runes[j]));
+  }
+
+  /// JSON key shape to the right of [idx]: word fragments, a
+  /// closing quote, then `:`/`=` (`_key":"`, `_key" : "`), so a
+  /// split secret name inside a quoted key (`{"api\/_key":...}`)
+  /// decodes like the bare `api\/_key=` form. Capped scan.
+  bool jsonKeySeparatorAfter(int idx) {
+    var j = idx;
+    while (j < runes.length &&
+        (_isWordRune(runes[j]) || _isInvisibleRune(runes[j])) &&
+        j - idx <= 96) {
+      j++;
+    }
+    if (j >= runes.length || !_isQuoteRune(runes[j])) return false;
+    return separatorAfter(j + 1);
+  }
+
   /// The word fragments to the right of [nextIdx], rejoined across
   /// invisible runs (`api<NBSP>_<NBSP>key=` -> `_key`), capped so a
   /// long token or invisible cluster stays linear work.
@@ -1139,7 +1209,7 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       // invisible is a real separator before it
       // (`ordinary line\napi_key=...`), not a joiner.
       if (_isSecretAssignmentName(combined) &&
-          (after == 0x3D || after == 0x3A) &&
+          (after == 0x3D || after == 0x3A || jsonKeySeparatorAfter(nextIdx)) &&
           (right.word.startsWith('_') ||
               right.word.startsWith('-') ||
               !_isSecretAssignmentName(right.word))) {
@@ -1238,9 +1308,14 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       // Decoded slash (JSON \/, %2f, \u002f) only reaches here in a
       // secret-shape context: separator after a scheme word
       // (`Bearer\/<secret>`), joiner inside or before a secret name
-      // (`api\/_key=`, `api_key\/=`). Benign `path\/to` never
-      // decodes (decodeContext), so it stays literal.
-      if (needsSpaceTail()) emit(0x20);
+      // (`api\/_key=`, `api_key\/=`, `{"api\/_key":...}`,
+      // `{"token\/":...}`, `{"api_key"\/:...}`). Before a quote or
+      // `:`/`=` it joins instead of spacing, so the quoted JSON
+      // key stays one name. Benign `path\/to` never decodes
+      // (decodeContext), so it stays literal.
+      if (needsSpaceTail() && !separatorOrQuoteAfter(nextIdx)) {
+        emit(0x20);
+      }
       return;
     }
     if (code == 0x20 || code == 0x09 || code == 0x0A || code == 0x0D) {
@@ -1439,6 +1514,12 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         code == 0x3A ||
         code == 0x2D ||
         code == 0x2F;
+    // `{"api_key"\/:"..."}`: escaped slash between the closing
+    // quote of a secret key and its separator. The quote cleared
+    // currentWord, so scan the tail for the quoted name.
+    if (codeIsSeparator && quotedSecretNameTail() && separatorAfter(end)) {
+      return true;
+    }
     if ((isScheme ||
             isSecretName ||
             cur == 'authorization' ||
@@ -1475,7 +1556,9 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     final combined = currentWord + codeChar + right.word;
     final combinedLower = combined.toLowerCase();
     if (_isSecretAssignmentName(combined) &&
-        (right.afterChar == 0x3D || right.afterChar == 0x3A)) {
+        (right.afterChar == 0x3D ||
+            right.afterChar == 0x3A ||
+            jsonKeySeparatorAfter(end))) {
       return true;
     }
     if ((_schemeWords.contains(combinedLower) ||

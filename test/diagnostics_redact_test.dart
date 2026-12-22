@@ -533,6 +533,30 @@ void main() {
       expect(redactSecrets('Token$bs/$secret'), 'Token [redacted]');
       expect(redactSecrets('api_key$bs/=$secret'), 'api_key=[redacted]');
       expect(redactSecrets('api$bs/_key=$secret'), 'api_key=[redacted]');
+      // JSON quoted-key forms: slash inside the key name, slash
+      // before the closing quote (scheme name token must join, not
+      // space), slash between closing quote and colon.
+      expect(
+        redactSecrets('{"api$bs/_key":"$secret"}'),
+        '{"api_key":"[redacted]"}',
+      );
+      expect(
+        redactSecrets('{"token$bs/":"$secret"}'),
+        '{"token":"[redacted]"}',
+      );
+      expect(
+        redactSecrets('{"api_key"$bs/:"$secret"}'),
+        '{"api_key":"[redacted]"}',
+      );
+      // Benign JSON slash forms stay byte-faithful.
+      expect(
+        redactSecrets('{"note":"path$bs/to/file"}'),
+        '{"note":"path$bs/to/file"}',
+      );
+      expect(
+        redactSecrets('{"note"$bs/:"path$bs/to"}'),
+        '{"note"$bs/:"path$bs/to"}',
+      );
       expect(
         redactSecrets('path$bs/to/file is ready'),
         'path$bs/to/file is ready',
@@ -543,7 +567,21 @@ void main() {
       );
       // Extra quote runes delimit a scheme credential like the
       // existing typographic quotes.
-      for (final q in ['\u201b', '\uff40', '\u00b4', '\u2032', '\u02bc']) {
+      for (final q in [
+        '\u201b',
+        '\uff40',
+        '\u00b4',
+        '\u2032',
+        '\u02bc',
+        '\u2033',
+        '\u02b9',
+        '\u02bb',
+        '\u02bd',
+        '\u2035',
+        '\u275b',
+        '\u201f',
+        '\u301d',
+      ]) {
         expect(
           redactSecrets('Bearer$q$secret$q'),
           'Bearer$q[redacted]$q',
@@ -569,6 +607,23 @@ void main() {
         redactSecrets('Bearer \u201bcertificate\u201b is ready'),
         'Bearer \u201bcertificate\u201b is ready',
       );
+      // Benign prose with the new quote runes stays whole.
+      for (final q in [
+        '\u2033',
+        '\u02b9',
+        '\u02bb',
+        '\u02bd',
+        '\u2035',
+        '\u275b',
+        '\u201f',
+        '\u301d',
+      ]) {
+        expect(
+          redactSecrets('Bearer ${q}certificate$q is ready'),
+          'Bearer ${q}certificate$q is ready',
+          reason: q,
+        );
+      }
     });
 
     test('redactLogText unified + card fields, no over-redact', () {
