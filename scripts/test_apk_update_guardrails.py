@@ -68,13 +68,24 @@ class ApkUpdateGuardrailsTest(unittest.TestCase):
         # this path + this marker, and only while it stays dormant
         # (header present, nothing in lib/ imports or exports it).
         dormant_leaf = "lib/core/services/desktop_local_runtime/hermes_install_paths.dart"
-        leaf_text = (ROOT / dormant_leaf).read_text(encoding="utf-8")
-        self.assertIn("Dormant leaf ported from Ares v5.5.2", leaf_text)
-        self.assertIn("no callers wired", leaf_text)
+        # Integrate16 cluster: three more dormant v5.5.2 leaves import
+        # hermes_install_paths. Exemption stays exact-path + exact-marker
+        # and only while each leaf keeps its dormant header; every other
+        # marker below still applies to them in full.
+        dormant_cluster = {
+            dormant_leaf,
+            "lib/core/services/desktop_local_runtime/ares_local_catalog.dart",
+            "lib/core/services/desktop_local_runtime/hermes_installer.dart",
+            "lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart",
+        }
+        for leaf in dormant_cluster:
+            leaf_text = (ROOT / leaf).read_text(encoding="utf-8")
+            self.assertIn("Dormant leaf ported from Ares v5.5.2", leaf_text, leaf)
+            self.assertIn("no callers wired", leaf_text, leaf)
         for source in sources:
             text = source.read_text(encoding="utf-8")
             rel = source.relative_to(ROOT).as_posix()
-            if rel != dormant_leaf:
+            if rel not in dormant_cluster:
                 self.assertNotIn("hermes_install_paths", text, rel)
             for marker in ("api.github.com", "application/vnd.android.package-archive", "ACTION_INSTALL_PACKAGE", "PackageInstaller", "AppUpdateService", "ApkUpdateInstaller", "supportsApkSelfUpdate", "update_available_dialog", "checkForUpdate"):
                 if rel == dormant_leaf and marker == "api.github.com":

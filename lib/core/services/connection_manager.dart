@@ -50,10 +50,14 @@ part 'kanban_dashboard_transport.dart';
 /// HTTP error text safe to surface: secrets redacted, body capped at
 /// 240 characters, control characters stripped.
 String ngHttpErrorMessage(int statusCode, String body) {
+  // Bound work before redacting: only the head can survive the cap.
+  final head = body.length <= 4096 ? body : body.substring(0, 4096);
   final clean = redactSecrets(
-    body,
+    head,
   ).replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ').trim();
-  final capped = clean.length <= 240 ? clean : clean.substring(0, 240);
+  final capped = clean.runes.length <= 240
+      ? clean
+      : String.fromCharCodes(clean.runes.take(240));
   return capped.isEmpty ? 'HTTP $statusCode' : 'HTTP $statusCode: $capped';
 }
 

@@ -879,7 +879,10 @@ class _CronScreenState extends State<CronScreen> {
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: Semantics(
+              button: true,
               expanded: expanded,
+              label: name,
+              onTap: () => _toggleRuns(jobId),
               child: InkWell(
                 // Tap expands the run drill-down (desktop parity: cron output
                 // lives under the job, not in the chat list). Editing stays

@@ -78,10 +78,12 @@ class AgentMentionBuilder extends MarkdownElementBuilder {
             alignment: PlaceholderAlignment.baseline,
             baseline: TextBaseline.alphabetic,
             child: Semantics(
+              container: true,
               button: true,
               label: '@$handle',
               onTap: () => onTap(handle),
               child: GestureDetector(
+                excludeFromSemantics: true,
                 key: ValueKey('agent-mention-$handle'),
                 onTap: () => onTap(handle),
                 child: ExcludeSemantics(child: Text('@$handle', style: style)),

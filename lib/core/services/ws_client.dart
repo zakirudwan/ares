@@ -1040,8 +1040,22 @@ class WsClient {
 
     final id = data['id'];
     final rawMethod = data['method'];
-    // Malformed method type: drop the frame, keep the socket.
-    if (rawMethod != null && rawMethod is! String) return;
+    // Malformed method type: drop the frame, keep the socket. If it
+    // answers a pending request, fail that caller now instead of
+    // leaving it to hang until its timeout.
+    if (rawMethod != null && rawMethod is! String) {
+      final pending = _pending.remove(id);
+      if (pending != null) {
+        pending.timer?.cancel();
+        _streams.remove(id);
+        if (!pending.completer.isCompleted) {
+          pending.completer.completeError(
+            JsonRpcError(pending.method, 'Malformed response frame'),
+          );
+        }
+      }
+      return;
+    }
     final method = rawMethod as String?;
     final params = data['params'];
 

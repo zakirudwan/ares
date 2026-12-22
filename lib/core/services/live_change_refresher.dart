@@ -6,6 +6,7 @@
 // time, and backgrounded or covered views never poll.
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert' show utf8;
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/widgets.dart';
@@ -134,7 +135,7 @@ class BroadcastIdDeduper {
     // Cap stored key size: oversized ids are stored as their hash.
     final id = raw.length <= 128
         ? raw
-        : sha256.convert(raw.codeUnits).toString();
+        : 'sha256:${sha256.convert(utf8.encode(raw))}';
     if (!_seen.add(id)) return false;
     while (_seen.length > maxEntries) {
       _seen.remove(_seen.first);
