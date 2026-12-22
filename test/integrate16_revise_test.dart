@@ -1,6 +1,7 @@
 // Integrate16 reviewer REVISE pins: mention/cron semantics nodes,
 // deduper hash namespace + utf8, HTTP error rune cap.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:crypto/crypto.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/screens/cron_screen.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/live_change_refresher.dart';
+import 'package:hermes_android/core/services/ws_client.dart';
 import 'package:hermes_android/core/theme/hermes_theme.dart';
 import 'package:hermes_android/core/widgets/agent_mention_syntax.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
@@ -147,6 +149,9 @@ void main() {
     final hex = sha256.convert(utf8.encode(big)).toString();
     expect(d.accept(hex), isTrue);
     expect(d.accept(big), isFalse);
+    // Raw id shaped like a hashed key must not collide either.
+    expect(d.accept('sha256:$hex'), isTrue);
+    expect(d.accept(big), isFalse);
     expect(d.accept('y' * 128), isTrue);
     expect(d.accept('y' * 128), isFalse);
   });
@@ -156,5 +161,47 @@ void main() {
     expect(msg, 'HTTP 500: ${'a' * 239}😀');
     final huge = ngHttpErrorMessage(503, 'b' * 100000);
     expect(huge.runes.length, 'HTTP 503: '.length + 240);
+  });
+
+  test('ws malformed method fails pending caller, socket survives', () async {
+    // testWidgets in this file installs a mock HttpClient; real socket needed.
+    final previousOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = previousOverrides);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    var count = 0;
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      socket.listen((message) {
+        final frame = jsonDecode(message as String) as Map<String, dynamic>;
+        count++;
+        if (count == 1) {
+          socket.add(jsonEncode({'id': frame['id'], 'method': 42}));
+        } else {
+          socket.add(
+            jsonEncode({
+              'id': frame['id'],
+              'result': {'ok': true},
+            }),
+          );
+        }
+      });
+    });
+    final client = WsClient('http://127.0.0.1:${server.port}');
+    addTearDown(client.close);
+    await client.connect();
+    await expectLater(
+      client.send('ping.test', const {}, includeProfile: false),
+      throwsA(
+        isA<JsonRpcError>().having(
+          (e) => e.message,
+          'message',
+          'Malformed response frame',
+        ),
+      ),
+    );
+    final ok = await client.send('ping.test', const {}, includeProfile: false);
+    expect((ok['result'] as Map)['ok'], isTrue);
   });
 }

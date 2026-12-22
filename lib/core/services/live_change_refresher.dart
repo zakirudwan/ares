@@ -134,7 +134,7 @@ class BroadcastIdDeduper {
     if (raw.isEmpty) return true;
     // Cap stored key size: oversized ids are stored as their hash.
     final id = raw.length <= 128
-        ? raw
+        ? 'id:$raw'
         : 'sha256:${sha256.convert(utf8.encode(raw))}';
     if (!_seen.add(id)) return false;
     while (_seen.length > maxEntries) {
