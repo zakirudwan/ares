@@ -1303,6 +1303,172 @@ void main() {
       }
     });
 
+    test('must-fix5: benign == continuation, separator runs, perf', () {
+      // 1. Benign comparison plus following plain words stays
+      // byte-identical for every secret name, bare and quoted-key.
+      for (final name in [
+        'api_key',
+        'apikey',
+        'api-key',
+        'token',
+        'secret',
+        'password',
+        'passwd',
+        'passphrase',
+        'access_token',
+        'refresh_token',
+        'client_secret',
+        'private_key',
+        'secret_key',
+        'master_key',
+        'api_secret',
+        'bearer_token',
+        'session',
+        'session_id',
+        'auth',
+        'jwt',
+        'credential',
+        'otp',
+        'pin',
+        'cvc',
+        'card_number',
+        'signature',
+        'pwd',
+        'OPENAI_API_KEY',
+        'access token',
+        'api key',
+        'secret key',
+        'client secret',
+        'Access Token',
+        'Api Key',
+        'tokenValue',
+        'apiKey',
+        'my_secret',
+        'x-api-key',
+        'Authorization',
+        'Token',
+        'Credential',
+        'Signature',
+      ]) {
+        for (final benign in [
+          '$name == ready',
+          '$name == ready now please',
+          '$name == null now',
+          '{"$name" == ready}',
+          '{"$name" == ready now please}',
+        ]) {
+          expect(redactSecrets(benign), benign, reason: benign);
+        }
+      }
+      for (final benign in [
+        'api_key == ready.',
+        '(api_key == ready)',
+        'api_key == ready, now please',
+        'api_key == ready; token == ready now',
+        'password == correct horse battery',
+        'secret == rotate weekly please',
+        'api_key == *** ready now',
+        'api_key == Bearer certificate is ready',
+        'Authorization == Bearer ready now',
+        'Authorization == Custom ready now',
+        'https://x/?token == ready now',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+      // Token-shaped or quoted comparison values still redact.
+      for (final (input, expected) in [
+        ('api_key == ready $secret', 'api_key == ready [redacted]'),
+        ('api_key == Custom $secret', 'api_key == Custom [redacted]'),
+        (
+          'Authorization == Custom $secret',
+          'Authorization == Custom [redacted]',
+        ),
+        ('api_key == "ready"', 'api_key == "[redacted]"'),
+        ('{"api_key" == "ready"}', '{"api_key" == "[redacted]"}'),
+        (
+          '{"api_key" == \u27e8ready\u27e9}',
+          '{"api_key" == \u27e8[redacted]\u27e9}',
+        ),
+        ('Authorization == "ready"', 'Authorization == "[redacted]"'),
+        ('api_key == Bearer $secret', 'api_key == Bearer [redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+
+      // 2. Separator runs of three or more in secret names.
+      for (final (input, expected) in [
+        ('api___key=$secret', 'api___key=[redacted]'),
+        ('api---key=$secret', 'api---key=[redacted]'),
+        ('api_-_key=$secret', 'api_-_key=[redacted]'),
+        ('api____key=$secret', 'api____key=[redacted]'),
+        ('pass___word=$secret', 'pass___word=[redacted]'),
+        ('pass---word=$secret', 'pass---word=[redacted]'),
+        ('access___token=$secret', 'access___token=[redacted]'),
+        ('secret___key=$secret', 'secret___key=[redacted]'),
+        ('api___secret=$secret', 'api___secret=[redacted]'),
+        ('bearer___token=$secret', 'bearer___token=[redacted]'),
+        ('session___id=$secret', 'session___id=[redacted]'),
+        ('session___cookie=$secret', 'session___cookie=[redacted]'),
+        ('client___secret=$secret', 'client___secret=[redacted]'),
+        ('token___value=$secret', 'token___value=[redacted]'),
+        ('access_token___value=$secret', 'access_token___value=[redacted]'),
+        ('my___key=$secret', 'my___key=[redacted]'),
+        ('my___pass=$secret', 'my___pass=[redacted]'),
+        ('OPENAI_API___KEY=$secret', 'OPENAI_API___KEY=[redacted]'),
+        ('API___KEY=$secret', 'API___KEY=[redacted]'),
+        ('PASS___WORD=$secret', 'PASS___WORD=[redacted]'),
+        ('{"api___key":"$secret"}', '{"api___key":"[redacted]"}'),
+        ('{"pass___word":"$secret"}', '{"pass___word":"[redacted]"}'),
+        ('api___key: $secret', 'api___key: [redacted]'),
+        ('x---api---key=$secret', 'x---api---key=[redacted]'),
+        ('x---api---key: $secret', 'x---api---key: [redacted]'),
+        ('Api---Key $secret', 'Api---Key [redacted]'),
+        ('set---cookie: session=$secret', 'set---cookie: [redacted]'),
+        ('card___number=4111 1111 1111 1111', 'card___number=[redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      expect(
+        redactSecrets('https://x/?access___token=$secret&ok=1'),
+        isNot(contains(secret)),
+      );
+      expect(
+        redactSecrets('https://x/?api___key=$secret&ok=1'),
+        isNot(contains(secret)),
+      );
+      for (final benign in [
+        'api___key == ready now',
+        'pass___word == ready now',
+        '{"api___key" == ready now}',
+        '{"note___x":"hello world"}',
+        'Api---Key certificate is ready',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 3. Nested delimiter run after Bearer stays linear: the
+      // Authorization rules must not rescan the run per delimiter.
+      final run = '\u27e8"' * 4000;
+      final sw = Stopwatch()..start();
+      final out = redactSecrets('Bearer $run$secret');
+      sw.stop();
+      expect(out, isNot(contains(secret)));
+      expect(out, contains('[redacted]'));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+      final benignRun = 'Bearer ${run}certificate is ready';
+      expect(redactSecrets(benignRun), benignRun);
+      expect(
+        redactSecrets('Authorization: $run$secret'),
+        isNot(contains(secret)),
+      );
+      expect(
+        redactSecrets('Authorization$run: $secret'),
+        isNot(contains(secret)),
+      );
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

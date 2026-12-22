@@ -899,6 +899,39 @@ void main() {
       }
     });
 
+    test('must-fix5: benign == continuation, separator runs, perf', () {
+      for (final body in [
+        'api___key=$assigned denied',
+        'pass---word=$assigned denied',
+        'access___token=$assigned denied',
+        '{"api___key":"$assigned"}',
+        'Api---Key $bearer denied',
+        'api_key == ready $assigned',
+        'api_key == "ready"',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready now please',
+        '{"api_key" == ready now}',
+        'password == correct horse battery',
+        'access token == ready now please',
+        'api___key == ready now',
+        'Authorization == Custom ready now',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      final run = '\u27e8"' * 4000;
+      final sw = Stopwatch()..start();
+      final msg = ngHttpErrorMessage(401, 'Bearer $run$bearer denied');
+      sw.stop();
+      expect(msg, isNot(contains(bearer)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,
