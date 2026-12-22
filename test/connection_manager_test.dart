@@ -773,6 +773,39 @@ void main() {
       );
     });
 
+    test('must-fix2: scheme quote-nempel, JSON key shapes, quote runes', () {
+      final bs = r'\';
+      for (final body in [
+        'api_key=Custom"$assigned" denied',
+        'Authorization: Custom"$assigned" denied',
+        'OPENAI_API_KEY=Custom"$assigned" denied',
+        'Credential=Custom"$assigned", x=1',
+        '{"api\u200b$bs/_key":"$assigned"}',
+        '{"token\u00a0$bs/":"$assigned"}',
+        '{"api_key"\u200b$bs/:"$assigned"}',
+        '{\u301eapi_key\u301f:"$assigned"}',
+        '{"api_key"="$assigned"}',
+        'Bearer\u2036$bearer\u2036 denied',
+        'Bearer\u301e$bearer\u301f denied',
+        'Bearer\u300a$bearer\u300b denied',
+        'Bearer\ua78c$bearer\ua78d denied',
+        'Bearer\u02c8$bearer\u02c8 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u301ecertificate\u301e is ready'),
+        contains('\u301ecertificate\u301e'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"note":"path$bs/to/file"}'),
+        contains('path$bs/to/file'),
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

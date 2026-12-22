@@ -626,6 +626,234 @@ void main() {
       }
     });
 
+    test('must-fix2: scheme quote-nempel, JSON key shapes, quote runes', () {
+      final bs = r'\';
+      // 1. Unknown scheme with the quote attached to the scheme
+      // word: the scheme stays, the tail redacts, in assignment,
+      // Authorization, env, AWS and query positions.
+      expect(
+        redactSecrets('api_key=Custom"$secret"'),
+        'api_key=Custom"[redacted]"',
+      );
+      expect(
+        redactSecrets("api_key=Custom'$secret'"),
+        "api_key=Custom'[redacted]'",
+      );
+      expect(
+        redactSecrets('api_key=Custom\u201c$secret\u201d'),
+        'api_key=Custom\u201c[redacted]\u201d',
+      );
+      expect(
+        redactSecrets('api_key=Custom" $secret"'),
+        'api_key=Custom" [redacted]"',
+      );
+      expect(
+        redactSecrets('Authorization: Custom"$secret"'),
+        'Authorization: Custom"[redacted]"',
+      );
+      expect(
+        redactSecrets('Authorization: Custom" $secret"'),
+        'Authorization: Custom" [redacted]"',
+      );
+      expect(
+        redactSecrets('OPENAI_API_KEY=Custom"$secret"'),
+        'OPENAI_API_KEY=Custom"[redacted]"',
+      );
+      expect(
+        redactSecrets('Credential=Custom"$secret", Signature=abc123'),
+        'Credential=Custom"[redacted]", Signature=[redacted]',
+      );
+      expect(
+        redactSecrets('Signature=Custom"$secret"'),
+        'Signature=Custom"[redacted]"',
+      );
+      expect(
+        redactSecrets('https://x/?token=Custom"$secret"&ok=1'),
+        'https://x/?token=Custom"[redacted]"&ok=1',
+      );
+      expect(redactSecrets('api_key=***"$secret"'), 'api_key=***"[redacted]"');
+      expect(
+        redactSecrets('Authorization: ***"$secret"'),
+        'Authorization: ***"[redacted]"',
+      );
+      expect(
+        redactSecrets('{"api_key":"Custom$bs"$secret$bs""}'),
+        isNot(contains(secret)),
+      );
+      // Closing quote plus prose is not a scheme tail.
+      expect(redactSecrets('api_key="***" denied'), 'api_key="***" denied');
+      expect(
+        redactSecrets('Authorization: "***" denied'),
+        'Authorization: "***" denied',
+      );
+      expect(
+        redactSecrets('api_key="Custom" denied'),
+        'api_key="[redacted]" denied',
+      );
+
+      // 2. Invisible (ZWSP/NBSP) inside a JSON quoted key, before
+      // the slash form and in the other key positions.
+      for (final inv in ['\u200b', '\u00a0']) {
+        for (final input in [
+          '{"api$inv$bs/_key":"$secret"}',
+          '{"token$inv$bs/":"$secret"}',
+          '{"api_key"$inv$bs/:"$secret"}',
+          '{"api_key"$bs/$inv:"$secret"}',
+          '{"api_key"$inv:"$secret"}',
+          '{"api_key$inv":"$secret"}',
+          '{$inv"api_key":"$secret"}',
+          '{"${inv}api_key":"$secret"}',
+          '{"api$inv/_key":"$secret"}',
+        ]) {
+          expect(
+            redactSecrets(input),
+            '{"api_key":"[redacted]"}'.replaceAll(
+              'api_key',
+              input.contains('token') ? 'token' : 'api_key',
+            ),
+            reason: input,
+          );
+        }
+        expect(
+          redactSecrets('api$inv$bs/_key=$secret'),
+          'api_key=[redacted]',
+          reason: inv,
+        );
+        // Benign note key keeps its invisible and slash literal.
+        final benign = '{"note$inv$bs/:"path$bs/to"}';
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 3. JSON key delimited by non-ASCII quotes.
+      for (final (open, close) in [
+        ('\u201c', '\u201d'),
+        ('\u301e', '\u301f'),
+        ('\u301d', '\u301e'),
+        ('`', '`'),
+        ('\u00ab', '\u00bb'),
+      ]) {
+        expect(
+          redactSecrets(
+            '{$open'
+            'api_key$close:"$secret"}',
+          ),
+          '{$open'
+          'api_key$close:"[redacted]"}',
+          reason: open,
+        );
+        expect(
+          redactSecrets(
+            '{$open'
+            'api_key$close:$secret}',
+          ),
+          '{$open'
+          'api_key$close:[redacted]}',
+          reason: open,
+        );
+        expect(
+          redactSecrets(
+            'x {$open'
+            'token$close:"$secret"} y',
+          ),
+          'x {$open'
+          'token$close:"[redacted]"} y',
+          reason: open,
+        );
+        final benign =
+            '{$open'
+            'note$close:"path$bs/to"}';
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 4. Quoted key with `=` separator.
+      expect(
+        redactSecrets('{"api_key"="$secret"}'),
+        '{"api_key"="[redacted]"}',
+      );
+      expect(redactSecrets('{"api_key"=$secret}'), '{"api_key"=[redacted]}');
+      expect(
+        redactSecrets("{'api_key'='$secret'}"),
+        "{'api_key'='[redacted]'}",
+      );
+      expect(
+        redactSecrets('{"api_key" = "$secret"}'),
+        '{"api_key" = "[redacted]"}',
+      );
+      expect(redactSecrets('"api_key"="$secret"'), '"api_key"="[redacted]"');
+      expect(
+        redactSecrets('{"OPENAI_API_KEY"="$secret"}'),
+        '{"OPENAI_API_KEY"="[redacted]"}',
+      );
+      expect(
+        redactSecrets('{"api_key" = Custom"$secret"}'),
+        '{"api_key" = Custom"[redacted]"}',
+      );
+      expect(
+        redactSecrets('{\u301eapi_key\u301f=\u301e$secret\u301f}'),
+        '{\u301eapi_key\u301f=\u301e[redacted]\u301f}',
+      );
+      expect(
+        redactSecrets('"password"="correct horse battery"'),
+        '"password"="[redacted]"',
+      );
+      expect(
+        redactSecrets('password=\u201ccorrect horse battery\u201d'),
+        'password=\u201c[redacted]\u201d',
+      );
+      expect(
+        redactSecrets('{"password":\u201ccorrect horse battery\u201d}'),
+        '{"password":\u201c[redacted]\u201d}',
+      );
+      expect(redactSecrets('{"note"="path$bs/to"}'), '{"note"="path$bs/to"}');
+      expect(redactSecrets('{"api_key"="***"}'), '{"api_key"="***"}');
+
+      // 5. Extra quote runes delimit a scheme credential.
+      for (final q in [
+        '\u2036',
+        '\u2037',
+        '\u275c',
+        '\u275d',
+        '\u275e',
+        '\u301e',
+        '\u301f',
+        '\u300a',
+        '\u300b',
+        '\u276e',
+        '\u276f',
+        '\ua78c',
+        '\ua78d',
+        '\u02c8',
+        '\u02ca',
+        '\u02cb',
+      ]) {
+        expect(
+          redactSecrets('Bearer$q$secret$q'),
+          'Bearer$q[redacted]$q',
+          reason: q,
+        );
+        expect(
+          redactSecrets('Bearer $q$secret$q'),
+          'Bearer $q[redacted]$q',
+          reason: q,
+        );
+        expect(
+          redactSecrets('api_key=Custom$q$secret$q'),
+          'api_key=Custom$q[redacted]$q',
+          reason: q,
+        );
+        expect(
+          redactSecrets('Authorization: Bearer$q$secret$q'),
+          isNot(contains(secret)),
+          reason: q,
+        );
+        expect(
+          redactSecrets('Bearer ${q}certificate$q is ready'),
+          'Bearer ${q}certificate$q is ready',
+          reason: q,
+        );
+      }
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),
