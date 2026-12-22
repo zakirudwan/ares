@@ -1160,6 +1160,39 @@ void main() {
       );
     });
 
+    test('must-fix12: benign var form after scheme stays (aggressive)', () {
+      for (final body in [
+        r'curl -H "Authorization: Bearer $TOKEN"',
+        r'Authorization: Bearer ${TOKEN}',
+        r'Authorization: Bearer {{TOKEN}}',
+        r'Authorization: Bearer <TOKEN>',
+        r'Authorization: Bearer %TOKEN%',
+        r'Authorization: Bearer $TOKEN_1A',
+        r'Authorization: Bearer !$TOKEN',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Encoded forms decode to the benign form, nothing redacts.
+      expect(
+        ngHttpErrorMessage(401, r'Authorization: Bearer %24TOKEN'),
+        r'HTTP 401: Authorization: Bearer $TOKEN',
+      );
+      expect(
+        ngHttpErrorMessage(401, r'Authorization: Bearer \$TOKEN'),
+        r'HTTP 401: Authorization: Bearer $TOKEN',
+      );
+      // Costume and secret tail still redact.
+      for (final body in [
+        r'Authorization: Bearer $abc123secret456',
+        'Authorization: Bearer \$TOKEN $bearer',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('abc123secret456')), reason: body);
+      }
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

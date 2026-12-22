@@ -264,7 +264,7 @@ fn rules() -> &'static Rules {
             aws_params: build(&format!(r#"(?i)\b(Credential|Signature)(\s*=(?:\s*=)*\s*){}"#, value_alt(TAIL_TOKEN_AWS, r#"[^,\s]+"#)), "aws_params pattern"),
             keyed_mid_line: build(&format!(r#"(?i)(?<![A-Za-z0-9_-])({SECRET_NAMES})(\s*:\s*)({Q}*){}"#, value_alt(TAIL_TOKEN, TAIL_TOKEN)), "keyed_mid_line pattern"),
             query_param: build(&format!(r#"(?i)([?&](?:access[_-]+token|refresh[_-]+token|id[_-]+token|token|api[_-]*key|api[_-]+secret|bearer[_-]+token|auth|session|jwt|session[_-]*id|sessionId|client[_-]+secret|password|pass[_-]+word|secret|signature|sig)\s*=(?:\s*=)*\s*){}"#, value_alt(TAIL_TOKEN_QUERY, r#"[^&\s#]+"#)), "query_param pattern"),
-            benign_value: build(r#"(?i)^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|…+|(?:none|null|nil|undefined|true|false)|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|(?:bearer|basic|token|apikey|api[_-]+key)\s+(?:\*{3,}|\[redacted\]|<redacted>|\$[A-Z_][A-Z0-9_]*))[,;.)\]}]*$|(?:os\.environ|os\.getenv|getenv|process\.env|import\.meta\.env|System\.getenv|Platform\.environment|env)(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|\([^)]*\)?)?[,;.)\]}]*$)"#, "benign_value pattern"),
+            benign_value: build(r#"(?i)^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|…+|(?:none|null|nil|undefined|true|false)|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}?|\{\{[A-Z_][A-Z0-9_.]*\}?\}?|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|[^\w\s]{0,4}(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}?|\{\{[A-Z_][A-Z0-9_.]*\}?\}?|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%)|(?:bearer|basic|token|apikey|api[_-]+key)\s+(?:\*{3,}|\[redacted\]|<redacted>|\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}?))[,;.!?)\]}>]*$|(?:os\.environ|os\.getenv|getenv|process\.env|import\.meta\.env|System\.getenv|Platform\.environment|env)(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|\([^)]*\)?)?[,;.)\]}]*$)"#, "benign_value pattern"),
             benign_head_re: build(&format!(r#"(?i)^{BENIGN_HEAD}$"#), "benign_head pattern"),
         }
     })
@@ -1567,6 +1567,157 @@ impl Normalizer {
         j
     }
 
+    /// End of a benign variable name at `idx` (SCREAMING_SNAKE,
+    /// bounded), or None when no name starts there (Dart parity).
+    fn benign_var_name_end(
+        &self,
+        idx: usize,
+        allow_dot: bool,
+        allow_hyphen: bool,
+    ) -> Option<usize> {
+        let first = *self.runes.get(idx)?;
+        if !(0x41..=0x5A).contains(&first) && first != 0x5F {
+            return None;
+        }
+        let mut j = idx + 1;
+        while j < self.runes.len() && j - idx <= 128 {
+            let r = self.runes[j];
+            let ok = (0x41..=0x5A).contains(&r)
+                || (0x30..=0x39).contains(&r)
+                || r == 0x5F
+                || (allow_dot && r == 0x2E)
+                || (allow_hyphen && r == 0x2D);
+            if !ok {
+                break;
+            }
+            j += 1;
+        }
+        if j - idx > 128 {
+            return None;
+        }
+        Some(j)
+    }
+
+    fn benign_var_boundary(&self, end: usize) -> bool {
+        end >= self.runes.len()
+            || !matches!(self.runes[end], 0x41..=0x5A | 0x61..=0x7A | 0x30..=0x39 | 0x5F)
+    }
+
+    /// A benign variable-reference form whose leading punctuation
+    /// `code` was just decoded, with the rest at `idx`
+    /// (`Bearer \$TOKEN`, `Bearer %24TOKEN`): the punctuation is
+    /// part of the form, not trailing punctuation hiding a
+    /// secret. Dropping it (`Bearer $TOKEN` -> `Bearer TOKEN`)
+    /// destroys the benign marker and the scheme rules redact
+    /// the name (Dart parity, CI shard 0 perf).
+    fn benign_var_tail(&self, code: u32, idx: usize) -> bool {
+        match code {
+            0x24 => {
+                // $VAR / ${VAR}
+                if self.runes.get(idx) == Some(&0x7B) {
+                    match self.benign_var_name_end(idx + 1, false, false) {
+                        Some(end) => self.runes.get(end) == Some(&0x7D),
+                        None => false,
+                    }
+                } else {
+                    match self.benign_var_name_end(idx, false, false) {
+                        Some(end) => self.benign_var_boundary(end),
+                        None => false,
+                    }
+                }
+            }
+            0x3C => match self.benign_var_name_end(idx, false, true) {
+                Some(end) => self.runes.get(end) == Some(&0x3E),
+                None => false,
+            },
+            0x7B => {
+                // {{VAR}}
+                if self.runes.get(idx) != Some(&0x7B) {
+                    return false;
+                }
+                match self.benign_var_name_end(idx + 1, true, false) {
+                    Some(end) => {
+                        self.runes.get(end) == Some(&0x7D) && self.runes.get(end + 1) == Some(&0x7D)
+                    }
+                    None => false,
+                }
+            }
+            0x25 => match self.benign_var_name_end(idx, false, false) {
+                Some(end) => self.runes.get(end) == Some(&0x25),
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// A benign variable-reference form at `idx` (`$TOKEN`,
+    /// `${TOKEN}`, `<TOKEN>`, `{{TOKEN}}`, `%TOKEN%`).
+    fn benign_var_form_at(&self, idx: usize) -> bool {
+        idx < self.runes.len() && self.benign_var_tail(self.runes[idx], idx + 1)
+    }
+
+    /// `idx` is punctuation inside a benign variable form already
+    /// partly emitted (`$TOKEN_1A`, `${TOKEN_1A}`,
+    /// `{{TOKEN.PATH1}}`, `<TOKEN-1A>`, `%TOKEN_1A%`): the name
+    /// fragment before it is a scheme word (`TOKEN`), so the
+    /// trailing-punctuation drop would otherwise turn the
+    /// internal `_`/`-`/`.` into a separator and redact the
+    /// rest of the name. A lowercase continuation
+    /// (`$TOKEN_abc123`) is a costume, not a form.
+    fn benign_var_in_progress(&self, idx: usize) -> bool {
+        // Second opening brace (`{{TOKEN}}`): the form starts at
+        // the brace already emitted.
+        if idx > 0
+            && self.out.last() == Some(&self.runes[idx - 1])
+            && self.benign_var_form_at(idx - 1)
+        {
+            return true;
+        }
+        let r = self.runes[idx];
+        if !matches!(r, 0x5F | 0x2D | 0x2E) {
+            return false;
+        }
+        let mut start = self.out.len();
+        while start > 0 && self.out.len() - start <= 128 {
+            let c = self.out[start - 1];
+            let ok = (0x41..=0x5A).contains(&c)
+                || (0x30..=0x39).contains(&c)
+                || matches!(c, 0x5F | 0x2E | 0x2D);
+            if !ok {
+                break;
+            }
+            start -= 1;
+        }
+        if start == self.out.len() || start == 0 {
+            return false;
+        }
+        let first = self.out[start];
+        if !(0x41..=0x5A).contains(&first) && first != 0x5F {
+            return false;
+        }
+        let opening = self.out[start - 1];
+        if !matches!(opening, 0x24 | 0x7B | 0x3C | 0x25) {
+            return false;
+        }
+        if opening == 0x7B && (start < 2 || !matches!(self.out[start - 2], 0x7B | 0x24)) {
+            return false;
+        }
+        let mut j = idx;
+        while j < self.runes.len() && j - idx <= 128 {
+            let c = self.runes[j];
+            let ok = (0x41..=0x5A).contains(&c)
+                || (0x30..=0x39).contains(&c)
+                || c == 0x5F
+                || (opening == 0x3C && c == 0x2D)
+                || (opening == 0x7B && c == 0x2E);
+            if !ok {
+                break;
+            }
+            j += 1;
+        }
+        self.benign_var_boundary(j)
+    }
+
     /// A `:`/`=` separator right after `idx` (skipping
     /// spaces/invisibles).
     fn separator_after(&self, idx: usize) -> bool {
@@ -2643,6 +2794,13 @@ impl Normalizer {
             // drop it, the real separator follows.
             return;
         }
+        if matches!(code, 0x24 | 0x3C | 0x7B | 0x25) && self.benign_var_tail(code, next_idx) {
+            // Decoded leading punctuation of a benign variable
+            // form (`Bearer \$TOKEN`, `Bearer %24TOKEN`): keep
+            // it, so the benign marker survives normalisation.
+            self.emit(code);
+            return;
+        }
         if matches!(code, 0x5F | 0x2D | 0x25 | 0x5C) || is_trailing_punct(code) {
             // Trailing escaped separator/punctuation run after a
             // whole secret name (`api_key\_\_=`,
@@ -3164,6 +3322,41 @@ impl Normalizer {
         if rest.starts_with("[redacted]") || rest.starts_with("<redacted>") {
             return 0;
         }
+        // A benign variable form is not trailing punctuation
+        // (`Bearer $TOKEN`, `Bearer ${TOKEN}`, `Bearer <TOKEN>`,
+        // `Bearer {{TOKEN}}`, `Bearer %TOKEN%` stay
+        // byte-identical; dropping the leading punctuation
+        // destroyed the benign marker and the Authorization
+        // rule redacted the name). Punctuation before the form
+        // (`Bearer !$TOKEN`, `Bearer ... $TOKEN`) is part of
+        // the same benign shape; the scan is bounded so a huge
+        // punctuation run stays linear work.
+        if self.benign_var_form_at(idx) || self.benign_var_in_progress(idx) {
+            return 0;
+        }
+        if matches!(self.runes[idx], 0x25 | 0x5C) {
+            // Encoded form (`Bearer %24TOKEN`): the decoded
+            // leading punctuation is part of the benign form.
+            if let Some((code, end, _)) = self.resolve_chain(self.runes[idx], idx + 1) {
+                if self.benign_var_tail(code, end) {
+                    return 0;
+                }
+            }
+        }
+        if self.scheme_name_tail() && !self.name_preceded_by_quote() {
+            let mut k = idx;
+            while k < self.runes.len()
+                && k - idx < 16
+                && (is_trailing_punct(self.runes[k])
+                    || matches!(self.runes[k], 0x25 | 0x20 | 0x09)
+                    || is_invisible(self.runes[k]))
+            {
+                k += 1;
+                if self.benign_var_form_at(k) {
+                    return 0;
+                }
+            }
+        }
         // A benign masked head (`Bearer ***"`, `Bearer ..."`)
         // before a closing quote/end is the value itself, not
         // trailing punctuation hiding a secret.
@@ -3286,7 +3479,14 @@ impl Normalizer {
                         return None;
                     }
                 }
-                Some((resolved, _, _)) => {
+                Some((resolved, end, _)) => {
+                    // An encoded benign variable form
+                    // (`Bearer %24TOKEN`, `Bearer \$TOKEN`) is
+                    // the value itself, not a trailing
+                    // punctuation run hiding a secret.
+                    if self.benign_var_tail(resolved, end) {
+                        return None;
+                    }
                     if resolved != 0x25
                         && !is_trailing_punct(resolved)
                         && !matches!(resolved, 0x5F | 0x2D | 0x2F)
@@ -6081,6 +6281,59 @@ mod tests {
         assert!(!spaced.contains(secret));
         assert!(!pipes.contains(secret));
         assert!(started.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn must_fix12_benign_var_form_after_scheme() {
+        // The trailing-punctuation drop ate the leading
+        // punctuation of a benign variable form after a scheme
+        // word (`Bearer $TOKEN` -> `Bearer TOKEN`), destroying
+        // the benign marker so the Authorization rule redacted
+        // the name; the gateway perf test caught it on CI
+        // shard 0 (Dart parity).
+        let secret = "S3cr3tValue12345";
+        for benign in [
+            r#"curl -H "Authorization: Bearer $TOKEN""#,
+            "Authorization: Bearer $TOKEN",
+            "Authorization: Bearer ${TOKEN}",
+            "Authorization: Bearer {{TOKEN}}",
+            "Authorization: Bearer <TOKEN>",
+            "Authorization: Bearer %TOKEN%",
+            "Authorization: Bearer $TOKEN_VALUE",
+            "Authorization: Bearer $TOKEN_1A",
+            "Authorization: Bearer ${TOKEN_1A}",
+            "Authorization: Bearer {{TOKEN.PATH1}}",
+            "Authorization: Bearer <TOKEN-1A>",
+            "Authorization: Bearer %TOKEN_1A%",
+            "Authorization: Bearer $MY_TOKEN_2",
+            "Authorization: Token $TOKEN",
+            "Authorization: Basic $CREDS",
+            "Bearer $TOKEN_VALUE",
+            "api_key=Bearer $TOKEN",
+            "Authorization: Bearer !$TOKEN",
+            "Authorization: Bearer ...$TOKEN",
+            "Authorization: Bearer ($TOKEN)",
+            r"Authorization: Bearer \$TOKEN",
+            "Authorization: Bearer %24TOKEN",
+            "Authorization: Bearer $TOKEN!",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+        // A costume, a glued lowercase tail and a secret behind
+        // the benign form still redact.
+        for input in [
+            "Authorization: Bearer $abc123secret456".to_string(),
+            "Authorization: Bearer $TOKENabc123secret".to_string(),
+            "Authorization: Bearer !$abc123secret456".to_string(),
+            format!("Authorization: Bearer $TOKEN {secret}"),
+            format!("Bearer $TOKEN {secret}"),
+        ] {
+            let out = redact(&input);
+            assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+            assert!(!out.contains(secret), "{input:?} -> {out:?}");
+            assert!(!out.contains("abc123secret456"), "{input:?} -> {out:?}");
+            assert_eq!(redact(&out), out, "idempotent {input:?}");
+        }
     }
 
     #[test]

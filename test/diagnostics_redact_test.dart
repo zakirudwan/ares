@@ -2240,6 +2240,57 @@ void main() {
       expect(sw.elapsedMilliseconds, lessThan(2000));
     });
 
+    test('must-fix12: benign var form after scheme (CI shard 0 perf)', () {
+      // The trailing-punctuation drop ate the leading punctuation
+      // of a benign variable form after a scheme word
+      // (`Bearer $TOKEN` -> `Bearer TOKEN`), destroying the
+      // benign marker so the Authorization rule redacted the
+      // name; the gateway perf test caught it on CI shard 0.
+      for (final benign in [
+        r'curl -H "Authorization: Bearer $TOKEN"',
+        r'Authorization: Bearer $TOKEN',
+        r'Authorization: Bearer ${TOKEN}',
+        r'Authorization: Bearer {{TOKEN}}',
+        r'Authorization: Bearer <TOKEN>',
+        r'Authorization: Bearer %TOKEN%',
+        r'Authorization: Bearer $TOKEN_VALUE',
+        r'Authorization: Bearer $TOKEN_1A',
+        r'Authorization: Bearer ${TOKEN_1A}',
+        r'Authorization: Bearer {{TOKEN.PATH1}}',
+        r'Authorization: Bearer <TOKEN-1A>',
+        r'Authorization: Bearer %TOKEN_1A%',
+        r'Authorization: Bearer $MY_TOKEN_2',
+        r'Authorization: Token $TOKEN',
+        r'Authorization: Basic $CREDS',
+        r'Bearer $TOKEN_VALUE',
+        r'api_key=Bearer $TOKEN',
+        r'Authorization: Bearer !$TOKEN',
+        r'Authorization: Bearer ...$TOKEN',
+        r'Authorization: Bearer ($TOKEN)',
+        r'Authorization: Bearer \$TOKEN',
+        r'Authorization: Bearer %24TOKEN',
+        r'Authorization: Bearer $TOKEN!',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+      // A costume, a glued lowercase tail and a secret behind
+      // the benign form still redact.
+      for (final input in [
+        r'Authorization: Bearer $abc123secret456',
+        r'Authorization: Bearer $TOKENabc123secret',
+        r'Authorization: Bearer !$abc123secret456',
+        'Authorization: Bearer \$TOKEN $secret',
+        'Bearer \$TOKEN $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, isNot(contains('abc123secret456')), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

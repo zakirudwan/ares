@@ -510,12 +510,23 @@ final _privateKey = RegExp(
 final _benignValue = RegExp(
   r'^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|…+|'
   r'(?:none|null|nil|undefined|true|false)|'
-  r'\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|'
-  r'\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|'
+  // A variable form whose closing brace the tail token cut off
+  // (`Bearer ${TOKEN}` captures `${TOKEN`) is still the form,
+  // like a truncated env lookup (`os.environ[`).
+  r'\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}?|'
+  r'\{\{[A-Z_][A-Z0-9_.]*\}?\}?|<[A-Z_][A-Z0-9_-]*>|'
   r'%[A-Z_][A-Z0-9_]*%|'
+  // Punctuation before a variable form (`Bearer !$TOKEN`,
+  // `Bearer ...$TOKEN`, `Bearer ($TOKEN)`) is around the form,
+  // not part of a credential; a glued lowercase tail
+  // (`!$TOKENabc123`) still fails the anchor.
+  r'[^\w\s]{0,4}(?:\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}?|'
+  r'\{\{[A-Z_][A-Z0-9_.]*\}?\}?|<[A-Z_][A-Z0-9_-]*>|'
+  r'%[A-Z_][A-Z0-9_]*%)|'
   r'(?:bearer|basic|token|apikey|api[_-]+key)\s+'
-  r'(?:\*{3,}|\[redacted\]|<redacted>|\$[A-Z_][A-Z0-9_]*))'
-  r'[,;.)\]}]*$|'
+  r'(?:\*{3,}|\[redacted\]|<redacted>|\$[A-Z_][A-Z0-9_]*|'
+  r'\$\{[A-Z_][A-Z0-9_]*\}?))'
+  r'[,;.!?)\]}>]*$|'
   r'(?:os\.environ|os\.getenv|getenv|process\.env|import\.meta\.env|'
   r'System\.getenv|Platform\.environment|env)'
   r'(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|'
@@ -1525,6 +1536,147 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       j++;
     }
     return j;
+  }
+
+  /// End of a benign variable name at [idx] (SCREAMING_SNAKE,
+  /// bounded), or null when no name starts there. A lowercase
+  /// tail glued to the name is a costume, not a reference, so
+  /// callers check the boundary after the name.
+  int? benignVarNameEnd(
+    int idx, {
+    bool allowDot = false,
+    bool allowHyphen = false,
+  }) {
+    if (idx >= runes.length) return null;
+    final first = runes[idx];
+    if (!((first >= 0x41 && first <= 0x5A) || first == 0x5F)) return null;
+    var j = idx + 1;
+    while (j < runes.length && j - idx <= 128) {
+      final r = runes[j];
+      final ok =
+          (r >= 0x41 && r <= 0x5A) ||
+          (r >= 0x30 && r <= 0x39) ||
+          r == 0x5F ||
+          (allowDot && r == 0x2E) ||
+          (allowHyphen && r == 0x2D);
+      if (!ok) break;
+      j++;
+    }
+    if (j - idx > 128) return null;
+    return j;
+  }
+
+  bool benignVarBoundary(int end) =>
+      end >= runes.length ||
+      !((runes[end] >= 0x41 && runes[end] <= 0x5A) ||
+          (runes[end] >= 0x61 && runes[end] <= 0x7A) ||
+          (runes[end] >= 0x30 && runes[end] <= 0x39) ||
+          runes[end] == 0x5F);
+
+  /// A benign variable-reference form whose leading punctuation
+  /// [code] was just decoded, with the rest at [idx]
+  /// (`Bearer \$TOKEN`, `Bearer %24TOKEN`): the punctuation is
+  /// part of the form, not trailing punctuation hiding a secret.
+  /// Dropping it (`Bearer $TOKEN` -> `Bearer TOKEN`) destroys
+  /// the benign marker and the scheme rules redact the name.
+  bool benignVarTail(int code, int idx) {
+    if (code == 0x24) {
+      // $VAR / ${VAR}
+      if (idx < runes.length && runes[idx] == 0x7B) {
+        final end = benignVarNameEnd(idx + 1);
+        return end != null && end < runes.length && runes[end] == 0x7D;
+      }
+      final end = benignVarNameEnd(idx);
+      return end != null && benignVarBoundary(end);
+    }
+    if (code == 0x3C) {
+      // <VAR>
+      final end = benignVarNameEnd(idx, allowHyphen: true);
+      return end != null && end < runes.length && runes[end] == 0x3E;
+    }
+    if (code == 0x7B) {
+      // {{VAR}}
+      if (idx >= runes.length || runes[idx] != 0x7B) return false;
+      final end = benignVarNameEnd(idx + 1, allowDot: true);
+      return end != null &&
+          end + 1 < runes.length &&
+          runes[end] == 0x7D &&
+          runes[end + 1] == 0x7D;
+    }
+    if (code == 0x25) {
+      // %VAR%
+      final end = benignVarNameEnd(idx);
+      return end != null && end < runes.length && runes[end] == 0x25;
+    }
+    return false;
+  }
+
+  /// A benign variable-reference form at [idx] (`$TOKEN`,
+  /// `${TOKEN}`, `<TOKEN>`, `{{TOKEN}}`, `%TOKEN%`).
+  bool benignVarFormAt(int idx) =>
+      idx < runes.length && benignVarTail(runes[idx], idx + 1);
+
+  /// [idx] is punctuation inside a benign variable form already
+  /// partly emitted (`$TOKEN_1A`, `${TOKEN_1A}`, `{{TOKEN.PATH1}}`,
+  /// `<TOKEN-1A>`, `%TOKEN_1A%`): the name fragment before it is
+  /// a scheme word (`TOKEN`), so the trailing-punctuation drop
+  /// would otherwise turn the internal `_`/`-`/`.` into a
+  /// separator and redact the rest of the name. A lowercase
+  /// continuation (`$TOKEN_abc123`) is a costume, not a form.
+  bool benignVarInProgress(int idx) {
+    // Second opening brace (`{{TOKEN}}`): the form starts at the
+    // brace already emitted.
+    if (idx > 0 &&
+        out.isNotEmpty &&
+        out.last == runes[idx - 1] &&
+        benignVarFormAt(idx - 1)) {
+      return true;
+    }
+    final r = runes[idx];
+    if (r != 0x5F && r != 0x2D && r != 0x2E) return false;
+    // Name fragment at the end of the output, preceded by the
+    // form's opening (`$`, `${`, `{{`, `<`, `%`).
+    var start = out.length;
+    while (start > 0 && out.length - start <= 128) {
+      final c = out[start - 1];
+      final ok =
+          (c >= 0x41 && c <= 0x5A) ||
+          (c >= 0x30 && c <= 0x39) ||
+          c == 0x5F ||
+          c == 0x2E ||
+          c == 0x2D;
+      if (!ok) break;
+      start--;
+    }
+    if (start == out.length || start == 0) return false;
+    final first = out[start];
+    if (!((first >= 0x41 && first <= 0x5A) || first == 0x5F)) return false;
+    final opening = out[start - 1];
+    if (opening != 0x24 &&
+        opening != 0x7B &&
+        opening != 0x3C &&
+        opening != 0x25) {
+      return false;
+    }
+    if (opening == 0x7B &&
+        (start < 2 || (out[start - 2] != 0x7B && out[start - 2] != 0x24))) {
+      return false;
+    }
+    // Continuation from [idx]: name characters, then the
+    // form's closing punctuation or a clean boundary.
+    var j = idx;
+    while (j < runes.length && j - idx <= 128) {
+      final c = runes[j];
+      final ok =
+          (c >= 0x41 && c <= 0x5A) ||
+          (c >= 0x30 && c <= 0x39) ||
+          c == 0x5F ||
+          (opening == 0x3C && c == 0x2D) ||
+          (opening == 0x7B && c == 0x2E);
+      if (!ok) break;
+      j++;
+    }
+    return benignVarBoundary(j);
   }
 
   /// A `:`/`=` separator right after [idx] (skipping
@@ -2589,6 +2741,14 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       // drop it, the real separator follows.
       return;
     }
+    if ((code == 0x24 || code == 0x3C || code == 0x7B || code == 0x25) &&
+        benignVarTail(code, nextIdx)) {
+      // Decoded leading punctuation of a benign variable form
+      // (`Bearer \$TOKEN`, `Bearer %24TOKEN`): keep it, so the
+      // benign marker survives normalisation.
+      emit(code);
+      return;
+    }
     if (code == 0x5F ||
         code == 0x2D ||
         code == 0x25 ||
@@ -3145,6 +3305,37 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     if (rest.startsWith('[redacted]') || rest.startsWith('<redacted>')) {
       return 0;
     }
+    // A benign variable form is not trailing punctuation
+    // (`Bearer $TOKEN`, `Bearer ${TOKEN}`, `Bearer <TOKEN>`,
+    // `Bearer {{TOKEN}}`, `Bearer %TOKEN%` stay byte-identical;
+    // dropping the leading punctuation destroyed the benign
+    // marker and the Authorization rule redacted the name).
+    // Punctuation before the form (`Bearer !$TOKEN`,
+    // `Bearer ... $TOKEN`) is part of the same benign shape;
+    // the scan is bounded so a huge punctuation run stays
+    // linear work.
+    if (benignVarFormAt(idx) || benignVarInProgress(idx)) return 0;
+    if (runes[idx] == 0x25 || runes[idx] == 0x5C) {
+      // Encoded form (`Bearer %24TOKEN`): the decoded leading
+      // punctuation is part of the benign form.
+      final resolved = resolveChain(runes[idx], idx + 1);
+      if (resolved != null && benignVarTail(resolved.$1, resolved.$2)) {
+        return 0;
+      }
+    }
+    if (schemeNameTail() && !namePrecededByQuote()) {
+      var k = idx;
+      while (k < runes.length &&
+          k - idx < 16 &&
+          (_isTrailingPunctRune(runes[k]) ||
+              runes[k] == 0x25 ||
+              runes[k] == 0x20 ||
+              runes[k] == 0x09 ||
+              _isInvisibleRune(runes[k]))) {
+        k++;
+        if (benignVarFormAt(k)) return 0;
+      }
+    }
     // A benign masked head (`Bearer ***"`, `Bearer ..."`) before a
     // closing quote/end is the value itself, not trailing
     // punctuation hiding a secret.
@@ -3234,6 +3425,12 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     if (!_isTrailingPunctRune(r) && r != 0x25 && r != 0x5C) return null;
     if (r == 0x5C || r == 0x25) {
       final resolved = resolveChain(r, j + 1);
+      // An encoded benign variable form (`Bearer %24TOKEN`,
+      // `Bearer \$TOKEN`) is the value itself, not a trailing
+      // punctuation run hiding a secret.
+      if (resolved != null && benignVarTail(resolved.$1, resolved.$2)) {
+        return null;
+      }
       if (resolved == null && r == 0x5C) return null;
       if (resolved != null &&
           resolved.$1 != 0x25 &&
