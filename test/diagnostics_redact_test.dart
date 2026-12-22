@@ -1581,6 +1581,194 @@ void main() {
       expect(redactSecrets(benignRun), benignRun);
     });
 
+    test('must-fix8: ellipsis/ampersand shield, trailing mixed, newline', () {
+      // 1. Ellipsis/dot runs and &/&& between plain words and a
+      // secret are one span, in every form.
+      for (final input in [
+        'api_key == ready... $secret',
+        'api_key == ready.. $secret',
+        'api_key == ready.... $secret',
+        'api_key == ready…… $secret',
+        'api_key == ready & $secret',
+        'api_key == ready && $secret',
+        'api_key == ready & now $secret',
+        'api_key == ready && now please $secret',
+        'api_key == ready now & $secret',
+        'password == correct... horse $secret',
+        '{"api_key" == ready... $secret}',
+        '{"api_key" == ready && $secret}',
+        'Authorization == ready... $secret',
+        'Authorization: ready... $secret',
+        'Authorization: ready && now $secret',
+        'api_key = ready... $secret',
+        'api_key=ready & $secret',
+        'X-Api-Key: ready && $secret',
+        'https://x/?token == ready && $secret',
+        'Credential == ready... $secret',
+        'api_key == ready... denied $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      expect(
+        redactSecrets('api_key == ready... $secret'),
+        'api_key == ready... [redacted]',
+      );
+      expect(
+        redactSecrets('api_key == ready && now $secret denied'),
+        'api_key == ready && [redacted] denied',
+      );
+      for (final benign in [
+        'api_key == ready... denied',
+        'api_key == ready.. denied now',
+        'api_key == ready…… denied',
+        'api_key == ready & denied',
+        'api_key == ready && denied now',
+        'password == correct... horse battery',
+        'token=process.env.GITHUB_TOKEN',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 2. Trailing mixed separator runs after a whole secret name
+      // drop whole: escaped+plain, plain+escaped, slash forms,
+      // percent/unicode forms, spaces between units, plain runs.
+      for (final (input, expected) in [
+        (r'api_key\_-=' + secret, 'api_key=[redacted]'),
+        (r'api_key-\_=' + secret, 'api_key=[redacted]'),
+        (r'api_key_\_=' + secret, 'api_key=[redacted]'),
+        (r'api_key\-_=' + secret, 'api_key=[redacted]'),
+        (r'api_key\/\_=' + secret, 'api_key=[redacted]'),
+        (r'api_key\_\/=' + secret, 'api_key=[redacted]'),
+        (r'api_key%5f-=' + secret, 'api_key=[redacted]'),
+        (r'api_key-%5f=' + secret, 'api_key=[redacted]'),
+        (r'api_key\u005f-=' + secret, 'api_key=[redacted]'),
+        (r'api_key--=' + secret, 'api_key=[redacted]'),
+        (r'api_key__=' + secret, 'api_key=[redacted]'),
+        (r'api_key-_=' + secret, 'api_key=[redacted]'),
+        (r'api_key_-=' + secret, 'api_key=[redacted]'),
+        (r'api_key - = ' + secret, 'api_key = [redacted]'),
+        (r'api_key\- - = ' + secret, 'api_key = [redacted]'),
+        (r'password\_-=' + secret, 'password=[redacted]'),
+        (r'x-api-key--: ' + secret, 'x-api-key: [redacted]'),
+        (r'OPENAI_API_KEY--=' + secret, 'OPENAI_API_KEY=[redacted]'),
+        ('{"api_key\\_-":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key-\\_":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key" - : "$secret"}', '{"api_key" : "[redacted]"}'),
+        (r'Authorization\_-: ' + secret, 'Authorization: [redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final benign in [
+        r'api_key\_- == ready now please',
+        r'api_key-- == ready now',
+        r'api_key--denied is ready',
+        r'note\_-x hello world',
+        r'path\_-to file is ready',
+        'secret-key=$secret',
+        'token- budget is ready',
+        '{"pass-word":"$secret"}',
+      ]) {
+        final out = redactSecrets(benign);
+        if (benign.contains(secret)) {
+          expect(out, isNot(contains(secret)), reason: benign);
+          expect(
+            out,
+            benign.startsWith('{')
+                ? '{"pass-word":"[redacted]"}'
+                : 'secret-key=[redacted]',
+            reason: benign,
+          );
+        } else {
+          expect(out, benign, reason: benign);
+        }
+      }
+
+      // 3. Plain shield across a transcript newline is one span;
+      // plain prose across the newline stays byte-identical and a
+      // following label is never swallowed.
+      for (final input in [
+        'api_key == ready\nnow please $secret',
+        'api_key == ready now\nplease $secret',
+        'api_key == ready\n\nnow $secret',
+        'api_key == ready\r\nnow $secret',
+        'api_key = ready\nnow $secret',
+        'note api_key: ready\nnow $secret',
+        'api_key: ready\nnow $secret',
+        'X-Api-Key: ready\nnow $secret',
+        'Authorization: ready\nnow $secret',
+        '{"api_key" == ready\nnow $secret}',
+        'api_key == ready &\n$secret',
+        'api_key == ready\n& $secret',
+        'api_key == ready...\nnow $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      for (final benign in [
+        'api_key == ready\nnow please denied',
+        'password == correct horse\nbattery staple',
+        'api_key == ready\nnote: hello world',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // Minor: benign em-dash, slash, plus, apostrophe and
+      // accented plain words stay; behind them a secret redacts.
+      for (final benign in [
+        'api_key == ready—now please',
+        'api_key == ready — now please',
+        'api_key == ready/now please',
+        'api_key == ready / now please',
+        'api_key == ready+now please',
+        'api_key == ready + now please',
+        "api_key == don't worry now",
+        'api_key == don’t worry now',
+        'api_key == café résumé naïve',
+        'api_key == über ready',
+        'password == correct—horse battery',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+      for (final input in [
+        'api_key == ready—now $secret',
+        'api_key == ready/now $secret',
+        'api_key == ready+now $secret',
+        "api_key == don't worry $secret",
+        'api_key == ready don’t worry $secret',
+        'api_key == café résumé $secret',
+        'api_key == ready — $secret',
+        'api_key == ready / $secret',
+        'api_key == ready + $secret',
+        'api_key == internationalization now $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      expect(
+        redactSecrets('api_key == internationalization is ready'),
+        'api_key == internationalization is ready',
+      );
+
+      // Perf: long ellipsis/ampersand/newline plain runs linear.
+      final sw = Stopwatch()..start();
+      final dots = redactSecrets('api_key == ready${'.' * 4000} $secret');
+      final amps = redactSecrets('api_key == ready${' &' * 2000} $secret');
+      final lines = redactSecrets('api_key == ${'ready now\n' * 2000}$secret');
+      sw.stop();
+      expect(dots, isNot(contains(secret)));
+      expect(amps, isNot(contains(secret)));
+      expect(lines, isNot(contains(secret)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

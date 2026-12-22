@@ -125,7 +125,7 @@ const _tailTokenAws =
 /// remainder after it is benign (`api_key=*** ***`); a secret tail
 /// after it (`api_key=*** <secret>`) is part of the same span.
 const _benignHead =
-    r'''(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|\u2026|'''
+    r'''(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|\u2026+|'''
     r'''(?:none|null|nil|undefined|true|false)|'''
     r'''\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|'''
     r'''\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|'''
@@ -134,6 +134,22 @@ const _benignHead =
     r'''import\.meta\.env|System\.getenv|Platform\.environment|env)'''
     r'''(?:\[[^\]]*\]?|\.[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\)?)?|'''
     r'''\([^)]*\)?)?)''';
+
+/// A plain prose letter, including accented Latin letters
+/// (`café`, `résumé`, `über`): not a credential alphabet, so a
+/// word built from them is prose, not a token shape.
+const _letter = r'[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF\u0100-\u017F]';
+const _marks = r'[\u0300-\u036F]*';
+
+/// A plain prose word: letters joined by hyphen, underscore,
+/// apostrophe, em/en dash, slash or plus between letters
+/// (`ready-now`, `don't`, `ready—now`, `ready/now`, `ready+now`),
+/// the same joiners the hyphen form already allowed. Digits and
+/// other symbols stay token-shaped.
+const _plainWord =
+    '$_letter+$_marks'
+    r"(?:[-_/'+\u2019\u2014\u2013]"
+    '$_letter+$_marks)*';
 
 /// Further tail tokens after the first: benign forms, token-shaped
 /// tokens and plain prose words keep consuming the span, so plain
@@ -145,15 +161,35 @@ const _benignHead =
 /// between tail words (`now, please` plus a secret,
 /// `now;please` plus a secret) is part of the span.
 const _tailNext =
-    r'''(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|\u2026|'''
+    r'''(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|\u2026+|'''
     r'''none|null|nil|undefined|true|false|'''
     r'''\$[A-Z_][A-Z0-9_]*|<[A-Z_][A-Z0-9_-]*>|%[A-Z_][A-Z0-9_]*%|'''
     r'''[A-Za-z0-9._~+/-]*[0-9._~+/-][A-Za-z0-9._~+/-]*|'''
-    r'''[A-Za-z]{12,}|[(\[{]?[A-Za-z][A-Za-z_-]*)'''
+    '$_letter{12,}|[(\\[{]?$_plainWord)'
     r'''(?![A-Za-z0-9._~+/-])(?![ \t]*[:=])''';
 
-String _tailSeq(String token) =>
-    '$token(?:(?:[ \t]+|[,;.!?:\u2026)\\]}][ \t]*)$_tailNext)*';
+/// Separator between a value head/scheme and its tail, and between
+/// tail words: whitespace including line breaks (a plain shield
+/// across a transcript newline, `ready\nnow please <secret>`, is
+/// still one span; a following label is stopped by the tail
+/// lookahead), an ellipsis/dot run (`ready... <secret>`,
+/// `ready…… <secret>`), `&`/`&&` (`ready & <secret>`), em/en
+/// dash, slash or plus (`ready — <secret>`, `ready / <secret>`),
+/// a single sentence dot only with following whitespace (a bare
+/// dot is member access: `process.env.GITHUB_TOKEN` stays one
+/// benign env lookup),
+/// other sentence punctuation runs, or an apostrophe between
+/// letters (`don't` as a tail word). The punctuation run is one
+/// unit, so a long run stays linear work.
+const _tailSep =
+    r'''(?:[ \t\r\n]+(?:[&/+\u2014\u2013]+[ \t\r\n]*)*|'''
+    r'''(?:&+[ \t\r\n]*){1,16}|'''
+    r'''[,;!?:\u2026/+\u2014\u2013)\]}]+[ \t\r\n]*|'''
+    r'''\.{2,}[ \t\r\n]*|\.[ \t\r\n]+|'''
+    r"['\u2019](?="
+    '$_letter))';
+
+String _tailSeq(String token) => '$token(?:$_tailSep$_tailNext)*';
 
 /// Value alternatives shared by assignment/header/query/AWS rules.
 /// Groups relative to the scheme group: scheme, separator, open
@@ -161,12 +197,15 @@ String _tailSeq(String token) =>
 /// close quote, plain value (11 groups). The head alternative is an
 /// unknown scheme or a benign head followed by a tail: the whole
 /// span is consumed so the tail cannot leak behind a head the plain
-/// alternative would have judged alone.
+/// alternative would have judged alone. A long plain head
+/// (`internationalization now <secret>`) is a head too, not a
+/// plain value judged alone; the handlers keep the old
+/// head-alone outcome when its tail is plain prose.
 String _valueAlt(String token, String plain) =>
-    '(?:($_scheme)([ \t]+|[ \t]*(?:$_q[ \t]*)+|[,;.!?:\u2026)\\]}][ \t]+)'
+    '(?:($_scheme)($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
     '($_q*)(${_tailSeq(token)})($_q*)'
-    '|($_benignHead|[([{](?:$_benignHead|[A-Za-z][A-Za-z_-]{0,15})|[A-Za-z][A-Za-z_-]{0,15})'
-    '([ \t]+|[ \t]*(?:$_q[ \t]*)+|[,;.!?:\u2026)\\]}][ \t]+)'
+    '|($_benignHead|[(\\[{](?:$_benignHead|$_plainWord)|$_plainWord)'
+    '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
     '($_q*)(${_tailSeq(token)})($_q*)'
     '|($plain))';
 
@@ -248,8 +287,8 @@ final _authorizationDigest = RegExp(
 final _authorizationUnknown = RegExp(
   '(authorization\\s*(?::|=(?:\\s*=)*)\\s*(?:$_q\\s*)*)'
   '((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\\s|$_q))'
-  '$_benignHead|[([{](?:$_benignHead|[A-Za-z][A-Za-z_-]{0,15})|[A-Za-z][A-Za-z_-]{0,15})'
-  '([ \\t]+|[ \\t]*(?:$_q[ \\t]*)+|[,;.!?:\\u2026)\\]}][ \\t]+)'
+  '$_benignHead|[([{](?:$_benignHead|$_plainWord)|$_plainWord)'
+  '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
   '($_q*)(${_tailSeq(_tailToken)})($_q*)',
   caseSensitive: false,
 );
@@ -421,7 +460,7 @@ final _privateKey = RegExp(
 /// env lookups (whose captured value may be truncated at a quote,
 /// e.g. `os.environ[`) stay benign.
 final _benignValue = RegExp(
-  r'^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|'
+  r'^(?:(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|…+|'
   r'(?:none|null|nil|undefined|true|false)|'
   r'\$[A-Z_][A-Z0-9_]*|\$\{[A-Z_][A-Z0-9_]*\}|'
   r'\{\{[A-Z_][A-Z0-9_.]*\}\}|<[A-Z_][A-Z0-9_-]*>|'
@@ -442,11 +481,13 @@ final _benignHeadRe = RegExp('^$_benignHead\$', caseSensitive: false);
 final _varCostumeRe = RegExp(r'^[\$<\{]');
 final _lowerRe = RegExp(r'[a-z]');
 final _digitRe = RegExp(r'[0-9]');
-final _tailSplitRe = RegExp(r'[ \t]+');
+final _tailSplitRe = RegExp(r'[ \t\r\n]+');
 
 /// Tail tokens split on spaces and on the sentence punctuation
 /// that can separate them (`now,please`, `now; please`).
-final _tailTokenSplitRe = RegExp(r'(?:[,;.!?:…)\]}][ \t]*|[ \t]+)');
+final _tailTokenSplitRe = RegExp(
+  r"(?:[,;.!?:…&/+\u2014\u2013'\u2019)\]}]+[ \t\r\n]*|[ \t\r\n]+)",
+);
 
 List<String> _tailTokens(String tail) =>
     tail.split(_tailTokenSplitRe).where((token) => token.isNotEmpty).toList();
@@ -487,16 +528,16 @@ bool _isBenignHead(String head) {
 /// (`api_key == <secret>`) and a quoted value still redact.
 bool _isComparisonSep(String sep) => '='.allMatches(sep).length >= 2;
 
-final _plainWordValueRe = RegExp(r'^[A-Za-z]+(?:[-_][A-Za-z]+)*$');
+final _plainWordValueRe = RegExp('^$_plainWord\$');
 
-final _plainWordTrailRe = RegExp(r'[,;.!?:…)\]}]+$');
+final _plainWordTrailRe = RegExp(r'[,;.!?:…&/+\u2014\u2013)\]}]+$');
 final _plainWordLeadRe = RegExp(r'^[(\[{]+');
 
 /// A plain prose word, optionally wrapped in sentence punctuation
 /// (`ready!`, `ready?`, `ready:`, `ready…`, `(ready)`) or joined
-/// by a hyphen/underscore between letters (`ready-now`,
-/// `pending_review`): a benign state-check word, not a credential
-/// shape. Digits, slashes and other symbols stay token-shaped.
+/// between letters (`ready-now`, `don't`, `ready—now`,
+/// `ready/now`, `café`): a benign state-check word, not a
+/// credential shape. Digits and other symbols stay token-shaped.
 bool _isPlainWordValue(String value) {
   final core = value
       .replaceAll(_plainWordTrailRe, '')
@@ -569,6 +610,19 @@ bool _sepQuoteSpace(String sep) =>
 /// Whether any token in a tail sequence is a secret value. A tail
 /// of only benign/short tokens (`*** ***`, `is`) is not.
 bool _tailIsSecret(String tail) => tail.split(_tailSplitRe).any(_isSecretValue);
+
+/// Whether a tail holds a credential-like token (token-shaped and
+/// secret-valued, or a long plain word), as opposed to plain prose
+/// words. A long plain head with a plain tail keeps the old
+/// head-alone outcome instead of redacting the prose tail.
+bool _tailHasCredentialLike(String tail) => _tailTokens(tail).any((token) {
+  if (_isBenignHead(token)) return false;
+  final core = token
+      .replaceAll(_plainWordTrailRe, '')
+      .replaceAll(_plainWordLeadRe, '');
+  return (!_isPlainWordValue(token) && _isSecretValue(token)) ||
+      (_isPlainWordValue(token) && core.length >= 12);
+});
 
 /// Redact a tail span up to its last credential-like token,
 /// preserving plain prose after it (`Custom <secret> denied` ->
@@ -1374,6 +1428,16 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         (runes[j] == 0x3A || runes[j] == 0x3D || _isQuoteRune(runes[j]));
   }
 
+  /// A closing quote then a `:`/`=` separator right after [idx]:
+  /// a trailing separator run ends at the quote
+  /// (`{"api_key\_-":...}`), unlike a run before a word fragment
+  /// inside the key (`{"pass-word":...}`), which is part of the
+  /// name and must stay.
+  bool jsonQuoteSeparatorAfter(int idx) {
+    final j = skipSpaceInvisible(idx);
+    return j < runes.length && _isQuoteRune(runes[j]) && separatorAfter(j + 1);
+  }
+
   /// End index of a slash form at [idx] (plain `/`, escaped
   /// `\/`, percent/unicode-encoded slash), or null.
   int? slashEscapeEnd(int idx) {
@@ -2121,6 +2185,17 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       // `:`/`=` it joins instead of spacing, so the quoted JSON
       // key stays one name. Benign `path\/to` never decodes
       // (decodeContext), so it stays literal.
+      final slashRunEnd = separatorRunEnd(nextIdx);
+      if ((_isSecretAssignmentName(currentWord) ||
+              currentWord.toLowerCase() == 'authorization' ||
+              quotedSecretNameTail()) &&
+          (separatorAfter(slashRunEnd) ||
+              jsonQuoteSeparatorAfter(slashRunEnd))) {
+        // Trailing mixed separator run (`api_key\/\_=`,
+        // `{"api_key"\/-:...}`): drop the slash like the rest of
+        // the run, never a separator space.
+        return;
+      }
       if (underscoreJoinAdjacency(nextIdx)) {
         emit(0x5F);
       } else if (needsSpaceTail() && !separatorOrQuoteAfter(nextIdx)) {
@@ -2150,14 +2225,15 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       }
     }
     if ((code == 0x5F || code == 0x2D) &&
-        _isSecretAssignmentName(currentWord)) {
+        (_isSecretAssignmentName(currentWord) ||
+            currentWord.toLowerCase() == 'authorization')) {
       // Trailing escaped separator run after a whole secret name
       // (`api_key\_\_=`, `{"api_key\_":...}`): drop it, so the
       // plain `api_key=` shape reaches the rules instead of
       // `api_key__=` splitting name from separator. A separator
       // before a word fragment (`api_key\_key=`) is kept.
       final runEnd = separatorRunEnd(nextIdx);
-      if (separatorAfter(runEnd) || jsonKeySeparatorAfter(runEnd)) {
+      if (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd)) {
         return;
       }
     }
@@ -2329,23 +2405,32 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     }
   }
 
-  /// End of an escaped/plain separator run at [idx]
-  /// (`\_\_`, `\-\-`, `\\_\\_`, `%5f%5f`): each escape in the run
-  /// decodes to `_`/`-`, so the run is scanned as one unit.
-  /// Capped, so a huge run stays linear work.
+  /// End of a mixed trailing separator run at [idx]: plain,
+  /// escaped, percent/unicode-encoded `_`/`-`/`/` units in any
+  /// mix, with invisibles or spaces between them (`\_-`, `_\_`,
+  /// `\/_`, `%5f-`, `- %5f`). Each escape in the run decodes to a
+  /// separator, so the run is scanned as one unit. Capped, so a
+  /// huge run stays linear work.
   separatorRunEnd = (idx) {
     var j = idx;
     for (var steps = 0; steps < 64 && j < runes.length; steps++) {
       j = skipInvisible(j);
+      while (j < runes.length && (runes[j] == 0x20 || runes[j] == 0x09)) {
+        j++;
+      }
+      j = skipInvisible(j);
       if (j >= runes.length) break;
       final r = runes[j];
-      if (r == 0x5F || r == 0x2D) {
+      if (r == 0x5F || r == 0x2D || r == 0x2F) {
         j++;
         continue;
       }
       if (r == 0x5C || r == 0x25) {
         final resolved = resolveChain(r, j + 1);
-        if (resolved != null && (resolved.$1 == 0x5F || resolved.$1 == 0x2D)) {
+        if (resolved != null &&
+            (resolved.$1 == 0x5F ||
+                resolved.$1 == 0x2D ||
+                resolved.$1 == 0x2F)) {
           j = resolved.$2;
           continue;
         }
@@ -2378,7 +2463,9 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     // `{"api_key"\/:"..."}`: escaped slash between the closing
     // quote of a secret key and its separator. The quote cleared
     // currentWord, so scan the tail for the quoted name.
-    if (codeIsSeparator && quotedSecretNameTail() && separatorAfter(end)) {
+    if (codeIsSeparator &&
+        quotedSecretNameTail() &&
+        separatorAfter(separatorRunEnd(end))) {
       return true;
     }
     if (code == 0x5F || code == 0x2D) {
@@ -2419,8 +2506,8 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         return true;
       }
       final runEnd = separatorRunEnd(end);
-      if (isSecretName &&
-          (separatorAfter(runEnd) || jsonKeySeparatorAfter(runEnd))) {
+      if ((isSecretName || cur == 'authorization') &&
+          (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd))) {
         return true;
       }
     }
@@ -2532,10 +2619,46 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
     i = end;
   }
 
+  /// A plain trailing separator run after a whole secret name
+  /// (`api_key--=`, `api_key_-=`, `api_key - =`,
+  /// `{"api_key"-:...}`, `x-api-key--:`) drops whole, mixed with
+  /// escaped units, so the plain `api_key=` shape reaches the
+  /// rules. A run before a word fragment (`secret-key=`,
+  /// `api_key--denied`, `token- budget`) is not trailing and
+  /// stays; benign comparison text stays byte-identical through
+  /// the fidelity return.
+  bool trailingSeparatorDrop(int idx) {
+    final runEnd = separatorRunEnd(idx);
+    if (runEnd == idx) return false;
+    if (!separatorAfter(runEnd) && !jsonQuoteSeparatorAfter(runEnd)) {
+      return false;
+    }
+    if (_isSecretAssignmentName(currentWord) ||
+        currentWord.toLowerCase() == 'authorization' ||
+        quotedSecretNameTail()) {
+      return true;
+    }
+    var end = out.length;
+    while (end > 0 && (out[end - 1] == 0x20 || out[end - 1] == 0x09)) {
+      end--;
+    }
+    var start = end;
+    while (start > 0 && _isWordRune(out[start - 1]) && end - start <= 64) {
+      start--;
+    }
+    if (start == end) return false;
+    final word = String.fromCharCodes(out.sublist(start, end));
+    return _isSecretAssignmentName(word) ||
+        word.toLowerCase() == 'authorization';
+  }
+
   while (i < runes.length) {
     final r = runes[i];
     if (r == 0x5C || r == 0x25) {
       parseChain(r, i + 1);
+    } else if ((r == 0x5F || r == 0x2D || r == 0x2F) &&
+        trailingSeparatorDrop(i)) {
+      i = separatorRunEnd(i);
     } else if (r == 0x20) {
       // A real space splitting a JSON quoted key name drops (or
       // becomes the two-word name's underscore); every other space
@@ -2588,7 +2711,7 @@ bool _tokenLike(String value) {
 /// benign prefix plus a bare secret tail has no later shape, so the
 /// caller redacts the whole value.
 final _benignPrefixRe = RegExp(
-  r'^(?:\*{3,}|\[redacted\]|<redacted>|\.{3}|…|'
+  r'^(?:\*{3,}|\[redacted\]|<redacted>|\.{2,}|…+|'
   r'none|null|nil|undefined|true|false)\s+(.+)$',
   caseSensitive: false,
 );
@@ -2685,6 +2808,15 @@ String redactSecrets(String input) {
       return '${match[1]}$redactedMark${match[3]}${match[4]}'
           '$tail${match[6]}';
     }
+    if (match[2]!.length > 16 &&
+        _isPlainWordValue(match[2]!) &&
+        !_tailHasCredentialLike(tail)) {
+      // Long plain head plus plain prose: redact the head alone,
+      // as the single-token Authorization rule did before the
+      // head could consume a tail.
+      return '${match[1]}$redactedMark${match[3]}${match[4]}'
+          '$tail${match[6]}';
+    }
     return _tailIsSecret(tail)
         ? '${match[1]}${match[2]}${match[3]}${match[4]}'
               '${_redactTailSpan(tail)}${match[6]}'
@@ -2778,6 +2910,18 @@ String redactSecrets(String input) {
       if (_isBenignHead(head) || !_isSecretValue(head)) return match[0]!;
       return '$prefix$redactedMark$sep${match[base + 7]}'
           '$tail${match[base + 9]}';
+    }
+    if (!weakKey &&
+        head.length > 16 &&
+        _isPlainWordValue(head) &&
+        !_tailHasCredentialLike(tail)) {
+      // Long plain head plus plain prose: judge the head alone,
+      // as the plain-value alternative did before the head could
+      // consume a tail.
+      return _isSecretValue(head)
+          ? '$prefix$redactedMark$sep${match[base + 7]}'
+                '$tail${match[base + 9]}'
+          : match[0]!;
     }
     final tailSecret = _tailIsSecret(tail);
     if (weakKey &&
