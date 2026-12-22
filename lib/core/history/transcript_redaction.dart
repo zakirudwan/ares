@@ -173,7 +173,9 @@ const _tailNext =
 /// across a transcript newline, `ready\nnow please <secret>`, is
 /// still one span; a following label is stopped by the tail
 /// lookahead), an ellipsis/dot run (`ready... <secret>`,
-/// `ready…… <secret>`), `&`/`&&` (`ready & <secret>`), em/en
+/// `ready…… <secret>`), `&`/`&&`/`|`/`||` (`ready & <secret>`,
+/// `ready | <secret>`; benign `ready || denied` in a `==`
+/// comparison stays whole), em/en
 /// dash, slash or plus (`ready — <secret>`, `ready / <secret>`),
 /// a single sentence dot only with following whitespace (a bare
 /// dot is member access: `process.env.GITHUB_TOKEN` stays one
@@ -182,9 +184,9 @@ const _tailNext =
 /// letters (`don't` as a tail word). The punctuation run is one
 /// unit, so a long run stays linear work.
 const _tailSep =
-    r'''(?:[ \t\r\n]+(?:[&/+\u2014\u2013]+[ \t\r\n]*)*|'''
-    r'''(?:&+[ \t\r\n]*){1,16}|'''
-    r'''[,;!?:\u2026/+\u2014\u2013)\]}]+[ \t\r\n]*|'''
+    r'''(?:[ \t\r\n]+(?:[&|/+\u2014\u2013]+[ \t\r\n]*)*|'''
+    r'''(?:[&|]+[ \t\r\n]*){1,16}|'''
+    r'''[,;!?:\u2026|/+\u2014\u2013)\]}]+[ \t\r\n]*|'''
     r'''\.{2,}[ \t\r\n]*|\.[ \t\r\n]+|'''
     r"['\u2019](?="
     '$_letter))';
@@ -224,7 +226,7 @@ const _tailLabelLookahead =
 String _valueAlt(String token, String plain) =>
     '(?:($_scheme)($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
     '$_tailLabelLookahead($_q*)(${_tailSeq(token)})($_q*)'
-    '|($_benignHead|[(\\[{](?:$_benignHead|$_plainWord)|$_plainWord)'
+    '|($_benignHead|[(\\[{&|](?:$_benignHead|$_plainWord)|$_plainWord)'
     '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
     '$_tailLabelLookahead($_q*)(${_tailSeq(token)})($_q*)'
     '|($plain))';
@@ -316,7 +318,7 @@ final _authorizationDigest = RegExp(
 final _authorizationUnknown = RegExp(
   '(authorization\\s*(?::|=(?:\\s*=)*)\\s*(?:$_q\\s*)*)'
   '((?!(?:bearer|basic|token|apikey|api[_-]+key|digest)(?:\\s|$_q))'
-  '$_benignHead|[([{](?:$_benignHead|$_plainWord)|$_plainWord)'
+  '$_benignHead|[([{&|](?:$_benignHead|$_plainWord)|$_plainWord)'
   '($_tailSep|[ \\t\\r\\n]*(?:$_q[ \\t\\r\\n]*)+)'
   '$_tailLabelLookahead($_q*)(${_tailSeq(_tailToken)})($_q*)',
   caseSensitive: false,
@@ -515,7 +517,7 @@ final _tailSplitRe = RegExp(r'[ \t\r\n]+');
 /// Tail tokens split on spaces and on the sentence punctuation
 /// that can separate them (`now,please`, `now; please`).
 final _tailTokenSplitRe = RegExp(
-  r"(?:[,;.!?:…&/+\u2014\u2013'\u2019)\]}]+[ \t\r\n]*|[ \t\r\n]+)",
+  r"(?:[,;.!?:…&|/+\u2014\u2013'\u2019)\]}]+[ \t\r\n]*|[ \t\r\n]+)",
 );
 
 List<String> _tailTokens(String tail) =>
@@ -559,8 +561,8 @@ bool _isComparisonSep(String sep) => '='.allMatches(sep).length >= 2;
 
 final _plainWordValueRe = RegExp('^$_plainWord\$');
 
-final _plainWordTrailRe = RegExp(r'[,;.!?:…&/+\u2014\u2013)\]}]+$');
-final _plainWordLeadRe = RegExp(r'^[(\[{]+');
+final _plainWordTrailRe = RegExp(r'[,;.!?:…&|/+\u2014\u2013)\]}]+$');
+final _plainWordLeadRe = RegExp(r'^[(\[{&|]+');
 
 /// A plain prose word, optionally wrapped in sentence punctuation
 /// (`ready!`, `ready?`, `ready:`, `ready…`, `(ready)`) or joined
@@ -941,7 +943,28 @@ bool _isEscapableRune(int r) =>
     r == 0x3A || // :
     r == 0x2D || // -
     r == 0x2F || // /
+    r == 0x2E || // .
+    r == 0x26 || // &
+    r == 0x7C || // |
+    r == 0x2026 || // …
+    r == 0x2014 || // —
+    r == 0x2013 || // –
     r == 0x20; // space
+
+/// Trailing punctuation that can hide between a whole secret name
+/// and its separator (`api_key...=`, `api_key&=`, `api_key—:`,
+/// `{"api_key"...:}`, `Bearer... <secret>`): ellipsis/dot runs,
+/// `&`/`&&`, em/en dash and `|`/`||`, plain or escaped/encoded.
+bool _isTrailingPunctRune(int r) =>
+    r == 0x2E || // .
+    r == 0x2026 || // …
+    r == 0x26 || // &
+    r == 0x2014 || // —
+    r == 0x2013 || // –
+    r == 0x7C || // |
+    r == 0x2D || // -
+    r == 0x5F || // _
+    r == 0x2F; // /
 
 /// Whether [word] names a secret assignment whose joined value the
 /// assignment rules redact (`api_key=`, `OPENAI_API_KEY=`,
@@ -2316,6 +2339,39 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
   // before it) captures the variable.
   late final int Function(int) separatorRunEnd;
 
+  /// The tail word is a scheme name whose space-separated value
+  /// already redacts (`Bearer <secret>`, `api_key <secret>`), so
+  /// trailing punctuation before that space is the same shape
+  /// (`Bearer... <secret>`, `api_key& "<secret>"`). Names whose
+  /// space form is prose (`password correct horse`) are excluded.
+  bool schemeNameTail() {
+    final cur = currentWord.toLowerCase().replaceAll(_sepRunRe, '-');
+    return _schemeWords.contains(cur) || cur == 'x-api-key';
+  }
+
+  /// A trailing punctuation run at [idx] (or just decoded, ending
+  /// at [idx]) after a scheme name, followed by space/quote and a
+  /// value: drop the run, keep the separator space/quote. A run
+  /// glued to the value (`Bearer...secret`) is not this shape.
+  bool schemeTrailingPunctDrop(int idx) {
+    if (!schemeNameTail()) return false;
+    final runEnd = separatorRunEnd(idx);
+    final j = skipSpaceInvisible(runEnd);
+    if (j >= runes.length) return false;
+    if (_isQuoteRune(runes[j])) return true;
+    // separatorRunEnd already consumed spaces between/after the
+    // run units, so a value word right at runEnd still had its
+    // separator space when the run ends in one (`Bearer... x`
+    // vs glued `Bearer...x`).
+    final spaced =
+        j > runEnd ||
+        (runEnd > idx &&
+            (runes[runEnd - 1] == 0x20 ||
+                runes[runEnd - 1] == 0x09 ||
+                _isInvisibleRune(runes[runEnd - 1])));
+    return spaced && _isWordRune(runes[j]);
+  }
+
   void emitDecoded(int code, int nextIdx, {bool fromPercent = false}) {
     if (code == 0x2F) {
       // Decoded slash (JSON \/, %2f, \u002f) only reaches here in a
@@ -2326,12 +2382,11 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       // `:`/`=` it joins instead of spacing, so the quoted JSON
       // key stays one name. Benign `path\/to` never decodes
       // (decodeContext), so it stays literal.
-      final slashRunEnd = separatorRunEnd(nextIdx);
       if ((_isSecretAssignmentName(currentWord) ||
               currentWord.toLowerCase() == 'authorization' ||
               quotedSecretNameTail()) &&
-          (separatorAfter(slashRunEnd) ||
-              jsonQuoteSeparatorAfter(slashRunEnd))) {
+          (separatorAfter(separatorRunEnd(nextIdx)) ||
+              jsonQuoteSeparatorAfter(separatorRunEnd(nextIdx)))) {
         // Trailing mixed separator run (`api_key\/\_=`,
         // `{"api_key"\/-:...}`): drop the slash like the rest of
         // the run, never a separator space.
@@ -2365,16 +2420,26 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         return;
       }
     }
-    if ((code == 0x5F || code == 0x2D) &&
-        (_isSecretAssignmentName(currentWord) ||
-            currentWord.toLowerCase() == 'authorization')) {
-      // Trailing escaped separator run after a whole secret name
-      // (`api_key\_\_=`, `{"api_key\_":...}`): drop it, so the
-      // plain `api_key=` shape reaches the rules instead of
-      // `api_key__=` splitting name from separator. A separator
-      // before a word fragment (`api_key\_key=`) is kept.
-      final runEnd = separatorRunEnd(nextIdx);
-      if (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd)) {
+    if (code == 0x5F || code == 0x2D || _isTrailingPunctRune(code)) {
+      // Trailing escaped separator/punctuation run after a whole
+      // secret name (`api_key\_\_=`, `{"api_key\_":...}`,
+      // `api_key\.=`, `api_key\&=`, `{"api_key"\_:"..."}` --
+      // escape after the closing quote, where the quote cleared
+      // [currentWord], so the quoted tail is scanned too): drop
+      // it, so the plain assignment shape reaches the rules
+      // instead of splitting name from separator. A separator
+      // before a word fragment (`api_key\_key=`) is kept. After a
+      // scheme name the run before the value space drops too
+      // (`Bearer\. <secret>`).
+      if (_isSecretAssignmentName(currentWord) ||
+          currentWord.toLowerCase() == 'authorization' ||
+          quotedSecretNameTail()) {
+        final runEnd = separatorRunEnd(nextIdx);
+        if (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd)) {
+          return;
+        }
+      }
+      if (_isTrailingPunctRune(code) && schemeTrailingPunctDrop(nextIdx)) {
         return;
       }
     }
@@ -2486,7 +2551,9 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
           if (code > 0xFF &&
               !_isInvisibleRune(code) &&
               !_isQuoteRune(code) &&
-              code != 0x2026) {
+              code != 0x2026 &&
+              code != 0x2014 &&
+              code != 0x2013) {
             // A printable non-ASCII escape is benign text, not a
             // separator shape: keep it literal (fidelity).
             return null;
@@ -2547,14 +2614,18 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
   }
 
   /// End of a mixed trailing separator run at [idx]: plain,
-  /// escaped, percent/unicode-encoded `_`/`-`/`/` units in any
-  /// mix, with invisibles or spaces between them (`\_-`, `_\_`,
-  /// `\/_`, `%5f-`, `- %5f`). Each escape in the run decodes to a
-  /// separator, so the run is scanned as one unit. Capped, so a
-  /// huge run stays linear work.
+  /// escaped, percent/unicode-encoded `_`/`-`/`/` and trailing
+  /// punctuation (`.`/`…`/`&`/`—`/`–`/`|`) units in any mix, with
+  /// invisibles or spaces between them (`\_-`, `_\_`, `\/_`,
+  /// `%5f-`, `- %5f`, `...\_`, `\&...`). Each escape in the run
+  /// decodes to a separator, so the run is scanned as one unit
+  /// and dropped whole by the caller, so a huge run (4000 dots,
+  /// 4000 escapes) is one linear scan, never a rescan per unit.
+  /// Callers check the secret context before scanning, so a huge
+  /// benign run is never scanned at all.
   separatorRunEnd = (idx) {
     var j = idx;
-    for (var steps = 0; steps < 64 && j < runes.length; steps++) {
+    while (j < runes.length) {
       j = skipInvisible(j);
       while (j < runes.length && (runes[j] == 0x20 || runes[j] == 0x09)) {
         j++;
@@ -2562,7 +2633,7 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       j = skipInvisible(j);
       if (j >= runes.length) break;
       final r = runes[j];
-      if (r == 0x5F || r == 0x2D || r == 0x2F) {
+      if (r == 0x5F || r == 0x2D || r == 0x2F || _isTrailingPunctRune(r)) {
         j++;
         continue;
       }
@@ -2571,7 +2642,8 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         if (resolved != null &&
             (resolved.$1 == 0x5F ||
                 resolved.$1 == 0x2D ||
-                resolved.$1 == 0x2F)) {
+                resolved.$1 == 0x2F ||
+                _isTrailingPunctRune(resolved.$1))) {
           j = resolved.$2;
           continue;
         }
@@ -2600,13 +2672,16 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
         code == 0x3D ||
         code == 0x3A ||
         code == 0x2D ||
-        code == 0x2F;
+        code == 0x2F ||
+        _isTrailingPunctRune(code);
     // `{"api_key"\/:"..."}`: escaped slash between the closing
     // quote of a secret key and its separator. The quote cleared
     // currentWord, so scan the tail for the quoted name.
-    if (codeIsSeparator &&
+    if ((codeIsSeparator || code == 0x5F) &&
         quotedSecretNameTail() &&
         separatorAfter(separatorRunEnd(end))) {
+      // Includes a trailing escape after the closing quote
+      // (`{"api_key"\_:"..."}`, `{"api_key"\-:"..."}`).
       return true;
     }
     if (code == 0x5F || code == 0x2D) {
@@ -2646,10 +2721,11 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
           shapeAfterFragments(j)) {
         return true;
       }
-      final runEnd = separatorRunEnd(end);
-      if ((isSecretName || cur == 'authorization') &&
-          (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd))) {
-        return true;
+      if (isSecretName || cur == 'authorization') {
+        final runEnd = separatorRunEnd(end);
+        if (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd)) {
+          return true;
+        }
       }
     }
     if ((isScheme ||
@@ -2756,50 +2832,107 @@ String normalizeRedactionInput(String input, {required bool aggressive}) {
       i = end;
       return;
     }
+    if (_isTrailingPunctRune(code) && code != 0x2F) {
+      // A trailing escaped run after a whole secret name, after
+      // the closing quote of a JSON secret key, or after a scheme
+      // name drops WHOLE in one scan (`api_key\.\.\.=`,
+      // `{"api_key"\_\_:"..."}`, `Bearer\.\. <secret>`), so a
+      // huge escape run stays linear instead of rescanning the
+      // remainder at every unit.
+      final secretContext =
+          _isSecretAssignmentName(currentWord) ||
+          currentWord.toLowerCase() == 'authorization' ||
+          quotedSecretNameTail();
+      if (secretContext || schemeNameTail()) {
+        final runEnd = separatorRunEnd(end);
+        // Small runs keep the per-unit path, which preserves the
+        // original spacing (`api_key\- - = ...`); only a large
+        // run needs the whole-run drop to stay linear.
+        if (runEnd - i > 256) {
+          if (secretContext &&
+              (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd))) {
+            i = runEnd;
+            return;
+          }
+          if (schemeTrailingPunctDrop(end)) {
+            final spaced =
+                runEnd > end &&
+                (runes[runEnd - 1] == 0x20 || runes[runEnd - 1] == 0x09);
+            i = runEnd;
+            if (spaced) emit(0x20);
+            return;
+          }
+        }
+      }
+    }
     emitDecoded(code, end, fromPercent: fromPercent);
     i = end;
   }
 
-  /// A plain trailing separator run after a whole secret name
-  /// (`api_key--=`, `api_key_-=`, `api_key - =`,
-  /// `{"api_key"-:...}`, `x-api-key--:`) drops whole, mixed with
-  /// escaped units, so the plain `api_key=` shape reaches the
-  /// rules. A run before a word fragment (`secret-key=`,
-  /// `api_key--denied`, `token- budget`) is not trailing and
+  /// A plain trailing separator/punctuation run after a whole
+  /// secret name (`api_key--=`, `api_key_-=`, `api_key - =`,
+  /// `{"api_key"-:...}`, `x-api-key--:`, `api_key...=`,
+  /// `api_key&=`, `api_key—:`, `{"api_key"...:}`,
+  /// `{"api_key&":...}`) drops whole, mixed with escaped units,
+  /// so the plain assignment shape reaches the rules. After a
+  /// scheme name a punctuation run before the value space drops
+  /// too (`Bearer... <secret>`). A run before a word fragment
+  /// (`secret-key=`, `api_key--denied`) is not trailing and
   /// stays; benign comparison text stays byte-identical through
-  /// the fidelity return.
+  /// the fidelity return. The secret context is checked before
+  /// scanning the run, so a huge benign punctuation run is never
+  /// scanned (linear work).
   bool trailingSeparatorDrop(int idx) {
+    var context =
+        _isSecretAssignmentName(currentWord) ||
+        currentWord.toLowerCase() == 'authorization' ||
+        quotedSecretNameTail() ||
+        schemeNameTail();
+    if (!context) {
+      var end = out.length;
+      while (end > 0 && (out[end - 1] == 0x20 || out[end - 1] == 0x09)) {
+        end--;
+      }
+      var start = end;
+      while (start > 0 && _isWordRune(out[start - 1]) && end - start <= 64) {
+        start--;
+      }
+      if (start == end) return false;
+      final word = String.fromCharCodes(out.sublist(start, end));
+      context =
+          _isSecretAssignmentName(word) ||
+          word.toLowerCase() == 'authorization';
+      if (!context) return false;
+    }
     final runEnd = separatorRunEnd(idx);
     if (runEnd == idx) return false;
-    if (!separatorAfter(runEnd) && !jsonQuoteSeparatorAfter(runEnd)) {
-      return false;
-    }
-    if (_isSecretAssignmentName(currentWord) ||
-        currentWord.toLowerCase() == 'authorization' ||
-        quotedSecretNameTail()) {
+    if (separatorAfter(runEnd) || jsonQuoteSeparatorAfter(runEnd)) {
       return true;
     }
-    var end = out.length;
-    while (end > 0 && (out[end - 1] == 0x20 || out[end - 1] == 0x09)) {
-      end--;
-    }
-    var start = end;
-    while (start > 0 && _isWordRune(out[start - 1]) && end - start <= 64) {
-      start--;
-    }
-    if (start == end) return false;
-    final word = String.fromCharCodes(out.sublist(start, end));
-    return _isSecretAssignmentName(word) ||
-        word.toLowerCase() == 'authorization';
+    return _isTrailingPunctRune(runes[idx]) && schemeTrailingPunctDrop(idx);
   }
 
   while (i < runes.length) {
     final r = runes[i];
     if (r == 0x5C || r == 0x25) {
       parseChain(r, i + 1);
-    } else if ((r == 0x5F || r == 0x2D || r == 0x2F) &&
+    } else if ((r == 0x5F ||
+            r == 0x2D ||
+            r == 0x2F ||
+            _isTrailingPunctRune(r)) &&
         trailingSeparatorDrop(i)) {
-      i = separatorRunEnd(i);
+      final runEnd = separatorRunEnd(i);
+      // Scheme-space form (`Bearer... <secret>`): the run
+      // consumed the separator space, so put one back instead of
+      // gluing name and value (`Bearersecret`).
+      final schemeSpace =
+          _isTrailingPunctRune(r) &&
+          !separatorAfter(runEnd) &&
+          !jsonQuoteSeparatorAfter(runEnd) &&
+          runEnd > i &&
+          (runes[runEnd - 1] == 0x20 || runes[runEnd - 1] == 0x09);
+      i = runEnd;
+      if (schemeSpace) emit(0x20);
     } else if (r == 0x20) {
       // A real space splitting a JSON quoted key name drops (or
       // becomes the two-word name's underscore); every other space
@@ -2873,7 +3006,7 @@ bool _benignPrefixWithAssignmentRest(String value) {
 final _encodedTrigger = RegExp(
   r'%[0-9a-fA-F]{2}|\\(?:u\{[0-9a-fA-F]{1,6}\}|'
   r'u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[ntrbf"'
-  r"'_=: \- /])|"
+  r"'_=: \- /.&|\u2026\u2014\u2013])|"
   '[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00A0\u00AD'
   '\u034F\u061C\u070F\u08E2\u115F\u1160\u1680\u17B4\u17B5'
   '\u180B-\u180F\u2000-\u200F\u2028-\u202E\u202F\u205F'

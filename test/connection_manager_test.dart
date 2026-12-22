@@ -1041,6 +1041,58 @@ void main() {
       }
     });
 
+    test('must-fix10: trailing punct, JSON closing-quote escape, pipe', () {
+      for (final body in [
+        'api_key...=$assigned',
+        'api_key.=$assigned',
+        'api_key…=$assigned',
+        'api_key&=$assigned',
+        'api_key&&=$assigned',
+        'api_key—=$assigned',
+        'api_key|=$assigned',
+        'password...=$assigned',
+        'Authorization...: $assigned',
+        'x-api-key&: $assigned',
+        '{"api_key...":"$assigned"}',
+        '{"api_key&":"$assigned"}',
+        '{"api_key"...:"$assigned"}',
+        '{"api_key"—:"$assigned"}',
+        'Bearer... $bearer',
+        'Bearer& $bearer',
+        'Bearer— $bearer',
+        'Token... $bearer',
+        'api_key\\.=$assigned',
+        'api_key\\&=$assigned',
+        'api_key%2e=$assigned',
+        'api_key\\u2014=$assigned',
+        '{"api_key"\\_:"$assigned"}',
+        '{"api_key"\\-:"$assigned"}',
+        '{"api_key"\\.:"$assigned"}',
+        '{"api_key"\\&:"$assigned"}',
+        '{"api_key"\\_-:"$assigned"}',
+        '{"api_key"%5f:"$assigned"}',
+        '{"api_key"\\u005f:"$assigned"}',
+        'api_key == ready | $assigned',
+        'api_key == ready || $assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready | denied',
+        'api_key == ready || denied now',
+        'api_key == ready|denied',
+        'api_key == ready||denied',
+        'password == correct | horse battery',
+        'note...: hello',
+        r'{"note"\_:"path/to"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

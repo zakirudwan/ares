@@ -1847,6 +1847,172 @@ void main() {
       }
     });
 
+    test('must-fix10: trailing punct, JSON closing-quote escape, pipe', () {
+      // 1. Trailing ellipsis/dot/&/dash (and |) after a whole
+      // secret name, before the separator, inside or after a
+      // quoted key, and after a scheme name before its value.
+      for (final (input, expected) in [
+        ('api_key...=$secret', 'api_key=[redacted]'),
+        ('api_key..=$secret', 'api_key=[redacted]'),
+        ('api_key.=$secret', 'api_key=[redacted]'),
+        ('api_key…=$secret', 'api_key=[redacted]'),
+        ('api_key……=$secret', 'api_key=[redacted]'),
+        ('api_key&=$secret', 'api_key=[redacted]'),
+        ('api_key&&=$secret', 'api_key=[redacted]'),
+        ('api_key & =$secret', 'api_key =[redacted]'),
+        ('api_key... =$secret', 'api_key=[redacted]'),
+        ('api_key—=$secret', 'api_key=[redacted]'),
+        ('api_key–=$secret', 'api_key=[redacted]'),
+        ('api_key — =$secret', 'api_key =[redacted]'),
+        ('api_key|=$secret', 'api_key=[redacted]'),
+        ('api_key||=$secret', 'api_key=[redacted]'),
+        ('api_key...: $secret', 'api_key: [redacted]'),
+        ('password...=$secret', 'password=[redacted]'),
+        ('password&=$secret', 'password=[redacted]'),
+        ('token—=$secret', 'token=[redacted]'),
+        ('Authorization...: $secret', 'Authorization: [redacted]'),
+        ('Authorization& : $secret', 'Authorization: [redacted]'),
+        ('Authorization—: $secret', 'Authorization: [redacted]'),
+        ('x-api-key...: $secret', 'x-api-key: [redacted]'),
+        ('x-api-key&: $secret', 'x-api-key: [redacted]'),
+        ('OPENAI_API_KEY...=$secret', 'OPENAI_API_KEY=[redacted]'),
+        ('{"api_key...":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key.":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key&":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key—":"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"...:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key".:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"&:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"—:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('Bearer... $secret', 'Bearer [redacted]'),
+        ('Bearer. $secret', 'Bearer [redacted]'),
+        ('Bearer& $secret', 'Bearer [redacted]'),
+        ('Bearer— $secret', 'Bearer [redacted]'),
+        ('Bearer| $secret', 'Bearer [redacted]'),
+        ('Bearer- $secret', 'Bearer [redacted]'),
+        ('Token... $secret', 'Token [redacted]'),
+        ('ApiKey... $secret', 'ApiKey [redacted]'),
+        ('api_key... $secret', 'api_key [redacted]'),
+        ('api_key... "$secret"', 'api_key "[redacted]"'),
+        ('api_key\\.=$secret', 'api_key=[redacted]'),
+        ('api_key\\&=$secret', 'api_key=[redacted]'),
+        ('api_key\\|=$secret', 'api_key=[redacted]'),
+        ('api_key%2e=$secret', 'api_key=[redacted]'),
+        ('api_key%26=$secret', 'api_key=[redacted]'),
+        ('api_key\\u002e=$secret', 'api_key=[redacted]'),
+        ('api_key\\u2026=$secret', 'api_key=[redacted]'),
+        ('api_key\\u2014=$secret', 'api_key=[redacted]'),
+        ('api_key...\\_=$secret', 'api_key=[redacted]'),
+        ('api_key\\_...=$secret', 'api_key=[redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final benign in [
+        'api_key... == ready now',
+        'api_key& == ready now',
+        'api_key— == ready',
+        '{"api_key"... == ready}',
+        'note...: hello',
+        'note& = hello',
+        'hello... world',
+        'ready & denied',
+        'Bearer... certificate is ready',
+        'token- budget is ready',
+        'secret-key == ready now',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 2. Trailing escape after the closing quote of a JSON
+      // secret key, plain/escaped mixes and encoded forms.
+      for (final (input, expected) in [
+        ('{"api_key"\\_:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\-:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\.:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\&:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\|:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\_-:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"-\\_:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key" \\_ : "$secret"}', '{"api_key"  : "[redacted]"}'),
+        ('{"api_key"\\_ : "$secret"}', '{"api_key" : "[redacted]"}'),
+        ('{"api_key"%5f:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\u005f:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"...\\_:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"api_key"\\_...:"$secret"}', '{"api_key":"[redacted]"}'),
+        ('{"password"\\_:"$secret"}', '{"password":"[redacted]"}'),
+        ("{'api_key'\\_:'$secret'}", "{'api_key':'[redacted]'}"),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final benign in [
+        r'{"note"\_:"path/to"}',
+        r'{"note"\-:"hello"}',
+        r'{"note"\.:"hello"}',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+
+      // 3. Benign | / || in a comparison stays byte-identical,
+      // in every form; a secret behind the pipe still redacts.
+      for (final benign in [
+        'api_key == ready | denied',
+        'api_key == ready || denied now',
+        'api_key == ready|denied',
+        'api_key == ready||denied',
+        'api_key == ready | denied | now',
+        'api_key == ready || denied || now please',
+        'api_key == ready |',
+        'api_key == ready ||',
+        'api_key == ready|',
+        'api_key == |ready',
+        'api_key == ||ready',
+        'password == correct | horse battery',
+        'password == correct|horse battery',
+        'Authorization == ready | denied',
+        '{"api_key" == ready || denied}',
+        'https://x/?token == ready | denied',
+        'Credential == ready | denied',
+        'api_key... == ready | denied',
+        'note | denied',
+        'a | b || c',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+      }
+      for (final input in [
+        'api_key == ready | $secret',
+        'api_key == ready || $secret',
+        'api_key == ready| $secret',
+        'api_key == ready | now $secret',
+        'api_key == |ready $secret',
+        'Authorization: ready | $secret',
+        'api_key = ready | $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      expect(
+        redactSecrets('api_key == ready | $secret denied'),
+        'api_key == ready | [redacted] denied',
+      );
+
+      // Perf: long trailing plain/escape runs are one scan.
+      final sw = Stopwatch()..start();
+      final dots = redactSecrets('api_key${'.' * 4000}=$secret');
+      final escapes = redactSecrets('api_key${r'\.' * 4000}=$secret');
+      final quoted = redactSecrets('{"api_key"${r'\_' * 4000}:"$secret"}');
+      final pipes = redactSecrets('api_key == ready${' |' * 2000} $secret');
+      sw.stop();
+      expect(dots, isNot(contains(secret)));
+      expect(escapes, isNot(contains(secret)));
+      expect(quoted, isNot(contains(secret)));
+      expect(pipes, isNot(contains(secret)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),
