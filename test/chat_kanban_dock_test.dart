@@ -223,6 +223,20 @@ void main() {
       expect(source.count('board:default'), reads + 1);
     });
 
+    test('integrate16: empty gap frame re-reads board', () async {
+      final source = FakeKanbanSource()
+        ..put('default', _task('t_1', status: 'ready', session: 'chat-a'));
+      final dock = _dock(source)..attach();
+      await pumpEventQueue();
+      final reads = source.count('board:default');
+      // Cursor jumps with no events named: missed created card possible.
+      source.latestEventId = 20;
+      source.emit('default', const []);
+      await pumpEventQueue();
+      expect(source.count('board:default'), reads + 1);
+      expect(dock.cards.single.id, 't_1');
+    });
+
     test('provenance finds this chat\'s cards and no one else\'s', () async {
       final source = FakeKanbanSource()
         ..put('default', _task('t_mine', session: 'chat-a'))

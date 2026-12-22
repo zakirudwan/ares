@@ -1154,7 +1154,9 @@ class ChatKanbanDockController extends ChangeNotifier {
       seen.add(task.id);
       _take(entry, board, task);
     }
-    _cursors.putIfAbsent(board, () => snap.latestEventId);
+    if (snap.latestEventId > (_cursors[board] ?? 0)) {
+      _cursors[board] = snap.latestEventId;
+    }
     // Not among the open cards: archived, deleted, or on another board.
     final absent = [
       for (final e in _entries)
@@ -1360,7 +1362,9 @@ class ChatKanbanDockController extends ChangeNotifier {
 
   void _onFrame(Object epoch, String board, KanbanEventsFrame frame) {
     if (_disposed || !identical(epoch, _epoch)) return;
-    _cursors[board] = frame.cursor;
+    final seen = _cursors[board] ?? 0;
+    // Cursor only moves forward; a stale frame never rewinds it.
+    if (frame.cursor > seen) _cursors[board] = frame.cursor;
     // A new card may be this chat's (provenance); other cards' events are not
     // this dock's business.
     var relevant = false;
@@ -1378,7 +1382,13 @@ class ChatKanbanDockController extends ChangeNotifier {
         if (tracked) ids.add(id);
       }
     }
-    if (relevant) _frameRead(board, ids);
+    if (relevant) {
+      _frameRead(board, ids);
+    } else if (frame.events.isEmpty && frame.cursor > seen) {
+      // Gap with nothing relevant named: a created card may have been
+      // missed, so re-read the board instead of acking blindly.
+      _frameRead(board, const {});
+    }
   }
 
   /// [board]'s stream closed: dial it again from its cursor after 1, 2, 4 …
