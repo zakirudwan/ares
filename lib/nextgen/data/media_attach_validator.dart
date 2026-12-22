@@ -85,7 +85,14 @@ String ngMediaSafeName(String name) {
       .replaceAll(RegExp(r'^[ .]+|[ .]+$'), '');
   if (cleaned.isEmpty) cleaned = 'attachment';
   if (cleaned.length > 200) {
-    cleaned = cleaned.substring(0, 200).replaceAll(RegExp(r'[ .]+$'), '');
+    // Rune-aware cap: never split a surrogate pair at the boundary.
+    final buf = StringBuffer();
+    for (final rune in cleaned.runes) {
+      final ch = String.fromCharCode(rune);
+      if (buf.length + ch.length > 200) break;
+      buf.write(ch);
+    }
+    cleaned = buf.toString().replaceAll(RegExp(r'[ .]+$'), '');
   }
   const devices = {'CON', 'PRN', 'AUX', 'NUL'};
   final stem = cleaned.split('.').first.toUpperCase();

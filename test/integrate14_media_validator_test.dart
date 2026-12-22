@@ -10,6 +10,14 @@ import 'package:hermes_android/nextgen/data/media_attach_validator.dart';
 
 void main() {
   const allowed = {'image/png', 'audio/ogg'};
+  test('integrate16 safeName cap never splits surrogate pair', () {
+    final name = '${'a' * 199}\u{1F600}${'b' * 10}.png';
+    final safe = ngMediaSafeName(name);
+    expect(safe.length, lessThanOrEqualTo(200));
+    expect(safe.runes.any((r) => r >= 0xD800 && r <= 0xDFFF), isFalse);
+    expect(safe, 'a' * 199);
+  });
+
 
   NgMediaAttachResult bytes(
     int length, {

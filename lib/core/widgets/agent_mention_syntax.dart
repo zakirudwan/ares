@@ -77,10 +77,15 @@ class AgentMentionBuilder extends MarkdownElementBuilder {
           WidgetSpan(
             alignment: PlaceholderAlignment.baseline,
             baseline: TextBaseline.alphabetic,
-            child: GestureDetector(
-              key: ValueKey('agent-mention-$handle'),
+            child: Semantics(
+              button: true,
+              label: '@$handle',
               onTap: () => onTap(handle),
-              child: Text('@$handle', style: style),
+              child: GestureDetector(
+                key: ValueKey('agent-mention-$handle'),
+                onTap: () => onTap(handle),
+                child: ExcludeSemantics(child: Text('@$handle', style: style)),
+              ),
             ),
           ),
         ],
