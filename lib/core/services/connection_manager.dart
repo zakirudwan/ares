@@ -56,10 +56,29 @@ String ngHttpErrorMessage(int statusCode, String body) {
   // assignment (api_key<NUL>=...) or an escaped JSON quote
   // ({\"api_key\":...}) must not hide the secret shape from the
   // redactor, only to become readable once controls are stripped.
-  final normalised = head
-      .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
-      .replaceAll(r'\"', '"');
-  final clean = redactSecrets(normalised).trim();
+  // Neither control handling alone is safe: control->space splits a
+  // name the control was hiding inside (api<NUL>_key=, pass<NUL>word=
+  // only match once the control is removed), while removing controls
+  // joins words a secret shape needs apart (Bearer<NUL>token only
+  // matches with a space). Redact BOTH variants and keep whichever
+  // redacted more; ties keep the spaced variant (readable, and the
+  // long-standing Bearer/Authorization behaviour).
+  // Quote unescaping repeats until stable so double-escaped bodies
+  // ({\\"api_key\\":...}, {\'api_key\':...} nested one level deeper)
+  // also expose their secret shape before redaction.
+  String unescapeQuotes(String s) {
+    var out = s;
+    while (out.contains(r'\"') || out.contains(r"\'")) {
+      out = out.replaceAll(r'\"', '"').replaceAll(r"\'", "'");
+    }
+    return out;
+  }
+
+  final control = RegExp(r'[\x00-\x1F\x7F]');
+  final spaced = redactSecrets(unescapeQuotes(head.replaceAll(control, ' ')));
+  final joined = redactSecrets(unescapeQuotes(head.replaceAll(control, '')));
+  int marks(String s) => '[redacted]'.allMatches(s).length;
+  final clean = (marks(joined) > marks(spaced) ? joined : spaced).trim();
   final capped = clean.runes.length <= 240
       ? clean
       : String.fromCharCodes(clean.runes.take(240));

@@ -331,6 +331,49 @@ void main() {
       expect(msg, contains('[redacted]'));
       expect(msg, isNot(contains(assigned)));
     });
+
+    test('control char inside the secret name cannot bypass redaction', () {
+      // Control->space alone splits these names (api _key=, pass word=)
+      // so the shape never matches; the control-removed variant joins
+      // them back (api_key=, password=) and must win on redaction count.
+      for (final body in [
+        'api\x00_key=$assigned denied',
+        'pass\x00word=$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
+
+    test('single-quoted dict shape cannot bypass redaction', () {
+      final plain = ngHttpErrorMessage(401, "{'api_key':'$assigned'}");
+      expect(plain, contains('[redacted]'));
+      expect(plain, isNot(contains(assigned)));
+      // Same shape with escaped single quotes ({\'api_key\':...}).
+      final escaped = ngHttpErrorMessage(
+        401,
+        '{\\\'api_key\\\':\\\'$assigned\\\'}',
+      );
+      expect(escaped, contains('[redacted]'));
+      expect(escaped, isNot(contains(assigned)));
+    });
+
+    test('double-escaped quotes cannot bypass redaction', () {
+      // Runtime bodies carry two backslashes before each quote
+      // ({\\"api_key\\":...} / {\\'api_key\\':...}); unescaping must
+      // repeat until the plain quoted shape is exposed. Backslash is
+      // concatenated so the escape depth is unambiguous in source.
+      final bs = r'\';
+      for (final q in ['"', "'"]) {
+        final body =
+            '{$bs$bs$q'
+            'api_key$bs$bs$q:$bs$bs$q$assigned$bs$bs$q}';
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
   });
 
   group('SavedConnection', () {
