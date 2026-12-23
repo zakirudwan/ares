@@ -2616,6 +2616,153 @@ void main() {
       }
     });
 
+    test('must-fix15: wrapped+plain shield, invisible/unicode-space '
+        'split comparison', () {
+      // 1. A wrapped structural segment plus plain words cannot
+      // shield a secret: the segment drops in normalisation and
+      // the plain words stay, only the credential tail redacts.
+      // The unwrapped scheme/name + plain form is the same shape.
+      for (final (input, expected) in [
+        ('Bearer";" ready $secret', 'Bearer ready [redacted]'),
+        ('Bearer";" certificate $secret', 'Bearer certificate [redacted]'),
+        ('Bearer"<" ready $secret', 'Bearer ready [redacted]'),
+        ('Token";" ready $secret', 'Token ready [redacted]'),
+        ('Bearer: ";" ready $secret', 'Bearer: ready [redacted]'),
+        ('api_key=Custom";" ready $secret', 'api_key=Custom [redacted]'),
+        (
+          'Authorization: Custom";" ready $secret',
+          'Authorization: Custom [redacted]',
+        ),
+        ('api_key=";" ready $secret', 'api_key= ready [redacted]'),
+        ('Authorization: ";" ready $secret', 'Authorization: ready [redacted]'),
+        ('password";" ready $secret', 'password=ready [redacted]'),
+        ('api_key";" ready $secret', 'api_key ready [redacted]'),
+        ('{"api_key";" ready $secret}', '{"api_key=ready [redacted]}'),
+        (
+          'Bearer";" ready now please $secret',
+          'Bearer ready now please [redacted]',
+        ),
+        ('Bearer";" ready, $secret', 'Bearer ready, [redacted]'),
+        ('api_key="***" ready $secret', 'api_key= ready [redacted]'),
+        ('Bearer ready $secret', 'Bearer ready [redacted]'),
+        ('password ready $secret', 'password ready [redacted]'),
+        ('Bearer ready abc123', 'Bearer ready [redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final benign in [
+        'Bearer";" ready denied',
+        'Bearer";" certificate',
+        'password";" ready denied',
+        'api_key=";" certificate',
+        'Authorization: ";" certificate',
+        'Bearer ready denied',
+        'the bearer certificate is ready',
+        'password correct horse battery',
+        'Bearer ready hello%20world',
+        '{"api_key":";"}',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+
+      // 2. Invisible runes between comparison operator chars are
+      // the same split comparison as `! =`: benign plain stays
+      // byte-identical, a secret redacts with the operator bytes
+      // preserved.
+      for (final inv in [
+        '\u200b',
+        '\u200c',
+        '\u200d',
+        '\ufeff',
+        '\u00ad',
+        '\u2060',
+        '\u034f',
+        '\u061c',
+        '\u{e0020}',
+      ]) {
+        final benign = 'api_key !$inv= ready';
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+        expect(
+          redactSecrets('api_key !$inv= $secret'),
+          'api_key !$inv= [redacted]',
+          reason: 'secret $inv',
+        );
+        expect(
+          redactSecrets('api_key !$inv= ready $secret'),
+          'api_key !$inv= ready [redacted]',
+          reason: 'shield $inv',
+        );
+      }
+      for (final benign in [
+        'access token !\u200b= ready',
+        '{"api_key" !\u200b= ready}',
+        'Authorization !\u200b= ready',
+        'API_KEY !\u200b= ready',
+        'x-api-key !\u200b= ready',
+        'cvc !\u200b= ready',
+        'api_key !\u200b! = ready',
+        'api_key ！\u200b＝ ready',
+        'api_key =\u200b= ready',
+        'api_key !\x00= ready',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+      expect(
+        redactSecrets('api_key >\u200b= $secret'),
+        'api_key >\u200b= [redacted]',
+      );
+      expect(
+        redactSecrets('api_key !\u200b= "ready"'),
+        'api_key !\u200b= "[redacted]"',
+      );
+      expect(redactSecrets('api_key !\x00= $secret'), 'api_key != [redacted]');
+
+      // 3. Unicode spaces between comparison operator chars are
+      // the same split comparison: benign plain stays
+      // byte-identical, a secret redacts, operator preserved.
+      for (final sp in [
+        '\u00a0',
+        '\u1680',
+        '\u2002',
+        '\u2003',
+        '\u2009',
+        '\u200a',
+        '\u202f',
+        '\u205f',
+        '\u3000',
+      ]) {
+        final benign = 'api_key !$sp= ready';
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+        expect(
+          redactSecrets('api_key !$sp= $secret'),
+          'api_key !$sp= [redacted]',
+          reason: 'secret $sp',
+        );
+        expect(
+          redactSecrets('api_key !$sp= ready $secret'),
+          'api_key !$sp= ready [redacted]',
+          reason: 'shield $sp',
+        );
+      }
+      for (final benign in [
+        'access token !\u00a0= ready',
+        '{"api_key" !\u00a0= ready}',
+        'Authorization !\u00a0= ready',
+        'api_key >\u00a0= ready',
+        'api_key =\u00a0= ready',
+        'api_key !\u00a0 = ready',
+        'api_key ! \u00a0= ready',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+    });
+
     test('redactLogText unified + card fields, no over-redact', () {
       expect(
         redactLogText('Authorization: Basic dXNlcjpwYXNz'),

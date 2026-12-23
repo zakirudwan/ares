@@ -1296,6 +1296,46 @@ void main() {
       );
     });
 
+    test('must-fix15: wrapped+plain, invisible/unicode-space comparison '
+        '(aggressive)', () {
+      // Wrapped structural + plain shield: segment drops, plain
+      // word stays, credential tail redacts.
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" ready $bearer'),
+        'HTTP 401: Bearer ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'password";" ready $assigned'),
+        'HTTP 401: password=ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key=Custom";" ready $assigned denied'),
+        'HTTP 401: api_key=Custom [redacted] denied',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer ready $bearer'),
+        'HTTP 401: Bearer ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" ready denied'),
+        'HTTP 401: Bearer ready denied',
+      );
+      // Invisible / unicode-space split comparison: aggressive
+      // mode joins the operator, benign plain stays unredacted.
+      for (final gap in ['\u200b', '\ufeff', '\u00a0', '\u2003', '\u3000']) {
+        expect(
+          ngHttpErrorMessage(401, 'api_key !$gap= ready'),
+          'HTTP 401: api_key != ready',
+          reason: 'benign $gap',
+        );
+        expect(
+          ngHttpErrorMessage(401, 'api_key !$gap= $assigned'),
+          'HTTP 401: api_key != [redacted]',
+          reason: 'secret $gap',
+        );
+      }
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,
