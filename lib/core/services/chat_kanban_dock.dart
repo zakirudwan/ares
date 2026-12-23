@@ -1163,14 +1163,6 @@ class ChatKanbanDockController extends ChangeNotifier {
       seen.add(task.id);
       _take(entry, board, task);
     }
-    // The re-read succeeded: ack its frame cursor (and the snapshot's
-    // own latest) monotonically.
-    final ack = [
-      snap.latestEventId,
-      _pendingCursors.remove(board) ?? 0,
-      _cursors[board] ?? 0,
-    ].reduce((a, b) => a > b ? a : b);
-    _cursors[board] = ack;
     // Not among the open cards: archived, deleted, or on another board.
     final absent = [
       for (final e in _entries)
@@ -1210,6 +1202,18 @@ class ChatKanbanDockController extends ChangeNotifier {
         entry.misses++;
       }
     }
+    // Ack only after the whole re-read applied, absent-card reads
+    // included (integrate17): acking at snapshot time skipped the
+    // frame's events when a card read then failed or went stale,
+    // and the stream resumed past events never applied. The
+    // pending cursor stays held until here, so a failed read
+    // replays from the last acked cursor. Monotonic, forward only.
+    final ack = [
+      snap.latestEventId,
+      _pendingCursors.remove(board) ?? 0,
+      _cursors[board] ?? 0,
+    ].reduce((a, b) => a > b ? a : b);
+    _cursors[board] = ack;
     return true;
   }
 

@@ -16890,4 +16890,124 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ng_bots_room_recovered => '다시 연결되었습니다. 이 룸은 최신 상태입니다.';
+
+  @override
+  String get ng_skate_start => '기다리는 동안 탭해서 스케이트 타기';
+
+  @override
+  String get ng_skate_again => '넘어졌어요. 탭해서 다시 하기';
+
+  @override
+  String get ng_skate_start_desktop => '기다리는 동안 클릭하거나 스페이스바를 눌러 스케이트 타기';
+
+  @override
+  String get ng_skate_again_desktop => '넘어졌어요. 클릭하거나 스페이스바를 눌러 다시 하기';
+
+  @override
+  String get ng_skate_play => '탭해서 플레이';
+
+  @override
+  String get ng_skate_play_desktop => '클릭하거나 스페이스바를 눌러 플레이';
+
+  @override
+  String get ng_skate => '스케이트';
+
+  @override
+  String get ng_skate_subtitle => '버튼 하나로 즐기는 스케이트보드 게임';
+
+  @override
+  String get ng_skate_semantics => '스케이트보드 게임. 탭해서 장애물을 뛰어넘으세요.';
+
+  @override
+  String get genui_fallback_unavailable => '일반 텍스트 대체 표시를 사용할 수 없습니다.';
+
+  @override
+  String get genui_fallback_load_failed => '일반 텍스트 대체 표시를 불러오지 못했습니다.';
+
+  @override
+  String get genui_message_refused_wait => '메시지가 거부되었습니다. 다시 보내기 전에 기다려 주세요.';
+
+  @override
+  String get genui_send_message_title => '이 메시지를 보낼까요?';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      '메시지가 거부되었습니다. 메시지를 보내지 못했습니다.';
+
+  @override
+  String get genui_board_load_failed => '보드를 불러오지 못했습니다.';
+
+  @override
+  String get genui_load_fallback => '일반 텍스트 대체 표시 불러오기';
+
+  @override
+  String get genui_loading_board => '보드 불러오는 중…';
+
+  @override
+  String get genui_loading_fallback => '일반 텍스트 대체 표시 불러오는 중…';
+
+  @override
+  String get genui_invalid_block_list => '잘못된 블록 목록입니다.';
+
+  @override
+  String get genui_nested_omitted => '중첩된 콘텐츠가 생략되었습니다.';
+
+  @override
+  String get genui_additional_content_omitted => '추가 콘텐츠가 생략되었습니다.';
+
+  @override
+  String get genui_unsupported_block => '지원되지 않는 블록입니다.';
+
+  @override
+  String get genui_invalid_stat => '잘못된 통계입니다.';
+
+  @override
+  String get genui_additional_items_omitted => '추가 항목이 생략되었습니다.';
+
+  @override
+  String get genui_details => '세부 정보';
+
+  @override
+  String get genui_invalid_tab => '잘못된 탭입니다.';
+
+  @override
+  String get genui_additional_tabs_omitted => '추가 탭이 생략되었습니다.';
+
+  @override
+  String get genui_no_data => '데이터 없음';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix 지원되지 않는 항목';
+  }
+
+  @override
+  String get genui_additional_table_omitted => '추가 표 데이터가 생략되었습니다.';
+
+  @override
+  String get genui_unsupported_action => '지원되지 않는 작업입니다.';
+
+  @override
+  String get genui_unsupported_action_label => '지원되지 않는 작업';
+
+  @override
+  String get genui_unsupported_actions => '지원되지 않는 작업입니다.';
+
+  @override
+  String get genui_additional_actions_omitted => '추가 작업이 생략되었습니다.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return '지원되지 않는 블록: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return '지원되지 않는 블록: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return '지원되지 않는 블록 — $description';
+  }
 }

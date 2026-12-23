@@ -123,6 +123,31 @@ _NgField _ngField(Map<String, dynamic> params, String key) {
   return value.trim().isEmpty ? _NgField.missing : _NgField.valid;
 }
 
+/// Tier 3 (integrate17): a choices list is judgeable only when
+/// every entry is a bounded string. A non-string or oversize entry
+/// was silently dropped by the parser, which could empty the
+/// offered set and fall back to the default choices -- widening
+/// what the user can grant beyond what the server offered. The
+/// scan cap (64) matches the other list caps: decline outright,
+/// never walk an unbounded list. Unknown string choices still
+/// parse (forward compatibility; the parser filters them).
+bool _ngChoicesParseable(Object? value) {
+  if (value == null) return true;
+  if (value is! List || value.length > 64) return false;
+  for (final entry in value) {
+    // A blank choice is a pick the user cannot judge; decline it
+    // like a wrong type instead of offering an empty button.
+    if (entry is! String || entry.trim().isEmpty || entry.length > 1024) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// A present-but-non-bool multi_select would be read as false,
+/// silently changing how many answers the user may pick.
+bool _ngFlagParseable(Object? value) => value == null || value is bool;
+
 /// Single source of truth for whether a server request can be
 /// parsed into a prompt the user can actually judge. Both the
 /// gateway decline gate ([NextGenGateway.acceptServerRequest]) and
@@ -176,8 +201,7 @@ bool ngServerRequestParseable({
       // decline. A non-list choices or a non-bool flag would
       // otherwise be silently read as "not offered / not denied",
       // widening what the user can grant beyond what was sent.
-      final choices = params['choices'];
-      if (choices != null && choices is! List) return false;
+      if (!_ngChoicesParseable(params['choices'])) return false;
       for (final flag in const [
         'smart_denied',
         'allow_permanent',
@@ -228,7 +252,14 @@ bool ngServerRequestParseable({
           _ngField(params, 'backend') != _NgField.invalid;
     case 'clarify':
       if (_ngField(params, 'question') == _NgField.invalid) return false;
+      if (!_ngChoicesParseable(params['choices']) ||
+          !_ngFlagParseable(params['multi_select'])) {
+        return false;
+      }
       final raw = params['questions'];
+      // Present-but-non-list questions decline instead of being
+      // ignored in favour of the single-question fallback.
+      if (raw != null && raw is! List) return false;
       if (raw is List) {
         // Cap before scan: an unbounded questions list is declined
         // outright, never walked entry by entry.
@@ -250,6 +281,10 @@ bool ngServerRequestParseable({
           // a blind prompt, not a parseable one.
           if (_ngField({'question': q['question']}, 'question') !=
               _NgField.valid) {
+            return false;
+          }
+          if (!_ngChoicesParseable(q['choices']) ||
+              !_ngFlagParseable(q['multi_select'])) {
             return false;
           }
         }
@@ -275,10 +310,24 @@ bool ngServerRequestParseable({
       // Scan cap: card lists over 64 entries decline outright,
       // never walked entry by entry.
       final card = params['card'];
+      if (card != null && card is! Map) return false;
       if (card is Map) {
-        for (final key in const ['options', 'plugins', 'suggested']) {
+        for (final key in const ['options', 'plugins']) {
           final list = card[key];
-          if (list is List && list.length > 64) return false;
+          if (list != null && (list is! List || list.length > 64)) {
+            return false;
+          }
+        }
+        // `suggested` is polymorphic in the card contract: the name
+        // beat sends a String (the suggested name), the connectors
+        // beat a List of slugs. Either shape is bounded; anything
+        // else declines instead of being dropped silently.
+        final suggested = card['suggested'];
+        if (suggested is String) {
+          if (suggested.length > 1024) return false;
+        } else if (suggested != null &&
+            (suggested is! List || suggested.length > 64)) {
+          return false;
         }
       }
       return true;
@@ -291,7 +340,11 @@ bool ngServerRequestParseable({
       if (args is Map) {
         if (args.length > 64) return false;
         final timeout = args['_timeout_ms'];
-        if (timeout != null && timeout is! num) return false;
+        // A non-finite timeout reaches Duration via toInt/clamp in
+        // the broker; decline it here like a wrong type.
+        if (timeout != null && (timeout is! num || !timeout.isFinite)) {
+          return false;
+        }
       }
       // The tool name is what the user approves: it must be
       // present and non-blank, not merely not-malformed.

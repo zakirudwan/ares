@@ -924,7 +924,7 @@ class WiringTest(unittest.TestCase):
             pr.count("contains(github.event.pull_request.labels.*.name"), 1)
 
     def test_all_workflow_files_pinned_and_named(self):
-        # Structural closure for the other four workflows, same
+        # Structural closure for the other five workflows, same
         # reasoning as the pr-quality whole-file pin: enumeration
         # bans keep finding one more YAML surface, and these
         # workflows hold the release/signing lanes. Pin every
@@ -939,7 +939,7 @@ class WiringTest(unittest.TestCase):
         # symlink (to a file, a directory, or dangling -- is_file()
         # follows links and rglob would silently skip or traverse
         # them), or a fifo/socket/device must fail, not hide beside
-        # the five pinned regular files. The directories on the
+        # the six pinned regular files. The directories on the
         # path must not be symlinks either.
         for directory in (self.root / ".github", workflows):
             self.assertFalse(directory.is_symlink(), str(directory))
@@ -954,6 +954,7 @@ class WiringTest(unittest.TestCase):
         self.assertEqual(
             {path.relative_to(workflows).as_posix() for path in entries},
             {
+                "apple-typecheck.yml",
                 "build-apk-rust.yml",
                 "native-server.yml",
                 "pr-quality.yml",
@@ -962,6 +963,8 @@ class WiringTest(unittest.TestCase):
             },
         )
         for name, pin in {
+            "apple-typecheck.yml":
+                "ec96778fbc1ecc01e89a3e747cd8620521515c7c0acbd883da45a508455cdf6b",
             "build-apk-rust.yml":
                 "e8789b325c1b8121b1e6486aaa7f619b"
                 "ce9d3d3b3035c9993718bd183026148a",
@@ -996,6 +999,7 @@ class WiringTest(unittest.TestCase):
                      "/tool/apk_size_baseline.json",
                      "/.github/workflows/release.yml",
                      "/.github/workflows/pr-quality.yml",
+                     "/.github/workflows/apple-typecheck.yml",
                      "/.github/workflows/",
                      "/.github/CODEOWNERS",
                      "/android/app/build.gradle.kts",
@@ -1014,8 +1018,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/CODEOWNERS")
                 .read_bytes()).hexdigest(),
-            "a29e8212a7bf856189fbdc3d37e6b3ca4a3f97dcc70d59f5f75b3e5"
-            "db2e449ce")
+            "2d0d01969997aefd601799c156a90ba9f9561db6c3c964d52eeac94e28409b08")
 
     def test_baseline_multiline_all_null_with_automotive(self):
         text = self.read("tool/apk_size_baseline.json")

@@ -16884,4 +16884,123 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ng_bots_room_recovered => '再接続しました。このルームは最新です。';
+
+  @override
+  String get ng_skate_start => '待っている間、タップしてスケート';
+
+  @override
+  String get ng_skate_again => '転倒しました。タップでもう一度';
+
+  @override
+  String get ng_skate_start_desktop => '待っている間、クリックまたはスペースキーでスケート';
+
+  @override
+  String get ng_skate_again_desktop => '転倒しました。クリックまたはスペースキーでもう一度';
+
+  @override
+  String get ng_skate_play => 'タップでプレイ';
+
+  @override
+  String get ng_skate_play_desktop => 'クリックまたはスペースキーでプレイ';
+
+  @override
+  String get ng_skate => 'スケート';
+
+  @override
+  String get ng_skate_subtitle => 'ワンボタンのスケートボードゲーム';
+
+  @override
+  String get ng_skate_semantics => 'スケートボードゲーム。タップして障害物を飛び越えます。';
+
+  @override
+  String get genui_fallback_unavailable => 'プレーンテキストの代替表示は利用できません。';
+
+  @override
+  String get genui_fallback_load_failed => 'プレーンテキストの代替表示を読み込めませんでした。';
+
+  @override
+  String get genui_message_refused_wait => 'メッセージは拒否されました。再送信前に少し待ってください。';
+
+  @override
+  String get genui_send_message_title => 'このメッセージを送信しますか？';
+
+  @override
+  String get genui_message_refused_send_failed => 'メッセージは拒否されました。送信できませんでした。';
+
+  @override
+  String get genui_board_load_failed => 'ボードを読み込めませんでした。';
+
+  @override
+  String get genui_load_fallback => 'プレーンテキストの代替表示を読み込む';
+
+  @override
+  String get genui_loading_board => 'ボードを読み込み中…';
+
+  @override
+  String get genui_loading_fallback => 'プレーンテキストの代替表示を読み込み中…';
+
+  @override
+  String get genui_invalid_block_list => 'ブロックリストが無効です。';
+
+  @override
+  String get genui_nested_omitted => '入れ子のコンテンツは省略されました。';
+
+  @override
+  String get genui_additional_content_omitted => '追加のコンテンツは省略されました。';
+
+  @override
+  String get genui_unsupported_block => '未対応のブロックです。';
+
+  @override
+  String get genui_invalid_stat => '無効な統計です。';
+
+  @override
+  String get genui_additional_items_omitted => '追加の項目は省略されました。';
+
+  @override
+  String get genui_details => '詳細';
+
+  @override
+  String get genui_invalid_tab => '無効なタブです。';
+
+  @override
+  String get genui_additional_tabs_omitted => '追加のタブは省略されました。';
+
+  @override
+  String get genui_no_data => 'データなし';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix 未対応の項目';
+  }
+
+  @override
+  String get genui_additional_table_omitted => '追加のテーブルデータは省略されました。';
+
+  @override
+  String get genui_unsupported_action => '未対応のアクションです。';
+
+  @override
+  String get genui_unsupported_action_label => '未対応のアクション';
+
+  @override
+  String get genui_unsupported_actions => '未対応のアクションです。';
+
+  @override
+  String get genui_additional_actions_omitted => '追加のアクションは省略されました。';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return '未対応のブロック: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return '未対応のブロック: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return '未対応のブロック — $description';
+  }
 }

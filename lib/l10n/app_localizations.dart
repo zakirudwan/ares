@@ -28423,6 +28423,228 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reconnected. This room is up to date.'**
   String get ng_bots_room_recovered;
+
+  /// No description provided for @ng_skate_start.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to skate while you wait'**
+  String get ng_skate_start;
+
+  /// No description provided for @ng_skate_again.
+  ///
+  /// In en, this message translates to:
+  /// **'Wiped out. Tap to go again'**
+  String get ng_skate_again;
+
+  /// No description provided for @ng_skate_start_desktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Click or press Space to skate while you wait'**
+  String get ng_skate_start_desktop;
+
+  /// No description provided for @ng_skate_again_desktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Wiped out. Click or press Space to go again'**
+  String get ng_skate_again_desktop;
+
+  /// No description provided for @ng_skate_play.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to play'**
+  String get ng_skate_play;
+
+  /// No description provided for @ng_skate_play_desktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Click or press Space to play'**
+  String get ng_skate_play_desktop;
+
+  /// No description provided for @ng_skate.
+  ///
+  /// In en, this message translates to:
+  /// **'Skate'**
+  String get ng_skate;
+
+  /// No description provided for @ng_skate_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'A one-button skateboard game'**
+  String get ng_skate_subtitle;
+
+  /// No description provided for @ng_skate_semantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Skateboard game. Tap to jump over obstacles.'**
+  String get ng_skate_semantics;
+
+  /// No description provided for @genui_fallback_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain-text fallback unavailable.'**
+  String get genui_fallback_unavailable;
+
+  /// No description provided for @genui_fallback_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load plain-text fallback.'**
+  String get genui_fallback_load_failed;
+
+  /// No description provided for @genui_message_refused_wait.
+  ///
+  /// In en, this message translates to:
+  /// **'Message refused: please wait before sending again.'**
+  String get genui_message_refused_wait;
+
+  /// No description provided for @genui_send_message_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Send this message?'**
+  String get genui_send_message_title;
+
+  /// No description provided for @genui_message_refused_send_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Message refused: could not send message.'**
+  String get genui_message_refused_send_failed;
+
+  /// No description provided for @genui_board_load_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load board.'**
+  String get genui_board_load_failed;
+
+  /// No description provided for @genui_load_fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Load plain-text fallback'**
+  String get genui_load_fallback;
+
+  /// No description provided for @genui_loading_board.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading board…'**
+  String get genui_loading_board;
+
+  /// No description provided for @genui_loading_fallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading plain-text fallback…'**
+  String get genui_loading_fallback;
+
+  /// No description provided for @genui_invalid_block_list.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid block list.'**
+  String get genui_invalid_block_list;
+
+  /// No description provided for @genui_nested_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Nested content omitted.'**
+  String get genui_nested_omitted;
+
+  /// No description provided for @genui_additional_content_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional content omitted.'**
+  String get genui_additional_content_omitted;
+
+  /// No description provided for @genui_unsupported_block.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported block.'**
+  String get genui_unsupported_block;
+
+  /// No description provided for @genui_invalid_stat.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid stat.'**
+  String get genui_invalid_stat;
+
+  /// No description provided for @genui_additional_items_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional items omitted.'**
+  String get genui_additional_items_omitted;
+
+  /// No description provided for @genui_details.
+  ///
+  /// In en, this message translates to:
+  /// **'Details'**
+  String get genui_details;
+
+  /// No description provided for @genui_invalid_tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid tab.'**
+  String get genui_invalid_tab;
+
+  /// No description provided for @genui_additional_tabs_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional tabs omitted.'**
+  String get genui_additional_tabs_omitted;
+
+  /// No description provided for @genui_no_data.
+  ///
+  /// In en, this message translates to:
+  /// **'no data'**
+  String get genui_no_data;
+
+  /// No description provided for @genui_unsupported_item.
+  ///
+  /// In en, this message translates to:
+  /// **'{prefix} Unsupported item'**
+  String genui_unsupported_item(String prefix);
+
+  /// No description provided for @genui_additional_table_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional table data omitted.'**
+  String get genui_additional_table_omitted;
+
+  /// No description provided for @genui_unsupported_action.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported action.'**
+  String get genui_unsupported_action;
+
+  /// No description provided for @genui_unsupported_action_label.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported action'**
+  String get genui_unsupported_action_label;
+
+  /// No description provided for @genui_unsupported_actions.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported actions.'**
+  String get genui_unsupported_actions;
+
+  /// No description provided for @genui_additional_actions_omitted.
+  ///
+  /// In en, this message translates to:
+  /// **'Additional actions omitted.'**
+  String get genui_additional_actions_omitted;
+
+  /// No description provided for @genui_unsupported_block_kind.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported block: {kind}'**
+  String genui_unsupported_block_kind(String kind);
+
+  /// No description provided for @genui_unsupported_block_kind_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported block: {kind} — {description}'**
+  String genui_unsupported_block_kind_desc(String kind, String description);
+
+  /// No description provided for @genui_unsupported_block_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'Unsupported block — {description}'**
+  String genui_unsupported_block_desc(String description);
 }
 
 class _AppLocalizationsDelegate

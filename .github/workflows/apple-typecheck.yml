@@ -1,0 +1,65 @@
+name: Apple Typecheck
+
+# The Swift under ios/ otherwise never compiles in CI: every other
+# workflow runs on Linux. This job builds only the iOS app without
+# code signing, so the iOS Runner Swift (and the plugins it links)
+# typechecks on a real Apple toolchain. The macOS app under macos/
+# is NOT built here; its path only triggers this job so a macos/
+# change still gets the iOS check. Path-filtered so ordinary
+# Dart/Rust changes do not pay for a macOS runner.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'macos/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/apple-typecheck.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'macos/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/apple-typecheck.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-typecheck-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ios-typecheck:
+    name: iOS build (no codesign)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.44.0'
+          channel: 'stable'
+
+      - name: Set up Rust (Apple targets, ares_rust ffi plugin builds via cargokit)
+        uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Verify pinned Rust
+        run: rustc --version | grep -F 'rustc 1.100.1 '
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      - name: Build iOS (debug, no codesign)
+        run: flutter build ios --debug --no-codesign
