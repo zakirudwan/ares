@@ -238,7 +238,11 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                   2,
                 );
                 if (futureCode == 0) {
-                  return const Center(child: CircularProgressIndicator());
+                  return Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: context.sharedL10n.loading,
+                    ),
+                  );
                 }
                 if (futureCode == 1) {
                   final error = snapshot.error;
@@ -304,8 +308,10 @@ class _WorkspaceProfilesScreenState extends State<WorkspaceProfilesScreen> {
                               2,
                             );
                             if (settingsCode == 0) {
-                              return const Center(
-                                child: CircularProgressIndicator(),
+                              return Center(
+                                child: CircularProgressIndicator(
+                                  semanticsLabel: context.sharedL10n.loading,
+                                ),
                               );
                             }
                             if (settingsCode == 1) {

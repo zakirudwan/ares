@@ -17,8 +17,10 @@ on:
         required: true
         type: string
 
+# Top level read-only (integrate19); the release job alone
+# carries contents: write at job level.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-apk-rust-${{ inputs.tag || github.ref_name }}
@@ -27,6 +29,8 @@ concurrency:
 jobs:
   release-apk:
     name: Build and release APK with Rust
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

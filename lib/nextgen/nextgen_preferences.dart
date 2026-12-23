@@ -15,7 +15,9 @@ import '../core/theme/hermes_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
+import 'data/kanban_block_notice_setting.dart';
 import 'data/session_links.dart';
+import 'icon_scale.dart';
 import 'data/sidebar_attention_first_setting.dart';
 
 /// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
@@ -314,6 +316,10 @@ abstract final class NextGenPreferences {
     look.pureBlack = prefs.getBool(pureBlackKey) ?? false;
     look.glow = prefs.getBool(glowKey) ?? true;
     nextGenSeparateReplyBubbles.value = separateReplyBubbles(prefs);
+    // Integrate19 wiring (upstream v5.5.2): icon scale default OFF,
+    // kanban block notice default ON -- both exactly as upstream.
+    NgIconScale.load(prefs);
+    nextGenKanbanBlockNotice.value = ngKanbanBlockNoticeEnabled(prefs);
     nextGenSidebarAttentionFirst.value = ngSidebarAttentionFirstEnabled(prefs);
     nextGenHistoryLinePosition.value = historyLinePosition(prefs);
     nextGenReplyStartInView.value = replyStartInView(prefs);

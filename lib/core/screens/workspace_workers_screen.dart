@@ -176,7 +176,11 @@ class _WorkspaceWorkersScreenState extends State<WorkspaceWorkersScreen> {
                 stateDone: snapshot.connectionState == ConnectionState.done,
               ),
             )) {
-              return const Center(child: CircularProgressIndicator());
+              return Center(
+                child: CircularProgressIndicator(
+                  semanticsLabel: context.sharedL10n.loading,
+                ),
+              );
             }
             if (_wwrkBool(
               () => rust_wwrk.wwrkSnapshotFailure(

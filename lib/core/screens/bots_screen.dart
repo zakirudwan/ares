@@ -4148,6 +4148,11 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
 
   void _teardownCanary({bool clearAnnouncement = true}) {
     _canaryActive = false;
+    // Ack-before-apply guard (integrate19): ids accepted while
+    // the canary ran must not suppress the same broadcast after
+    // a pop/toggle cycle replays it -- the refresh it asked for
+    // may never have applied. Forget them on teardown.
+    _deduper.clear();
     _canaryGeneration++;
     unawaited(_eventsSub?.cancel());
     unawaited(_reconnectedSub?.cancel());
@@ -4179,6 +4184,10 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
     if (!matchesGroupsChanged(event.data, roomId: widget.room.roomId)) {
       return;
     }
+    // Visible before accept: a hidden route must not consume the
+    // id (ack) for a refresh it will not apply; the replay once
+    // visible still refreshes.
+    if (!isWidgetRouteVisible(context, mounted: mounted)) return;
     if (!_deduper.accept(event.data['broadcast_id'])) return;
     _refresher?.notify();
   }

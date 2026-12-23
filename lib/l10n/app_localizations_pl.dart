@@ -17753,6 +17753,146 @@ class AppLocalizationsPl extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'Tura nie powiodła się';
 
   @override
+  String get ng_bubbles_collapse => 'Zwiń';
+
+  @override
+  String get ng_bubbles_hide => 'Ukryj bąbelki';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Napisz do $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Otwórz w Ares';
+
+  @override
+  String get ng_bubbles_send => 'Wyślij';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Zacznij szybki czat z $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Pracuje…';
+
+  @override
+  String get ng_booster_title => 'Wzmacniacz limitów';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Gdy limit subskrypcji odnawia się w ciągu $hours godz. i wciąż coś w nim zostało, brama ustawia ten model jako domyślny z wysokim wysiłkiem, a potem wraca do poprzedniego, gdy limit się wyczerpie lub odnowi.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Wzmacnianie';
+
+  @override
+  String get ng_booster_state_watching => 'Obserwowanie';
+
+  @override
+  String get ng_booster_state_observe => 'Tylko obserwacja';
+
+  @override
+  String get ng_booster_state_paused => 'Wstrzymano';
+
+  @override
+  String get ng_booster_pause => 'Wstrzymaj';
+
+  @override
+  String get ng_booster_resume => 'Wznów';
+
+  @override
+  String get ng_booster_paused_toast => 'Wzmacniacz wstrzymany.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Wzmacniacz wznowiony.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Nie udało się zmienić wzmacniacza. Spróbuj ponownie.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'Nie udało się wczytać wzmacniacza limitów.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'Używa $model z wysiłkiem $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: zostało $percent%, odnowienie $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Potem powrót do $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'Wzmacniacz nie działał jeszcze na tej bramie.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Tylko obserwacja: zapisuje, co by zrobił, i nie zmienia modelu domyślnego.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Brak danych o użyciu lub są nieaktualne, więc nowe wzmocnienie się nie rozpocznie.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'Ostatnie uruchomienie zgłosiło problem: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Obserwowane limity';
+
+  @override
+  String get ng_booster_eligible => 'Gotowy';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'Zostało $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'odnowienie $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'nieznany';
+
+  @override
+  String get ng_booster_recent => 'Ostatnie zmiany';
+
+  @override
+  String get ng_booster_event_start => 'Wzmocniono';
+
+  @override
+  String get ng_booster_event_switch => 'Przełączono';
+
+  @override
+  String get ng_booster_event_revert => 'Przywrócono';
+
+  @override
+  String get ng_booster_event_abandon => 'Zachowano Twoją zmianę';
+
+  @override
+  String get ng_booster_event_heal => 'Przywrócono wysiłek';
+
+  @override
+  String get ng_booster_event_would => 'Wzmocniłby';
+
+  @override
+  String get ng_booster_event_error => 'Problem';
+
+  @override
   String get managed_server_body =>
       'Opcjonalna instalacja przez zweryfikowane SSH dla kont Linux/macOS bez uprawnień root, z Python 3.11+, git, bash i curl. Tworzy osobne prywatne środowisko uruchomieniowe i katalog domowy. Dane uwierzytelniające dostawców, historia, profile, usługi ani istniejące instalacje Hermes nie są kopiowane ani zmieniane. Skonfiguruj dostawców osobno. Wbudowane środowiska Androida, instalacje Docker i systemowe oraz publiczne punkty nasłuchu nie są obsługiwane. Wersja 1 uruchamia się wyłącznie na pętli zwrotnej; zdalny dostęp wymaga osobno skonfigurowanego bezpiecznego tunelu. Połączenie nie jest dodawane automatycznie. Istniejące wersje zarządzane oraz transakcje nieznane lub zajęte są odrzucane, a nie nadpisywane.';
 

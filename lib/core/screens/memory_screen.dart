@@ -258,7 +258,11 @@ class _MemoryScreenState extends State<MemoryScreen> {
       2,
     );
     if (bodyCode == 0) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: context.sharedL10n.loading,
+        ),
+      );
     }
     if (bodyCode == 1) {
       return ListView(
@@ -501,7 +505,9 @@ class _MemoryFactCardState extends State<_MemoryFactCard> {
                     loading: _loading,
                   ),
                 ))
-                  const LinearProgressIndicator()
+                  LinearProgressIndicator(
+                    semanticsLabel: context.sharedL10n.loading,
+                  )
                 else if (_mscrBool(
                   () => rust_mscr.mscrReadButtonVisible(
                     hasStableIdentity: widget.fact.hasStableIdentity,

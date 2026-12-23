@@ -230,6 +230,12 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   bool _selectionMode = false;
 
   final Map<String, int> _cursorByBoard = <String, int>{};
+
+  /// Event ids already delivered from a partial-gap frame whose
+  /// cursor ack is still held: a replay of that frame (redial
+  /// resumes from the held cursor) must not deliver or toast them
+  /// twice. Pruned once the cursor advances past them.
+  final Map<String, Set<int>> _heldDeliveredByBoard = <String, Set<int>>{};
   StreamSubscription<KanbanEventsFrame>? _eventsSub;
   Timer? _pollTimer;
 
@@ -308,6 +314,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     // Cursor is per connection/profile scope: never carry it across.
     _cursorByBoard.clear();
     _boardEpoch++;
+    _heldDeliveredByBoard.clear();
     if (mounted) {
       setState(() {
         _loading = false;
@@ -346,6 +353,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _cancelRealtime();
       _cursorByBoard.clear();
       _boardEpoch++;
+      _heldDeliveredByBoard.clear();
       _snapshot = null;
       _cardFilter = widget.initialCardFilter;
       _includeArchived = widget.initialIncludeArchived;
@@ -527,6 +535,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       // Seed or advance monotonically; never move the cursor backwards.
       if (snap.latestEventId > (_cursorByBoard[resolvedSlug] ?? 0)) {
         _cursorByBoard[resolvedSlug] = snap.latestEventId;
+        _pruneHeldDelivered(resolvedSlug, snap.latestEventId);
       }
 
       setState(() {
@@ -742,6 +751,15 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     });
   }
 
+  /// Drops held-delivered ids the cursor has advanced past; from
+  /// then on the cursor itself dedupes replays.
+  void _pruneHeldDelivered(String slug, int cursor) {
+    final held = _heldDeliveredByBoard[slug];
+    if (held == null) return;
+    held.removeWhere((id) => id <= cursor);
+    if (held.isEmpty) _heldDeliveredByBoard.remove(slug);
+  }
+
   void _onEventsFrame(
     WorkspaceTarget target,
     String slug,
@@ -750,6 +768,11 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final seen = _cursorByBoard[slug] ?? 0;
     // Intra-frame dedupe: the first copy of an id wins; id-less
     // events are always kept (they carry no cursor identity).
+    // Revise: ids delivered from an earlier partial-gap frame
+    // whose cursor ack is still held are not fresh again -- a
+    // replay before the snapshot succeeds must not re-deliver
+    // or re-toast them.
+    final heldDelivered = _heldDeliveredByBoard[slug] ?? const <int>{};
     final frameIds = <int>{};
     final fresh = [
       for (final event in frame.events)
@@ -762,7 +785,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
                   1,
                 ) ==
                 1 &&
-            (event.id == null || frameIds.add(event.id!)))
+            (event.id == null || frameIds.add(event.id!)) &&
+            (event.id == null || !heldDelivered.contains(event.id)))
           event,
     ];
     var cursor = seen;
@@ -800,10 +824,36 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       ),
       2,
     );
-    if (freshPlan == 2) {
+    // Partial-gap frame (integrate19): some fresh events arrived
+    // but the cursor jumped past unnamed ids -- a created card
+    // may hide in the unnamed span. Hold the cursor at `seen`
+    // until the snapshot succeeds (it advances the cursor from
+    // latestEventId); a redial meanwhile resumes from `seen`.
+    // A frame with no unnamed span is never held.
+    final namedFresh = {
+      for (final event in fresh)
+        if (event.id != null && event.id! > seen && event.id! <= frame.cursor)
+          event.id!,
+    };
+    final partialGap =
+        frame.cursor > seen && frame.cursor - seen > namedFresh.length;
+    if (freshPlan == 2 || partialGap) {
       // Gap frame: cursor claims progress but no fresh event arrived.
       // Hold the cursor at `seen` (never ack the gap) and reload the
-      // snapshot so the missed range is re-read, not skipped.
+      // snapshot so the missed range is re-read, not skipped. A
+      // partial-gap frame still delivers its named fresh events;
+      // only the cursor ack is held.
+      if (partialGap && freshPlan != 2) {
+        // Record before delivering: even if a listener replays
+        // synchronously, these ids are already spoken for until
+        // the cursor advances past them.
+        (_heldDeliveredByBoard[slug] ??= <int>{}).addAll([
+          for (final event in fresh)
+            if (event.id != null) event.id!,
+        ]);
+        widget.onLiveEvents?.call(slug, List.unmodifiable(fresh));
+        _notifyTerminalEvents(fresh);
+      }
       _frameReload?.cancel();
       final generation = _realtimeGeneration;
       _frameReload = Timer(_frameDebounce, () {
@@ -815,6 +865,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       return;
     }
     _cursorByBoard[slug] = cursor;
+    _pruneHeldDelivered(slug, cursor);
     if (freshPlan == 1) {
       return;
     }
@@ -852,6 +903,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       }
       if (snap.latestEventId > (_cursorByBoard[_effectiveSlug] ?? 0)) {
         _cursorByBoard[_effectiveSlug] = snap.latestEventId;
+        _pruneHeldDelivered(_effectiveSlug, snap.latestEventId);
       }
       final liveIds = {for (final t in snap.allTasks) t.id};
       setState(() {

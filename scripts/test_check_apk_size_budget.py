@@ -971,9 +971,10 @@ class WiringTest(unittest.TestCase):
             "native-server.yml":
                 "a04f38e9901538f602245e3b40006e49"
                 "07dbed65e04a1157195223b9bba8863b",
+            # Integrate19: top-level read-only, write at job level.
             "release-apk-rust.yml":
-                "c34d3fcaa25405b96e38f9106ab68f8c"
-                "20accc2ea74138fab1f3685fff1edceb",
+                "403748a2dc54fcfedeaab6d0fed6b701"
+                "0f6e3f68f3b07419e9860b1a5b0f09c6",
             "release.yml":
                 "0b01877f0dd4358c3c22de6732d43cee"
                 "cb5eb4466d1eb3b62ed6f52697455674",

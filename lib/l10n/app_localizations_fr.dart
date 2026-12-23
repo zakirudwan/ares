@@ -17852,6 +17852,146 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'Le tour a échoué';
 
   @override
+  String get ng_bubbles_collapse => 'Réduire';
+
+  @override
+  String get ng_bubbles_hide => 'Masquer les bulles';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Message à $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Ouvrir dans Ares';
+
+  @override
+  String get ng_bubbles_send => 'Envoyer';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Commencez un chat rapide avec $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Au travail…';
+
+  @override
+  String get ng_booster_title => 'Booster de quota';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Quand le quota d’un abonnement se réinitialise dans $hours h et qu’il en reste, la passerelle fait de ce modèle le modèle par défaut avec un effort élevé, puis revient en arrière quand le quota est épuisé ou réinitialisé.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Boost en cours';
+
+  @override
+  String get ng_booster_state_watching => 'Surveillance';
+
+  @override
+  String get ng_booster_state_observe => 'Observation seule';
+
+  @override
+  String get ng_booster_state_paused => 'En pause';
+
+  @override
+  String get ng_booster_pause => 'Mettre en pause';
+
+  @override
+  String get ng_booster_resume => 'Reprendre';
+
+  @override
+  String get ng_booster_paused_toast => 'Booster mis en pause.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Booster repris.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Impossible de modifier le booster. Réessayez.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'Impossible de charger le booster de quota.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '$model avec un effort $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window : $percent % restant, réinitialisation $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Puis retour à $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'Le booster n’a pas encore tourné sur cette passerelle.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Observation seule : il consigne ce qu’il ferait sans toucher au modèle par défaut.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Les données d’utilisation sont absentes ou périmées : aucun nouveau boost ne démarrera.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'La dernière exécution a signalé un problème : $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Quotas surveillés';
+
+  @override
+  String get ng_booster_eligible => 'Prêt';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '$percent % restant';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'réinitialisation $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'inconnu';
+
+  @override
+  String get ng_booster_recent => 'Changements récents';
+
+  @override
+  String get ng_booster_event_start => 'Boosté';
+
+  @override
+  String get ng_booster_event_switch => 'Changé';
+
+  @override
+  String get ng_booster_event_revert => 'Rétabli';
+
+  @override
+  String get ng_booster_event_abandon => 'Votre changement conservé';
+
+  @override
+  String get ng_booster_event_heal => 'Effort réappliqué';
+
+  @override
+  String get ng_booster_event_would => 'Boosterait';
+
+  @override
+  String get ng_booster_event_error => 'Problème';
+
+  @override
   String get managed_server_body =>
       'Installation facultative par SSH avec clé d’hôte vérifiée, pour un compte Linux/macOS non root disposant de Python 3.11+, Git, Bash et Curl. Crée un environnement et un dossier de données distincts. Aucun identifiant fournisseur, historique, profil, service ou Hermes existant n’est copié ou modifié. Configurez les fournisseurs séparément. Android intégré, Docker/installations système et écoute publique ne sont pas pris en charge. La version 1 démarre uniquement en boucle locale ; l’accès distant nécessite un tunnel sécurisé configuré séparément. Aucune connexion ajoutée automatiquement. Les versions gérées existantes et les opérations occupées ou inconnues sont refusées, jamais écrasées.';
 

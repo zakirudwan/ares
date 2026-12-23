@@ -374,12 +374,15 @@ class _CronScreenState extends State<CronScreen> {
       3,
     );
     if (sectionCode == 0) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Center(
           child: SizedBox.square(
             dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: context.sharedL10n.loading,
+            ),
           ),
         ),
       );
@@ -808,7 +811,11 @@ class _CronScreenState extends State<CronScreen> {
       3,
     );
     if (bodyCode == 0) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: context.sharedL10n.loading,
+        ),
+      );
     }
 
     if (bodyCode == 1 && _error != null) {
@@ -902,56 +909,61 @@ class _CronScreenState extends State<CronScreen> {
                             // available from the overflow menu.
                             onTap: () => _toggleRuns(jobId),
                             borderRadius: BorderRadius.circular(4),
-                            child: ExcludeSemantics(
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    paused
-                                        ? Icons.pause_circle
-                                        : Icons.play_circle,
-                                    color: paused
-                                        ? tokens.warning
-                                        : tokens.success,
-                                    size: 20,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      name,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minHeight: 48),
+                              child: ExcludeSemantics(
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      paused
+                                          ? Icons.pause_circle
+                                          : Icons.play_circle,
+                                      color: paused
+                                          ? tokens.warning
+                                          : tokens.success,
+                                      size: 20,
                                     ),
-                                  ),
-                                  Icon(
-                                    expanded
-                                        ? Icons.expand_less
-                                        : Icons.expand_more,
-                                    size: 20,
-                                    color: tokens.muted,
-                                  ),
-                                  if (isNoAgent)
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      margin: const EdgeInsets.only(right: 4),
-                                      decoration: BoxDecoration(
-                                        color: tokens.accentContainer,
-                                        borderRadius: BorderRadius.circular(4),
-                                      ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
                                       child: Text(
-                                        'script',
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          color: tokens.onAccentContainer,
+                                        name,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    Icon(
+                                      expanded
+                                          ? Icons.expand_less
+                                          : Icons.expand_more,
+                                      size: 20,
+                                      color: tokens.muted,
+                                    ),
+                                    if (isNoAgent)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        margin: const EdgeInsets.only(right: 4),
+                                        decoration: BoxDecoration(
+                                          color: tokens.accentContainer,
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'script',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: tokens.onAccentContainer,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),

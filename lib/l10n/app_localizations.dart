@@ -28700,6 +28700,240 @@ abstract class AppLocalizations {
   /// **'The turn failed'**
   String get ng_bubbles_turn_failed;
 
+  /// No description provided for @ng_bubbles_collapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse'**
+  String get ng_bubbles_collapse;
+
+  /// No description provided for @ng_bubbles_hide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide bubbles'**
+  String get ng_bubbles_hide;
+
+  /// No description provided for @ng_bubbles_message_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Message {name}…'**
+  String ng_bubbles_message_hint(String name);
+
+  /// No description provided for @ng_bubbles_open_in_ares.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in Ares'**
+  String get ng_bubbles_open_in_ares;
+
+  /// No description provided for @ng_bubbles_send.
+  ///
+  /// In en, this message translates to:
+  /// **'Send'**
+  String get ng_bubbles_send;
+
+  /// No description provided for @ng_bubbles_start_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Start a quick chat with {name}'**
+  String ng_bubbles_start_chat(String name);
+
+  /// No description provided for @ng_bubbles_working.
+  ///
+  /// In en, this message translates to:
+  /// **'Working…'**
+  String get ng_bubbles_working;
+
+  /// No description provided for @ng_booster_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Quota booster'**
+  String get ng_booster_title;
+
+  /// No description provided for @ng_booster_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'When a subscription allowance resets within {hours} h and still has quota left, the gateway makes that model the default at high effort, then switches back when the allowance runs out or resets.'**
+  String ng_booster_intro(int hours);
+
+  /// No description provided for @ng_booster_state_boosting.
+  ///
+  /// In en, this message translates to:
+  /// **'Boosting'**
+  String get ng_booster_state_boosting;
+
+  /// No description provided for @ng_booster_state_watching.
+  ///
+  /// In en, this message translates to:
+  /// **'Watching'**
+  String get ng_booster_state_watching;
+
+  /// No description provided for @ng_booster_state_observe.
+  ///
+  /// In en, this message translates to:
+  /// **'Observe only'**
+  String get ng_booster_state_observe;
+
+  /// No description provided for @ng_booster_state_paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get ng_booster_state_paused;
+
+  /// No description provided for @ng_booster_pause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get ng_booster_pause;
+
+  /// No description provided for @ng_booster_resume.
+  ///
+  /// In en, this message translates to:
+  /// **'Resume'**
+  String get ng_booster_resume;
+
+  /// No description provided for @ng_booster_paused_toast.
+  ///
+  /// In en, this message translates to:
+  /// **'Booster paused.'**
+  String get ng_booster_paused_toast;
+
+  /// No description provided for @ng_booster_resumed_toast.
+  ///
+  /// In en, this message translates to:
+  /// **'Booster resumed.'**
+  String get ng_booster_resumed_toast;
+
+  /// No description provided for @ng_booster_action_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t change the booster. Try again.'**
+  String get ng_booster_action_failed;
+
+  /// No description provided for @ng_booster_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the quota booster.'**
+  String get ng_booster_unavailable;
+
+  /// No description provided for @ng_booster_active.
+  ///
+  /// In en, this message translates to:
+  /// **'Using {model} at {effort} effort'**
+  String ng_booster_active(String model, String effort);
+
+  /// No description provided for @ng_booster_active_reason.
+  ///
+  /// In en, this message translates to:
+  /// **'{window}: {percent}% left, resets {time}'**
+  String ng_booster_active_reason(String window, String percent, String time);
+
+  /// No description provided for @ng_booster_returns_to.
+  ///
+  /// In en, this message translates to:
+  /// **'Then back to {model}'**
+  String ng_booster_returns_to(String model);
+
+  /// No description provided for @ng_booster_not_run.
+  ///
+  /// In en, this message translates to:
+  /// **'The booster hasn\'t run on this gateway yet.'**
+  String get ng_booster_not_run;
+
+  /// No description provided for @ng_booster_observe_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Observe only: it logs what it would do and leaves the default model alone.'**
+  String get ng_booster_observe_note;
+
+  /// No description provided for @ng_booster_usage_stale.
+  ///
+  /// In en, this message translates to:
+  /// **'Usage data is missing or out of date, so no new boost will start.'**
+  String get ng_booster_usage_stale;
+
+  /// No description provided for @ng_booster_error.
+  ///
+  /// In en, this message translates to:
+  /// **'Last run reported a problem: {message}'**
+  String ng_booster_error(String message);
+
+  /// No description provided for @ng_booster_watched.
+  ///
+  /// In en, this message translates to:
+  /// **'Watched allowances'**
+  String get ng_booster_watched;
+
+  /// No description provided for @ng_booster_eligible.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready'**
+  String get ng_booster_eligible;
+
+  /// No description provided for @ng_booster_left.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}% left'**
+  String ng_booster_left(String percent);
+
+  /// No description provided for @ng_booster_resets.
+  ///
+  /// In en, this message translates to:
+  /// **'resets {time}'**
+  String ng_booster_resets(String time);
+
+  /// No description provided for @ng_booster_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'unknown'**
+  String get ng_booster_unknown;
+
+  /// No description provided for @ng_booster_recent.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent changes'**
+  String get ng_booster_recent;
+
+  /// No description provided for @ng_booster_event_start.
+  ///
+  /// In en, this message translates to:
+  /// **'Boosted'**
+  String get ng_booster_event_start;
+
+  /// No description provided for @ng_booster_event_switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched'**
+  String get ng_booster_event_switch;
+
+  /// No description provided for @ng_booster_event_revert.
+  ///
+  /// In en, this message translates to:
+  /// **'Restored'**
+  String get ng_booster_event_revert;
+
+  /// No description provided for @ng_booster_event_abandon.
+  ///
+  /// In en, this message translates to:
+  /// **'Kept your change'**
+  String get ng_booster_event_abandon;
+
+  /// No description provided for @ng_booster_event_heal.
+  ///
+  /// In en, this message translates to:
+  /// **'Effort reapplied'**
+  String get ng_booster_event_heal;
+
+  /// No description provided for @ng_booster_event_would.
+  ///
+  /// In en, this message translates to:
+  /// **'Would boost'**
+  String get ng_booster_event_would;
+
+  /// No description provided for @ng_booster_event_error.
+  ///
+  /// In en, this message translates to:
+  /// **'Problem'**
+  String get ng_booster_event_error;
+
   /// Opt-in separate managed-server installer. No migration or automatic activation.
   ///
   /// In en, this message translates to:

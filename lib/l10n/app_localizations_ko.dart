@@ -17044,6 +17044,141 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_bubbles_turn_failed => '턴이 실패했습니다';
 
   @override
+  String get ng_bubbles_collapse => '접기';
+
+  @override
+  String get ng_bubbles_hide => '버블 숨기기';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return '$name에게 메시지…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Ares에서 열기';
+
+  @override
+  String get ng_bubbles_send => '보내기';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return '$name와(과) 간단한 채팅 시작';
+  }
+
+  @override
+  String get ng_bubbles_working => '작업 중…';
+
+  @override
+  String get ng_booster_title => '할당량 부스터';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return '구독 사용량이 $hours시간 이내에 초기화되고 남은 할당량이 있으면, 게이트웨이가 해당 모델을 높은 추론 수준의 기본 모델로 지정하고 할당량을 다 쓰거나 초기화되면 원래대로 되돌립니다.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => '부스트 중';
+
+  @override
+  String get ng_booster_state_watching => '감시 중';
+
+  @override
+  String get ng_booster_state_observe => '관찰만';
+
+  @override
+  String get ng_booster_state_paused => '일시 중지됨';
+
+  @override
+  String get ng_booster_pause => '일시 중지';
+
+  @override
+  String get ng_booster_resume => '재개';
+
+  @override
+  String get ng_booster_paused_toast => '부스터를 일시 중지했습니다.';
+
+  @override
+  String get ng_booster_resumed_toast => '부스터를 재개했습니다.';
+
+  @override
+  String get ng_booster_action_failed => '부스터를 변경하지 못했습니다. 다시 시도하세요.';
+
+  @override
+  String get ng_booster_unavailable => '할당량 부스터를 불러오지 못했습니다.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '$model 사용 중 (추론 수준: $effort)';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: $percent% 남음, $time 초기화';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return '이후 $model(으)로 돌아갑니다';
+  }
+
+  @override
+  String get ng_booster_not_run => '이 게이트웨이에서 부스터가 아직 실행되지 않았습니다.';
+
+  @override
+  String get ng_booster_observe_note => '관찰만: 할 작업을 기록만 하고 기본 모델은 바꾸지 않습니다.';
+
+  @override
+  String get ng_booster_usage_stale => '사용량 데이터가 없거나 오래되어 새 부스트를 시작하지 않습니다.';
+
+  @override
+  String ng_booster_error(String message) {
+    return '마지막 실행에서 문제가 보고되었습니다: $message';
+  }
+
+  @override
+  String get ng_booster_watched => '감시 중인 할당량';
+
+  @override
+  String get ng_booster_eligible => '준비됨';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '$percent% 남음';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return '$time 초기화';
+  }
+
+  @override
+  String get ng_booster_unknown => '알 수 없음';
+
+  @override
+  String get ng_booster_recent => '최근 변경';
+
+  @override
+  String get ng_booster_event_start => '부스트함';
+
+  @override
+  String get ng_booster_event_switch => '전환함';
+
+  @override
+  String get ng_booster_event_revert => '복원함';
+
+  @override
+  String get ng_booster_event_abandon => '사용자 변경 유지';
+
+  @override
+  String get ng_booster_event_heal => '추론 수준 재적용';
+
+  @override
+  String get ng_booster_event_would => '부스트 예정';
+
+  @override
+  String get ng_booster_event_error => '문제';
+
+  @override
   String get managed_server_body =>
       '호스트 키를 검증한 SSH를 통한 선택적 설치입니다. Python 3.11+, Git, Bash, Curl을 갖춘 Linux/macOS의 비루트 계정이 필요합니다. 독립된 실행 환경과 데이터 디렉터리를 만들며 기존 Hermes, 공급자 자격 증명, 기록, 프로필, 서비스는 복사하거나 변경하지 않습니다. 공급자는 별도로 설정하세요. 내장 Android, Docker/시스템 설치, 공개 수신은 지원하지 않습니다. 버전 1은 루프백에서만 시작하며 원격 접근에는 별도의 보안 터널이 필요합니다. 연결은 자동으로 추가되지 않습니다. 기존 관리 버전과 사용 중이거나 상태를 알 수 없는 작업은 덮어쓰지 않고 거부합니다.';
 

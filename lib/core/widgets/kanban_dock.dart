@@ -214,11 +214,17 @@ class KanbanDockRows extends StatelessWidget {
     required this.style,
     required this.onOpen,
     required this.onShowAll,
+    this.showBlockNotice = true,
   });
   final ChatKanbanDockController dock;
   final KanbanDockStyle style;
   final ValueChanged<ChatKanbanCard> onOpen;
   final VoidCallback onShowAll;
+
+  /// Off when the user turned off "Warn when Kanban is unavailable"
+  /// (integrate19 wiring; default ON is the previous behaviour).
+  /// Only the reason line is gated: tapping through still explains.
+  final bool showBlockNotice;
 
   @override
   Widget build(BuildContext context) {
@@ -248,7 +254,7 @@ class KanbanDockRows extends StatelessWidget {
               child: Text(l.ng_kanban_show_all(cards.length)),
             ),
           ),
-        if (dock.block case final block?)
+        if (dock.block case final block? when showBlockNotice)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -496,62 +502,69 @@ class _ClassicKanbanDockState extends State<ClassicKanbanDock>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Semantics(
+              container: true,
               button: true,
               expanded: _open,
               label: _open ? l.ng_hide_kanban : l.ng_show_kanban,
+              onTap: () => setState(() => _open = !_open),
               child: InkWell(
                 key: const ValueKey('classic-kanban-dock-toggle'),
                 onTap: () => setState(() => _open = !_open),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
-                  child: Row(
-                    children: [
-                      AnimatedRotation(
-                        turns: _open ? 0.25 : 0,
-                        duration: const Duration(milliseconds: 150),
-                        child: Icon(
-                          Icons.chevron_right,
-                          size: 18,
-                          color: style.dim,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Icon(
-                        Icons.view_kanban_outlined,
-                        size: 17,
-                        color: style.dim,
-                      ),
-                      const SizedBox(width: 10),
-                      Flexible(
-                        flex: 3,
-                        child: Text(
-                          kanbanDockLabel(l, cards),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: style.title.copyWith(color: style.text),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      KanbanDockDots(cards: cards, style: style),
-                      if (_kdBool(
-                        () => rust_kd.kdCurrentShown(
-                          hasCurrent: current != null,
-                          open: _open,
-                        ),
-                      )) ...[
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: Text(
-                            current!.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: style.meta.copyWith(color: style.dim),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: ExcludeSemantics(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                      child: Row(
+                        children: [
+                          AnimatedRotation(
+                            turns: _open ? 0.25 : 0,
+                            duration: const Duration(milliseconds: 150),
+                            child: Icon(
+                              Icons.chevron_right,
+                              size: 18,
+                              color: style.dim,
+                            ),
                           ),
-                        ),
-                      ] else
-                        const Spacer(),
-                    ],
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.view_kanban_outlined,
+                            size: 17,
+                            color: style.dim,
+                          ),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            flex: 3,
+                            child: Text(
+                              kanbanDockLabel(l, cards),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: style.title.copyWith(color: style.text),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          KanbanDockDots(cards: cards, style: style),
+                          if (_kdBool(
+                            () => rust_kd.kdCurrentShown(
+                              hasCurrent: current != null,
+                              open: _open,
+                            ),
+                          )) ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              flex: 2,
+                              child: Text(
+                                current!.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.meta.copyWith(color: style.dim),
+                              ),
+                            ),
+                          ] else
+                            const Spacer(),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

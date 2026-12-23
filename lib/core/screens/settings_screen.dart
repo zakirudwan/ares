@@ -865,10 +865,14 @@ class _VoicePickerState extends State<_VoicePicker> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return const Card(
+      return Card(
         child: Padding(
-          padding: EdgeInsets.all(16),
-          child: Center(child: CircularProgressIndicator()),
+          padding: const EdgeInsets.all(16),
+          child: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: context.sharedL10n.loading,
+            ),
+          ),
         ),
       );
     }

@@ -17539,6 +17539,145 @@ class AppLocalizationsEn extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'The turn failed';
 
   @override
+  String get ng_bubbles_collapse => 'Collapse';
+
+  @override
+  String get ng_bubbles_hide => 'Hide bubbles';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Message $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Open in Ares';
+
+  @override
+  String get ng_bubbles_send => 'Send';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Start a quick chat with $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Working…';
+
+  @override
+  String get ng_booster_title => 'Quota booster';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'When a subscription allowance resets within $hours h and still has quota left, the gateway makes that model the default at high effort, then switches back when the allowance runs out or resets.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Boosting';
+
+  @override
+  String get ng_booster_state_watching => 'Watching';
+
+  @override
+  String get ng_booster_state_observe => 'Observe only';
+
+  @override
+  String get ng_booster_state_paused => 'Paused';
+
+  @override
+  String get ng_booster_pause => 'Pause';
+
+  @override
+  String get ng_booster_resume => 'Resume';
+
+  @override
+  String get ng_booster_paused_toast => 'Booster paused.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Booster resumed.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Couldn\'t change the booster. Try again.';
+
+  @override
+  String get ng_booster_unavailable => 'Couldn\'t load the quota booster.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'Using $model at $effort effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: $percent% left, resets $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Then back to $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'The booster hasn\'t run on this gateway yet.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Observe only: it logs what it would do and leaves the default model alone.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Usage data is missing or out of date, so no new boost will start.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'Last run reported a problem: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Watched allowances';
+
+  @override
+  String get ng_booster_eligible => 'Ready';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '$percent% left';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'resets $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'unknown';
+
+  @override
+  String get ng_booster_recent => 'Recent changes';
+
+  @override
+  String get ng_booster_event_start => 'Boosted';
+
+  @override
+  String get ng_booster_event_switch => 'Switched';
+
+  @override
+  String get ng_booster_event_revert => 'Restored';
+
+  @override
+  String get ng_booster_event_abandon => 'Kept your change';
+
+  @override
+  String get ng_booster_event_heal => 'Effort reapplied';
+
+  @override
+  String get ng_booster_event_would => 'Would boost';
+
+  @override
+  String get ng_booster_event_error => 'Problem';
+
+  @override
   String get managed_server_body =>
       'Opt-in installation over verified SSH, for non-root Linux/macOS accounts with Python 3.11+, git, bash and curl. This creates a separate private runtime and home. No provider credentials, history, profiles, services or existing Hermes installations are copied or changed. Configure providers separately. Android embedded runtimes, Docker/system installs and public listeners are not supported. Version 1 starts on loopback only; remote access requires a separately configured secure tunnel. No connection is added automatically. Existing managed versions and unknown/busy transactions are refused, not overwritten.';
 

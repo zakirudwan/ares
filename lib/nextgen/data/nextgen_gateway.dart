@@ -315,6 +315,16 @@ bool ngServerRequestParseable({
       // Question cap: wrong-type/oversize declines, missing keeps
       // the card's fallback title.
       if (_ngField(params, 'question') == _NgField.invalid) return false;
+      // Tier 5 (integrate19): a present tool_call_id must be a
+      // bounded non-blank string; the parser stringified anything
+      // else into the call identity the answer is routed by.
+      final toolCallId = params['tool_call_id'];
+      if (toolCallId != null &&
+          (toolCallId is! String ||
+              toolCallId.trim().isEmpty ||
+              toolCallId.length > 1024)) {
+        return false;
+      }
       // Scan cap: card lists over 64 entries decline outright,
       // never walked entry by entry.
       final card = params['card'];
@@ -334,6 +344,7 @@ bool ngServerRequestParseable({
         final options = card['options'];
         if (options is List) {
           final seenOptionIds = <String>{};
+          final seenOptionLabels = <String>{};
           for (final entry in options) {
             if (entry is! Map) return false;
             final optionId = entry['id'];
@@ -348,6 +359,11 @@ bool ngServerRequestParseable({
                 (label is! String ||
                     label.trim().isEmpty ||
                     label.length > 1024)) {
+              return false;
+            }
+            // Tier 5: duplicate effective labels (label ?? id) make
+            // two picks indistinguishable on the card.
+            if (!seenOptionLabels.add((label as String?) ?? optionId)) {
               return false;
             }
           }

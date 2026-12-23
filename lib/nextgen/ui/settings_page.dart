@@ -40,6 +40,8 @@ import 'render_settings.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
 import '../../core/widgets/a11y_controls.dart';
+import 'icon_scale_setting.dart';
+import 'kanban_block_notice_settings.dart';
 import 'reply_bubbles_setting.dart';
 import 'sidebar_attention_first_settings.dart';
 
@@ -416,6 +418,13 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             SettingsItem(
+              id: 'ng.scaleIcons',
+              category: SettingsCategory.appearance,
+              title: (l) => l.ng_shell_scale_icons,
+              summary: (l) => l.ng_shell_scale_icons_hint,
+              builder: (_) => NgIconScaleSetting(prefs: scope.prefs),
+            ),
+            SettingsItem(
               id: 'ng.wheelModelPicker',
               category: SettingsCategory.appearance,
               title: (l) => l.ng_wheel_model_picker,
@@ -458,6 +467,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             ngSeparateReplyBubblesSettingsItem(scope.prefs),
+            ngKanbanBlockNoticeSettingsItem(scope.prefs),
             ngSidebarAttentionFirstSettingsItem(scope.prefs),
             SettingsItem(
               id: 'ng.chat.reopen',

@@ -75,51 +75,62 @@ class SlashCommandDropdown extends StatelessWidget {
 
   Widget _entry(BuildContext context, SlashCommand command) {
     final tokens = HermesTokens.of(context);
-    return InkWell(
-      key: ValueKey<String>('slash-command-${command.name}'),
+    return Semantics(
+      container: true,
+      button: true,
+      label: command.description.isEmpty
+          ? command.invocation
+          : '${command.invocation}, ${command.description}',
       onTap: () => onSelected(command),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: [
-            Icon(Icons.terminal, size: 18, color: tokens.muted),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+      child: InkWell(
+        key: ValueKey<String>('slash-command-${command.name}'),
+        onTap: () => onSelected(command),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Row(
                 children: [
-                  Text(
-                    command.invocation,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
+                  Icon(Icons.terminal, size: 18, color: tokens.muted),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          command.invocation,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
+                        ),
+                        if (command.description.isNotEmpty)
+                          Text(
+                            command.description,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: tokens.muted),
+                          ),
+                      ],
                     ),
                   ),
-                  if (command.description.isNotEmpty)
-                    Text(
-                      command.description,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodySmall?.copyWith(color: tokens.muted),
+                  if (command.category.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        command.category,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.labelSmall?.copyWith(color: tokens.muted),
+                      ),
                     ),
                 ],
               ),
             ),
-            if (command.category.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(left: 8),
-                child: Text(
-                  command.category,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.labelSmall?.copyWith(color: tokens.muted),
-                ),
-              ),
-          ],
+          ),
         ),
       ),
     );
