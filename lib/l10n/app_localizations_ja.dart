@@ -17222,4 +17222,198 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       '結果を検証できません。ホスト、鍵、ダウンロード、操作記録が利用できないか、対象アカウントが変わりました。再インストールや別プロセスの起動は行わず、同じ検証済み SSH アカウントで既存の記録を確認してください。';
+
+  @override
+  String get ng_host_browser_address_hint => 'ウェブアドレス';
+
+  @override
+  String get ng_host_browser_address_refused =>
+      '開けるのはウェブアドレス（http または https）のみです。';
+
+  @override
+  String get ng_host_browser_back => '戻る';
+
+  @override
+  String get ng_host_browser_click => 'クリック';
+
+  @override
+  String get ng_host_browser_control => '操作する';
+
+  @override
+  String get ng_host_browser_control_off =>
+      '表示のみです。オンにすると、ページをタップ、スクロール、入力できます。';
+
+  @override
+  String get ng_host_browser_control_on =>
+      'タップや入力は Hermes のコンピューター上のブラウザーに送られます。Hermes が同時に使っていることがあります。';
+
+  @override
+  String get ng_host_browser_error_title => 'ホストのブラウザーを読み込めませんでした';
+
+  @override
+  String get ng_host_browser_forward => '進む';
+
+  @override
+  String get ng_host_browser_go => '移動';
+
+  @override
+  String get ng_host_browser_input_refused => 'ブラウザーがその操作を受け付けませんでした。';
+
+  @override
+  String get ng_host_browser_install => 'このサーバーにインストール';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares がこの Hermes サーバーに、github.com/rusty4444/ares から ares_browser_view プラグインをダウンロードして有効にするよう依頼します。このプラグインは、Ares がブラウザーの画像を読み取るページを、ダッシュボード自身のサインインの内側に追加します。ツールは追加されず、モデルには何も変わりません。';
+
+  @override
+  String get ng_host_browser_install_confirm_title =>
+      'ホストのブラウザー用プラグインをインストールしますか？';
+
+  @override
+  String get ng_host_browser_install_failed => 'プラグインはインストールされませんでした。';
+
+  @override
+  String get ng_host_browser_installing => 'インストール中…';
+
+  @override
+  String get ng_host_browser_no_tabs_body =>
+      'Hermes がブラウザーツールでページを開くと、ここに表示されます。';
+
+  @override
+  String get ng_host_browser_no_tabs_title => '開いているページはありません';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      'この Hermes プロファイルには Camofox ブラウザーが設定されていません（CAMOFOX_URL）。';
+
+  @override
+  String get ng_host_browser_not_configured_title => 'この Hermes にはブラウザーがありません';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      'この Hermes サーバーには ares_browser_view プラグインが必要です。サーバーのプラグインフォルダーにコピーして有効にし、ダッシュボードを再起動してください。';
+
+  @override
+  String get ng_host_browser_not_installed_title => 'この Hermes では設定されていません';
+
+  @override
+  String get ng_host_browser_open_guide => '設定ガイドを開く';
+
+  @override
+  String get ng_host_browser_open_host => 'ホストを開く';
+
+  @override
+  String get ng_host_browser_pages => '開いているページ';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return '$title のライブ画像';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return '$key を押す';
+  }
+
+  @override
+  String get ng_host_browser_reload => '再読み込み';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      'プラグインはサーバーに入りましたが、この Hermes は起動時にしか読み込みません。「ホスト」からゲートウェイを再起動して、ここに戻ってください。再起動すると実行中のチャットは中断されます。';
+
+  @override
+  String get ng_host_browser_restart_title => 'インストール済み。再起動で完了します';
+
+  @override
+  String get ng_host_browser_send_text => 'テキストを送信';
+
+  @override
+  String get ng_host_browser_tab_closed => 'そのページは閉じられました。';
+
+  @override
+  String get ng_host_browser_title => 'ホストのブラウザー';
+
+  @override
+  String get ng_host_browser_trackpad => 'トラックパッド';
+
+  @override
+  String get ng_host_browser_trackpad_hint => 'ドラッグでカーソルを移動し、タップでクリックします。';
+
+  @override
+  String get ng_host_browser_type_hint => 'ページに入力';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes が Camofox ブラウザーに接続できません。Hermes のコンピューターで動作しているか確認してください。';
+
+  @override
+  String get ng_host_browser_unreachable_title => 'ブラウザーが応答しません';
+
+  @override
+  String get ng_host_browser_untitled => '無題のページ';
+
+  @override
+  String get ng_host_browser_zoom_in => '拡大';
+
+  @override
+  String get ng_host_browser_zoom_out => '縮小';
+
+  @override
+  String get ng_host_browser_zoom_reset => '全体表示に戻す';
+
+  @override
+  String get ng_agent_browser_dismiss => '閉じる';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return 'チャットに追加 ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint => '要素をタップするか範囲をドラッグしてピン留め';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return 'ピンの上限に達しました ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => '完了';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => 'スクリーンショットを取得できません';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform =>
+      'このプラットフォームではスクリーンショット未対応';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret => '機密フィールドのためスクリーンショットを省略';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom =>
+      'ズームまたは表示領域の不一致のためスクリーンショットを省略';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => 'Hermesへのコメントを入力…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return '範囲 ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return 'ピン $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return 'ピン $number を削除';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => '保存';
 }

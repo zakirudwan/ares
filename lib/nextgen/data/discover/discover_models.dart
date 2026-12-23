@@ -36,6 +36,10 @@ class DiscoverSectionState {
 /// core/models/discover_catalog.dart, which the Discover page renders.
 enum DiscoverDirectoryKind { plugin, tool, skill }
 
+/// Verbatim v5.5.2 name for the dormant directory clients; alias of
+/// [DiscoverDirectoryKind] so the bundled catalog enum stays distinct.
+typedef DiscoverKind = DiscoverDirectoryKind;
+
 /// The public or gateway-backed directory an entry came from.
 enum DiscoverDirectory { hermesCatalogue, clawhub, browseSh, hermesHub }
 

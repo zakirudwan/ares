@@ -1018,7 +1018,14 @@ String ngSessionTitle(Session s) {
 }
 
 DateTime? ngSessionTime(Session s) {
-  final t = s.lastActive > 0 ? s.lastActive : s.startedAt;
+  // Tier 8 (integrate22): non-finite / absurd session epochs
+  // degrade to null (no time shown) instead of throwing.
+  bool usable(double v) => v.isFinite && v > 0 && v <= 8640000000000;
+  final t = usable(s.lastActive)
+      ? s.lastActive
+      : usable(s.startedAt)
+      ? s.startedAt
+      : 0.0;
   if (t <= 0) return null;
   return DateTime.fromMillisecondsSinceEpoch((t * 1000).round());
 }

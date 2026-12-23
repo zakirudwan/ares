@@ -58,24 +58,38 @@ void main() {
       'ares_catalog_patch.dart',
       'server_plugins.dart',
     };
-    // Integrate16 dormant cluster: these three exact paths import the
-    // integrate13 leaves transitively while staying dormant themselves
-    // (hash-pinned in integrate16_leaf_test, no wired caller). Only
-    // these paths are skipped; any other importer still offends.
-    const dormantCluster = {
-      'lib/core/services/desktop_local_runtime/ares_local_catalog.dart',
-      'lib/core/services/desktop_local_runtime/hermes_installer.dart',
-      'lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart',
+    // Dormant-on-dormant importers, exact path -> exact basenames
+    // only: the integrate16 dormant cluster imports these leaves
+    // transitively while staying dormant itself (hash-pinned in
+    // integrate16_leaf_test, no wired caller), and the integrate22
+    // dormant host-browser page leaf imports server_plugins
+    // verbatim (hash-pinned in integrate22_test, no wired caller).
+    // No whole-path skip: an exempt path importing any other leaf
+    // still offends, as does any other importer.
+    const allowedByPath = {
+      'lib/core/services/desktop_local_runtime/ares_local_catalog.dart': {
+        'ares_catalog_patch.dart',
+        'hermes_install_paths.dart',
+      },
+      'lib/core/services/desktop_local_runtime/hermes_installer.dart': {
+        'hermes_install_paths.dart',
+      },
+      'lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart': {
+        'hermes_install_paths.dart',
+      },
+      'lib/nextgen/ui/host_browser_page.dart': {'server_plugins.dart'},
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
-      if (dormantCluster.contains(entity.path)) continue;
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
       for (final line in entity.readAsLinesSync()) {
-        if (line.startsWith('import') &&
-            leaves.any((leaf) => line.contains(leaf))) {
-          offenders.add('${entity.path}: $line');
+        if (!line.startsWith('import')) continue;
+        for (final leaf in leaves) {
+          if (!allowed.contains(leaf) && line.contains(leaf)) {
+            offenders.add('${entity.path}: $line');
+          }
         }
       }
     }

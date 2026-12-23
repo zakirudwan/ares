@@ -52,9 +52,12 @@ class RoutinesInboxItem {
     final jobId = (json['job_id'] ?? '').toString();
     final rawJobName = (json['job_name'] ?? '').toString().trim();
     final deliveredRaw = json['delivered_at'];
-    final deliveredAt = deliveredRaw is num
+    // Tier 8 (integrate22): a non-finite delivery epoch falls
+    // back to 0 (undated) instead of poisoning session times.
+    final deliveredParsed = deliveredRaw is num
         ? deliveredRaw.toDouble()
         : double.tryParse('$deliveredRaw') ?? 0.0;
+    final deliveredAt = deliveredParsed.isFinite ? deliveredParsed : 0.0;
     return RoutinesInboxItem(
       sessionId: sessionId,
       jobId: jobId,
@@ -118,7 +121,9 @@ class RoutinesInboxListResult {
             RoutinesInboxItem.fromJson(Map<String, dynamic>.from(entry)),
     ];
     final rawCount = json['unread_count'];
-    final unreadCount = rawCount is num
+    // Tier 8 (integrate22): a non-finite unread count falls back
+    // to counting the items, like an absent/wrong-type count.
+    final unreadCount = rawCount is num && rawCount.isFinite
         ? rawCount.toInt()
         : items.where((item) => item.unread).length;
     return RoutinesInboxListResult(

@@ -585,9 +585,12 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           ),
                         )) ...[
                           const SizedBox(height: 8),
-                          Text(
-                            ngL.ng_local_storage_insufficient,
-                            style: NgType.caption.copyWith(color: c.danger),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              ngL.ng_local_storage_insufficient,
+                              style: NgType.caption.copyWith(color: c.danger),
+                            ),
                           ),
                         ],
                         if (_lrsBool(
@@ -596,9 +599,12 @@ class _NgLocalRuntimeScreenState extends State<NgLocalRuntimeScreen> {
                           ),
                         )) ...[
                           const SizedBox(height: 8),
-                          Text(
-                            ngL.ng_local_memory_low,
-                            style: NgType.caption.copyWith(color: c.warning),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              ngL.ng_local_memory_low,
+                              style: NgType.caption.copyWith(color: c.warning),
+                            ),
                           ),
                         ],
                       ],

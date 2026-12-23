@@ -709,9 +709,12 @@ class _KeyDialogState extends State<_KeyDialog> {
               ? () => _run(() => widget.onSave(_value.text), _KeyOutcome.saved)
               : null,
           child: _cppCode(() => rust_cpp.cppSaveChildCode(busy: _busy), 1) == 0
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: ngL.loading,
+                  ),
                 )
               : Text(ngL.ng_cloud_key_save),
         ),

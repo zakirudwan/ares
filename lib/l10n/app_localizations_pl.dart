@@ -17945,4 +17945,207 @@ class AppLocalizationsPl extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       'Brak zweryfikowanego wyniku. Host, klucz, pobieranie wydania lub potwierdzenie mogą być niedostępne albo właściciel się zmienił. Nie ponawiaj instalacji ani nie uruchamiaj kolejnej kopii. Odczytaj istniejące potwierdzenie działania na tym samym zweryfikowanym koncie SSH.';
+
+  @override
+  String get ng_host_browser_address_hint => 'Adres internetowy';
+
+  @override
+  String get ng_host_browser_address_refused =>
+      'Można otwierać wyłącznie adresy internetowe (http lub https).';
+
+  @override
+  String get ng_host_browser_back => 'Wstecz';
+
+  @override
+  String get ng_host_browser_click => 'Kliknij';
+
+  @override
+  String get ng_host_browser_control => 'Sterowanie';
+
+  @override
+  String get ng_host_browser_control_off =>
+      'Tylko podgląd. Włącz, aby klikać, przewijać i pisać na stronie.';
+
+  @override
+  String get ng_host_browser_control_on =>
+      'Dotknięcia i wpisywany tekst trafiają do przeglądarki na komputerze Hermes. Hermes może używać jej jednocześnie.';
+
+  @override
+  String get ng_host_browser_error_title =>
+      'Nie udało się wczytać przeglądarki hosta';
+
+  @override
+  String get ng_host_browser_forward => 'Dalej';
+
+  @override
+  String get ng_host_browser_go => 'Przejdź';
+
+  @override
+  String get ng_host_browser_input_refused => 'Przeglądarka tego nie przyjęła.';
+
+  @override
+  String get ng_host_browser_install => 'Zainstaluj na tym serwerze';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares poprosi ten serwer Hermes o pobranie wtyczki ares_browser_view z github.com/rusty4444/ares i jej włączenie. Wtyczka dodaje strony, z których Ares odczytuje obraz przeglądarki, chronione logowaniem panelu. Nie dodaje narzędzi i niczego nie zmienia dla modelu.';
+
+  @override
+  String get ng_host_browser_install_confirm_title =>
+      'Zainstalować wtyczkę przeglądarki hosta?';
+
+  @override
+  String get ng_host_browser_install_failed =>
+      'Wtyczka nie została zainstalowana.';
+
+  @override
+  String get ng_host_browser_installing => 'Instalowanie…';
+
+  @override
+  String get ng_host_browser_no_tabs_body =>
+      'Gdy Hermes otworzy stronę narzędziami przeglądarki, pojawi się ona tutaj.';
+
+  @override
+  String get ng_host_browser_no_tabs_title => 'Nic nie jest otwarte';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      'Ten profil Hermes nie ma skonfigurowanej przeglądarki Camofox (CAMOFOX_URL).';
+
+  @override
+  String get ng_host_browser_not_configured_title =>
+      'Brak przeglądarki na tym Hermes';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      'Ten serwer Hermes wymaga wtyczki ares_browser_view. Skopiuj ją do folderu wtyczek serwera, włącz i uruchom ponownie panel.';
+
+  @override
+  String get ng_host_browser_not_installed_title =>
+      'Nie skonfigurowano na tym Hermes';
+
+  @override
+  String get ng_host_browser_open_guide => 'Otwórz instrukcję konfiguracji';
+
+  @override
+  String get ng_host_browser_open_host => 'Otwórz Host';
+
+  @override
+  String get ng_host_browser_pages => 'Otwarte strony';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return 'Obraz na żywo: $title';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return 'Naciśnij $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => 'Odśwież';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      'Wtyczka jest na serwerze, ale ten Hermes wczytuje ją dopiero przy uruchomieniu. Uruchom ponownie bramę w sekcji Host, a następnie wróć tutaj. Ponowne uruchomienie przerywa trwające czaty.';
+
+  @override
+  String get ng_host_browser_restart_title =>
+      'Zainstalowano. Uruchom ponownie, aby zakończyć';
+
+  @override
+  String get ng_host_browser_send_text => 'Wyślij tekst';
+
+  @override
+  String get ng_host_browser_tab_closed => 'Ta strona została zamknięta.';
+
+  @override
+  String get ng_host_browser_title => 'Przeglądarka hosta';
+
+  @override
+  String get ng_host_browser_trackpad => 'Gładzik';
+
+  @override
+  String get ng_host_browser_trackpad_hint =>
+      'Przeciągnij, aby przesunąć kursor. Dotknij, aby kliknąć.';
+
+  @override
+  String get ng_host_browser_type_hint => 'Wpisz tekst na stronie';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes nie może połączyć się ze swoją przeglądarką Camofox. Sprawdź, czy działa na komputerze Hermes.';
+
+  @override
+  String get ng_host_browser_unreachable_title => 'Przeglądarka nie odpowiada';
+
+  @override
+  String get ng_host_browser_untitled => 'Strona bez tytułu';
+
+  @override
+  String get ng_host_browser_zoom_in => 'Powiększ';
+
+  @override
+  String get ng_host_browser_zoom_out => 'Pomniejsz';
+
+  @override
+  String get ng_host_browser_zoom_reset => 'Dopasuj do widoku';
+
+  @override
+  String get ng_agent_browser_dismiss => 'Zamknij';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return 'Dodaj do czatu ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint =>
+      'Dotknij elementu lub przeciągnij ramkę, aby go przypiąć';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return 'Osiągnięto limit przypięć ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => 'Gotowe';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed =>
+      'Zrzut ekranu niedostępny';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform =>
+      'Brak zrzutu ekranu na tej platformie';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret =>
+      'Pominięto zrzut ekranu (pole z danymi poufnymi)';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom =>
+      'Pominięto zrzut ekranu (niezgodne powiększenie strony lub obszar widoku)';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => 'Dodaj komentarz dla Hermes…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return 'Obszar ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return 'Przypięcie $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return 'Usuń przypięcie $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => 'Zapisz';
 }

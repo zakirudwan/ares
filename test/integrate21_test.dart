@@ -126,12 +126,27 @@ void main() {
       );
     }
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
+    // Dormant-on-dormant importers, exact path -> exact basenames
+    // only; dormant-on-dormant is not wiring. The integrate22
+    // dormant annotate strip leaf imports the annotate models
+    // verbatim (hash-pinned in integrate22_test, no wired
+    // caller). No whole-path skip: an exempt path naming any
+    // other leaf still offends.
+    const allowedByPath = {
+      'lib/nextgen/ui/agent_browser_annotate_strip.dart': {
+        'agent_browser_annotate_models.dart',
+      },
+    };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
-      if (basenames.any(entity.readAsStringSync().contains)) {
-        offenders.add(entity.path);
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
+      final content = entity.readAsStringSync();
+      for (final basename in basenames) {
+        if (!allowed.contains(basename) && content.contains(basename)) {
+          offenders.add('${entity.path}: $basename');
+        }
       }
     }
     expect(offenders, isEmpty);

@@ -370,9 +370,12 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                               1,
                             ) ==
                             1
-                        ? const SizedBox.square(
+                        ? SizedBox.square(
                             dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              semanticsLabel: context.l10n.loading,
+                            ),
                           )
                         : Icon(_iconFor(choice)),
                     label: Align(

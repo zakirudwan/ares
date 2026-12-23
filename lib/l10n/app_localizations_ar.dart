@@ -17715,4 +17715,202 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       'لا توجد نتيجة متحقق منها. قد يتعذر الوصول إلى المضيف أو المفتاح أو التنزيل أو الإيصال، أو ربما تغير الحساب. لا تعِد التثبيت ولا تبدأ نسخة ثانية. اقرأ الإيصال الحالي باستخدام حساب SSH المتحقق منه نفسه.';
+
+  @override
+  String get ng_host_browser_address_hint => 'عنوان الويب';
+
+  @override
+  String get ng_host_browser_address_refused =>
+      'يمكن فتح عناوين الويب فقط (http أو https).';
+
+  @override
+  String get ng_host_browser_back => 'رجوع';
+
+  @override
+  String get ng_host_browser_click => 'نقر';
+
+  @override
+  String get ng_host_browser_control => 'التحكم';
+
+  @override
+  String get ng_host_browser_control_off =>
+      'مشاهدة فقط. فعّل الخيار للنقر والتمرير والكتابة في الصفحة.';
+
+  @override
+  String get ng_host_browser_control_on =>
+      'تُرسَل نقراتك وكتابتك إلى المتصفح على حاسوب Hermes. قد يكون Hermes يستخدمه في الوقت نفسه.';
+
+  @override
+  String get ng_host_browser_error_title => 'تعذّر تحميل متصفح المضيف';
+
+  @override
+  String get ng_host_browser_forward => 'تقدّم';
+
+  @override
+  String get ng_host_browser_go => 'انتقال';
+
+  @override
+  String get ng_host_browser_input_refused => 'لم يقبل المتصفح ذلك.';
+
+  @override
+  String get ng_host_browser_install => 'التثبيت على هذا الخادم';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'سيطلب Ares من خادم Hermes هذا تنزيل إضافة ares_browser_view من github.com/rusty4444/ares وتفعيلها. تضيف الإضافة الصفحات التي يقرأ منها Ares صورة المتصفح، خلف تسجيل الدخول الخاص بلوحة التحكم. لا تضيف أدوات ولا تغيّر شيئًا للنموذج.';
+
+  @override
+  String get ng_host_browser_install_confirm_title =>
+      'تثبيت إضافة متصفح المضيف؟';
+
+  @override
+  String get ng_host_browser_install_failed => 'لم تُثبَّت الإضافة.';
+
+  @override
+  String get ng_host_browser_installing => 'جارٍ التثبيت…';
+
+  @override
+  String get ng_host_browser_no_tabs_body =>
+      'عندما يفتح Hermes صفحة بأدوات المتصفح، ستظهر هنا.';
+
+  @override
+  String get ng_host_browser_no_tabs_title => 'لا توجد صفحات مفتوحة';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      'لم يُضبط متصفح Camofox لملف Hermes الشخصي هذا (CAMOFOX_URL).';
+
+  @override
+  String get ng_host_browser_not_configured_title =>
+      'لا يوجد متصفح على خادم Hermes هذا';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      'يحتاج خادم Hermes هذا إلى إضافة ares_browser_view. انسخها إلى مجلد الإضافات في الخادم، ثم فعّلها وأعد تشغيل لوحة التحكم.';
+
+  @override
+  String get ng_host_browser_not_installed_title =>
+      'غير مُعدّ على خادم Hermes هذا';
+
+  @override
+  String get ng_host_browser_open_guide => 'فتح دليل الإعداد';
+
+  @override
+  String get ng_host_browser_open_host => 'فتح «المضيف»';
+
+  @override
+  String get ng_host_browser_pages => 'الصفحات المفتوحة';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return 'صورة مباشرة لـ $title';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return 'اضغط $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => 'إعادة التحميل';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      'الإضافة موجودة على الخادم، لكن Hermes هذا لا يحمّلها إلا عند بدء التشغيل. أعد تشغيل البوابة من «المضيف» ثم عُد إلى هنا. إعادة التشغيل تقطع المحادثات الجارية.';
+
+  @override
+  String get ng_host_browser_restart_title => 'تم التثبيت. أعد التشغيل للإكمال';
+
+  @override
+  String get ng_host_browser_send_text => 'إرسال النص';
+
+  @override
+  String get ng_host_browser_tab_closed => 'أُغلقت تلك الصفحة.';
+
+  @override
+  String get ng_host_browser_title => 'متصفح المضيف';
+
+  @override
+  String get ng_host_browser_trackpad => 'لوحة اللمس';
+
+  @override
+  String get ng_host_browser_trackpad_hint => 'اسحب لتحريك المؤشر. المس للنقر.';
+
+  @override
+  String get ng_host_browser_type_hint => 'اكتب في الصفحة';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'تعذّر على Hermes الوصول إلى متصفح Camofox. تحقق من أنه يعمل على حاسوب Hermes.';
+
+  @override
+  String get ng_host_browser_unreachable_title => 'المتصفح لا يستجيب';
+
+  @override
+  String get ng_host_browser_untitled => 'صفحة بلا عنوان';
+
+  @override
+  String get ng_host_browser_zoom_in => 'تكبير العرض';
+
+  @override
+  String get ng_host_browser_zoom_out => 'تصغير العرض';
+
+  @override
+  String get ng_host_browser_zoom_reset => 'إعادة الضبط لملاءمة الصورة';
+
+  @override
+  String get ng_agent_browser_dismiss => 'إغلاق';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return 'إضافة إلى المحادثة ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint =>
+      'انقر على عنصر أو اسحب مربعاً لتثبيته';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return 'تم الوصول إلى الحد الأقصى للدبابيس ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => 'تم';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => 'لقطة الشاشة غير متوفرة';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform =>
+      'لا تتوفر لقطة شاشة على هذه المنصة';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret =>
+      'تم تخطي لقطة الشاشة (حقل حساس)';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom =>
+      'تم تخطي لقطة الشاشة (عدم تطابق التكبير أو إطار العرض)';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => 'أضف تعليقاً إلى Hermes…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return 'منطقة ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return 'دبوس $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return 'إزالة الدبوس $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => 'حفظ';
 }

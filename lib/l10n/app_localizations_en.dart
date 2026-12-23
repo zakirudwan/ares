@@ -17729,4 +17729,204 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       'No verified result. The host, key, release download or receipt may be unavailable, or the owner changed. Do not retry the installation or start another copy. Read the existing action receipt on the same verified SSH account.';
+
+  @override
+  String get ng_host_browser_address_hint => 'Web address';
+
+  @override
+  String get ng_host_browser_address_refused =>
+      'Only web addresses (http or https) can be opened.';
+
+  @override
+  String get ng_host_browser_back => 'Back';
+
+  @override
+  String get ng_host_browser_click => 'Click';
+
+  @override
+  String get ng_host_browser_control => 'Control';
+
+  @override
+  String get ng_host_browser_control_off =>
+      'Watching only. Switch on to tap, scroll and type in the page.';
+
+  @override
+  String get ng_host_browser_control_on =>
+      'Your taps and typing go to the browser on the Hermes computer. Hermes may be using it at the same time.';
+
+  @override
+  String get ng_host_browser_error_title => 'Couldn\'t load the host browser';
+
+  @override
+  String get ng_host_browser_forward => 'Forward';
+
+  @override
+  String get ng_host_browser_go => 'Go';
+
+  @override
+  String get ng_host_browser_input_refused =>
+      'The browser didn\'t accept that.';
+
+  @override
+  String get ng_host_browser_install => 'Install on this server';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares will ask this Hermes server to download the ares_browser_view plugin from github.com/rusty4444/ares and switch it on. The plugin adds the pages Ares reads the browser picture from, behind the dashboard\'s own sign-in. It adds no tools and changes nothing for the model.';
+
+  @override
+  String get ng_host_browser_install_confirm_title =>
+      'Install the Host browser plugin?';
+
+  @override
+  String get ng_host_browser_install_failed => 'The plugin was not installed.';
+
+  @override
+  String get ng_host_browser_installing => 'Installing…';
+
+  @override
+  String get ng_host_browser_no_tabs_body =>
+      'When Hermes opens a page with its browser tools, it appears here.';
+
+  @override
+  String get ng_host_browser_no_tabs_title => 'Nothing open';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      'This Hermes profile has no Camofox browser configured (CAMOFOX_URL).';
+
+  @override
+  String get ng_host_browser_not_configured_title =>
+      'No browser on this Hermes';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      'This Hermes server needs the ares_browser_view plugin. Copy it into the server\'s plugins folder, enable it and restart the dashboard.';
+
+  @override
+  String get ng_host_browser_not_installed_title => 'Not set up on this Hermes';
+
+  @override
+  String get ng_host_browser_open_guide => 'Open the setup guide';
+
+  @override
+  String get ng_host_browser_open_host => 'Open Host';
+
+  @override
+  String get ng_host_browser_pages => 'Open pages';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return 'Live picture of $title';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return 'Press $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => 'Reload';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      'The plugin is on the server, but this Hermes loads it only when it starts. Restart the gateway from Host, then come back here. A restart interrupts running chats.';
+
+  @override
+  String get ng_host_browser_restart_title => 'Installed. Restart to finish';
+
+  @override
+  String get ng_host_browser_send_text => 'Send text';
+
+  @override
+  String get ng_host_browser_tab_closed => 'That page was closed.';
+
+  @override
+  String get ng_host_browser_title => 'Host browser';
+
+  @override
+  String get ng_host_browser_trackpad => 'Trackpad';
+
+  @override
+  String get ng_host_browser_trackpad_hint =>
+      'Drag to move the cursor. Tap to click.';
+
+  @override
+  String get ng_host_browser_type_hint => 'Type into the page';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes can\'t reach its Camofox browser. Check that it is running on the Hermes computer.';
+
+  @override
+  String get ng_host_browser_unreachable_title =>
+      'The browser isn\'t answering';
+
+  @override
+  String get ng_host_browser_untitled => 'Untitled page';
+
+  @override
+  String get ng_host_browser_zoom_in => 'Zoom in';
+
+  @override
+  String get ng_host_browser_zoom_out => 'Zoom out';
+
+  @override
+  String get ng_host_browser_zoom_reset => 'Reset to fit';
+
+  @override
+  String get ng_agent_browser_dismiss => 'Dismiss';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return 'Add to chat ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint =>
+      'Tap an element or drag a box to pin it';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return 'Pin limit reached ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => 'Done';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => 'Screenshot unavailable';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform =>
+      'No screenshot on this platform';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret =>
+      'Screenshot skipped (sensitive field)';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom =>
+      'Screenshot skipped (page zoom or viewport mismatch)';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => 'Add a comment for Hermes…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return 'Area ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return 'Pin $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return 'Remove pin $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => 'Save';
 }

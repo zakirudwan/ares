@@ -7,14 +7,14 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
-fancy-regex = "0.14"
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fancy-regex = "=0.14.0"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 flutter_rust_bridge = "=2.13.0"
-serde_json = { version = "1", features = ["preserve_order"] }
-unicode-normalization = "0.1.26"
-unicode_categories = "0.1.1"
-pbkdf2 = { version = "0.12", features = ["hmac"] }
-sha2 = "0.10"
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
+unicode-normalization = "=0.1.26"
+unicode_categories = "=0.1.1"
+pbkdf2 = { version = "=0.12.2", features = ["hmac"] }
+sha2 = "=0.10.9"
 
 [profile.release]
 opt-level = 3

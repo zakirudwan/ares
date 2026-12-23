@@ -47,6 +47,8 @@ part 'profile_dashboard_transport.dart';
 part 'host_dashboard_transport.dart';
 part 'host_terminal_socket.dart';
 part 'kanban_dashboard_transport.dart';
+part 'browser_view_dashboard_transport.dart';
+part 'genui_dashboard_transport.dart';
 
 /// HTTP error text safe to surface: secrets redacted, body capped at
 /// 240 characters, control characters stripped.

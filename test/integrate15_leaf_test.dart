@@ -50,22 +50,37 @@ void main() {
       'in_memory_audio_player.dart',
       'agent_bubbles_platform.dart',
     };
-    // Integrate18 dormant bubbles leaves import the dormant
-    // platform leaf verbatim; dormant-on-dormant is not wiring.
-    const dormantImporters = {
-      'lib/core/bubbles/agent_bubbles_settings_card.dart',
-      'lib/core/bubbles/agent_bubbles_controller.dart',
-      // Integrate19 dormant model-booster section imports the
-      // dormant model_booster leaf verbatim.
-      'lib/nextgen/ui/model_booster_section.dart',
+    // Dormant-on-dormant importers, exact path -> exact basenames
+    // only; dormant-on-dormant is not wiring. Integrate18 dormant
+    // bubbles leaves import the dormant platform leaf verbatim,
+    // the integrate19 dormant model-booster section imports
+    // model_booster, and the integrate22 dormant streaming TTS
+    // speaker leaf imports in_memory_audio_player (hash-pinned in
+    // integrate22_test, no wired caller). No whole-path skip: an
+    // exempt path naming any other leaf still offends.
+    const allowedByPath = {
+      'lib/core/bubbles/agent_bubbles_settings_card.dart': {
+        'agent_bubbles_platform.dart',
+      },
+      'lib/core/bubbles/agent_bubbles_controller.dart': {
+        'agent_bubbles_platform.dart',
+      },
+      'lib/nextgen/ui/model_booster_section.dart': {'model_booster.dart'},
+      'lib/core/services/streaming_tts_speaker.dart': {
+        'in_memory_audio_player.dart',
+      },
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
-      if (dormantImporters.contains(entity.path)) continue;
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
       final content = entity.readAsStringSync();
-      if (leaves.any(content.contains)) offenders.add(entity.path);
+      for (final leaf in leaves) {
+        if (!allowed.contains(leaf) && content.contains(leaf)) {
+          offenders.add('${entity.path}: $leaf');
+        }
+      }
     }
     expect(offenders, isEmpty);
   });

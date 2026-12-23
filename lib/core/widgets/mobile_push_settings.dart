@@ -304,7 +304,10 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                         ),
                 ),
               ),
-              Text(statusText, key: const Key('mobile-push-status')),
+              Semantics(
+                liveRegion: true,
+                child: Text(statusText, key: const Key('mobile-push-status')),
+              ),
               if (_mpushBool(
                 () => rust_mpush.mpushBusyVisible(busy: busy),
               )) ...[
@@ -315,15 +318,18 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                 () => rust_mpush.mpushAnotherWarning(another: another),
               )) ...[
                 const SizedBox(height: 8),
-                Text(
-                  _mpushBool(
-                        () => rust_mpush.mpushBoundWarningNamed(
-                          present: boundLabel != null,
-                        ),
-                      )
-                      ? l10n.rel_svc_push_bound_warning_named(boundLabel!)
-                      : l10n.rel_svc_push_bound_warning,
-                  key: const Key('mobile-push-another-warning'),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _mpushBool(
+                          () => rust_mpush.mpushBoundWarningNamed(
+                            present: boundLabel != null,
+                          ),
+                        )
+                        ? l10n.rel_svc_push_bound_warning_named(boundLabel!)
+                        : l10n.rel_svc_push_bound_warning,
+                    key: const Key('mobile-push-another-warning'),
+                  ),
                 ),
               ],
               if (_mpushBool(
