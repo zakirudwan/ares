@@ -38,7 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.KEY_ALIAS != '' }}
       EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -167,7 +167,7 @@ jobs:
       - name: Note unsigned build (no keystore secret)
         if: env.HAS_RELEASE_KEYSTORE != 'true'
         run: |
-          echo "::warning::No KEYSTORE_BASE64 secret: APK is unsigned, cannot install, artifact upload skipped."
+          echo "::warning::Signing secrets incomplete (need KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD, KEY_ALIAS): APK is unsigned, cannot install, artifact upload skipped."
           echo "Unsigned build only (no keystore secret); no artifact uploaded." >> "$GITHUB_STEP_SUMMARY"
       - name: Verify APK signature (fail if unsigned)
         if: env.HAS_RELEASE_KEYSTORE == 'true'

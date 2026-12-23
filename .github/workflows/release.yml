@@ -35,7 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.KEY_ALIAS != '' }}
       # Pin the production signer so a valid but wrong keystore cannot silently
       # break in-place upgrades. This is the certificate used for v2.1.0+.
       EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
@@ -529,7 +529,9 @@ jobs:
           umask 077
           key=$(mktemp "$RUNNER_TEMP/ares-upload.XXXXXX")
           trap 'rm -f "$key"' EXIT
-          test -n "$KEYSTORE_BASE64" && test -n "$KEY_ALIAS"
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
+          done
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
           mkdir -p automotive-verified
           jarsigner -keystore "$key" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \

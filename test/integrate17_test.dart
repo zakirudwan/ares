@@ -112,17 +112,19 @@ void main() {
         }),
         isFalse,
       );
+      // Tier 6 (integrate20): duplicate choices decline, so the
+      // count boundary uses distinct entries.
       expect(
         _parseable('approval', {
           'command': 'ls',
-          'choices': List.filled(65, 'once'),
+          'choices': [for (var i = 0; i < 65; i++) 'choice$i'],
         }),
         isFalse,
       );
       expect(
         _parseable('approval', {
           'command': 'ls',
-          'choices': List.filled(64, 'once'),
+          'choices': [for (var i = 0; i < 64; i++) 'choice$i'],
         }),
         isTrue,
       );

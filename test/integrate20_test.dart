@@ -84,6 +84,37 @@ void main() {
           lessThan(text.indexOf('apksigner" sign')),
           reason: name);
     }
+    // HAS_RELEASE_KEYSTORE requires all four signing secrets
+    // (expression only, nothing materialized), so a partial
+    // secret set takes the unsigned/refuse path up front instead
+    // of failing inside the sign step after a full build. Every
+    // sign step also test -n-validates all four before decoding.
+    for (final name in [
+      'build-apk-rust.yml',
+      'release-apk-rust.yml',
+      'release.yml',
+    ]) {
+      final text = _src('.github/workflows/$name');
+      final hasLine = text
+          .split('\n')
+          .firstWhere((l) => l.contains('HAS_RELEASE_KEYSTORE:'));
+      for (final secret in [
+        'KEYSTORE_BASE64',
+        'STORE_PASSWORD',
+        'KEY_PASSWORD',
+        'KEY_ALIAS',
+      ]) {
+        expect(hasLine, contains("secrets.$secret != ''"), reason: name);
+      }
+      expect(
+        _count(
+          text,
+          'for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS',
+        ),
+        name == 'release.yml' ? 2 : 1,
+        reason: name,
+      );
+    }
     // Signed Play verify is its own step after signing (no repo
     // code inside the secret-holding sign step).
     expect(_count(release, 'verify_play_bundle.py'), 4);

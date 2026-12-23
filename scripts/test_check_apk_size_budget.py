@@ -967,18 +967,18 @@ class WiringTest(unittest.TestCase):
             "apple-typecheck.yml":
                 "f48334fd6ecbd10a01e47c3152c9f8e80fd2499373bf73c24f809c9c5f71cf76",
             "build-apk-rust.yml":
-                "362fa63c16414e7f4cf8f8e3ade275e0"
-                "3e2e25015fe850a3537da5cd95e44d06",
+                "f07482a4617ef7925610a412ce4918f9"
+                "83aaf0f3cdc91a723b656e3b52e67f37",
             "native-server.yml":
                 "a1b9ba16139ec43a3b7e02bcbfa7c39e"
                 "45847fa97f4cb372c77c3c4587efe6cb",
             # Integrate19: top-level read-only, write at job level.
             "release-apk-rust.yml":
-                "4e7b5da642790c600886ba7907a7cc29"
-                "acb20cf537c96121bd37490b84b44704",
+                "0c065809225329f94fa5f9dd43cd4c98"
+                "4bfa8207ec8744e531b19d0de8b5039f",
             "release.yml":
-                "0d6fc9e2fec4f0b4f095c68e342e8602"
-                "4db82a33dbad4820d61162ac310361dc",
+                "0f19e2bc2c01f6e2a14a2d094b967551"
+                "df946d2d5d946031c958efecf4ee01af",
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":

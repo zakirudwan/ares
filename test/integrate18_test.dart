@@ -311,8 +311,13 @@ void main() {
         }),
         isTrue,
       );
+      // Tier 6 (integrate20): duplicate choices decline, so the
+      // 64-exact boundary uses distinct entries.
       expect(
-        _p('approval', {'command': 'ls', 'choices': List.filled(64, 'once')}),
+        _p('approval', {
+          'command': 'ls',
+          'choices': [for (var i = 0; i < 64; i++) 'choice$i'],
+        }),
         isTrue,
       );
     });
