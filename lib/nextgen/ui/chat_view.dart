@@ -7,6 +7,7 @@ import '../../core/workspace/terminal_chat_link.dart';
 import '../../core/services/hermes_deeplink.dart'
     show HermesDeepLinkPlanError, appendComposerPrefill;
 import '../../core/services/connection_manager.dart';
+import '../../core/services/verbose_mode_preference.dart';
 import '../../core/services/voice_locale.dart';
 import '../../core/services/remote_workspace.dart' show RemoteWorkspaceOwner;
 
@@ -5661,8 +5662,28 @@ class _AssistantBlock extends StatefulWidget {
 
 class _AssistantBlockState extends State<_AssistantBlock> {
   final _previewOwner = GlobalKey<InlineMediaPreviewOwner>();
-  bool _showThinking = false;
-  bool _showTools = false;
+  bool _showThinking = verboseModeEnabled.value;
+  bool _showTools = verboseModeEnabled.value;
+
+  void _onVerboseChanged() {
+    if (!mounted) return;
+    setState(() {
+      _showThinking = verboseModeEnabled.value;
+      _showTools = verboseModeEnabled.value;
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    verboseModeEnabled.addListener(_onVerboseChanged);
+  }
+
+  @override
+  void dispose() {
+    verboseModeEnabled.removeListener(_onVerboseChanged);
+    super.dispose();
+  }
 
   /// Rendered content by source text. Returning the same widget lets Flutter
   /// skip it, so typing, the turn timer and streamed tokens re-parse only

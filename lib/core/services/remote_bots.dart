@@ -869,10 +869,10 @@ final class BotProfileDescription {
         ];
     final model = raw['model'];
     return BotProfileDescription(
-      description: raw['description'] as String? ?? '',
-      soul: raw['soul'] as String? ?? '',
-      provider: model is Map ? model['provider'] as String? ?? '' : '',
-      model: model is Map ? model['default'] as String? ?? '' : '',
+      description: _rwStr(raw['description']) ?? '',
+      soul: _rwStr(raw['soul']) ?? '',
+      provider: model is Map ? _rwStr(model['provider']) ?? '' : '',
+      model: model is Map ? _rwStr(model['default']) ?? '' : '',
       skills: toggles(raw['skills'], 'name', ''),
       toolsets: toggles(raw['toolsets'], 'label', 'description'),
       mcpServers: toggles(raw['mcp_servers'], 'name', 'transport'),
@@ -918,7 +918,7 @@ final class BotProfileConfigured {
             if (e.value is bool) '${e.key}': e.value as bool,
       },
       confirmMessage: configuredCode ~/ 2 == 1
-          ? (raw['confirm_message'] as String? ?? '')
+          ? (_rwStr(raw['confirm_message']) ?? '')
           : null,
       uiMetaConflict: configuredCode % 2 == 1,
     );
@@ -1190,11 +1190,11 @@ final class RoutineJob {
     return RoutineJob(
       jobId: jobId is String && jobId.isNotEmpty ? jobId : name,
       name: name,
-      schedule: raw['schedule'] as String? ?? '',
-      nextRunAt: raw['next_run_at'] as String?,
-      lastRunAt: raw['last_run_at'] as String?,
-      lastStatus: raw['last_status'] as String? ?? '',
-      lastError: raw['last_error'] as String?,
+      schedule: _rwStr(raw['schedule']) ?? '',
+      nextRunAt: _rwStr(raw['next_run_at']),
+      lastRunAt: _rwStr(raw['last_run_at']),
+      lastStatus: _rwStr(raw['last_status']) ?? '',
+      lastError: _rwStr(raw['last_error']),
       enabled: () {
         final code = _kbCode(
           () => rust_kb.rbRoutineEnabledCode(
@@ -1205,11 +1205,11 @@ final class RoutineJob {
         );
         return code == 1;
       }(),
-      state: raw['state'] as String? ?? '',
+      state: _rwStr(raw['state']) ?? '',
       repeat: repeat,
       promptPreview:
-          raw['prompt_preview'] as String? ?? raw['prompt'] as String? ?? '',
-      deliver: raw['deliver'] as String? ?? '',
+          _rwStr(raw['prompt_preview']) ?? _rwStr(raw['prompt']) ?? '',
+      deliver: _rwStr(raw['deliver']) ?? '',
     );
   }
 }
@@ -1249,8 +1249,8 @@ final class RoomMember {
     return RoomMember(
       memberId: memberId is String && memberId.isNotEmpty ? memberId : profile,
       profile: profile,
-      handle: raw['handle'] as String? ?? '',
-      displayName: raw['display_name'] as String? ?? '',
+      handle: _rwStr(raw['handle']) ?? '',
+      displayName: _rwStr(raw['display_name']) ?? '',
       target: _memberTarget(raw['target']),
     );
   }
@@ -1312,7 +1312,7 @@ final class RoomCapabilities {
       protocolVersion: raw['protocol_version'] as int,
       driver: raw['driver'] == true,
       persistentProcess: raw['persistent_process'] == true,
-      authorityGatewayId: raw['authority_gateway_id'] as String? ?? '',
+      authorityGatewayId: _rwStr(raw['authority_gateway_id']) ?? '',
       roomLink: raw['room_link'] is Map
           ? Map<String, dynamic>.from(raw['room_link'])
           : const {},
@@ -1323,12 +1323,12 @@ final class RoomCapabilities {
           .whereType<String>()
           .toList(),
       maxLogLimit: _kbCount(
-        () => rust_kb.rbMaxLog(value: (raw['max_log_limit'] as num?)?.toInt()),
-        (raw['max_log_limit'] as num?)?.toInt() ?? 500,
-        (raw['max_log_limit'] as num?)?.toInt() ?? 500,
+        () => rust_kb.rbMaxLog(value: _rwInt(raw['max_log_limit'])),
+        _rwInt(raw['max_log_limit']) ?? 500,
+        _rwInt(raw['max_log_limit']) ?? 500,
       ),
       seatableProfiles: raw['seatable_profiles'] is List
-          ? List<String>.from(raw['seatable_profiles'] as List)
+          ? (raw['seatable_profiles'] as List).whereType<String>().toList()
           : null,
     );
   }
@@ -1375,19 +1375,28 @@ final class RoomSummary {
     }
     return RoomSummary(
       roomId: roomId,
-      name: raw['name'] as String? ?? roomId,
+      name: _rwStr(raw['name']) ?? roomId,
       members: raw['members'] is List
           ? [
               for (final m in raw['members'] as List)
                 if (m is Map) RoomMember.fromJson(m),
             ]
           : const [],
-      authorityGatewayId: raw['authority_gateway_id'] as String? ?? '',
-      revision: (raw['revision'] as num?)?.toInt() ?? 0,
-      createdAt: (raw['created_at'] as num?)?.toDouble(),
-      updatedAt: (raw['updated_at'] as num?)?.toDouble(),
-      disbandedAt: (raw['disbanded_at'] as num?)?.toDouble(),
-      latestSeq: (raw['latest_seq'] as num?)?.toInt(),
+      authorityGatewayId: _rwStr(raw['authority_gateway_id']) ?? '',
+      revision: _rwInt(raw['revision']) ?? 0,
+      createdAt:
+          (raw['created_at'] is num && (raw['created_at'] as num).isFinite
+          ? (raw['created_at'] as num).toDouble()
+          : null),
+      updatedAt:
+          (raw['updated_at'] is num && (raw['updated_at'] as num).isFinite
+          ? (raw['updated_at'] as num).toDouble()
+          : null),
+      disbandedAt:
+          (raw['disbanded_at'] is num && (raw['disbanded_at'] as num).isFinite
+          ? (raw['disbanded_at'] as num).toDouble()
+          : null),
+      latestSeq: _rwInt(raw['latest_seq']),
       adopted: raw['adopted'] == true,
     );
   }
@@ -1423,7 +1432,7 @@ final class RoomDriverStatus {
       working: raw['working'] == true,
       blocked: raw['blocked'] == true,
       counts: Map.unmodifiable(counts),
-      lastError: raw['last_error'] as String?,
+      lastError: _rwStr(raw['last_error']),
     );
   }
 }
@@ -1442,10 +1451,10 @@ final class RoomContext {
   final String leadMemberId;
 
   factory RoomContext.fromJson(Map raw) => RoomContext(
-    purpose: raw['purpose'] as String? ?? '',
-    notes: raw['notes'] as String? ?? '',
-    routing: raw['routing'] as String? ?? 'everyone',
-    leadMemberId: raw['lead_member_id'] as String? ?? '',
+    purpose: _rwStr(raw['purpose']) ?? '',
+    notes: _rwStr(raw['notes']) ?? '',
+    routing: _rwStr(raw['routing']) ?? 'everyone',
+    leadMemberId: _rwStr(raw['lead_member_id']) ?? '',
   );
 }
 
@@ -1499,7 +1508,7 @@ final class RoomSendResult {
   final bool? driverStarted;
 
   factory RoomSendResult.fromJson(Map raw) => RoomSendResult(
-    clientEventId: raw['client_event_id'] as String?,
+    clientEventId: _rwStr(raw['client_event_id']),
     accepted: () {
       final code = _kbCode(
         () => rust_kb.rbSendAcceptedCode(
@@ -1529,12 +1538,12 @@ final class RoomLogEvent {
   final String actor;
 
   factory RoomLogEvent.fromJson(Map raw) => RoomLogEvent(
-    seq: (raw['seq'] as num?)?.toInt() ?? 0,
-    eventId: raw['event_id'] as String? ?? '',
-    kind: raw['kind'] as String? ?? '',
+    seq: _rwInt(raw['seq']) ?? 0,
+    eventId: _rwStr(raw['event_id']) ?? '',
+    kind: _rwStr(raw['kind']) ?? '',
     actor: raw['actor'] is Map
-        ? raw['actor']['id'] as String? ?? ''
-        : raw['actor'] as String? ?? '',
+        ? _rwStr(raw['actor']['id']) ?? ''
+        : _rwStr(raw['actor']) ?? '',
   );
 }
 
@@ -1567,8 +1576,8 @@ final class RoomLog {
       events: List.unmodifiable(
         events.whereType<Map>().map(RoomLogEvent.fromJson).toList(),
       ),
-      cursor: (raw['cursor'] as num?)?.toInt() ?? 0,
-      latestSeq: (raw['latest_seq'] as num?)?.toInt() ?? 0,
+      cursor: _rwInt(raw['cursor']) ?? 0,
+      latestSeq: _rwInt(raw['latest_seq']) ?? 0,
       hasMore: raw['has_more'] == true,
     );
   }
@@ -1616,10 +1625,14 @@ final class DisplayLease {
     }
     return DisplayLease(
       holder: holder,
-      viewerHash: raw['viewer_hash'] as String?,
-      since: (raw['since'] as num?)?.toDouble() ?? 0.0,
-      epoch: (raw['epoch'] as num?)?.toInt() ?? 0,
-      reason: raw['reason'] as String? ?? '',
+      viewerHash: _rwStr(raw['viewer_hash']),
+      since:
+          (raw['since'] is num && (raw['since'] as num).isFinite
+              ? (raw['since'] as num).toDouble()
+              : null) ??
+          0.0,
+      epoch: _rwInt(raw['epoch']) ?? 0,
+      reason: _rwStr(raw['reason']) ?? '',
     );
   }
 
@@ -1668,26 +1681,26 @@ final class DisplayStatus {
   factory DisplayStatus.fromJson(Map raw) {
     final missing = raw['missing'];
     return DisplayStatus(
-      profile: raw['profile'] as String? ?? '',
+      profile: _rwStr(raw['profile']) ?? '',
       supported: raw['supported'] == true,
       installed: raw['installed'] == true,
       missing: missing is List
           ? List<String>.from(missing.whereType<String>())
           : const [],
       running: raw['running'] == true,
-      pid: (raw['pid'] as num?)?.toInt(),
-      geometry: raw['geometry'] as String? ?? '',
-      placement: raw['placement'] as String? ?? 'gateway',
-      blocker: raw['blocker'] as String?,
-      memoryAvailableMb: (raw['memory_available_mb'] as num?)?.toInt(),
-      memoryLimitMb: (raw['memory_limit_mb'] as num?)?.toInt(),
+      pid: _rwInt(raw['pid']),
+      geometry: _rwStr(raw['geometry']) ?? '',
+      placement: _rwStr(raw['placement']) ?? 'gateway',
+      blocker: _rwStr(raw['blocker']),
+      memoryAvailableMb: _rwInt(raw['memory_available_mb']),
+      memoryLimitMb: _rwInt(raw['memory_limit_mb']),
       imageSwitch: raw['image_switch'] is Map
           ? Map<String, dynamic>.from(raw['image_switch'] as Map)
           : null,
       lease: raw['lease'] is Map
           ? DisplayLease.fromJson(raw['lease'] as Map)
           : DisplayLease.agent(),
-      profileKey: raw['profile_key'] as String?,
+      profileKey: _rwStr(raw['profile_key']),
     );
   }
 }
@@ -1708,9 +1721,9 @@ final class DisplayObserveResult {
   factory DisplayObserveResult.fromJson(Map raw) {
     return DisplayObserveResult(
       status: DisplayStatus.fromJson(raw),
-      ticket: raw['ticket'] as String? ?? '',
-      path: raw['path'] as String? ?? '/api/display/ws',
-      viewerId: raw['viewer_id'] as String? ?? '',
+      ticket: _rwStr(raw['ticket']) ?? '',
+      path: _rwStr(raw['path']) ?? '/api/display/ws',
+      viewerId: _rwStr(raw['viewer_id']) ?? '',
     );
   }
 }
@@ -1788,10 +1801,10 @@ final class DisplayThumbnail {
   }
 
   factory DisplayThumbnail.fromJson(Map raw) {
-    final dataUrl = raw['data_url'] as String?;
+    final dataUrl = _rwStr(raw['data_url']);
     return DisplayThumbnail(
       dataUrl: dataUrl,
-      suppressed: raw['suppressed'] as String?,
+      suppressed: _rwStr(raw['suppressed']),
       bytes: decode(dataUrl),
     );
   }
@@ -1944,7 +1957,7 @@ extension WorkspaceBots on WorkspaceTarget {
     });
     final warnings = raw['warnings'];
     return BotProfileCreated(
-      name: raw['name'] as String? ?? name,
+      name: _rwStr(raw['name']) ?? name,
       warnings: [
         if (warnings is List)
           for (final w in warnings)
@@ -2193,7 +2206,7 @@ extension WorkspaceBots on WorkspaceTarget {
       'include_disabled': true,
     });
     final jobs = raw['jobs'];
-    final scoped = raw['scoped'] as String?;
+    final scoped = _rwStr(raw['scoped']);
     if (_rwPlan(
           () => rust_kb.rb2JobsListInvalid(
             isList: jobs is List,
@@ -2497,7 +2510,7 @@ extension WorkspaceBots on WorkspaceTarget {
 
   Future<int> roomStop(String roomId) async {
     final raw = await _rpcLaunch('groups.stop', {'room_id': roomId});
-    return (raw['cancelled'] as num?)?.toInt() ?? 0;
+    return _rwInt(raw['cancelled']) ?? 0;
   }
 
   // ── Bot Desktop ───────────────────────────────────────────────────────
@@ -2555,8 +2568,8 @@ extension WorkspaceBots on WorkspaceTarget {
     final raw = await _rpcBot(profile, 'display.install', {});
     return (
       started: raw['started'] == true,
-      command: raw['command'] as String?,
-      profileKey: raw['profile_key'] as String?,
+      command: _rwStr(raw['command']),
+      profileKey: _rwStr(raw['profile_key']),
     );
   }
 

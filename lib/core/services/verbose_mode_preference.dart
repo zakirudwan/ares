@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
+// Ported from Ares v5.5.2; wired in integrate20 (was dormant). MIT, Sam Russell and
 // contributors (see upstream LICENSE).
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,7 +11,9 @@ abstract final class VerboseModePreferenceStore {
   static const storageKey = 'verbose_mode';
 
   static bool read(SharedPreferences prefs) {
-    final value = prefs.getBool(storageKey) ?? false;
+    // Corrupt non-bool (backup restore) must not throw at startup.
+    final raw = prefs.get(storageKey);
+    final value = raw is bool ? raw : false;
     verboseModeEnabled.value = value;
     return value;
   }

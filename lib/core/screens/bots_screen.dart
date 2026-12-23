@@ -4411,7 +4411,10 @@ class _BotRoomScreenState extends State<BotRoomScreen> {
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(_error!, textAlign: TextAlign.center),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(_error!, textAlign: TextAlign.center),
+                    ),
                   ),
                 )
               : ListView(

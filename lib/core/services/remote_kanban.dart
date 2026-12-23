@@ -1,5 +1,11 @@
 part of 'remote_workspace.dart';
 
+/// Tier 6 (integrate20): wrong-type wire fields degrade to
+/// null/default instead of throwing and killing the whole
+/// board/room snapshot (one malformed card/member).
+String? _rwStr(Object? v) => v is String ? v : null;
+int? _rwInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+
 /// Record-default mask from Rust (bit0 primary default, bit1 secondary);
 /// the fallback mask is the verbatim Dart presence logic at the call site.
 int _rk2Defaults(int kind, bool aPresent, bool bPresent, int fallbackMask) =>
@@ -116,8 +122,8 @@ class KanbanBoardMeta {
               1)
             entry.key as String: (entry.value as num).toInt(),
     };
-    final rawSlug = raw['slug'] as String?;
-    final rawName = raw['name'] as String?;
+    final rawSlug = _rwStr(raw['slug']);
+    final rawName = _rwStr(raw['name']);
     final slugTrimmed = (rawSlug ?? 'default').trim();
     final nameTrimmed = (rawName ?? slugTrimmed).trim();
     final identity = _kbCode(
@@ -134,17 +140,16 @@ class KanbanBoardMeta {
     return KanbanBoardMeta(
       slug: slug,
       name: name,
-      description: raw['description'] as String? ?? '',
-      icon: raw['icon'] as String?,
-      color: raw['color'] as String?,
-      defaultWorkdir: raw['default_workdir'] as String?,
-      projectId: raw['project_id'] as String?,
-      projectName: raw['project_name'] as String?,
+      description: _rwStr(raw['description']) ?? '',
+      icon: _rwStr(raw['icon']),
+      color: _rwStr(raw['color']),
+      defaultWorkdir: _rwStr(raw['default_workdir']),
+      projectId: _rwStr(raw['project_id']),
+      projectName: _rwStr(raw['project_name']),
       isCurrent: raw['is_current'] == true,
       counts: Map.unmodifiable(counts),
-      total: (raw['total'] as num?)?.toInt() ?? 0,
-      defaultWorkspaceKind:
-          raw['default_workspace_kind'] as String? ?? 'scratch',
+      total: _rwInt(raw['total']) ?? 0,
+      defaultWorkspaceKind: _rwStr(raw['default_workspace_kind']) ?? 'scratch',
       archived: raw['archived'] == true,
     );
   }
@@ -240,7 +245,7 @@ class KanbanTaskCard {
       skillsTrimmed.length,
     );
     final skills = [for (final i in skillsPlan) skillsTrimmed[i]];
-    final assigneeRaw = raw['assignee'] as String?;
+    final assigneeRaw = _rwStr(raw['assignee']);
     final assigneeTrimmed = assigneeRaw?.trim();
     final assigneeCode = _kbCode(
       () => rust_kb.rkCleanCode(
@@ -272,30 +277,30 @@ class KanbanTaskCard {
       status: raw['status']?.toString() ?? 'todo',
       body: raw['body']?.toString() ?? '',
       assignee: assignee,
-      tenant: raw['tenant'] as String?,
-      priority: (raw['priority'] as num?)?.toInt() ?? 0,
-      workspaceKind: raw['workspace_kind'] as String?,
-      workspacePath: raw['workspace_path'] as String?,
-      projectId: raw['project_id'] as String?,
+      tenant: _rwStr(raw['tenant']),
+      priority: _rwInt(raw['priority']) ?? 0,
+      workspaceKind: _rwStr(raw['workspace_kind']),
+      workspacePath: _rwStr(raw['workspace_path']),
+      projectId: _rwStr(raw['project_id']),
       skills: List.unmodifiable(skills),
       goalMode: raw['goal_mode'] == true,
-      goalMaxTurns: (raw['goal_max_turns'] as num?)?.toInt(),
-      modelOverride: raw['model_override'] as String?,
-      providerOverride: raw['provider_override'] as String?,
-      reasoningEffort: raw['reasoning_effort'] as String?,
-      result: raw['result'] as String?,
-      blockReason: raw['block_reason'] as String?,
-      completionContract: raw['completion_contract'] as String?,
-      lastFailureError: raw['last_failure_error'] as String?,
-      currentRunId: (raw['current_run_id'] as num?)?.toInt(),
-      currentRunStartedAt: (raw['current_run_started_at'] as num?)?.toInt(),
-      createdAt: (raw['created_at'] as num?)?.toInt(),
-      startedAt: (raw['started_at'] as num?)?.toInt(),
-      completedAt: (raw['completed_at'] as num?)?.toInt(),
+      goalMaxTurns: _rwInt(raw['goal_max_turns']),
+      modelOverride: _rwStr(raw['model_override']),
+      providerOverride: _rwStr(raw['provider_override']),
+      reasoningEffort: _rwStr(raw['reasoning_effort']),
+      result: _rwStr(raw['result']),
+      blockReason: _rwStr(raw['block_reason']),
+      completionContract: _rwStr(raw['completion_contract']),
+      lastFailureError: _rwStr(raw['last_failure_error']),
+      currentRunId: _rwInt(raw['current_run_id']),
+      currentRunStartedAt: _rwInt(raw['current_run_started_at']),
+      createdAt: _rwInt(raw['created_at']),
+      startedAt: _rwInt(raw['started_at']),
+      completedAt: _rwInt(raw['completed_at']),
       archived: archivedCode == 1,
-      parentCount: (raw['parent_count'] as num?)?.toInt() ?? 0,
-      openParentCount: (raw['open_parent_count'] as num?)?.toInt() ?? 0,
-      childCount: (raw['child_count'] as num?)?.toInt() ?? 0,
+      parentCount: _rwInt(raw['parent_count']) ?? 0,
+      openParentCount: _rwInt(raw['open_parent_count']) ?? 0,
+      childCount: _rwInt(raw['child_count']) ?? 0,
       sessionId: sessionCode == 1 ? sessionTrimmed : null,
     );
   }
@@ -445,8 +450,8 @@ class KanbanBoardSnapshot {
           for (final a in raw['assignees'] as List)
             if (a is String) a,
       ]),
-      latestEventId: (raw['latest_event_id'] as num?)?.toInt() ?? 0,
-      now: (raw['now'] as num?)?.toInt() ?? 0,
+      latestEventId: _rwInt(raw['latest_event_id']) ?? 0,
+      now: _rwInt(raw['now']) ?? 0,
     );
   }
 }
@@ -471,7 +476,7 @@ class KanbanCommentRecord {
     return KanbanCommentRecord(
       author: defaults & 1 != 0 ? 'unknown' : raw['author'].toString(),
       body: raw['body']?.toString() ?? '',
-      createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
+      createdAt: _rwInt(raw['created_at']) ?? 0,
     );
   }
 }
@@ -504,14 +509,14 @@ class KanbanRunRecord {
       (raw['profile'] == null ? 1 : 0) | (raw['status'] == null ? 2 : 0),
     );
     return KanbanRunRecord(
-      id: (raw['id'] as num?)?.toInt() ?? 0,
+      id: _rwInt(raw['id']) ?? 0,
       profile: defaults & 1 != 0 ? '' : raw['profile'].toString(),
       status: defaults & 2 != 0 ? '' : raw['status'].toString(),
-      outcome: raw['outcome'] as String?,
-      summary: raw['summary'] as String?,
-      error: raw['error'] as String?,
-      startedAt: (raw['started_at'] as num?)?.toInt(),
-      endedAt: (raw['ended_at'] as num?)?.toInt(),
+      outcome: _rwStr(raw['outcome']),
+      summary: _rwStr(raw['summary']),
+      error: _rwStr(raw['error']),
+      startedAt: _rwInt(raw['started_at']),
+      endedAt: _rwInt(raw['ended_at']),
     );
   }
 }
@@ -538,11 +543,11 @@ class KanbanEventRecord {
       (raw['kind'] == null ? 1 : 0) | (raw['task_id'] == null ? 2 : 0),
     );
     return KanbanEventRecord(
-      id: (raw['id'] as num?)?.toInt(),
+      id: _rwInt(raw['id']),
       taskId: defaults & 2 != 0 ? null : raw['task_id'].toString(),
       kind: defaults & 1 != 0 ? 'event' : raw['kind'].toString(),
       payload: raw['payload'],
-      createdAt: (raw['created_at'] as num?)?.toInt() ?? 0,
+      createdAt: _rwInt(raw['created_at']) ?? 0,
     );
   }
 }
@@ -600,10 +605,10 @@ class KanbanAttachmentRecord {
     return KanbanAttachmentRecord(
       id: defaults & 2 != 0 ? '' : raw['id'].toString(),
       filename: defaults & 1 != 0 ? '' : raw['filename'].toString(),
-      size: (raw['size'] as num?)?.toInt() ?? 0,
-      contentType: raw['content_type'] as String?,
-      uploadedBy: raw['uploaded_by'] as String?,
-      storedPath: raw['stored_path'] as String?,
+      size: _rwInt(raw['size']) ?? 0,
+      contentType: _rwStr(raw['content_type']),
+      uploadedBy: _rwStr(raw['uploaded_by']),
+      storedPath: _rwStr(raw['stored_path']),
     );
   }
 }
@@ -792,7 +797,7 @@ class KanbanWorkerLog {
     return KanbanWorkerLog(
       taskId: defaults & 1 != 0 ? '' : raw['task_id'].toString(),
       exists: raw['exists'] == true,
-      sizeBytes: (raw['size_bytes'] as num?)?.toInt() ?? 0,
+      sizeBytes: _rwInt(raw['size_bytes']) ?? 0,
       content: raw['content']?.toString() ?? '',
       truncated: raw['truncated'] == true,
     );
@@ -827,11 +832,11 @@ class KanbanProfileEntry {
     return KanbanProfileEntry(
       name: defaults & 1 != 0 ? 'default' : raw['name'].toString(),
       isDefault: raw['is_default'] == true,
-      model: raw['model'] as String?,
-      provider: raw['provider'] as String?,
+      model: _rwStr(raw['model']),
+      provider: _rwStr(raw['provider']),
       description: defaults & 2 != 0 ? '' : raw['description'].toString(),
       descriptionAuto: raw['description_auto'] == true,
-      skillCount: (raw['skill_count'] as num?)?.toInt() ?? 0,
+      skillCount: _rwInt(raw['skill_count']) ?? 0,
     );
   }
 }
@@ -852,7 +857,7 @@ class KanbanProjectEntry {
     id: raw['id']?.toString() ?? '',
     slug: raw['slug']?.toString() ?? '',
     name: raw['name']?.toString() ?? '',
-    primaryPath: raw['primary_path'] as String?,
+    primaryPath: _rwStr(raw['primary_path']),
   );
 }
 
@@ -918,11 +923,11 @@ class KanbanTaskEstimate {
 
   factory KanbanTaskEstimate.fromJson(Map raw) => KanbanTaskEstimate(
     ok: raw['ok'] == true,
-    estTokens: (raw['est_tokens'] as num?)?.toInt(),
-    complexity: raw['complexity'] as String?,
-    rationale: raw['rationale'] as String?,
-    model: raw['model'] as String?,
-    reason: raw['reason'] as String?,
+    estTokens: _rwInt(raw['est_tokens']),
+    complexity: _rwStr(raw['complexity']),
+    rationale: _rwStr(raw['rationale']),
+    model: _rwStr(raw['model']),
+    reason: _rwStr(raw['reason']),
   );
 }
 
@@ -945,8 +950,8 @@ class KanbanDispatchReceipt {
       raw['spawned'] is List ? (raw['spawned'] as List).length : 0,
       raw['spawned'] is List ? (raw['spawned'] as List).length : 0,
     ),
-    promoted: (raw['promoted'] as num?)?.toInt() ?? 0,
-    reclaimed: (raw['reclaimed'] as num?)?.toInt() ?? 0,
+    promoted: _rwInt(raw['promoted']) ?? 0,
+    reclaimed: _rwInt(raw['reclaimed']) ?? 0,
   );
 }
 
@@ -1215,7 +1220,7 @@ extension WorkspaceKanban on WorkspaceTarget {
               0)
             KanbanBoardMeta.fromJson(item as Map),
       ]),
-      current: (raw['current'] as String? ?? 'default').trim(),
+      current: (_rwStr(raw['current']) ?? 'default').trim(),
     );
   }
 
@@ -1288,7 +1293,7 @@ extension WorkspaceKanban on WorkspaceTarget {
       () => rust_kb.rk2ArchiveResult(resultIsMap: result is Map),
       1,
     );
-    return gate == 1 ? (result as Map)['new_path'] as String? : null;
+    return gate == 1 ? _rwStr((result as Map)['new_path']) : null;
   }
 
   Future<({String board, String archive, int size})> kanbanExportBoard({
@@ -1319,7 +1324,7 @@ extension WorkspaceKanban on WorkspaceTarget {
     return (
       board: raw['board']?.toString() ?? slug,
       archive: archive as String,
-      size: (raw['size'] as num?)?.toInt() ?? 0,
+      size: _rwInt(raw['size']) ?? 0,
     );
   }
 
@@ -1389,7 +1394,7 @@ extension WorkspaceKanban on WorkspaceTarget {
     return (
       ok: raw['ok'] == true,
       description: raw['description']?.toString() ?? '',
-      reason: raw['reason'] as String?,
+      reason: _rwStr(raw['reason']),
     );
   }
 
@@ -1504,7 +1509,7 @@ extension WorkspaceKanban on WorkspaceTarget {
         : raw;
     final created = KanbanTaskCard.fromJson(taskRaw);
     _scheduleKanbanDispatchNudge(board);
-    return (task: created, warning: raw['warning'] as String?);
+    return (task: created, warning: _rwStr(raw['warning']));
   }
 
   Future<KanbanTaskCard> kanbanPatchTask({
@@ -1605,7 +1610,7 @@ extension WorkspaceKanban on WorkspaceTarget {
           KanbanBulkResult(
             id: (item as Map)['id'] as String,
             ok: item['ok'] == true,
-            error: item['error'] as String?,
+            error: _rwStr(item['error']),
           ),
     ]);
   }
@@ -1785,7 +1790,7 @@ extension WorkspaceKanban on WorkspaceTarget {
           try {
             final decoded = jsonDecode(data);
             if (decoded is! Map) return;
-            final cursor = (decoded['cursor'] as num?)?.toInt();
+            final cursor = _rwInt(decoded['cursor']);
             final rawEvents = decoded['events'];
             final gate = _kbCode(
               () => rust_kb.rkEventsGateCode(

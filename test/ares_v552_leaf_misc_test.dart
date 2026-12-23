@@ -852,11 +852,12 @@ void main() {
   // Integrate19 graduated icon_scale + icon_scale_setting +
   // kanban_block_notice_setting + kanban_block_notice_settings
   // (wired end to end; see integrate19_test).
+  // Integrate20 graduated verbose_mode_preference (wired;
+  // see integrate20_test).
   group('dormant: no importer outside the adopted set', () {
     test('lib imports of adopted leaves stay inside the adopted set', () {
       const adopted = {
         'lib/core/services/session_source_filter_preference.dart',
-        'lib/core/services/verbose_mode_preference.dart',
         'lib/core/services/read_aloud_preference.dart',
         'lib/core/widgets/read_aloud_settings_card.dart',
         'lib/nextgen/data/sidebar_shortcuts.dart',

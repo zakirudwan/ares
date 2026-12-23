@@ -470,10 +470,11 @@ class WiringTest(unittest.TestCase):
         # build-apk-rust budget is signed-only: unsigned compile-proof
         # builds must never be measured against the signed variant.
         y = self.read(".github/workflows/build-apk-rust.yml")
-        self.assertIn(
-            'if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then\n'
-            '            python3 scripts/check_apk_size_budget.py '
-            '--require rust-arm64-release', y)
+        # Integrate20: budget step itself is signed-only (step if),
+        # measured after isolated signing.
+        gate = y[y.index("Size budget + checksum (signed APK only)"):]
+        self.assertIn("HAS_RELEASE_KEYSTORE == 'true'", gate[:200])
+        self.assertIn("--require rust-arm64-release", gate[:600])
         # release provenance: tag must point at the built SHA.
         r = self.read(".github/workflows/release-apk-rust.yml")
         self.assertIn('--target "$GITHUB_SHA"', r)
@@ -683,7 +684,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/workflows/pr-quality.yml")
                 .read_bytes()).hexdigest(),
-            "54e16a67c1fbe64406e9339dc5d58396df421027221f71b08601df8e9f43c33a")
+            "a120fe4786b0a8aa4e9792f236ecf11f6c7af6318d0763304873d19617597b4e")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
@@ -966,22 +967,22 @@ class WiringTest(unittest.TestCase):
             "apple-typecheck.yml":
                 "f48334fd6ecbd10a01e47c3152c9f8e80fd2499373bf73c24f809c9c5f71cf76",
             "build-apk-rust.yml":
-                "e8789b325c1b8121b1e6486aaa7f619b"
-                "ce9d3d3b3035c9993718bd183026148a",
+                "362fa63c16414e7f4cf8f8e3ade275e0"
+                "3e2e25015fe850a3537da5cd95e44d06",
             "native-server.yml":
-                "a04f38e9901538f602245e3b40006e49"
-                "07dbed65e04a1157195223b9bba8863b",
+                "a1b9ba16139ec43a3b7e02bcbfa7c39e"
+                "45847fa97f4cb372c77c3c4587efe6cb",
             # Integrate19: top-level read-only, write at job level.
             "release-apk-rust.yml":
-                "403748a2dc54fcfedeaab6d0fed6b701"
-                "0f6e3f68f3b07419e9860b1a5b0f09c6",
+                "4e7b5da642790c600886ba7907a7cc29"
+                "acb20cf537c96121bd37490b84b44704",
             "release.yml":
-                "0b01877f0dd4358c3c22de6732d43cee"
-                "cb5eb4466d1eb3b62ed6f52697455674",
+                "0d6fc9e2fec4f0b4f095c68e342e8602"
+                "4db82a33dbad4820d61162ac310361dc",
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":
-                "54e16a67c1fbe64406e9339dc5d58396df421027221f71b08601df8e9f43c33a",
+                "a120fe4786b0a8aa4e9792f236ecf11f6c7af6318d0763304873d19617597b4e",
         }.items():
             self.assertEqual(
                 hashlib.sha256(

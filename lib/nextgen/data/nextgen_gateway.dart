@@ -134,10 +134,16 @@ _NgField _ngField(Map<String, dynamic> params, String key) {
 bool _ngChoicesParseable(Object? value) {
   if (value == null) return true;
   if (value is! List || value.length > 64) return false;
+  final seen = <String>{};
   for (final entry in value) {
     // A blank choice is a pick the user cannot judge; decline it
     // like a wrong type instead of offering an empty button.
-    if (entry is! String || entry.trim().isEmpty || entry.length > 1024) {
+    // Tier 6 (integrate20): duplicates (after trim) are two
+    // indistinguishable picks; decline like duplicate option ids.
+    if (entry is! String ||
+        entry.trim().isEmpty ||
+        entry.length > 1024 ||
+        !seen.add(entry.trim())) {
       return false;
     }
   }
@@ -351,7 +357,7 @@ bool ngServerRequestParseable({
             if (optionId is! String ||
                 optionId.trim().isEmpty ||
                 optionId.length > 1024 ||
-                !seenOptionIds.add(optionId)) {
+                !seenOptionIds.add(optionId.trim())) {
               return false;
             }
             final label = entry['label'];
@@ -363,7 +369,9 @@ bool ngServerRequestParseable({
             }
             // Tier 5: duplicate effective labels (label ?? id) make
             // two picks indistinguishable on the card.
-            if (!seenOptionLabels.add((label as String?) ?? optionId)) {
+            if (!seenOptionLabels.add(
+              ((label as String?) ?? optionId).trim(),
+            )) {
               return false;
             }
           }
@@ -376,6 +384,14 @@ bool ngServerRequestParseable({
         // beat a List of slugs. Either shape is bounded; anything
         // else declines instead of being dropped silently.
         final suggested = card['suggested'];
+        // Tier 6: suggested shape is per-beat -- String only on
+        // the name beat, List only on connectors; present on any
+        // other beat it was silently dropped by the parser.
+        if (suggested != null &&
+            ((params['beat'] == 'name') != (suggested is String) ||
+                (params['beat'] == 'connectors') != (suggested is List))) {
+          return false;
+        }
         if (suggested is String) {
           // A blank suggested name still parses: it is a hint the
           // user may ignore, not a pick they must judge.
@@ -1063,7 +1079,14 @@ class NextGenGateway extends ChangeNotifier {
   bool _respondCanonicalClarify(String id, Map<String, dynamic> result) {
     final socket = _ws;
     if (socket == null || !socket.isConnected) return false;
-    final answer = result['answer']?.toString() ?? '';
+    // Tier 6: mirror ws_client canonical answer -- only a String
+    // or finite num the user actually picked is sent; a Map/List/
+    // bool must not stringify into a fabricated answer.
+    final answer = switch (result['answer']) {
+      String s => s,
+      num n when n.isFinite => n.toString(),
+      _ => '',
+    };
     unawaited(
       socket
           .respondToClarify(requestId: id, answer: answer)

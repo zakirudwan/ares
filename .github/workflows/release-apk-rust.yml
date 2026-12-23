@@ -3,8 +3,9 @@ name: Release APK (Rust)
 # Tag pushes (e.g. v1.0.0-rust.1) build the arm64 APK with the Rust
 # ports compiled in and publish it to a GitHub Release on this fork.
 # Branch builds live in build-apk-rust.yml and only upload artifacts.
-# There is NO debug-key fallback: without key.properties the release
-# APK is unsigned and cannot be installed, so the apksigner gate below
+# There is NO debug-key fallback: the APK builds unsigned and is
+# signed in isolation below; without the keystore secret it cannot
+# be installed, so the apksigner gate below
 # fails the run before any artifact upload or release publish.
 
 on:
@@ -109,12 +110,12 @@ jobs:
           echo "Using NDK at $NDK_DIR"
 
       - name: Rust unit tests
-        run: cargo test --release --manifest-path rust/Cargo.toml
+        run: cargo test --locked --release --manifest-path rust/Cargo.toml
 
       # Rust-only Dart tests load the host cdylib via flutter_test_config;
       # cargo test alone can leave a stale cached .so, so build it fresh.
       - name: Build Rust core for Dart tests
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --locked --release --manifest-path rust/Cargo.toml
 
       - name: Install Flutter dependencies
         run: flutter pub get --enforce-lockfile
@@ -127,7 +128,20 @@ jobs:
           flutter test --no-pub -j2 --exclude-tags perf
           flutter test --no-pub -j1 test/delivered_files_perf_test.dart test/transcript_redaction_gateway_test.dart
 
-      - name: Set up release keystore (same secrets as release.yml)
+      - name: Build APK (arm64, unsigned; signed in isolation below)
+        run: |
+          test ! -e key.properties
+          test ! -e release.keystore
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Verify Rust library is inside the APK
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
+          ls -lh "$APK"
+
+
+      - name: Sign APK in isolation (keystore never coexists with repo code)
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -135,29 +149,28 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          set -euo pipefail
           umask 077
           for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
             if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
           done
-          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-          chmod 600 release.keystore
-          echo "storePassword=$STORE_PASSWORD" > key.properties
-          echo "keyPassword=$KEY_PASSWORD" >> key.properties
-          echo "keyAlias=$KEY_ALIAS" >> key.properties
-          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
-          chmod 600 key.properties
+          key=$(mktemp "$RUNNER_TEMP/ares-release.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          "$BT/zipalign" -f -P 16 4 "$APK" "$RUNNER_TEMP/app-aligned.apk"
+          "$BT/apksigner" sign --ks "$key" --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+            --out "$APK" "$RUNNER_TEMP/app-aligned.apk"
+          "$BT/zipalign" -c -P 16 4 "$APK"
+          rm -f "$RUNNER_TEMP/app-aligned.apk"
 
-      - name: Build APK (arm64)
-        run: flutter build apk --release --target-platform android-arm64
-
-      - name: Verify Rust library is inside the APK
+      - name: Size budget + checksum (signed APK)
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
-          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
-          ls -lh "$APK"
           python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
-
 
       - name: Verify APK signature (fail if unsigned)
         run: |
@@ -205,6 +218,3 @@ jobs:
           fi
           gh release view "$TAG" --json url,assets
 
-      - name: Remove release keystore material
-        if: always()
-        run: rm -f release.keystore key.properties

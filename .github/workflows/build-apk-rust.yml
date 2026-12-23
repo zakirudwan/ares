@@ -100,12 +100,12 @@ jobs:
           echo "Using NDK at $NDK_DIR"
 
       - name: Rust unit tests (redaction parity)
-        run: cargo test --release --manifest-path rust/Cargo.toml
+        run: cargo test --locked --release --manifest-path rust/Cargo.toml
 
       # Rust-only Dart tests load the host cdylib via flutter_test_config;
       # cargo test alone can leave a stale cached .so, so build it fresh.
       - name: Build Rust core for Dart tests
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --locked --release --manifest-path rust/Cargo.toml
 
       - name: Install Flutter dependencies
         run: flutter pub get --enforce-lockfile
@@ -119,7 +119,20 @@ jobs:
       - name: Attachment image tests (limits, orientation, animation)
         run: flutter test --no-pub test/attachment_draft_service_test.dart
 
-      - name: Set up release keystore (same secrets as release.yml)
+      - name: Build APK (arm64, unsigned; signed in isolation below)
+        run: |
+          test ! -e key.properties
+          test ! -e release.keystore
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Verify Rust library is inside the APK
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
+          ls -lh "$APK"
+
+
+      - name: Sign APK in isolation (keystore never coexists with repo code)
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -127,35 +140,29 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
+          set -euo pipefail
           umask 077
           for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
             if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
           done
-          echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
-          chmod 600 release.keystore
-          echo "storePassword=$STORE_PASSWORD" > key.properties
-          echo "keyPassword=$KEY_PASSWORD" >> key.properties
-          echo "keyAlias=$KEY_ALIAS" >> key.properties
-          echo "storeFile=${{ github.workspace }}/release.keystore" >> key.properties
-          chmod 600 key.properties
+          key=$(mktemp "$RUNNER_TEMP/ares-release.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          "$BT/zipalign" -f -P 16 4 "$APK" "$RUNNER_TEMP/app-aligned.apk"
+          "$BT/apksigner" sign --ks "$key" --ks-pass env:STORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+            --out "$APK" "$RUNNER_TEMP/app-aligned.apk"
+          "$BT/zipalign" -c -P 16 4 "$APK"
+          rm -f "$RUNNER_TEMP/app-aligned.apk"
 
-      - name: Build APK (arm64)
-        run: flutter build apk --release --target-platform android-arm64
-
-      - name: Verify Rust library is inside the APK
+      - name: Size budget + checksum (signed APK only)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
-          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libares_rust\.so'
-          ls -lh "$APK"
-          # Budget variant is the signed release APK; never measure an
-          # unsigned compile-proof build against it (signed != unsigned).
-          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
-            python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
-          else
-            echo "Unsigned build: size budget not measured (signed variant only)."
-          fi
+          python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
-
 
       - name: Note unsigned build (no keystore secret)
         if: env.HAS_RELEASE_KEYSTORE != 'true'
@@ -189,6 +196,3 @@ jobs:
             build/app/outputs/flutter-apk/app-release.apk
             build/app/outputs/flutter-apk/SHA256SUMS
 
-      - name: Remove release keystore material
-        if: always()
-        run: rm -f release.keystore key.properties
