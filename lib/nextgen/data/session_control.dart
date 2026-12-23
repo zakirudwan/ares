@@ -300,7 +300,7 @@ class NgGoal {
       subgoals: subgoals is List
           ? [
               for (final s in subgoals)
-                if (s is String || s is num) '$s',
+                if (s is String || (s is num && s.isFinite)) '$s',
             ]
           : const [],
       gates: gates is List
@@ -457,13 +457,16 @@ String? _str(Object? v) {
 }
 
 String? _text(Object? v) {
-  if (v is! String && v is! num) return null;
+  if (v is! String && !(v is num && v.isFinite)) return null;
   final s = '$v'.trim();
   return s.isEmpty ? null : s;
 }
 
-int? _int(Object? v) => v is num ? v.toInt() : null;
-double? _double(Object? v) => v is num ? v.toDouble() : null;
+// Tier 8 (integrate22): non-finite wire numbers degrade to null
+// instead of throwing on toInt() or poisoning durations/times.
+int? _int(Object? v) =>
+    v is num && v.isFinite && v.abs() <= 9007199254740991 ? v.toInt() : null;
+double? _double(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
 
 enum NgSubagentStatus {
   queued,
@@ -563,13 +566,11 @@ NgSubagent? ngApplySubagentEvent(
             ? agent.status
             : NgSubagentStatus.queued)
       : NgSubagent.eventStatus(p['status'], terminal: terminal);
-  if (p['task_index'] is num) {
-    agent.taskIndex = (p['task_index'] as num).toInt();
-  }
+  final taskIndex = _int(p['task_index']);
+  if (taskIndex != null) agent.taskIndex = taskIndex;
   agent.model = str('model') ?? agent.model;
-  if (p['tool_count'] is num) {
-    agent.toolCount = (p['tool_count'] as num).toInt();
-  }
+  final toolCount = _int(p['tool_count']);
+  if (toolCount != null) agent.toolCount = toolCount;
   if (type == 'subagent.tool') {
     final name = str('tool_name');
     if (name != null) {
@@ -611,9 +612,8 @@ NgSubagent? ngApplySubagentEvent(
     agent.summary = str('summary') ?? agent.summary;
     agent.finishedAt = DateTime.now();
   }
-  if (p['duration_seconds'] is num) {
-    agent.durationSeconds = (p['duration_seconds'] as num).toDouble();
-  }
+  final duration = _double(p['duration_seconds']);
+  if (duration != null) agent.durationSeconds = duration;
   return agent;
 }
 
@@ -636,9 +636,8 @@ void ngApplySubagentSnapshots(List<NgSubagent> list, Object? snapshots) {
       agent.status = NgSubagent.eventStatus(s['status'], terminal: false);
     }
     agent.model = s['model']?.toString() ?? agent.model;
-    if (s['tool_count'] is num) {
-      agent.toolCount = (s['tool_count'] as num).toInt();
-    }
+    final snapshotToolCount = _int(s['tool_count']);
+    if (snapshotToolCount != null) agent.toolCount = snapshotToolCount;
     final last = s['last_tool']?.toString().trim() ?? '';
     if (agent.activity.isEmpty && last.isNotEmpty) agent.activity.add(last);
   }

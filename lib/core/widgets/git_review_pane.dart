@@ -558,7 +558,13 @@ class _GitReviewPaneState extends State<GitReviewPane> {
             ),
             if (_busy) const LinearProgressIndicator(),
             if (_message != null)
-              Text(_message!(context.sharedL10n), key: const Key('git-error')),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  _message!(context.sharedL10n),
+                  key: const Key('git-error'),
+                ),
+              ),
             if (_grBool(() => rust_gr.grOmittedShown(omitted: _omitted)))
               Text(
                 context.sharedL10n.release_core_git_entries_omitted(_omitted),

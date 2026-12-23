@@ -401,7 +401,10 @@ class NgPill extends StatelessWidget {
         child: ConstrainedBox(
           // Tappable pills are real buttons: >=48dp target (WCAG 2.5.5).
           // Display-only pills keep their compact height.
-          constraints: BoxConstraints(minHeight: onTap != null ? 48 : 0),
+          constraints: BoxConstraints(
+            minWidth: onTap != null ? 48 : 0,
+            minHeight: onTap != null ? 48 : 0,
+          ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Row(

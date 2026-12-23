@@ -1321,7 +1321,11 @@ class _FilesState extends State<SessionFilesView> {
                   ],
                 ),
                 if (_busy) const LinearProgressIndicator(),
-                if (_message != null) Text(_message!(context.sharedL10n)),
+                if (_message != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(_message!(context.sharedL10n)),
+                  ),
                 if (root >= 2)
                   Expanded(child: root == 2 ? _tree(t!) : _document(file!)),
               ],

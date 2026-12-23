@@ -161,6 +161,10 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
                         tooltip: l10n.dismiss,
                         onPressed: widget.onDismiss,
                         icon: const Icon(Icons.close, size: 18),
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
                       ),
                     ),
                   ),

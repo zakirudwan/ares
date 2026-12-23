@@ -49,8 +49,13 @@ DateTime? ngParseTime(Object? v) {
   if (kind == 0) return null;
   if (kind == 1) {
     final n = v as num;
+    // Tier 8 (integrate22): non-finite / out-of-DateTime-range
+    // epochs degrade to null instead of throwing on round().
+    if (!n.isFinite) return null;
     final isMs = _schBool(() => rust_sch.schEpochIsMs(overThreshold: n > 1e12));
-    return DateTime.fromMillisecondsSinceEpoch((isMs ? n : n * 1000).round());
+    final ms = isMs ? n.toDouble() : n * 1000;
+    if (!ms.isFinite || ms.abs() > 8640000000000000) return null;
+    return DateTime.fromMillisecondsSinceEpoch(ms.round());
   }
   return DateTime.tryParse('$v')?.toLocal();
 }

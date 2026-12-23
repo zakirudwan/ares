@@ -963,7 +963,20 @@ class NgUsage {
     this.contextEstimated = false,
   });
 
-  static int _i(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+  // Tier 8 (integrate22): non-finite counts degrade to 0 instead
+  // of throwing on toInt(); absurd magnitudes beyond the exact
+  // integer range degrade the same way.
+  static int _i(Object? v) {
+    if (v is num) {
+      return v.isFinite && v.abs() <= 9007199254740991 ? v.toInt() : 0;
+    }
+    return int.tryParse('$v') ?? 0;
+  }
+
+  static double? _finiteDouble(Object? v) {
+    final parsed = v is num ? v.toDouble() : double.tryParse('$v');
+    return parsed != null && parsed.isFinite ? parsed : null;
+  }
 
   static int? _nonNegativeInt(Object? v) {
     if (v is! num || !v.isFinite) return null;
@@ -1008,21 +1021,20 @@ class NgUsage {
       output: _i(raw['output_tokens'] ?? raw['output']),
       reasoning: _i(raw['reasoning_tokens'] ?? raw['reasoning']),
       cacheRead: _i(raw['cache_read_tokens'] ?? raw['cache_read']),
-      cost: cost is num ? cost.toDouble() : double.tryParse('$cost'),
+      cost: _finiteDouble(cost),
       contextUsed: used,
       contextMax: max,
       contextPercent: percent,
       calls: _i(raw['api_calls'] ?? raw['calls']),
-      cacheHitPct:
-          raw.containsKey('cache_hit_pct') && raw['cache_hit_pct'] is num
-          ? (raw['cache_hit_pct'] as num).toDouble()
+      cacheHitPct: raw.containsKey('cache_hit_pct')
+          ? _finiteDouble(raw['cache_hit_pct'])
           : null,
-      avgTps: raw.containsKey('avg_tps') && raw['avg_tps'] is num
-          ? (raw['avg_tps'] as num).toDouble()
-          : null,
+      avgTps: raw.containsKey('avg_tps') ? _finiteDouble(raw['avg_tps']) : null,
       compressions:
           raw.containsKey('compressions') && raw['compressions'] is num
-          ? (raw['compressions'] as num).toInt()
+          ? (raw['compressions'] as num).isFinite
+                ? (raw['compressions'] as num).toInt()
+                : null
           : null,
       contextEstimated: raw['context_estimated'] == true,
     );
@@ -1590,9 +1602,18 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     }
   }
 
+  // Tier 8 (integrate22): a non-finite or absurd revision /
+  // generation is no authority at all -- degrade to null instead
+  // of throwing on toInt() or adopting a value no later revision
+  // could ever exceed. Cap is the exact-integer range (2^53-1).
   static int? _authorityInt(Object? value) {
-    if (value is num) return value.toInt();
-    return int.tryParse(value?.toString() ?? '');
+    if (value is num) {
+      return value.isFinite && value.abs() <= 9007199254740991
+          ? value.toInt()
+          : null;
+    }
+    final parsed = int.tryParse(value?.toString() ?? '');
+    return parsed != null && parsed.abs() <= 9007199254740991 ? parsed : null;
   }
 
   void _withAuthority(Map<String, dynamic> raw) {

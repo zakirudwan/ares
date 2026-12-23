@@ -29015,6 +29015,342 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No verified result. The host, key, release download or receipt may be unavailable, or the owner changed. Do not retry the installation or start another copy. Read the existing action receipt on the same verified SSH account.'**
   String get managed_server_unknown;
+
+  /// No description provided for @ng_host_browser_address_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Web address'**
+  String get ng_host_browser_address_hint;
+
+  /// No description provided for @ng_host_browser_address_refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Only web addresses (http or https) can be opened.'**
+  String get ng_host_browser_address_refused;
+
+  /// No description provided for @ng_host_browser_back.
+  ///
+  /// In en, this message translates to:
+  /// **'Back'**
+  String get ng_host_browser_back;
+
+  /// Remote browser control trackpad; not a local browser or model action.
+  ///
+  /// In en, this message translates to:
+  /// **'Click'**
+  String get ng_host_browser_click;
+
+  /// No description provided for @ng_host_browser_control.
+  ///
+  /// In en, this message translates to:
+  /// **'Control'**
+  String get ng_host_browser_control;
+
+  /// No description provided for @ng_host_browser_control_off.
+  ///
+  /// In en, this message translates to:
+  /// **'Watching only. Switch on to tap, scroll and type in the page.'**
+  String get ng_host_browser_control_off;
+
+  /// No description provided for @ng_host_browser_control_on.
+  ///
+  /// In en, this message translates to:
+  /// **'Your taps and typing go to the browser on the Hermes computer. Hermes may be using it at the same time.'**
+  String get ng_host_browser_control_on;
+
+  /// No description provided for @ng_host_browser_error_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the host browser'**
+  String get ng_host_browser_error_title;
+
+  /// No description provided for @ng_host_browser_forward.
+  ///
+  /// In en, this message translates to:
+  /// **'Forward'**
+  String get ng_host_browser_forward;
+
+  /// No description provided for @ng_host_browser_go.
+  ///
+  /// In en, this message translates to:
+  /// **'Go'**
+  String get ng_host_browser_go;
+
+  /// No description provided for @ng_host_browser_input_refused.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser didn\'t accept that.'**
+  String get ng_host_browser_input_refused;
+
+  /// No description provided for @ng_host_browser_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install on this server'**
+  String get ng_host_browser_install;
+
+  /// No description provided for @ng_host_browser_install_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Ares will ask this Hermes server to download the ares_browser_view plugin from github.com/rusty4444/ares and switch it on. The plugin adds the pages Ares reads the browser picture from, behind the dashboard\'s own sign-in. It adds no tools and changes nothing for the model.'**
+  String get ng_host_browser_install_confirm_body;
+
+  /// No description provided for @ng_host_browser_install_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Install the Host browser plugin?'**
+  String get ng_host_browser_install_confirm_title;
+
+  /// No description provided for @ng_host_browser_install_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The plugin was not installed.'**
+  String get ng_host_browser_install_failed;
+
+  /// No description provided for @ng_host_browser_installing.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing…'**
+  String get ng_host_browser_installing;
+
+  /// No description provided for @ng_host_browser_no_tabs_body.
+  ///
+  /// In en, this message translates to:
+  /// **'When Hermes opens a page with its browser tools, it appears here.'**
+  String get ng_host_browser_no_tabs_body;
+
+  /// No description provided for @ng_host_browser_no_tabs_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing open'**
+  String get ng_host_browser_no_tabs_title;
+
+  /// No description provided for @ng_host_browser_not_configured_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes profile has no Camofox browser configured (CAMOFOX_URL).'**
+  String get ng_host_browser_not_configured_body;
+
+  /// No description provided for @ng_host_browser_not_configured_title.
+  ///
+  /// In en, this message translates to:
+  /// **'No browser on this Hermes'**
+  String get ng_host_browser_not_configured_title;
+
+  /// No description provided for @ng_host_browser_not_installed_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes server needs the ares_browser_view plugin. Copy it into the server\'s plugins folder, enable it and restart the dashboard.'**
+  String get ng_host_browser_not_installed_body;
+
+  /// No description provided for @ng_host_browser_not_installed_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Not set up on this Hermes'**
+  String get ng_host_browser_not_installed_title;
+
+  /// No description provided for @ng_host_browser_open_guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the setup guide'**
+  String get ng_host_browser_open_guide;
+
+  /// No description provided for @ng_host_browser_open_host.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Host'**
+  String get ng_host_browser_open_host;
+
+  /// No description provided for @ng_host_browser_pages.
+  ///
+  /// In en, this message translates to:
+  /// **'Open pages'**
+  String get ng_host_browser_pages;
+
+  /// Accessibility label of the live picture of a web page; {title} is the page's title.
+  ///
+  /// In en, this message translates to:
+  /// **'Live picture of {title}'**
+  String ng_host_browser_picture_of(String title);
+
+  /// Tooltip of a button that presses one keyboard key in the host's browser; {key} is the key's name, e.g. Enter.
+  ///
+  /// In en, this message translates to:
+  /// **'Press {key}'**
+  String ng_host_browser_press_key(String key);
+
+  /// No description provided for @ng_host_browser_reload.
+  ///
+  /// In en, this message translates to:
+  /// **'Reload'**
+  String get ng_host_browser_reload;
+
+  /// No description provided for @ng_host_browser_restart_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The plugin is on the server, but this Hermes loads it only when it starts. Restart the gateway from Host, then come back here. A restart interrupts running chats.'**
+  String get ng_host_browser_restart_body;
+
+  /// No description provided for @ng_host_browser_restart_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed. Restart to finish'**
+  String get ng_host_browser_restart_title;
+
+  /// No description provided for @ng_host_browser_send_text.
+  ///
+  /// In en, this message translates to:
+  /// **'Send text'**
+  String get ng_host_browser_send_text;
+
+  /// No description provided for @ng_host_browser_tab_closed.
+  ///
+  /// In en, this message translates to:
+  /// **'That page was closed.'**
+  String get ng_host_browser_tab_closed;
+
+  /// No description provided for @ng_host_browser_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Host browser'**
+  String get ng_host_browser_title;
+
+  /// Remote browser control trackpad; not a local browser or model action.
+  ///
+  /// In en, this message translates to:
+  /// **'Trackpad'**
+  String get ng_host_browser_trackpad;
+
+  /// Remote browser control trackpad; not a local browser or model action.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to move the cursor. Tap to click.'**
+  String get ng_host_browser_trackpad_hint;
+
+  /// No description provided for @ng_host_browser_type_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Type into the page'**
+  String get ng_host_browser_type_hint;
+
+  /// No description provided for @ng_host_browser_unreachable_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes can\'t reach its Camofox browser. Check that it is running on the Hermes computer.'**
+  String get ng_host_browser_unreachable_body;
+
+  /// No description provided for @ng_host_browser_unreachable_title.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser isn\'t answering'**
+  String get ng_host_browser_unreachable_title;
+
+  /// No description provided for @ng_host_browser_untitled.
+  ///
+  /// In en, this message translates to:
+  /// **'Untitled page'**
+  String get ng_host_browser_untitled;
+
+  /// No description provided for @ng_host_browser_zoom_in.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom in'**
+  String get ng_host_browser_zoom_in;
+
+  /// No description provided for @ng_host_browser_zoom_out.
+  ///
+  /// In en, this message translates to:
+  /// **'Zoom out'**
+  String get ng_host_browser_zoom_out;
+
+  /// No description provided for @ng_host_browser_zoom_reset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to fit'**
+  String get ng_host_browser_zoom_reset;
+
+  /// No description provided for @ng_agent_browser_dismiss.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get ng_agent_browser_dismiss;
+
+  /// No description provided for @ng_h1ba_annotate_add_to_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to chat ({count})'**
+  String ng_h1ba_annotate_add_to_chat(int count);
+
+  /// No description provided for @ng_h1ba_annotate_banner_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap an element or drag a box to pin it'**
+  String get ng_h1ba_annotate_banner_hint;
+
+  /// No description provided for @ng_h1ba_annotate_cap_reached.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin limit reached ({max})'**
+  String ng_h1ba_annotate_cap_reached(int max);
+
+  /// No description provided for @ng_h1ba_annotate_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get ng_h1ba_annotate_done;
+
+  /// No description provided for @ng_h1ba_annotate_no_screenshot_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot unavailable'**
+  String get ng_h1ba_annotate_no_screenshot_failed;
+
+  /// No description provided for @ng_h1ba_annotate_no_screenshot_platform.
+  ///
+  /// In en, this message translates to:
+  /// **'No screenshot on this platform'**
+  String get ng_h1ba_annotate_no_screenshot_platform;
+
+  /// No description provided for @ng_h1ba_annotate_no_screenshot_secret.
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot skipped (sensitive field)'**
+  String get ng_h1ba_annotate_no_screenshot_secret;
+
+  /// No description provided for @ng_h1ba_annotate_no_screenshot_zoom.
+  ///
+  /// In en, this message translates to:
+  /// **'Screenshot skipped (page zoom or viewport mismatch)'**
+  String get ng_h1ba_annotate_no_screenshot_zoom;
+
+  /// No description provided for @ng_h1ba_annotate_note_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a comment for Hermes…'**
+  String get ng_h1ba_annotate_note_hint;
+
+  /// No description provided for @ng_h1ba_annotate_pin_area.
+  ///
+  /// In en, this message translates to:
+  /// **'Area ({width}×{height})'**
+  String ng_h1ba_annotate_pin_area(int width, int height);
+
+  /// No description provided for @ng_h1ba_annotate_pin_dialog_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Pin {number}'**
+  String ng_h1ba_annotate_pin_dialog_title(int number);
+
+  /// No description provided for @ng_h1ba_annotate_remove_pin.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove pin {number}'**
+  String ng_h1ba_annotate_remove_pin(int number);
+
+  /// No description provided for @ng_h1ba_annotate_save_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get ng_h1ba_annotate_save_note;
 }
 
 class _AppLocalizationsDelegate

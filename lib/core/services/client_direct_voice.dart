@@ -310,10 +310,19 @@ class DirectTtsConfig {
 
 @immutable
 class VoiceClientConfig {
-  const VoiceClientConfig({required this.stt, required this.tts});
+  const VoiceClientConfig({
+    required this.stt,
+    required this.tts,
+    this.sttStreaming = false,
+  });
 
   final DirectSttConfig? stt;
   final DirectTtsConfig? tts;
+
+  /// True when the gateway reports `stt.streaming: true` in
+  /// `GET /api/audio/voice-config` (`speech/voice/client_config.py:256`),
+  /// indicating `/api/audio/transcribe-stream` has a live STT provider.
+  final bool sttStreaming;
 
   bool get sttIsDirect => stt != null;
   bool get ttsIsDirect => tts != null;
@@ -516,6 +525,7 @@ VoiceClientConfig? parseVoiceClientConfig(
   return VoiceClientConfig(
     stt: _parseStt(map!['stt'], allowedPrivateHosts: allowedPrivateHosts),
     tts: _parseTts(map['tts'], allowedPrivateHosts: allowedPrivateHosts),
+    sttStreaming: map['stt'] is Map && (map['stt'] as Map)['streaming'] == true,
   );
 }
 

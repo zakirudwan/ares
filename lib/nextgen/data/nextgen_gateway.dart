@@ -214,6 +214,25 @@ bool ngServerRequestParseable({
       // otherwise be silently read as "not offered / not denied",
       // widening what the user can grant beyond what was sent.
       if (!_ngChoicesParseable(params['choices'])) return false;
+      // Tier 8 (integrate22): a non-exact variant of a known
+      // approval choice (' Always ', 'SESSION') declines outright,
+      // like the tier-7 kind variants. The parser exact-matches
+      // known choices, so a variant was filtered as unknown; when
+      // no exact choice remained it fell back to the default set,
+      // widening the grant (session/always) beyond what the
+      // server offered. Unknown non-variant strings still parse
+      // (forward compatibility).
+      final rawChoices = params['choices'];
+      if (rawChoices is List) {
+        const knownChoices = {'once', 'session', 'always', 'deny'};
+        for (final entry in rawChoices) {
+          if (entry is String &&
+              !knownChoices.contains(entry) &&
+              knownChoices.contains(entry.trim().toLowerCase())) {
+            return false;
+          }
+        }
+      }
       for (final flag in const [
         'smart_denied',
         'allow_permanent',

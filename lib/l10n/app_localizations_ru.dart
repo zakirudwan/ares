@@ -17950,4 +17950,206 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       'Проверенного результата нет. Хост, ключ, загрузка или квитанция могут быть недоступны либо учётная запись изменилась. Не переустанавливайте и не запускайте вторую копию. Прочитайте существующую квитанцию через ту же проверенную учётную запись SSH.';
+
+  @override
+  String get ng_host_browser_address_hint => 'Веб-адрес';
+
+  @override
+  String get ng_host_browser_address_refused =>
+      'Открывать можно только веб-адреса (http или https).';
+
+  @override
+  String get ng_host_browser_back => 'Назад';
+
+  @override
+  String get ng_host_browser_click => 'Нажать';
+
+  @override
+  String get ng_host_browser_control => 'Управление';
+
+  @override
+  String get ng_host_browser_control_off =>
+      'Только просмотр. Включите, чтобы нажимать, прокручивать и вводить текст на странице.';
+
+  @override
+  String get ng_host_browser_control_on =>
+      'Ваши нажатия и ввод отправляются в браузер на компьютере Hermes. Hermes может пользоваться им одновременно.';
+
+  @override
+  String get ng_host_browser_error_title =>
+      'Не удалось загрузить браузер хоста';
+
+  @override
+  String get ng_host_browser_forward => 'Вперёд';
+
+  @override
+  String get ng_host_browser_go => 'Перейти';
+
+  @override
+  String get ng_host_browser_input_refused => 'Браузер не принял это действие.';
+
+  @override
+  String get ng_host_browser_install => 'Установить на этот сервер';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares попросит этот сервер Hermes скачать плагин ares_browser_view с github.com/rusty4444/ares и включить его. Плагин добавляет страницы, с которых Ares читает изображение браузера, за входом самой панели управления. Он не добавляет инструментов и ничего не меняет для модели.';
+
+  @override
+  String get ng_host_browser_install_confirm_title =>
+      'Установить плагин браузера хоста?';
+
+  @override
+  String get ng_host_browser_install_failed => 'Плагин не установлен.';
+
+  @override
+  String get ng_host_browser_installing => 'Установка…';
+
+  @override
+  String get ng_host_browser_no_tabs_body =>
+      'Когда Hermes откроет страницу своими инструментами браузера, она появится здесь.';
+
+  @override
+  String get ng_host_browser_no_tabs_title => 'Ничего не открыто';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      'Для этого профиля Hermes не настроен браузер Camofox (CAMOFOX_URL).';
+
+  @override
+  String get ng_host_browser_not_configured_title =>
+      'На этом Hermes нет браузера';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      'Этому серверу Hermes нужен плагин ares_browser_view. Скопируйте его в папку плагинов сервера, включите и перезапустите панель.';
+
+  @override
+  String get ng_host_browser_not_installed_title =>
+      'Не настроено на этом Hermes';
+
+  @override
+  String get ng_host_browser_open_guide => 'Открыть руководство по настройке';
+
+  @override
+  String get ng_host_browser_open_host => 'Открыть «Хост»';
+
+  @override
+  String get ng_host_browser_pages => 'Открытые страницы';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return 'Живое изображение: $title';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return 'Нажать $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => 'Обновить';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      'Плагин уже на сервере, но этот Hermes загружает его только при запуске. Перезапустите шлюз в разделе «Хост» и вернитесь сюда. Перезапуск прерывает идущие чаты.';
+
+  @override
+  String get ng_host_browser_restart_title =>
+      'Установлено. Перезапустите, чтобы завершить';
+
+  @override
+  String get ng_host_browser_send_text => 'Отправить текст';
+
+  @override
+  String get ng_host_browser_tab_closed => 'Эта страница была закрыта.';
+
+  @override
+  String get ng_host_browser_title => 'Браузер хоста';
+
+  @override
+  String get ng_host_browser_trackpad => 'Трекпад';
+
+  @override
+  String get ng_host_browser_trackpad_hint =>
+      'Перетаскивайте для перемещения курсора. Коснитесь для щелчка.';
+
+  @override
+  String get ng_host_browser_type_hint => 'Ввести текст на странице';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes не может связаться со своим браузером Camofox. Проверьте, что он запущен на компьютере Hermes.';
+
+  @override
+  String get ng_host_browser_unreachable_title => 'Браузер не отвечает';
+
+  @override
+  String get ng_host_browser_untitled => 'Страница без названия';
+
+  @override
+  String get ng_host_browser_zoom_in => 'Увеличить';
+
+  @override
+  String get ng_host_browser_zoom_out => 'Уменьшить';
+
+  @override
+  String get ng_host_browser_zoom_reset => 'Показать изображение целиком';
+
+  @override
+  String get ng_agent_browser_dismiss => 'Закрыть';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return 'Добавить в чат ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint =>
+      'Нажмите на элемент или выделите область рамкой';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return 'Достигнут лимит меток ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => 'Готово';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed =>
+      'Снимок экрана недоступен';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform =>
+      'Снимок экрана недоступен на этой платформе';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret =>
+      'Снимок пропущен (конфиденциальное поле)';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom =>
+      'Снимок пропущен (масштаб страницы или несоответствие области просмотра)';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => 'Добавьте комментарий для Hermes…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return 'Область ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return 'Метка $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return 'Удалить метку $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => 'Сохранить';
 }

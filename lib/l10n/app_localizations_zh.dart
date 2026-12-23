@@ -16874,6 +16874,194 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get managed_server_unknown =>
       '没有经过验证的结果。主机、密钥、下载或回执可能不可用，或者账户已变更。请勿重装或启动第二个副本。请使用同一个已验证 SSH 账户读取现有回执。';
+
+  @override
+  String get ng_host_browser_address_hint => '网址';
+
+  @override
+  String get ng_host_browser_address_refused => '只能打开网址（http 或 https）。';
+
+  @override
+  String get ng_host_browser_back => '后退';
+
+  @override
+  String get ng_host_browser_click => '点击';
+
+  @override
+  String get ng_host_browser_control => '控制';
+
+  @override
+  String get ng_host_browser_control_off => '仅观看。开启后可在页面中点按、滚动和输入。';
+
+  @override
+  String get ng_host_browser_control_on =>
+      '你的点按和输入会发送到 Hermes 电脑上的浏览器。Hermes 可能同时在使用它。';
+
+  @override
+  String get ng_host_browser_error_title => '无法加载主机浏览器';
+
+  @override
+  String get ng_host_browser_forward => '前进';
+
+  @override
+  String get ng_host_browser_go => '前往';
+
+  @override
+  String get ng_host_browser_input_refused => '浏览器未接受该操作。';
+
+  @override
+  String get ng_host_browser_install => '安装到此服务器';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares 会请这台 Hermes 服务器从 github.com/rusty4444/ares 下载 ares_browser_view 插件并启用。该插件添加 Ares 读取浏览器画面的页面，位于仪表盘自身的登录之后。它不添加工具，也不会改变模型的任何行为。';
+
+  @override
+  String get ng_host_browser_install_confirm_title => '安装主机浏览器插件？';
+
+  @override
+  String get ng_host_browser_install_failed => '插件未能安装。';
+
+  @override
+  String get ng_host_browser_installing => '正在安装…';
+
+  @override
+  String get ng_host_browser_no_tabs_body => 'Hermes 用浏览器工具打开页面后，会显示在这里。';
+
+  @override
+  String get ng_host_browser_no_tabs_title => '没有打开的页面';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      '此 Hermes 配置文件未配置 Camofox 浏览器（CAMOFOX_URL）。';
+
+  @override
+  String get ng_host_browser_not_configured_title => '此 Hermes 上没有浏览器';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      '此 Hermes 服务器需要 ares_browser_view 插件。请将它复制到服务器的插件文件夹，启用后重启控制面板。';
+
+  @override
+  String get ng_host_browser_not_installed_title => '此 Hermes 尚未设置';
+
+  @override
+  String get ng_host_browser_open_guide => '打开设置指南';
+
+  @override
+  String get ng_host_browser_open_host => '打开“主机”';
+
+  @override
+  String get ng_host_browser_pages => '打开的页面';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return '$title 的实时画面';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return '按下 $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => '重新加载';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      '插件已在服务器上，但这台 Hermes 只在启动时加载它。请在“主机”中重启网关，然后回到这里。重启会中断正在进行的聊天。';
+
+  @override
+  String get ng_host_browser_restart_title => '已安装，重启后完成';
+
+  @override
+  String get ng_host_browser_send_text => '发送文字';
+
+  @override
+  String get ng_host_browser_tab_closed => '该页面已关闭。';
+
+  @override
+  String get ng_host_browser_title => '主机浏览器';
+
+  @override
+  String get ng_host_browser_trackpad => '触控板';
+
+  @override
+  String get ng_host_browser_trackpad_hint => '拖动以移动光标，轻触以点击。';
+
+  @override
+  String get ng_host_browser_type_hint => '在页面中输入';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes 无法连接其 Camofox 浏览器。请确认它正在 Hermes 的电脑上运行。';
+
+  @override
+  String get ng_host_browser_unreachable_title => '浏览器没有响应';
+
+  @override
+  String get ng_host_browser_untitled => '无标题页面';
+
+  @override
+  String get ng_host_browser_zoom_in => '放大';
+
+  @override
+  String get ng_host_browser_zoom_out => '缩小';
+
+  @override
+  String get ng_host_browser_zoom_reset => '重置为完整显示';
+
+  @override
+  String get ng_agent_browser_dismiss => '关闭';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return '添加到聊天 ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint => '点按元素或拖拽选框以添加标记';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return '已达到标记上限 ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => '完成';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => '截图不可用';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform => '此平台不支持区域截图';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret => '已跳过截图（包含敏感字段）';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom => '已跳过截图（页面缩放或视口不匹配）';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => '为 Hermes 添加批注说明…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return '区域 ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return '标记 $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return '移除标记 $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => '保存';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -33746,6 +33934,194 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   @override
   String get managed_server_unknown =>
       '没有经过验证的结果。主机、密钥、下载或回执可能不可用，或者账户已变更。请勿重装或启动第二个副本。请使用同一个已验证 SSH 账户读取现有回执。';
+
+  @override
+  String get ng_host_browser_address_hint => '网址';
+
+  @override
+  String get ng_host_browser_address_refused => '只能打开网址（http 或 https）。';
+
+  @override
+  String get ng_host_browser_back => '后退';
+
+  @override
+  String get ng_host_browser_click => '点击';
+
+  @override
+  String get ng_host_browser_control => '控制';
+
+  @override
+  String get ng_host_browser_control_off => '仅观看。开启后可在页面中点按、滚动和输入。';
+
+  @override
+  String get ng_host_browser_control_on =>
+      '你的点按和输入会发送到 Hermes 电脑上的浏览器。Hermes 可能同时在使用它。';
+
+  @override
+  String get ng_host_browser_error_title => '无法加载主机浏览器';
+
+  @override
+  String get ng_host_browser_forward => '前进';
+
+  @override
+  String get ng_host_browser_go => '前往';
+
+  @override
+  String get ng_host_browser_input_refused => '浏览器未接受该操作。';
+
+  @override
+  String get ng_host_browser_install => '安装到此服务器';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares 会请这台 Hermes 服务器从 github.com/rusty4444/ares 下载 ares_browser_view 插件并启用。该插件添加 Ares 读取浏览器画面的页面，位于仪表盘自身的登录之后。它不添加工具，也不会改变模型的任何行为。';
+
+  @override
+  String get ng_host_browser_install_confirm_title => '安装主机浏览器插件？';
+
+  @override
+  String get ng_host_browser_install_failed => '插件未能安装。';
+
+  @override
+  String get ng_host_browser_installing => '正在安装…';
+
+  @override
+  String get ng_host_browser_no_tabs_body => 'Hermes 用浏览器工具打开页面后，会显示在这里。';
+
+  @override
+  String get ng_host_browser_no_tabs_title => '没有打开的页面';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      '此 Hermes 配置文件未配置 Camofox 浏览器（CAMOFOX_URL）。';
+
+  @override
+  String get ng_host_browser_not_configured_title => '此 Hermes 上没有浏览器';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      '此 Hermes 服务器需要 ares_browser_view 插件。请将它复制到服务器的插件文件夹，启用后重启控制面板。';
+
+  @override
+  String get ng_host_browser_not_installed_title => '此 Hermes 尚未设置';
+
+  @override
+  String get ng_host_browser_open_guide => '打开设置指南';
+
+  @override
+  String get ng_host_browser_open_host => '打开“主机”';
+
+  @override
+  String get ng_host_browser_pages => '打开的页面';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return '$title 的实时画面';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return '按下 $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => '重新加载';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      '插件已在服务器上，但这台 Hermes 只在启动时加载它。请在“主机”中重启网关，然后回到这里。重启会中断正在进行的聊天。';
+
+  @override
+  String get ng_host_browser_restart_title => '已安装，重启后完成';
+
+  @override
+  String get ng_host_browser_send_text => '发送文字';
+
+  @override
+  String get ng_host_browser_tab_closed => '该页面已关闭。';
+
+  @override
+  String get ng_host_browser_title => '主机浏览器';
+
+  @override
+  String get ng_host_browser_trackpad => '触控板';
+
+  @override
+  String get ng_host_browser_trackpad_hint => '拖动以移动光标，轻触以点击。';
+
+  @override
+  String get ng_host_browser_type_hint => '在页面中输入';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes 无法连接其 Camofox 浏览器。请确认它正在 Hermes 的电脑上运行。';
+
+  @override
+  String get ng_host_browser_unreachable_title => '浏览器没有响应';
+
+  @override
+  String get ng_host_browser_untitled => '无标题页面';
+
+  @override
+  String get ng_host_browser_zoom_in => '放大';
+
+  @override
+  String get ng_host_browser_zoom_out => '缩小';
+
+  @override
+  String get ng_host_browser_zoom_reset => '重置为完整显示';
+
+  @override
+  String get ng_agent_browser_dismiss => '关闭';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return '添加到聊天 ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint => '点按元素或拖拽选框以添加标记';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return '已达到标记上限 ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => '完成';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => '截图不可用';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform => '此平台不支持区域截图';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret => '已跳过截图（包含敏感字段）';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom => '已跳过截图（页面缩放或视口不匹配）';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => '为 Hermes 添加批注说明…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return '区域 ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return '标记 $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return '移除标记 $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => '保存';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -50630,4 +51006,192 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   @override
   String get managed_server_unknown =>
       '沒有經過驗證的結果。主機、金鑰、下載或回執可能無法使用，或帳號已變更。請勿重新安裝或啟動第二個副本。請使用同一個已驗證 SSH 帳號讀取現有回執。';
+
+  @override
+  String get ng_host_browser_address_hint => '網址';
+
+  @override
+  String get ng_host_browser_address_refused => '只能開啟網址（http 或 https）。';
+
+  @override
+  String get ng_host_browser_back => '上一頁';
+
+  @override
+  String get ng_host_browser_click => '點擊';
+
+  @override
+  String get ng_host_browser_control => '控制';
+
+  @override
+  String get ng_host_browser_control_off => '僅觀看。開啟後可在頁面中點按、捲動和輸入。';
+
+  @override
+  String get ng_host_browser_control_on =>
+      '你的點按和輸入會傳送到 Hermes 電腦上的瀏覽器。Hermes 可能同時在使用它。';
+
+  @override
+  String get ng_host_browser_error_title => '無法載入主機瀏覽器';
+
+  @override
+  String get ng_host_browser_forward => '下一頁';
+
+  @override
+  String get ng_host_browser_go => '前往';
+
+  @override
+  String get ng_host_browser_input_refused => '瀏覽器未接受該操作。';
+
+  @override
+  String get ng_host_browser_install => '安裝到此伺服器';
+
+  @override
+  String get ng_host_browser_install_confirm_body =>
+      'Ares 會請這台 Hermes 伺服器從 github.com/rusty4444/ares 下載 ares_browser_view 外掛並啟用。該外掛新增 Ares 讀取瀏覽器畫面的頁面，位於儀表板本身的登入之後。它不新增工具，也不會改變模型的任何行為。';
+
+  @override
+  String get ng_host_browser_install_confirm_title => '安裝主機瀏覽器外掛？';
+
+  @override
+  String get ng_host_browser_install_failed => '外掛未能安裝。';
+
+  @override
+  String get ng_host_browser_installing => '正在安裝…';
+
+  @override
+  String get ng_host_browser_no_tabs_body => 'Hermes 用瀏覽器工具開啟頁面後，會顯示在這裡。';
+
+  @override
+  String get ng_host_browser_no_tabs_title => '沒有開啟的頁面';
+
+  @override
+  String get ng_host_browser_not_configured_body =>
+      '此 Hermes 設定檔未設定 Camofox 瀏覽器（CAMOFOX_URL）。';
+
+  @override
+  String get ng_host_browser_not_configured_title => '此 Hermes 上沒有瀏覽器';
+
+  @override
+  String get ng_host_browser_not_installed_body =>
+      '此 Hermes 伺服器需要 ares_browser_view 外掛程式。請將它複製到伺服器的外掛程式資料夾，啟用後重新啟動儀表板。';
+
+  @override
+  String get ng_host_browser_not_installed_title => '此 Hermes 尚未設定';
+
+  @override
+  String get ng_host_browser_open_guide => '開啟設定指南';
+
+  @override
+  String get ng_host_browser_open_host => '開啟「主機」';
+
+  @override
+  String get ng_host_browser_pages => '開啟的頁面';
+
+  @override
+  String ng_host_browser_picture_of(String title) {
+    return '$title 的即時畫面';
+  }
+
+  @override
+  String ng_host_browser_press_key(String key) {
+    return '按下 $key';
+  }
+
+  @override
+  String get ng_host_browser_reload => '重新載入';
+
+  @override
+  String get ng_host_browser_restart_body =>
+      '外掛已在伺服器上，但這台 Hermes 只在啟動時載入它。請在「主機」中重新啟動閘道，然後回到這裡。重新啟動會中斷進行中的聊天。';
+
+  @override
+  String get ng_host_browser_restart_title => '已安裝，重新啟動後完成';
+
+  @override
+  String get ng_host_browser_send_text => '傳送文字';
+
+  @override
+  String get ng_host_browser_tab_closed => '該頁面已關閉。';
+
+  @override
+  String get ng_host_browser_title => '主機瀏覽器';
+
+  @override
+  String get ng_host_browser_trackpad => '觸控板';
+
+  @override
+  String get ng_host_browser_trackpad_hint => '拖曳以移動游標，輕觸以點擊。';
+
+  @override
+  String get ng_host_browser_type_hint => '在頁面中輸入';
+
+  @override
+  String get ng_host_browser_unreachable_body =>
+      'Hermes 無法連線到其 Camofox 瀏覽器。請確認它正在 Hermes 的電腦上執行。';
+
+  @override
+  String get ng_host_browser_unreachable_title => '瀏覽器沒有回應';
+
+  @override
+  String get ng_host_browser_untitled => '無標題頁面';
+
+  @override
+  String get ng_host_browser_zoom_in => '放大';
+
+  @override
+  String get ng_host_browser_zoom_out => '縮小';
+
+  @override
+  String get ng_host_browser_zoom_reset => '重設為完整顯示';
+
+  @override
+  String get ng_agent_browser_dismiss => '關閉';
+
+  @override
+  String ng_h1ba_annotate_add_to_chat(int count) {
+    return '加入聊天 ($count)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_banner_hint => '點按元素或拖曳選框以新增標記';
+
+  @override
+  String ng_h1ba_annotate_cap_reached(int max) {
+    return '已達標記上限 ($max)';
+  }
+
+  @override
+  String get ng_h1ba_annotate_done => '完成';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_failed => '無法取得截圖';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_platform => '此平台不支援區域截圖';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_secret => '已略過截圖（含敏感欄位）';
+
+  @override
+  String get ng_h1ba_annotate_no_screenshot_zoom => '已略過截圖（頁面縮放或檢視區不符）';
+
+  @override
+  String get ng_h1ba_annotate_note_hint => '為 Hermes 新增標註說明…';
+
+  @override
+  String ng_h1ba_annotate_pin_area(int width, int height) {
+    return '區域 ($width×$height)';
+  }
+
+  @override
+  String ng_h1ba_annotate_pin_dialog_title(int number) {
+    return '標記 $number';
+  }
+
+  @override
+  String ng_h1ba_annotate_remove_pin(int number) {
+    return '移除標記 $number';
+  }
+
+  @override
+  String get ng_h1ba_annotate_save_note => '儲存';
 }

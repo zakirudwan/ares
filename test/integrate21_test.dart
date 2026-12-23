@@ -130,6 +130,11 @@ void main() {
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
+      // Integrate22: the annotate strip is itself a dormant leaf
+      // importing the annotate models dormant-on-dormant.
+      if (entity.path == 'lib/nextgen/ui/agent_browser_annotate_strip.dart') {
+        continue;
+      }
       if (basenames.any(entity.readAsStringSync().contains)) {
         offenders.add(entity.path);
       }

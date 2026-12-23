@@ -124,9 +124,12 @@ class _GatewaySensitivePromptDialogState
               ? null
               : () => _respond(_controller.text),
           child: _submitting
-              ? const SizedBox.square(
+              ? SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: context.l10n.loading,
+                  ),
                 )
               : Text(context.l10n.send),
         ),

@@ -967,7 +967,13 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                     runSpacing: 8,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(_notice!, key: const ValueKey('history-notice')),
+                      Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _notice!,
+                          key: const ValueKey('history-notice'),
+                        ),
+                      ),
                       if (_shBool(
                         () => rust_sh.shOpenShown(
                           hasCallback: widget.onOpenSession != null,
