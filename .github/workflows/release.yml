@@ -453,14 +453,20 @@ jobs:
     name: Build Linux x86_64 tarball and AppImage
     permissions:
       contents: write
-    needs: [build, publish]
+    needs: [build, sign, publish]
     # Tags: only after the APK job (tests included) succeeds. linux_only
-    # dispatches skip the APK job and never publish (no tag).
+    # dispatches skip the APK job and never publish (no tag). The
+    # no-keystore path (build success, publish skipped) additionally
+    # requires sign skipped: a failed/cancelled sign also skips
+    # publish, and Linux must not attach artifacts past a signing
+    # failure.
     if: >-
       always() &&
       (github.event_name != 'workflow_dispatch' || !inputs.automotive_only) &&
       (needs.publish.result == 'success' ||
-       (needs.build.result == 'success' && needs.publish.result == 'skipped') ||
+       (needs.build.result == 'success' &&
+        needs.sign.result == 'skipped' &&
+        needs.publish.result == 'skipped') ||
        (github.event_name == 'workflow_dispatch' && inputs.linux_only))
     runs-on: ubuntu-22.04
     timeout-minutes: 60

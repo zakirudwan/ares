@@ -10,6 +10,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/remote_workspace.dart';
+import 'package:hermes_android/core/services/ws_client.dart';
+import 'package:hermes_android/nextgen/data/chat_controller.dart';
 import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 
 String _src(String path) => File(path).readAsStringSync();
@@ -89,7 +91,7 @@ void main() {
     expect(_job(release, 'build'), isNot(contains('contents: write')));
     expect(_job(release, 'publish'), contains('contents: write'));
     expect(_job(release, 'linux'), contains('contents: write'));
-    expect(_job(release, 'linux'), contains('needs: [build, publish]'));
+    expect(_job(release, 'linux'), contains('needs: [build, sign, publish]'));
     final releaseApk = _src('.github/workflows/release-apk-rust.yml');
     expect(_job(releaseApk, 'build-apk'), isNot(contains('contents: write')));
     expect(_job(releaseApk, 'publish-apk'), contains('contents: write'));
@@ -176,14 +178,46 @@ void main() {
     });
     expect(event.taskId, isNull);
     expect(event.kind, 'event');
-    // Kind variants judge as the grant they name.
+    // Non-exact kind variants decline outright (revise): the
+    // parser exact-matches, so a normalized accept would render
+    // a folder/network grant as a plain command card. Decline
+    // even when the grant target (or a command) is present.
     bool p(Map<String, dynamic> params) =>
         ngServerRequestParseable(method: 'approval', id: 'r1', params: params);
-    expect(p({'kind': ' Access ', 'command': 'ls'}), isFalse);
-    expect(p({'kind': ' Access ', 'path': '/tmp'}), isTrue);
-    expect(p({'kind': 'NETWORK', 'command': 'ls'}), isFalse);
-    expect(p({'kind': 'NETWORK', 'host': 'example.com'}), isTrue);
+    for (final variant in [' Access ', 'ACCESS', 'access ', ' Access']) {
+      expect(p({'kind': variant, 'path': '/tmp'}), isFalse, reason: variant);
+      expect(p({'kind': variant, 'command': 'ls'}), isFalse, reason: variant);
+    }
+    for (final variant in ['NETWORK', ' Network ', 'network\t']) {
+      expect(
+        p({'kind': variant, 'host': 'example.com'}),
+        isFalse,
+        reason: variant,
+      );
+      expect(p({'kind': variant, 'command': 'ls'}), isFalse, reason: variant);
+    }
+    // Exact kinds keep their tier-1 targets; unknown/absent kind
+    // keeps the plain-command path.
+    expect(p({'kind': 'access', 'path': '/tmp'}), isTrue);
+    expect(p({'kind': 'access', 'command': 'ls'}), isFalse);
+    expect(p({'kind': 'network', 'host': 'example.com'}), isTrue);
+    expect(p({'kind': 'network', 'command': 'ls'}), isFalse);
+    expect(p({'kind': 'command', 'command': 'ls'}), isTrue);
     expect(p({'command': 'ls'}), isTrue);
+    // Parser level: variants parse to null, exact kinds parse.
+    NgInputRequest? parse(Map<String, dynamic> params) => NgInputRequest.parse(
+      NgServerRequest(
+        GatewayServerRequest.forTesting(
+          id: 'r1',
+          method: 'approval',
+          params: params,
+        ),
+      ),
+    );
+    expect(parse({'kind': ' Access ', 'path': '/tmp'}), isNull);
+    expect(parse({'kind': 'NETWORK', 'host': 'example.com'}), isNull);
+    expect(parse({'kind': 'access', 'path': '/tmp'}), isNotNull);
+    expect(parse({'kind': 'network', 'host': 'example.com'}), isNotNull);
     // Qid trim dedupe: 'a' vs ' a ' is one question twice.
     bool clarify(List<Object?> questions) => ngServerRequestParseable(
       method: 'clarify',
@@ -204,6 +238,72 @@ void main() {
       ]),
       isTrue,
     );
+  });
+
+  test('linux gate truth table: sign failure never attaches', () {
+    final linux = _job(_src('.github/workflows/release.yml'), 'linux');
+    expect(linux, contains('needs: [build, sign, publish]'));
+    // Pin the exact gate (whitespace-normalized): the no-keystore
+    // path requires sign skipped, so a failed/cancelled sign --
+    // which also skips publish -- cannot reach Linux attach.
+    final normalized = linux.replaceAll(RegExp(r'\s+'), ' ');
+    expect(
+      normalized,
+      contains(
+        "if: >- always() && "
+        "(github.event_name != 'workflow_dispatch' || "
+        "!inputs.automotive_only) && "
+        "(needs.publish.result == 'success' || "
+        "(needs.build.result == 'success' && "
+        "needs.sign.result == 'skipped' && "
+        "needs.publish.result == 'skipped') || "
+        "(github.event_name == 'workflow_dispatch' && "
+        "inputs.linux_only))",
+      ),
+    );
+    // Truth table for the pinned gate. Columns: dispatch,
+    // automotive_only, linux_only, build, sign, publish -> runs.
+    bool gate(
+      bool dispatch,
+      bool automotiveOnly,
+      bool linuxOnly,
+      String build,
+      String sign,
+      String publish,
+    ) =>
+        (!dispatch || !automotiveOnly) &&
+        (publish == 'success' ||
+            (build == 'success' && sign == 'skipped' && publish == 'skipped') ||
+            (dispatch && linuxOnly));
+    final rows = <(bool, bool, bool, String, String, String, bool)>[
+      // Tag, signed + published: attach after release exists.
+      (false, false, false, 'success', 'success', 'success', true),
+      // Tag/dispatch, sign failed or cancelled: publish skipped
+      // but Linux must NOT run (the revise hole).
+      (false, false, false, 'success', 'failure', 'skipped', false),
+      (false, false, false, 'success', 'cancelled', 'skipped', false),
+      (true, false, false, 'success', 'failure', 'skipped', false),
+      // No keystore: sign+publish skipped, build success: runs
+      // (debug-validation dispatch; tagged build itself refuses).
+      (true, false, false, 'success', 'skipped', 'skipped', true),
+      // Publish failed after signing: blocked.
+      (false, false, false, 'success', 'success', 'failure', false),
+      // Build failed: everything downstream skipped, blocked.
+      (false, false, false, 'failure', 'skipped', 'skipped', false),
+      // linux_only dispatch: build/sign/publish skipped, runs.
+      (true, false, true, 'skipped', 'skipped', 'skipped', true),
+      // automotive_only dispatch: never Linux.
+      (true, true, false, 'skipped', 'skipped', 'skipped', false),
+      (true, true, true, 'skipped', 'skipped', 'skipped', false),
+    ];
+    for (final (dispatch, auto, linuxOnly, build, sign, publish, runs)
+        in rows) {
+      expect(
+        gate(dispatch, auto, linuxOnly, build, sign, publish),
+        runs,
+        reason: '$dispatch/$auto/$linuxOnly $build/$sign/$publish',
+      );
+    }
   });
 
   test('a11y liveRegion error dialogs + dependabot fleet fixture', () {
