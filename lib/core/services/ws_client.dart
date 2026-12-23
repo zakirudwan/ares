@@ -1072,12 +1072,26 @@ class WsClient {
     // are present but not a Map declines explicitly (-32601)
     // instead of being delivered with {} -- the handler would
     // judge a prompt the server never sent. Absent/null params
-    // stay whole (bare sudo is legitimate).
+    // stay whole (bare sudo is legitimate). Revise: when the id
+    // answers a pending call of ours, it is not a server request
+    // at all -- fail that caller now (rawMethod pattern above)
+    // instead of answering -32601 and leaving it to hang.
     if (method != null &&
         method != 'event' &&
         params != null &&
         params is! Map &&
         (id is String || (id is num && id.isFinite))) {
+      final pending = _pending.remove(id);
+      if (pending != null) {
+        pending.timer?.cancel();
+        _streams.remove(id);
+        if (!pending.completer.isCompleted) {
+          pending.completer.completeError(
+            JsonRpcError(pending.method, 'Malformed response frame'),
+          );
+        }
+        return;
+      }
       _sendServerResponse(
         id as Object,
         error: const {'code': -32601, 'message': 'Method not found'},

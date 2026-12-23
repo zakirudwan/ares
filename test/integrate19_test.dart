@@ -3,6 +3,7 @@
 // room/board survivor fixes, a11y tier1, exact deps tier2,
 // CI privileged-trigger/permissions pins, l10n parity pins.
 // Signing isolation deferred to the next batch (recorded).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,8 @@ import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:hermes_android/nextgen/icon_scale.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/kanban_review_fixture.dart';
 
 bool _p(String method, Map<String, dynamic> params, {String id = 'r1'}) =>
     ngServerRequestParseable(method: method, id: id, params: params);
@@ -421,6 +424,131 @@ void main() {
     },
   );
 
+  test('ws revise: params non-Map answering a pending id fails the '
+      'pending caller, never -32601, never hangs', () async {
+    HttpOverrides.global = null;
+    final gateway = await _RawGateway.start();
+    final client = WsClient(
+      'http://127.0.0.1:${gateway.port}',
+      ticket: 'fixture',
+      profile: 'qa',
+    );
+    addTearDown(() async {
+      client.close();
+      await gateway.stop();
+    });
+    await client.connect();
+    await gateway.waitSocket();
+    // A real pending call: capture the numeric id we sent.
+    Object? failure;
+    var settled = false;
+    unawaited(
+      client
+          .send('session.list', const {})
+          .then<void>(
+            (_) => settled = true,
+            onError: (Object e) {
+              failure = e;
+              settled = true;
+            },
+          ),
+    );
+    await gateway.waitFor(
+      () => gateway.requests.any((r) => r['method'] == 'session.list'),
+    );
+    final pendingId = gateway.requests.firstWhere(
+      (r) => r['method'] == 'session.list',
+    )['id'];
+    expect(pendingId, isA<num>());
+    gateway.responses.clear();
+    // Same id + method + params non-Map: this answers our
+    // pending call, it is not a server request to decline.
+    gateway.send({
+      'jsonrpc': '2.0',
+      'id': pendingId,
+      'method': 'session.list',
+      'params': 42,
+    });
+    await gateway.waitFor(() => settled);
+    expect(failure, isA<JsonRpcError>());
+    expect(
+      (failure! as JsonRpcError).message,
+      contains('Malformed response frame'),
+    );
+    // No -32601 (or any response) was sent back for that id.
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(
+      gateway.responses.where((r) => r['id'] == pendingId),
+      isEmpty,
+      reason: '${gateway.responses}',
+    );
+  });
+
+  testWidgets('kanban revise: partial-gap replay before snapshot succeeds '
+      'delivers and toasts once; cursor advances after success', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final events = await KanbanEventsServer.start(tester);
+    final delivered = <String>[];
+    final api = KanbanReviewApi();
+    final snapshotHold = Completer<void>();
+    api.boardHoldAfterFirst = snapshotHold;
+    // Cursor seeds at 12. Frame cursor 14 naming only id 14 is
+    // a partial gap (13 unnamed): delivered, ack held.
+    final frame = kanbanEventsFrame([
+      {'id': 14, 'task_id': 't_run_1', 'kind': 'completed'},
+    ], 14);
+    events.onSocket = (socket, uri, index) async {
+      // First dial and the post-success redial both replay the
+      // same frame; neither replay may deliver again.
+      socket.add(frame);
+      if (index == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        socket.add(frame);
+      }
+    };
+    final owner = kanbanReviewOwner(api.client, port: events.port);
+    addTearDown(owner.close);
+    await tester.pumpWidget(
+      kanbanReviewApp(
+        owner,
+        live: true,
+        onLiveEvents: (board, batch) => delivered.add(
+          '$board:${batch.map((e) => '${e.id}:${e.kind}').join(',')}',
+        ),
+      ),
+    );
+    await kanbanLive(tester, const Duration(seconds: 2));
+    expect(delivered, ['default:14:completed']);
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('Kanban t_run_1: completed'), findsOneWidget);
+    // Toast expires with no queued duplicate behind it, while
+    // the snapshot is still held and the cursor still held.
+    await kanbanLive(tester, const Duration(seconds: 4));
+    expect(find.byType(SnackBar), findsNothing);
+    expect(delivered, ['default:14:completed']);
+    // Snapshot now succeeds reporting latest 14: cursor
+    // advances, held ids prune. Drop the socket; the redial
+    // resumes from 14 and its replay delivers nothing.
+    api.latestEventId = 14;
+    snapshotHold.complete();
+    await kanbanLive(tester, const Duration(seconds: 2));
+    await tester.runAsync(() async {
+      for (final socket in events.open.keys.toList()) {
+        await socket.close(WebSocketStatus.goingAway);
+      }
+    });
+    await kanbanLive(tester, const Duration(seconds: 6));
+    expect(events.dials.last, {'profile': 'work', 'since': '14'});
+    expect(delivered, ['default:14:completed']);
+    await tester.pumpWidget(const SizedBox());
+    await kanbanLive(tester, const Duration(seconds: 6));
+    await events.close(tester);
+  });
+
   test('survivor pins: room dedupe, board partial-gap, dock bounds, epoch', () {
     final bots = _src('lib/core/screens/bots_screen.dart');
     final teardownAt = bots.indexOf('void _teardownCanary');
@@ -565,6 +693,21 @@ void main() {
       'video_player_platform_interface': '6.9.0',
       'build_runner': '2.15.1',
       'json_serializable': '6.15.2',
+      // Revise: older exact deps labelled + pinned the same way
+      // (versions already exact and locked; label only).
+      'video_player': '2.14.1',
+      'qr': '3.0.3',
+      'path_provider_platform_interface': '2.1.3',
+      'image': '4.13.1',
+      'file_picker': '11.0.3',
+      'desktop_drop': '0.8.4',
+      'pasteboard': '0.6.2',
+      'ffi': '2.2.0',
+      'record': '7.2.0',
+      'flutter_webrtc': '1.6.3',
+      'audioplayers': '6.8.1',
+      'xterm': '4.0.0',
+      'flutter_rust_bridge': '2.13.0',
     };
     for (final entry in exact.entries) {
       final anchor =
@@ -609,11 +752,16 @@ void main() {
     expect(workflows, hasLength(6));
     // Privileged triggers banned as YAML keys (multiline), so a
     // comment mentioning them cannot false-positive either way.
+    // Revise: quoted keys ('workflow_run': / "workflow_run":)
+    // are the same trigger to YAML and banned the same way.
     final privileged = RegExp(
-      r'^\s*(workflow_run|issue_comment|repository_dispatch|'
-      r'pull_request_target)\s*:',
+      r'''^\s*['"]?(workflow_run|issue_comment|repository_dispatch|'''
+      r'''pull_request_target)['"]?\s*:''',
       multiLine: true,
     );
+    expect(privileged.hasMatch("  'workflow_run':"), isTrue);
+    expect(privileged.hasMatch('  "pull_request_target":'), isTrue);
+    expect(privileged.hasMatch('  workflow_dispatch:'), isFalse);
     final checkout = RegExp(r'uses:\s*actions/checkout@');
     for (final workflow in workflows) {
       final text = workflow.readAsStringSync();
@@ -636,7 +784,34 @@ void main() {
         reason: workflow.path,
       );
     }
-    // The one write lives at job level in release-apk-rust.
+    // Revise: job-level write allowlist is exact -- every
+    // `<scope>: write` permission line in every workflow, no
+    // more, no fewer. release build+linux and release-apk-rust
+    // release-apk are the only jobs that may write contents.
+    const writeAllowlist = {
+      'apple-typecheck.yml': <String>[],
+      'build-apk-rust.yml': <String>[],
+      'native-server.yml': <String>[],
+      'pr-quality.yml': <String>[],
+      'release-apk-rust.yml': ['contents: write'],
+      'release.yml': ['contents: write', 'contents: write'],
+    };
+    final writeLine = RegExp(r'^\s+([a-z][a-z-]*: write)\s*$', multiLine: true);
+    for (final workflow in workflows) {
+      final name = workflow.path.split('/').last;
+      expect(
+        writeLine
+            .allMatches(workflow.readAsStringSync())
+            .map((m) => m.group(1))
+            .toList(),
+        writeAllowlist[name],
+        reason: workflow.path,
+      );
+    }
+    expect(writeAllowlist.keys.toSet(), {
+      for (final w in workflows) w.path.split('/').last,
+    });
+    // And each allowed write sits under its named job.
     final releaseApk = _src('.github/workflows/release-apk-rust.yml');
     expect(
       releaseApk,
@@ -644,6 +819,23 @@ void main() {
         '  release-apk:\n    name: Build and release APK with Rust\n'
         '    permissions:\n      contents: write',
       ),
+    );
+    final release = _src('.github/workflows/release.yml');
+    expect(
+      _count(
+        release,
+        '    name: Build and verify APK\n'
+        '    permissions:\n      contents: write',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        release,
+        '    name: Build Linux x86_64 tarball and AppImage\n'
+        '    permissions:\n      contents: write',
+      ),
+      1,
     );
     // Signing isolation deferred to the next batch (recorded in
     // the PR body + graphify), not silently claimed here.
@@ -744,6 +936,7 @@ class _RawGateway {
   final HttpServer _server;
   WebSocket? _socket;
   final List<Map<String, dynamic>> responses = [];
+  final List<Map<String, dynamic>> requests = [];
 
   int get port => _server.port;
 
@@ -766,6 +959,9 @@ class _RawGateway {
           if (decoded is Map<String, dynamic> &&
               (decoded.containsKey('error') || decoded.containsKey('result'))) {
             gateway.responses.add(decoded);
+          } else if (decoded is Map<String, dynamic> &&
+              decoded.containsKey('method')) {
+            gateway.requests.add(decoded);
           }
         }
       });

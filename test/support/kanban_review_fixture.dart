@@ -72,6 +72,15 @@ class KanbanReviewApi {
   /// to a completer the next such reply waits on.
   final holds = <String, Completer<void>>{};
 
+  /// `latest_event_id` the board snapshot reports (cursor seed).
+  int latestEventId = 12;
+
+  /// When set, every board snapshot after the first waits on it:
+  /// a partial-gap frame can be replayed before the snapshot
+  /// that would advance the cursor succeeds.
+  Completer<void>? boardHoldAfterFirst;
+  int _boardGets = 0;
+
   /// The reply of `POST /tasks/<id>/decompose` (plugin_api.py:1600-1607).
   Map<String, dynamic> decomposeReply = {
     'ok': true,
@@ -160,6 +169,9 @@ class KanbanReviewApi {
       });
     }
     if (path == '$root/board') {
+      if (++_boardGets > 1 && boardHoldAfterFirst != null) {
+        await boardHoldAfterFirst!.future;
+      }
       final tasks = tasksOn(board);
       return _json({
         'columns': [
@@ -174,7 +186,7 @@ class KanbanReviewApi {
         ],
         'tenants': const <String>[],
         'assignees': const ['work'],
-        'latest_event_id': 12,
+        'latest_event_id': latestEventId,
         'now': 1700000000,
       });
     }
