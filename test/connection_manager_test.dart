@@ -1243,6 +1243,59 @@ void main() {
       );
     });
 
+    test('must-fix14: wrapped structural + split comparison (aggressive)', () {
+      for (final body in [
+        'api_key !  = ready',
+        'api_key ！ = ready',
+        'api_key ! ＝ ready',
+        'access token !  = ready',
+        '{"api_key":"***"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Tab/newline split: aggressive mode joins the operator,
+      // the benign plain word itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, 'api_key !\t= ready'),
+        'HTTP 401: api_key != ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key !\n= ready'),
+        'HTTP 401: api_key != ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" certificate'),
+        'HTTP 401: Bearer certificate',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"<" certificate'),
+        'HTTP 401: Bearer certificate',
+      );
+      for (final body in [
+        'Bearer";" $bearer',
+        'Bearer"<" $bearer',
+        'Token";" $bearer',
+        'api_key=Custom";" $assigned denied',
+        'Authorization: ";" $bearer',
+        'api_key !  = $assigned denied',
+        'api_key !\t= $assigned denied',
+        'api_key ! ! = $assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" $bearer'),
+        'HTTP 401: Bearer [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key !  = $assigned'),
+        'HTTP 401: api_key !  = [redacted]',
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,

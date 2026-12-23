@@ -13,13 +13,13 @@ use std::sync::OnceLock;
 
 const REDACTED: &str = "[redacted]";
 
-/// Assignment/comparison separator: `=`, `==` (also split `= =`),
-/// `!=`, `>=`, `<=` (also split `! =`, `!==`, fullwidth `！＝`,
-/// unicode `≠`/`≥`/`≤`). A comparison against a plain word is a
-/// benign state check for every operator; a token-shaped or
-/// quoted value still redacts with the operator preserved.
-const ASSIGN_SEP: &str =
-    r"(?:[!<>\u{ff01}\u{ff1e}\u{ff1c}]\s*[=\u{ff1d}]+|=(?:\s*=)*|[\u{2260}\u{2265}\u{2264}])";
+/// Assignment/comparison separator: `=`, `==` (also split `= =`,
+/// mixed fullwidth `= ＝`), `!=`, `>=`, `<=` (also split `! =`,
+/// `!==`, `! ! =`, mixed fullwidth `！ =` / `! ＝`, unicode
+/// `≠`/`≥`/`≤`). A comparison against a plain word is a benign
+/// state check for every operator; a token-shaped or quoted
+/// value still redacts with the operator preserved.
+const ASSIGN_SEP: &str = r"(?:(?:[!\u{ff01}](?:\s*[!\u{ff01}])?|[<>\u{ff1e}\u{ff1c}])\s*[=\u{ff1d}]+(?:\s*[=\u{ff1d}])*|=(?:\s*[=\u{ff1d}])*|[\u{2260}\u{2265}\u{2264}])";
 
 const PREFIXES: &[&str] = &[
     "sk-[A-Za-z0-9_-](?:\\.?[A-Za-z0-9_-]){7,}",
@@ -316,19 +316,20 @@ fn is_benign_head(rules: &Rules, head: &str) -> bool {
 /// assignment. Token-shaped and quoted values still redact, with
 /// the operator preserved.
 fn is_comparison_sep(sep: &str) -> bool {
-    sep.contains("!=")
-        || sep.contains(">=")
-        || sep.contains("<=")
-        || sep.contains("! =")
-        || sep.contains("> =")
-        || sep.contains("< =")
-        || sep.contains('≠')
-        || sep.contains('≥')
-        || sep.contains('≤')
-        || (sep.contains('！') && sep.contains('＝'))
-        || (sep.contains('＞') && sep.contains('＝'))
-        || (sep.contains('＜') && sep.contains('＝'))
-        || sep.matches('=').count() + sep.matches('＝').count() >= 2
+    // Split forms carry arbitrary whitespace between the
+    // operator chars (`!  =`, `!\t=`, `!\n=`, `! ! =`) and may
+    // mix ASCII with fullwidth (`！ =`, `! ＝`, `= ＝`): strip
+    // the whitespace, then any operator char before an `=`/`＝`,
+    // a unicode operator, or two `=`/`＝` is a comparison.
+    let compact: String = sep
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
+        .collect();
+    let chars: Vec<char> = compact.chars().collect();
+    chars.windows(2).any(|w| {
+        (matches!(w[0], '!' | '<' | '>' | '！' | '＞' | '＜') && matches!(w[1], '=' | '＝'))
+            || (matches!(w[0], '=' | '＝') && matches!(w[1], '=' | '＝'))
+    }) || compact.contains(['≠', '≥', '≤'])
 }
 
 fn is_plain_word_value(value: &str) -> bool {
@@ -1644,6 +1645,19 @@ impl Normalizer {
         j
     }
 
+    /// `skip_space_invisible` plus line breaks: a split
+    /// comparison operator may span a transcript newline
+    /// (`api_key !\n= ready`).
+    fn skip_whitespace_invisible(&self, idx: usize) -> usize {
+        let mut j = idx;
+        while j < self.runes.len()
+            && (matches!(self.runes[j], 0x20 | 0x09 | 0x0A | 0x0D) || is_invisible(self.runes[j]))
+        {
+            j += 1;
+        }
+        j
+    }
+
     /// End of a benign variable name at `idx` (SCREAMING_SNAKE,
     /// bounded), or None when no name starts there (Dart parity).
     fn benign_var_name_end(
@@ -1810,7 +1824,16 @@ impl Normalizer {
         if !matches!(r, 0x21 | 0x3E | 0x3C | 0xFF01 | 0xFF1E | 0xFF1C) {
             return false;
         }
-        let j = self.skip_space_invisible(idx + 1);
+        // Split forms may carry multi-space/tab/newline between
+        // the operator chars (`!  =`, `!\t=`, `!\n=`) and a
+        // second `!` for `!==` (`! ! =`, mixed `！ ! ＝`).
+        let mut j = self.skip_whitespace_invisible(idx + 1);
+        if matches!(r, 0x21 | 0xFF01)
+            && j < self.runes.len()
+            && matches!(self.runes[j], 0x21 | 0xFF01)
+        {
+            j = self.skip_whitespace_invisible(j + 1);
+        }
         if j >= self.runes.len() || !matches!(self.runes[j], 0x3D | 0xFF1D) {
             return false;
         }
@@ -1978,7 +2001,6 @@ impl Normalizer {
                     has_wrapper: &mut bool,
                     has_punct: &mut bool,
                     wrapper_after_punct: &mut bool| {
-            *units += 1;
             let wrapper = is_quote_rune(code)
                 || matches!(code, 0x28 | 0x29 | 0x5B | 0x5D | 0x7B | 0x7D | 0x3C | 0x3E);
             if wrapper {
@@ -1986,9 +2008,20 @@ impl Normalizer {
                 if *has_punct {
                     *wrapper_after_punct = true;
                 }
-            } else {
+            }
+            // An ASCII bracket/angle unit after the opening
+            // wrapper is the segment interior itself
+            // (`Bearer"<"`, `Bearer"()"`): wrapper-only segments
+            // are separator substitutes too. The first unit
+            // never counts, so a JSON opener (`{"api_key"`) is
+            // not a segment.
+            if !wrapper
+                || (*units > 0
+                    && matches!(code, 0x28 | 0x29 | 0x5B | 0x5D | 0x7B | 0x7D | 0x3C | 0x3E))
+            {
                 *has_punct = true;
             }
+            *units += 1;
         };
         if let Some(code) = first_code {
             note(
@@ -2031,20 +2064,25 @@ impl Normalizer {
             } else {
                 (r, k + 1)
             };
-            // Structural punctuation (`:`, `,`, `;`, `=`) is
-            // JSON / header syntax, never a wrapped segment
-            // interior: `{"api_key":"***",...}` must stay
-            // byte-identical. The segment must also start with
-            // a wrapper, so a plain trailing run
-            // (`ready... [redacted]`) is not re-read as wrapped
-            // punctuation (Dart parity).
-            if matches!(code, 0x3A | 0x2C | 0x3B | 0x3D) {
-                break;
-            }
+            // The segment must start with a wrapper, so a plain
+            // trailing run (`ready... [redacted]`) is not
+            // re-read as wrapped punctuation (Dart parity).
             if units == 0 && !is_quote_rune(code) && !matches!(code, 0x28 | 0x5B | 0x7B | 0x3C) {
                 break;
             }
-            if !is_trailing_punct(code) && !matches!(code, 0x5F | 0x2D | 0x2F | 0x25 | 0x5C) {
+            // Structural punctuation (`:`, `,`, `;`, `=`) inside
+            // a wrapper is a separator substitute in scheme/
+            // head/separator context (`Bearer";" <secret>`);
+            // wrapped_punct_action keeps the JSON separator
+            // form (`{"api_key":"***"}`) intact.
+            let structural = matches!(
+                code,
+                0x3A | 0x2C | 0x3B | 0x3D | 0xFF1A | 0xFF0C | 0xFF1B | 0xFF1D
+            );
+            if !structural
+                && !is_trailing_punct(code)
+                && !matches!(code, 0x5F | 0x2D | 0x2F | 0x25 | 0x5C)
+            {
                 break;
             }
             note(
@@ -2099,11 +2137,59 @@ impl Normalizer {
         let Some(end) = self.wrapped_punct_run_end(idx, first_code) else {
             return 0;
         };
+        // A `:`/`=` interior right after a quoted secret key is
+        // the JSON separator itself (`{"api_key":"***"}`),
+        // never a wrapped substitute; other interiors there
+        // (`{"api_key";" <secret>"}`) drop.
+        if self.name_preceded_by_quote() || self.quoted_secret_name_tail() {
+            let mut structural_sep = false;
+            let mut note_sep = |code: u32| {
+                if matches!(code, 0x3A | 0x3D | 0xFF1A | 0xFF1D) {
+                    structural_sep = true;
+                }
+            };
+            if let Some(code) = first_code {
+                note_sep(code);
+            }
+            let mut j = idx;
+            while j < end {
+                let k = self.skip_space_invisible(j);
+                if k >= end {
+                    break;
+                }
+                let r = self.runes[k];
+                if matches!(r, 0x5C | 0x25) {
+                    match self.resolve_chain(r, k + 1) {
+                        Some((resolved, resolved_end, _)) => {
+                            note_sep(resolved);
+                            j = resolved_end;
+                        }
+                        None => break,
+                    }
+                } else {
+                    note_sep(r);
+                    j = k + 1;
+                }
+            }
+            if structural_sep {
+                return 0;
+            }
+        }
         // A masked marker segment (`api_key="***" denied`,
         // `api_key="..." denied`) is the benign value itself,
         // not a separator substitute, except after a scheme word
         // (`Bearer"..." <secret>` still drops). A token-shaped
         // word after the marker still redacts.
+        // A segment spanning a line break inside a secret
+        // value is the closing delimiters of a benign form
+        // plus a fence, not a wrapped substitute.
+        if self.in_secret_value
+            && self.runes[idx..end]
+                .iter()
+                .any(|r| matches!(r, 0x0A | 0x0D))
+        {
+            return 0;
+        }
         if !self.scheme_name_tail() {
             let mut marker_only = true;
             let mut saw_punct = false;
@@ -2112,7 +2198,21 @@ impl Normalizer {
                     || matches!(code, 0x28 | 0x29 | 0x5B | 0x5D | 0x7B | 0x7D | 0x3C | 0x3E);
                 if !wrapper {
                     saw_punct = true;
-                    if !matches!(code, 0x2A | 0x2E | 0x2026) {
+                    // Structural units beside a marker are JSON
+                    // syntax after the benign masked value.
+                    if !matches!(
+                        code,
+                        0x2A | 0x2E
+                            | 0x2026
+                            | 0x3A
+                            | 0x2C
+                            | 0x3B
+                            | 0x3D
+                            | 0xFF1A
+                            | 0xFF0C
+                            | 0xFF1B
+                            | 0xFF1D
+                    ) {
                         marker_only = false;
                     }
                 }
@@ -2405,26 +2505,43 @@ impl Normalizer {
     /// benign text stays byte-identical. Token-shaped or quoted
     /// values still join/redact.
     fn comparison_benign_after(&self, idx: usize) -> bool {
-        let mut j = self.skip_space_invisible(self.word_space_end(idx));
+        let mut j = self.skip_whitespace_invisible(self.word_space_end(idx));
         while j < self.runes.len() && is_quote_rune(self.runes[j]) {
-            j = self.skip_space_invisible(j + 1);
+            j = self.skip_whitespace_invisible(j + 1);
         }
+        self.comparison_benign_operator_at(j)
+    }
+
+    /// A comparison operator at `idx` against a benign plain
+    /// word (`!= ready`, `!\n= ready`, `== ***`): the operator
+    /// and the plain word stay byte-identical, including after
+    /// a quoted two-word key (`{"access token" != ready}`).
+    fn comparison_benign_operator_at(&self, idx: usize) -> bool {
+        let mut j = idx;
         if j < self.runes.len() && matches!(self.runes[j], 0x2260 | 0x2265 | 0x2264) {
-            j = self.skip_space_invisible(j + 1);
+            j = self.skip_whitespace_invisible(j + 1);
         } else if self.is_comparison_op_at(j) {
-            j = self.skip_space_invisible(j + 1);
+            // Consume the operator chars (`!`, optional second
+            // `!`, then the `=`/`＝` run) across any split
+            // whitespace (`!  =`, `!\t=`, `!\n=`, `! ! =`).
+            j = self.skip_whitespace_invisible(j + 1);
+            if j < self.runes.len() && matches!(self.runes[j], 0x21 | 0xFF01) {
+                j = self.skip_whitespace_invisible(j + 1);
+            }
             while j < self.runes.len() && matches!(self.runes[j], 0x3D | 0xFF1D) {
-                j = self.skip_space_invisible(j + 1);
+                j = self.skip_whitespace_invisible(j + 1);
             }
         } else {
             if j >= self.runes.len() || !matches!(self.runes[j], 0x3D | 0xFF1D) {
                 return false;
             }
-            j = self.skip_space_invisible(j + 1);
+            j = self.skip_whitespace_invisible(j + 1);
             if j >= self.runes.len() || !matches!(self.runes[j], 0x3D | 0xFF1D) {
                 return false;
             }
-            j = self.skip_space_invisible(j + 1);
+            while j < self.runes.len() && matches!(self.runes[j], 0x3D | 0xFF1D) {
+                j = self.skip_whitespace_invisible(j + 1);
+            }
         }
         if j >= self.runes.len() {
             return false;
@@ -3730,8 +3847,24 @@ impl Normalizer {
         if self.is_comparison_op_at(idx) {
             return 0;
         }
+        if is_quote_rune(self.runes[idx]) {
+            // Bounded quote run: rescanning a long delimiter
+            // run at every quote is quadratic (must-fix5 perf).
+            let mut j = idx;
+            let mut quotes = 0usize;
+            while j < self.runes.len() && is_quote_rune(self.runes[j]) && quotes <= 16 {
+                j = self.skip_whitespace_invisible(j + 1);
+                quotes += 1;
+            }
+            if quotes <= 16 && self.comparison_benign_operator_at(j) {
+                return 0;
+            }
+        }
         if is_quote_rune(self.runes[idx]) && self.name_preceded_by_quote() {
-            return 0;
+            // A wrapped segment after the closing quote
+            // (`{"api_key";" <secret>"}`) is a separator
+            // substitute; the plain closing quote stays.
+            return self.wrapped_punct_action(idx, None);
         }
         // An already-redacted value is not trailing punctuation
         // (`Bearer [redacted]`, `Bearer <redacted>` stay idempotent).
@@ -6994,6 +7127,204 @@ mod tests {
         assert!(!wrapped.contains(secret));
         assert!(!quoted.contains(secret));
         assert!(started.elapsed().as_millis() < 2000);
+    }
+
+    #[test]
+    fn must_fix14_wrapped_structural_and_split_comparison() {
+        // 1. Structural (`;`, `,`, `:`, `=`) and wrapper-only
+        // (ASCII bracket/angle) interiors are wrapped separator
+        // substitutes in scheme/head/separator context; the
+        // benign plain word and the JSON masked form stay
+        // byte-identical (Dart parity).
+        let secret = "S3cr3tValue12345";
+        for (input, expected) in [
+            (format!("Bearer\";\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\":\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\",\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"=\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer';' {secret}"), "Bearer [redacted]"),
+            (format!("Bearer⟨;⟩ {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\";\"{secret}"), "Bearer [redacted]"),
+            (format!("Token\";\" {secret}"), "Token [redacted]"),
+            (format!("Basic\":\" {secret}"), "Basic [redacted]"),
+            (format!("ApiKey\",\" {secret}"), "ApiKey [redacted]"),
+            (
+                format!("Authorization: Bearer\";\" {secret}"),
+                "Authorization: Bearer [redacted]",
+            ),
+            (
+                format!("api_key=Bearer\";\" {secret}"),
+                "api_key=Bearer [redacted]",
+            ),
+            (
+                format!("api_key=Custom\";\" {secret}"),
+                "api_key=Custom [redacted]",
+            ),
+            (
+                format!("Authorization: Custom\";\" {secret}"),
+                "Authorization: Custom [redacted]",
+            ),
+            (format!("Bearer: \";\" {secret}"), "Bearer: [redacted]"),
+            (
+                format!("Authorization: \";\" {secret}"),
+                "Authorization: [redacted]",
+            ),
+            (format!("api_key=\";\" {secret}"), "api_key= [redacted]"),
+            (format!("password\";\" {secret}"), "password=[redacted]"),
+            (format!("api_key\";\" {secret}"), "api_key [redacted]"),
+            (format!("Bearer\"<\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\">\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"(\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\")\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"[\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"]\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"{{\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"}}\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"<>\" {secret}"), "Bearer [redacted]"),
+            (format!("Bearer\"()\" {secret}"), "Bearer [redacted]"),
+            (format!("Token\"<\" {secret}"), "Token [redacted]"),
+            (
+                format!("api_key=Custom\"<\" {secret}"),
+                "api_key=Custom [redacted]",
+            ),
+            (format!("password\"<\" {secret}"), "password=[redacted]"),
+            (
+                format!("{{\"api_key\":\"Custom\\\";\\\" {secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\":\"Custom\\\"<\\\" {secret}\"}}"),
+                "{\"api_key\":\"[redacted]\"}",
+            ),
+            (
+                format!("{{\"api_key\";\" {secret}}}"),
+                "{\"api_key=[redacted]}",
+            ),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
+        for input in [
+            format!("Bearer\\\";\\\" {secret}"),
+            format!("Bearer%22;%22 {secret}"),
+        ] {
+            let out = redact(&input);
+            assert!(out.contains("[redacted]"), "{input:?} -> {out:?}");
+            assert!(!out.contains(secret), "{input:?} -> {out:?}");
+            assert_eq!(redact(&out), out, "idempotent {input:?}");
+        }
+        for benign in [
+            "Bearer\";\" certificate",
+            "Bearer\":\" certificate",
+            "Bearer\",\" certificate",
+            "Bearer\"=\" certificate",
+            "Bearer\"<\" certificate",
+            "Bearer\"(\" certificate",
+            "Bearer<> certificate",
+            "Bearer() certificate",
+            "Bearer\";\" ***",
+            "Bearer\";\" $TOKEN",
+            "Bearer\";\" [redacted]",
+            "Bearer: \";\" certificate",
+            "note\";\" hello",
+            "{\"note\":\";\"}",
+            "{\"note\":\"<\"}",
+            "{\"api_key\":\"***\"}",
+            "{\"api_key\": \"***\"}",
+            "{\"a\":1,\"api_key\":\"***\"}",
+            "{\"api_key\":\";\"}",
+            "{\"api_key\":\"<\"}",
+            "api_key=\"***\"",
+            "Bearer \"***\"",
+            "Authorization: Bearer ***",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+        assert_eq!(
+            redact(&format!("{{\"api_key\":\"{secret}\"}}")),
+            "{\"api_key\":\"[redacted]\"}"
+        );
+
+        // 2. Split comparisons with multi-space/tab/newline and
+        // mixed ASCII/fullwidth operator chars are benign state
+        // checks; a token-shaped value redacts, operator kept.
+        for benign in [
+            "api_key !  = ready",
+            "api_key !\t= ready",
+            "api_key !\n= ready",
+            "api_key ! \t = ready",
+            "api_key ！ = ready",
+            "api_key ! ＝ ready",
+            "api_key ！\t= ready",
+            "api_key !\t＝ ready",
+            "api_key >  = ready",
+            "api_key >\t= ready",
+            "api_key >\n= ready",
+            "api_key ＜ ＝ ready",
+            "api_key <\t＝ ready",
+            "api_key ＞ = ready",
+            "api_key > ＝ ready",
+            "api_key ! ! = ready",
+            "api_key !  !  = ready",
+            "api_key ！ ！ ＝ ready",
+            "api_key ! ！ = ready",
+            "api_key ！ ! ＝ ready",
+            "api_key !\n! = ready",
+            "api_key !!= ready",
+            "access token !  = ready",
+            "access token !\n= ready",
+            "{\"api_key\" !  = ready}",
+            "{\"access token\" != ready}",
+            "{\"access token\" !  = ready}",
+            "{\"access token\" !\t= ready}",
+            "{\"access token\" ！ = ready}",
+            "Authorization !  = ready",
+            "Authorization !  = Custom certificate",
+            "x-api-key !\t= ready",
+            "API_KEY !  = ready",
+            "cvc !  = ready",
+            "password !\n= correct horse",
+            "Bearer !  = certificate",
+            "api_key !  = Bearer certificate",
+            "api_key !  = ***",
+            "api_key ＝ ＝ ready",
+            "api_key = ＝ ready",
+            "api_key ＝ = ready",
+        ] {
+            assert_eq!(redact(benign), benign, "{benign:?}");
+        }
+        for (input, expected) in [
+            (format!("api_key !  = {secret}"), "api_key !  = [redacted]"),
+            (format!("api_key !\t= {secret}"), "api_key !\t= [redacted]"),
+            (format!("api_key !\n= {secret}"), "api_key !\n= [redacted]"),
+            (
+                format!("api_key ！  ＝ {secret}"),
+                "api_key ！  ＝ [redacted]",
+            ),
+            (format!("api_key >  = {secret}"), "api_key >  = [redacted]"),
+            (format!("api_key <\n= {secret}"), "api_key <\n= [redacted]"),
+            (
+                format!("api_key ! ! = {secret}"),
+                "api_key ! ! = [redacted]",
+            ),
+            (
+                format!("api_key ! = = {secret}"),
+                "api_key ! = = [redacted]",
+            ),
+            (
+                format!("api_key !  = ready {secret}"),
+                "api_key !  = ready [redacted]",
+            ),
+            (
+                "api_key !  = \"ready\"".to_string(),
+                "api_key !  = \"[redacted]\"",
+            ),
+            (format!("api_key ＝ ＝ {secret}"), "api_key = ＝ [redacted]"),
+            (format!("api_key = ＝ {secret}"), "api_key = ＝ [redacted]"),
+        ] {
+            assert_eq!(redact(&input), expected, "{input:?}");
+            assert_eq!(redact(expected), expected, "idempotent {expected:?}");
+        }
     }
 
     #[test]
