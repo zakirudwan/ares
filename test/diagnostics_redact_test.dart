@@ -2036,12 +2036,12 @@ void main() {
         expect(redactSecrets(after), isNot(contains(secret)), reason: after);
       }
       for (final (input, expected) in [
-        ('api_key!=$secret', 'api_key=[redacted]'),
+        ('api_key!=$secret', 'api_key!=[redacted]'),
         ('api_key#=$secret', 'api_key=[redacted]'),
         ('api_key(=$secret', 'api_key=[redacted]'),
         ('api_key[=$secret', 'api_key=[redacted]'),
         ('api_key{=$secret', 'api_key=[redacted]'),
-        ('api_key<=$secret', 'api_key=[redacted]'),
+        ('api_key<=$secret', 'api_key<=[redacted]'),
         ('api_key"=$secret', 'api_key=[redacted]'),
         ("api_key'=$secret", 'api_key=[redacted]'),
         ('api_key`=$secret', 'api_key=[redacted]'),
@@ -2199,7 +2199,7 @@ void main() {
         }
       }
       for (final (input, expected) in [
-        ('api_key！=$secret', 'api_key=[redacted]'),
+        ('api_key！=$secret', 'api_key！=[redacted]'),
         ('Bearer！ $secret', 'Bearer [redacted]'),
         ('{"api_key！":"$secret"}', '{"api_key":"[redacted]"}'),
         ('{"api_key"！:"$secret"}', '{"api_key":"[redacted]"}'),
@@ -2289,6 +2289,159 @@ void main() {
         expect(out, isNot(contains('abc123secret456')), reason: input);
         expect(redactSecrets(out), out, reason: 'idempotent $input');
       }
+    });
+
+    test('must-fix13: comparison ops and wrapped scheme punct', () {
+      // 1. `!=`/`>=`/`<=` are comparisons like `==`: a plain
+      // value stays byte-identical for every secret name/form, a
+      // token-shaped or quoted value redacts with the operator
+      // preserved. Dropping the `!`/`>`/`<` as trailing
+      // punctuation turned the benign form into an assignment.
+      for (final benign in [
+        'api_key != ready',
+        'api_key != ready now please',
+        'password != correct horse',
+        'api_key >= ready',
+        'api_key <= ready now',
+        'access token != ready',
+        'access token >= ready',
+        '{"api_key" != ready}',
+        'api_key!=ready',
+        'api_key != Bearer certificate',
+        'api_key != Custom certificate',
+        'Authorization != ready',
+        'Authorization >= Custom certificate',
+        'x-api-key != ready',
+        'API_KEY != ready',
+        'Credential != ready',
+        'cvc != ready',
+        'api_key != ready | denied',
+        'api_key != ready.',
+        '(api_key != ready)',
+        'Bearer != certificate',
+        'Token >= certificate',
+        'api_key !== ready',
+        'api_key ! = ready',
+        'api_key！＝ready',
+        'api_key≠ready',
+        'api_key≥ready',
+        'api_key != ***',
+        r'api_key != $TOKEN',
+        '?api_key!=ready',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+      for (final (input, expected) in [
+        ('api_key != $secret', 'api_key != [redacted]'),
+        ('api_key >= $secret', 'api_key >= [redacted]'),
+        ('api_key <= $secret', 'api_key <= [redacted]'),
+        ('api_key != ready $secret', 'api_key != ready [redacted]'),
+        ('api_key != "ready"', 'api_key != "[redacted]"'),
+        ('api_key != Bearer $secret', 'api_key != Bearer [redacted]'),
+        ('api_key != Custom $secret', 'api_key != Custom [redacted]'),
+        ('Authorization != $secret', 'Authorization != [redacted]'),
+        ('x-api-key >= $secret', 'x-api-key >= [redacted]'),
+        ('API_KEY >= $secret', 'API_KEY >= [redacted]'),
+        ('Signature >= $secret', 'Signature >= [redacted]'),
+        ('cvc != 123', 'cvc != [redacted]'),
+        ('api_key != ready | $secret', 'api_key != ready | [redacted]'),
+        ('Bearer != $secret', 'Bearer != [redacted]'),
+        ('Basic <= $secret', 'Basic <= [redacted]'),
+        ('api_key !== $secret', 'api_key !== [redacted]'),
+        ('api_key > = $secret', 'api_key > = [redacted]'),
+        ('api_key！＝$secret', 'api_key！＝[redacted]'),
+        ('api_key≠$secret', 'api_key≠[redacted]'),
+        ('api_key≤$secret', 'api_key≤[redacted]'),
+        ('?api_key!=$secret', '?api_key!=[redacted]'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+
+      // 2. Punctuation wrapped in quotes/brackets after a scheme
+      // word is a separator substitute: the secret redacts, the
+      // benign plain word stays byte-identical.
+      for (final (input, expected) in [
+        ('Bearer"!" $secret', 'Bearer [redacted]'),
+        ("Bearer'!' $secret", 'Bearer [redacted]'),
+        ('Bearer⟨!⟩ $secret', 'Bearer [redacted]'),
+        ('Bearer("!") $secret', 'Bearer [redacted]'),
+        ('Bearer["!"] $secret', 'Bearer [redacted]'),
+        ('Bearer{"!"} $secret', 'Bearer [redacted]'),
+        ('Bearer "!" $secret', 'Bearer [redacted]'),
+        ('Bearer"!"$secret', 'Bearer [redacted]'),
+        ('Token"!" $secret', 'Token [redacted]'),
+        ('Basic"!" $secret', 'Basic [redacted]'),
+        ('ApiKey"!" $secret', 'ApiKey [redacted]'),
+        ('Bearer"..." $secret', 'Bearer [redacted]'),
+        ('Bearer"!" abcdefghijklmnop', 'Bearer [redacted]'),
+        (
+          'Authorization: Bearer"!" $secret',
+          'Authorization: Bearer [redacted]',
+        ),
+        ('api_key=Bearer"!" $secret', 'api_key=Bearer [redacted]'),
+        ('api_key=Custom"!" $secret', 'api_key=Custom [redacted]'),
+        (
+          'Authorization: Custom"!" $secret',
+          'Authorization: Custom [redacted]',
+        ),
+        ('Bearer: "!" $secret', 'Bearer: [redacted]'),
+        ('Authorization: "!" $secret', 'Authorization: [redacted]'),
+        ('api_key="!" $secret', 'api_key= [redacted]'),
+        ('api_key=Custom "!" $secret', 'api_key=Custom [redacted]'),
+        ('Bearer != "!" $secret', 'Bearer != [redacted]'),
+        ('password"!" $secret', 'password=[redacted]'),
+        ('secret"!" $secret', 'secret=[redacted]'),
+        ('api_key"!" $secret', 'api_key [redacted]'),
+        ('{"api_key":"Custom\\"!\\" $secret"}', '{"api_key":"[redacted]"}'),
+      ]) {
+        expect(redactSecrets(input), expected, reason: input);
+        expect(redactSecrets(expected), expected, reason: 'idempotent');
+      }
+      for (final input in [
+        'Bearer\\"!\\" $secret',
+        'Bearer%22!%22 $secret',
+        'Bearer"\\!" $secret',
+      ]) {
+        final out = redactSecrets(input);
+        expect(out, contains('[redacted]'), reason: input);
+        expect(out, isNot(contains(secret)), reason: input);
+        expect(redactSecrets(out), out, reason: 'idempotent $input');
+      }
+      for (final benign in [
+        'Bearer"!" certificate',
+        'Bearer"!" certificate is ready',
+        'Bearer⟨!⟩ certificate',
+        'Bearer("!") certificate',
+        'Bearer "!" certificate',
+        'Bearer"!"certificate',
+        'Token"!" certificate',
+        'Bearer"..." certificate',
+        'Bearer"!" ready now please',
+        'Bearer"!" abc',
+        'Bearer"!" ***',
+        r'Bearer"!" $TOKEN',
+        'Bearer"!" [redacted]',
+        'Bearer: "!" certificate',
+        'password"!" certificate',
+        'secret"!" certificate',
+        'api_key"!" ready',
+        'note"!" hello',
+        'Bearer"!certificate"',
+      ]) {
+        expect(redactSecrets(benign), benign, reason: benign);
+        expect(containsSecret(benign), isFalse, reason: benign);
+      }
+
+      // Perf: a long wrapped/delimiter run stays one bounded scan.
+      final sw = Stopwatch()..start();
+      final wrapped = redactSecrets('Bearer"${'!' * 4000}" $secret');
+      final quoted = redactSecrets('Bearer${'"' * 4000}$secret');
+      sw.stop();
+      expect(wrapped, isNot(contains(secret)));
+      expect(quoted, isNot(contains(secret)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
     });
 
     test('redactLogText unified + card fields, no over-redact', () {

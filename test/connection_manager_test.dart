@@ -1193,6 +1193,56 @@ void main() {
       }
     });
 
+    test('must-fix13: comparison ops and wrapped scheme punct', () {
+      // Benign comparisons stay unredacted in aggressive mode too.
+      for (final body in [
+        'api_key != ready now please',
+        'api_key >= ready',
+        'password <= correct horse',
+        'access token != ready',
+        '{"api_key" != ready}',
+        'Authorization != Custom certificate',
+        'Bearer != certificate',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive mode shows the normalised form; the benign
+      // plain word itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"!" certificate is ready'),
+        'HTTP 401: Bearer certificate is ready',
+      );
+      for (final body in [
+        'api_key != $assigned denied',
+        'api_key >= $assigned denied',
+        'api_key <= ready $assigned',
+        'api_key != "ready"',
+        'Authorization != $assigned denied',
+        'Bearer"!" $bearer denied',
+        'Bearer\u27e8!\u27e9 $bearer denied',
+        'Token"!" $bearer denied',
+        'api_key=Custom"!" $assigned denied',
+        'Authorization: Custom"!" $assigned denied',
+        'Bearer: "!" $bearer denied',
+        'Bearer != "!" $bearer denied',
+        r'Bearer\"!\" ' + bearer,
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      // The operator is preserved on a redacted comparison.
+      expect(
+        ngHttpErrorMessage(401, 'api_key != $assigned'),
+        'HTTP 401: api_key != [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"!" $bearer'),
+        'HTTP 401: Bearer [redacted]',
+      );
+    });
+
     test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
       final bearerRun = ngHttpErrorMessage(
         401,
