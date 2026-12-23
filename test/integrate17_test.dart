@@ -1,3 +1,10 @@
+// CI retrigger pin (23 Dec 2026): the empty commit b08f8fb2 did
+// not trigger Build APK (Rust) because that workflow is
+// path-filtered (lib/rust/rust_builder/android/test/pubspec) and
+// an empty diff matches no path. This comment touches test/** so
+// the push to rust-integrate17-ci retriggers the APK build; the
+// Apple typecheck run was cancelled on macOS runner capacity.
+// No code or assertion change.
 // Integrate17: parse-null tier 3, kanban ack-after-apply, GenUI
 // l10n, exact-pin deps, skate dormant leaf (lib 87 -> 86;
 // tailnet_l10n withdrawn: generated localizations already carry
