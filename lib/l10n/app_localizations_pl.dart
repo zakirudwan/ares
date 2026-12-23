@@ -17718,4 +17718,91 @@ class AppLocalizationsPl extends AppLocalizations {
   String genui_unsupported_block_desc(String description) {
     return 'Nieobsługiwany blok — $description';
   }
+
+  @override
+  String get ng_bubbles_android_allow =>
+      'Zezwól na bąbelki w ustawieniach powiadomień Androida, aby przypięci agenci mogli unosić się nad innymi aplikacjami.';
+
+  @override
+  String get ng_bubbles_android_allowed =>
+      'Bąbelki Androida są dozwolone dla Ares.';
+
+  @override
+  String get ng_bubbles_android_settings => 'Ustawienia bąbelków';
+
+  @override
+  String get ng_bubbles_none_pinned =>
+      'Nie przypięto jeszcze żadnych agentów. Przypnij agentów w menu Agentów, aby pokazywać ich jako bąbelki.';
+
+  @override
+  String get ng_bubbles_not_connected => 'Brak połączenia z gatewayem Hermesa.';
+
+  @override
+  String ng_bubbles_pinned_count(int count, int max) {
+    return 'Przypięte bąbelki ($count/$max)';
+  }
+
+  @override
+  String get ng_bubbles_subtitle =>
+      'Pokazuj pływające bąbelki przypiętych agentów, gdy Ares jest zminimalizowany. Dotknij bąbelka, aby otworzyć szybki czat nad innymi aplikacjami.';
+
+  @override
+  String get ng_bubbles_title => 'Bąbelki agentów';
+
+  @override
+  String get ng_bubbles_turn_failed => 'Tura nie powiodła się';
+
+  @override
+  String get managed_server_body =>
+      'Opcjonalna instalacja przez zweryfikowane SSH dla kont Linux/macOS bez uprawnień root, z Python 3.11+, git, bash i curl. Tworzy osobne prywatne środowisko uruchomieniowe i katalog domowy. Dane uwierzytelniające dostawców, historia, profile, usługi ani istniejące instalacje Hermes nie są kopiowane ani zmieniane. Skonfiguruj dostawców osobno. Wbudowane środowiska Androida, instalacje Docker i systemowe oraz publiczne punkty nasłuchu nie są obsługiwane. Wersja 1 uruchamia się wyłącznie na pętli zwrotnej; zdalny dostęp wymaga osobno skonfigurowanego bezpiecznego tunelu. Połączenie nie jest dodawane automatycznie. Istniejące wersje zarządzane oraz transakcje nieznane lub zajęte są odrzucane, a nie nadpisywane.';
+
+  @override
+  String managed_server_consent(
+    String identity,
+    String fingerprint,
+    String release,
+  ) {
+    return 'Potwierdź konto SSH $identity i niezależnie zweryfikowany klucz hosta:\n$fingerprint\n\nZainstaluj $release wyłącznie w ~/.local/share/ares-server. Pobieranie i instalacja zależności używają wydzielonego katalogu. Bez instalacji jako root/sudo i automatycznej migracji. Zamknięcie tego ekranu zatrzymuje przyjmowanie działań klienta, lecz przyjęty już zdalny krok może się zakończyć; odczytaj jego potwierdzenie zamiast ponawiać. Instalacja nie aktywuje serwera.';
+  }
+
+  @override
+  String get managed_server_install => 'Zainstaluj osobny serwer';
+
+  @override
+  String get managed_server_progress =>
+      'Operacja przyjęta. Oczekiwanie na dokładne trwałe potwierdzenie i natywny odczyt weryfikacyjny…';
+
+  @override
+  String get managed_server_progress_short => 'Trwa…';
+
+  @override
+  String get managed_server_ready =>
+      'Instancja zarządzana została uruchomiona na pętli zwrotnej. Uwierzytelnione odczyty natywne powiodły się; udostępnianie pozostaje wyłączone. Konfiguracja dostawcy i bezpiecznego tunelu są osobne. Pierwotne połączenie nie zmieniło się.';
+
+  @override
+  String get managed_server_receipt =>
+      'Odczytaj istniejące potwierdzenie działania';
+
+  @override
+  String managed_server_refused(String reason) {
+    return 'Odmowa operacji zarządzanej: $reason. Nie potwierdzono zgodności ani połączenia.';
+  }
+
+  @override
+  String get managed_server_staged =>
+      'Przygotowano osobny serwer. Uwierzytelnione runtime.describe i chat.bridge.describe zakończyły się pomyślnie w jednorazowym katalogu domowym. Instancja zarządzana nie została uruchomiona. Wymagana jest osobna zgoda na uruchomienie.';
+
+  @override
+  String get managed_server_start => 'Uruchom na pętli zwrotnej (osobna zgoda)';
+
+  @override
+  String get managed_server_start_consent =>
+      'Uruchom wyłącznie przygotowany i zweryfikowany serwer zarządzany przez Ares na uwierzytelnionej pętli zwrotnej. Nie uruchomi to ponownie pierwotnego serwera, nie otworzy publicznego ani lokalnego sieciowego punktu nasłuchu, nie skonfiguruje dostawcy, nie włączy udostępniania ani nie doda połączenia. Nowa sesja nie jest pierwotnym czatem. Po utracie odpowiedzi odczytaj potwierdzenie działania; nie uruchamiaj kolejnej kopii.';
+
+  @override
+  String get managed_server_title => 'Osobny serwer zarządzany przez Ares';
+
+  @override
+  String get managed_server_unknown =>
+      'Brak zweryfikowanego wyniku. Host, klucz, pobieranie wydania lub potwierdzenie mogą być niedostępne albo właściciel się zmienił. Nie ponawiaj instalacji ani nie uruchamiaj kolejnej kopii. Odczytaj istniejące potwierdzenie działania na tym samym zweryfikowanym koncie SSH.';
 }

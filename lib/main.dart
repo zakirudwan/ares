@@ -294,7 +294,15 @@ class _StartupAppState extends State<StartupApp> {
       debugShowCheckedModeBanner: false,
       theme: nextGenTheme(Brightness.light, look),
       darkTheme: nextGenTheme(Brightness.dark, look),
-      home: const Scaffold(body: Center(child: CircularProgressIndicator())),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: CircularProgressIndicator(
+              semanticsLabel: context.sharedL10n.loading,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -342,12 +350,15 @@ class _StartupRecoveryApp extends StatelessWidget {
                 children: [
                   const Icon(Icons.storage_rounded, size: 48),
                   const SizedBox(height: 16),
-                  Text(
-                    context.l10n.hermes_could_not_load_your_saved_connections,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      context.l10n.hermes_could_not_load_your_saved_connections,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),

@@ -17741,4 +17741,92 @@ class AppLocalizationsDe extends AppLocalizations {
   String genui_unsupported_block_desc(String description) {
     return 'Nicht unterstützter Block — $description';
   }
+
+  @override
+  String get ng_bubbles_android_allow =>
+      'Erlaube Bubbles in den Android-Benachrichtigungseinstellungen, damit angeheftete Agenten über anderen Apps schweben können.';
+
+  @override
+  String get ng_bubbles_android_allowed =>
+      'Android-Bubbles sind für Ares erlaubt.';
+
+  @override
+  String get ng_bubbles_android_settings => 'Bubble-Einstellungen';
+
+  @override
+  String get ng_bubbles_none_pinned =>
+      'Noch keine Agenten angeheftet. Hefte Agenten im Agenten-Menü an, um sie als Bubbles zu zeigen.';
+
+  @override
+  String get ng_bubbles_not_connected =>
+      'Nicht mit einem Hermes-Gateway verbunden.';
+
+  @override
+  String ng_bubbles_pinned_count(int count, int max) {
+    return 'Angeheftete Bubbles ($count/$max)';
+  }
+
+  @override
+  String get ng_bubbles_subtitle =>
+      'Zeigt schwebende Bubbles für angeheftete Agenten, wenn Ares minimiert ist. Tippe auf eine Bubble, um über anderen Apps einen kurzen Chat zu öffnen.';
+
+  @override
+  String get ng_bubbles_title => 'Agenten-Bubbles';
+
+  @override
+  String get ng_bubbles_turn_failed => 'Der Durchlauf ist fehlgeschlagen';
+
+  @override
+  String get managed_server_body =>
+      'Optionale Installation über SSH mit geprüftem Hostschlüssel für Linux/macOS-Konten ohne Root-Rechte, mit Python 3.11+, Git, Bash und Curl. Laufzeit und Datenverzeichnis sind getrennt. Bestehende Hermes-Installationen, Zugangsdaten, Verlauf, Profile und Dienste bleiben unverändert und werden nicht kopiert. Anbieter müssen separat eingerichtet werden. Eingebettetes Android, Docker/Systeminstallationen und öffentliche Listener werden nicht unterstützt. Version 1 startet nur auf Loopback; Fernzugriff benötigt einen separat eingerichteten sicheren Tunnel. Keine Verbindung wird automatisch hinzugefügt. Vorhandene verwaltete Versionen sowie unbekannte oder laufende Vorgänge werden nicht überschrieben.';
+
+  @override
+  String managed_server_consent(
+    String identity,
+    String fingerprint,
+    String release,
+  ) {
+    return 'SSH-Konto $identity und unabhängig geprüften Hostschlüssel bestätigen:\n$fingerprint\n\n$release nur unter ~/.local/share/ares-server installieren. Downloads und Abhängigkeiten bleiben im eigenen Präfix. Keine Root-/Sudo-Installation oder automatische Migration. Beim Schließen kann ein bereits zugelassener entfernter Schritt noch enden. Danach den Beleg lesen statt erneut installieren. Die Installation startet den Server nicht.';
+  }
+
+  @override
+  String get managed_server_install => 'Separaten Server installieren';
+
+  @override
+  String get managed_server_progress =>
+      'Vorgang zugelassen. Warte auf dauerhaften Beleg und native Rückprüfung …';
+
+  @override
+  String get managed_server_progress_short => 'Läuft…';
+
+  @override
+  String get managed_server_ready =>
+      'Verwaltete Instanz auf Loopback gestartet. Native Prüfungen bestanden; Freigabe bleibt aus. Anbieter und sicherer Tunnel sind separat einzurichten. Die ursprüngliche Verbindung ist unverändert.';
+
+  @override
+  String get managed_server_receipt => 'Vorhandenen Vorgangsbeleg lesen';
+
+  @override
+  String managed_server_refused(String reason) {
+    return 'Verwalteter Vorgang abgelehnt: $reason. Kompatibilität und Verbindung sind nicht bestätigt.';
+  }
+
+  @override
+  String get managed_server_staged =>
+      'Separater Server bereitgestellt. Authentifizierte Prüfungen von runtime.describe und chat.bridge.describe in einem temporären Datenverzeichnis bestanden. Die verwaltete Instanz läuft noch nicht. Zum Start ist eine separate Zustimmung nötig.';
+
+  @override
+  String get managed_server_start =>
+      'Auf Loopback starten (separate Zustimmung)';
+
+  @override
+  String get managed_server_start_consent =>
+      'Nur den bereitgestellten und geprüften Ares-Server auf authentifiziertem Loopback starten. Der ursprüngliche Server wird nicht neu gestartet. Kein öffentlicher/LAN-Listener, keine Anbietereinrichtung, Freigabe oder neue Verbindung. Eine neue Sitzung ist nicht der ursprüngliche Chat. Bei verlorener Antwort den Beleg lesen; keine zweite Instanz starten.';
+
+  @override
+  String get managed_server_title => 'Separater Ares-verwalteter Server';
+
+  @override
+  String get managed_server_unknown =>
+      'Kein geprüftes Ergebnis. Host, Schlüssel, Download oder Beleg sind eventuell nicht verfügbar, oder das Konto wurde gewechselt. Nicht erneut installieren oder eine zweite Instanz starten. Den vorhandenen Beleg mit demselben geprüften SSH-Konto lesen.';
 }

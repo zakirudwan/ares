@@ -1558,30 +1558,50 @@ class _LegacyConnectionEditorDialogState
               obscureText: true,
             ),
             const SizedBox(height: 4),
-            InkWell(
+            // One semantics node for the toggle (cron_screen header
+            // pattern): container+button+expanded+label+onTap here,
+            // visible icon/text excluded so the label is read once.
+            Semantics(
+              container: true,
+              button: true,
+              expanded: _showDashboard,
+              label: context.l10n.custom_proxy_and_dashboard_details,
+              enabled: !_validating,
               onTap: _validating
                   ? null
                   : () => setState(() => _showDashboard = !_showDashboard),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Icon(
-                      _showDashboard ? Icons.expand_less : Icons.expand_more,
-                      size: 20,
-                      color: HermesTokens.of(context).muted,
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        context.l10n.custom_proxy_and_dashboard_details,
-                        style: TextStyle(
-                          color: HermesTokens.of(context).muted,
-                          fontSize: 13,
-                        ),
+              child: InkWell(
+                onTap: _validating
+                    ? null
+                    : () => setState(() => _showDashboard = !_showDashboard),
+                child: ExcludeSemantics(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            _showDashboard
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 20,
+                            color: HermesTokens.of(context).muted,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              context.l10n.custom_proxy_and_dashboard_details,
+                              style: TextStyle(
+                                color: HermesTokens.of(context).muted,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -50,10 +50,17 @@ void main() {
       'in_memory_audio_player.dart',
       'agent_bubbles_platform.dart',
     };
+    // Integrate18 dormant bubbles leaves import the dormant
+    // platform leaf verbatim; dormant-on-dormant is not wiring.
+    const dormantImporters = {
+      'lib/core/bubbles/agent_bubbles_settings_card.dart',
+      'lib/core/bubbles/agent_bubbles_controller.dart',
+    };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
+      if (dormantImporters.contains(entity.path)) continue;
       final content = entity.readAsStringSync();
       if (leaves.any(content.contains)) offenders.add(entity.path);
     }

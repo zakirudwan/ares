@@ -167,12 +167,18 @@ bool ngServerRequestParseable({
   required String id,
   required Map<String, dynamic> params,
 }) {
+  // Tier 4 (integrate18): the request id itself must be judgeable
+  // for every method -- blank or overlong ids decline instead of
+  // being answered under an identity nobody can correlate.
+  if (id.trim().isEmpty || id.length > 1024) return false;
   // Tier 2 (integrate14): a malformed session_id can never route to
-  // its chat, whatever the method. Absent/null/number accept (the
-  // number stringifies as before); a map/list/bool, a blank string,
-  // or an overlong string declines instead of being stringified
-  // into a session identity nobody sent.
+  // its chat, whatever the method. Absent/null/finite number accept
+  // (the number stringifies as before); a map/list/bool, a blank
+  // string, an overlong string, or (tier 4) a non-finite number
+  // declines instead of being stringified into a session identity
+  // nobody sent.
   final sessionId = params['session_id'];
+  if (sessionId is num && !sessionId.isFinite) return false;
   if (sessionId != null &&
       sessionId is! num &&
       (sessionId is! String ||
@@ -267,7 +273,10 @@ bool ngServerRequestParseable({
         var anyQid = false;
         final seenQids = <String>{};
         for (final q in raw) {
-          if (q is! Map || q['qid'] == null) continue;
+          // Tier 4: in a non-empty questions list every entry must
+          // be a Map carrying a qid; a skipped entry would silently
+          // drop a question the server asked.
+          if (q is! Map || q['qid'] == null) return false;
           anyQid = true;
           // Duplicate qids make answers ambiguous: decline.
           if (q['qid'] is String && !seenQids.add(q['qid'] as String)) {
@@ -292,16 +301,15 @@ bool ngServerRequestParseable({
       }
       return _ngField(params, 'question') == _NgField.valid;
     case 'setup_beat':
-      if (id.isEmpty ||
-          !const {
-            'name',
-            'theme',
-            'layout',
-            'connectors',
-            'plugins',
-            'tour',
-            'build',
-          }.contains(params['beat'])) {
+      if (!const {
+        'name',
+        'theme',
+        'layout',
+        'connectors',
+        'plugins',
+        'tour',
+        'build',
+      }.contains(params['beat'])) {
         return false;
       }
       // Question cap: wrong-type/oversize declines, missing keeps
@@ -318,15 +326,47 @@ bool ngServerRequestParseable({
             return false;
           }
         }
+        // Tier 4: option entries are judgeable picks only as Maps
+        // with a bounded non-blank String id (duplicates make the
+        // answer ambiguous) and, when present, a bounded non-blank
+        // String label. The parser silently skipped/dropped the
+        // rest, narrowing the offered set without telling anyone.
+        final options = card['options'];
+        if (options is List) {
+          final seenOptionIds = <String>{};
+          for (final entry in options) {
+            if (entry is! Map) return false;
+            final optionId = entry['id'];
+            if (optionId is! String ||
+                optionId.trim().isEmpty ||
+                optionId.length > 1024 ||
+                !seenOptionIds.add(optionId)) {
+              return false;
+            }
+            final label = entry['label'];
+            if (label != null &&
+                (label is! String ||
+                    label.trim().isEmpty ||
+                    label.length > 1024)) {
+              return false;
+            }
+          }
+        }
+        // Tier 4: plugin names are choices like any other list --
+        // every entry a bounded non-blank string, never dropped.
+        if (!_ngChoicesParseable(card['plugins'])) return false;
         // `suggested` is polymorphic in the card contract: the name
         // beat sends a String (the suggested name), the connectors
         // beat a List of slugs. Either shape is bounded; anything
         // else declines instead of being dropped silently.
         final suggested = card['suggested'];
         if (suggested is String) {
+          // A blank suggested name still parses: it is a hint the
+          // user may ignore, not a pick they must judge.
           if (suggested.length > 1024) return false;
-        } else if (suggested != null &&
-            (suggested is! List || suggested.length > 64)) {
+        } else if (suggested != null && !_ngChoicesParseable(suggested)) {
+          // Tier 4: suggested slugs are choices; non-string/blank/
+          // oversize entries decline instead of being dropped.
           return false;
         }
       }
@@ -344,6 +384,12 @@ bool ngServerRequestParseable({
         // the broker; decline it here like a wrong type.
         if (timeout != null && (timeout is! num || !timeout.isFinite)) {
           return false;
+        }
+        // Tier 4: any top-level numeric arg must be finite; a
+        // NaN/infinity coordinate or count is not a tool call the
+        // user can judge. Nested values stay the broker's domain.
+        for (final value in args.values) {
+          if (value is num && !value.isFinite) return false;
         }
       }
       // The tool name is what the user approves: it must be

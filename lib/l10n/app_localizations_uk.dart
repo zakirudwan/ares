@@ -17710,4 +17710,90 @@ class AppLocalizationsUk extends AppLocalizations {
   String genui_unsupported_block_desc(String description) {
     return 'Непідтримуваний блок — $description';
   }
+
+  @override
+  String get ng_bubbles_android_allow =>
+      'Дозвольте бульбашки в налаштуваннях сповіщень Android, щоб закріплені агенти з\'являлися поверх інших застосунків.';
+
+  @override
+  String get ng_bubbles_android_allowed =>
+      'Бульбашки Android дозволено для Ares.';
+
+  @override
+  String get ng_bubbles_android_settings => 'Налаштування бульбашок';
+
+  @override
+  String get ng_bubbles_none_pinned =>
+      'Закріплених агентів ще немає. Закріпіть агентів у меню «Агенти», щоб вони з\'явилися як бульбашки.';
+
+  @override
+  String get ng_bubbles_not_connected => 'Немає з\'єднання зі шлюзом Hermes.';
+
+  @override
+  String ng_bubbles_pinned_count(int count, int max) {
+    return 'Закріплені бульбашки ($count/$max)';
+  }
+
+  @override
+  String get ng_bubbles_subtitle =>
+      'Показує плаваючі бульбашки закріплених агентів, коли Ares згорнуто. Торкніться бульбашки, щоб відкрити швидкий чат поверх інших застосунків.';
+
+  @override
+  String get ng_bubbles_title => 'Бульбашки агентів';
+
+  @override
+  String get ng_bubbles_turn_failed => 'Хід завершився помилкою';
+
+  @override
+  String get managed_server_body =>
+      'Установлення лише за згодою через SSH із перевіреним ключем хоста для звичайних облікових записів Linux/macOS із Python 3.11+, Git, Bash і Curl. Створює окреме середовище та каталог даних. Не копіює і не змінює ключі провайдерів, історію, профілі, служби чи наявні встановлення Hermes. Провайдери налаштовуються окремо. Вбудований Android, Docker/системні встановлення й публічні слухачі не підтримуються. Версія 1 запускається лише на loopback; віддалений доступ потребує окремо налаштованого захищеного тунелю. Підключення автоматично не додається. Наявні керовані версії, зайняті та невідомі операції не перезаписуються.';
+
+  @override
+  String managed_server_consent(
+    String identity,
+    String fingerprint,
+    String release,
+  ) {
+    return 'Підтвердьте обліковий запис SSH $identity і незалежно перевірений ключ хоста:\n$fingerprint\n\nУстановити $release лише в ~/.local/share/ares-server. Завантаження й залежності залишаються у власному каталозі. Без root/sudo та автоматичного перенесення. Після закриття вже дозволений віддалений крок може завершитися; прочитайте квитанцію замість повторного встановлення. Установлення не запускає сервер.';
+  }
+
+  @override
+  String get managed_server_install => 'Установити окремий сервер';
+
+  @override
+  String get managed_server_progress =>
+      'Операцію допущено. Очікування точної постійної квитанції та нативної перевірки…';
+
+  @override
+  String get managed_server_progress_short => 'Виконується…';
+
+  @override
+  String get managed_server_ready =>
+      'Керований сервер запущено на loopback. Нативні перевірки з автентифікацією пройдено; спільний доступ вимкнено. Провайдер і захищений тунель налаштовуються окремо. Початкове підключення не змінено.';
+
+  @override
+  String get managed_server_receipt => 'Прочитати квитанцію наявної операції';
+
+  @override
+  String managed_server_refused(String reason) {
+    return 'Керовану операцію відхилено: $reason. Сумісність і підключення не підтверджено.';
+  }
+
+  @override
+  String get managed_server_staged =>
+      'Окремий сервер підготовлено. Автентифіковані runtime.describe і chat.bridge.describe перевірено в тимчасовому каталозі. Кероване середовище ще не запущено. Для запуску потрібна окрема згода.';
+
+  @override
+  String get managed_server_start => 'Запустити на loopback (окрема згода)';
+
+  @override
+  String get managed_server_start_consent =>
+      'Запустити лише підготовлений і перевірений сервер Ares на автентифікованому loopback. Початковий сервер не перезапускається; публічний/LAN-доступ, провайдери, спільний доступ і підключення не налаштовуються. Нова сесія — не початковий чат. Якщо відповідь втрачена, прочитайте квитанцію; не запускайте другу копію.';
+
+  @override
+  String get managed_server_title => 'Окремий сервер під керуванням Ares';
+
+  @override
+  String get managed_server_unknown =>
+      'Перевіреного результату немає. Хост, ключ, завантаження або квитанція можуть бути недоступні чи обліковий запис змінився. Не перевстановлюйте й не запускайте другу копію. Прочитайте наявну квитанцію через той самий перевірений обліковий запис SSH.';
 }

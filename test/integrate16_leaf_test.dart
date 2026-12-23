@@ -61,10 +61,17 @@ void main() {
   test('no lib caller outside the batch imports the leaves', () {
     final batch = expected.keys.toSet();
     final basenames = batch.map((p) => p.split('/').last).toSet();
+    // Integrate18 dormant managed-server screen imports the
+    // dormant installer leaf verbatim; dormant-on-dormant is
+    // not wiring.
+    const dormantImporters = {
+      'lib/core/screens/managed_server_installer_screen.dart',
+    };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (batch.contains(entity.path)) continue;
+      if (dormantImporters.contains(entity.path)) continue;
       final content = entity.readAsStringSync();
       if (basenames.any(content.contains)) offenders.add(entity.path);
     }
