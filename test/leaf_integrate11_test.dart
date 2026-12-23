@@ -66,6 +66,11 @@ void main() {
           },
           'lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart':
               {'hermes_install_paths.dart'},
+          // Integrate22 dormant host-browser page leaf imports the
+          // dormant server_plugins leaf verbatim while staying
+          // dormant itself (hash-pinned in integrate22_test, no
+          // wired caller). Exact path -> exact basename only.
+          'lib/nextgen/ui/host_browser_page.dart': {'server_plugins.dart'},
         },
       );
       expect(offenders, <String>[]);

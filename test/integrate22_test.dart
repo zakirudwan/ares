@@ -63,19 +63,83 @@ void main() {
       );
     }
     // No caller outside the leaves themselves (dormant-on-dormant
-    // imports verbatim) and the two part directives that make the
-    // transport parts compile inside connection_manager.
+    // imports verbatim). The two transport leaves are `part of`
+    // connection_manager, so a wired caller need not name their
+    // files at all: importing connection_manager and calling an
+    // extension method (hostBrowserStatus, readGenUiBoard, ...)
+    // or naming a leaf type wires them just as surely. Pin every
+    // public symbol those parts declare, word-boundary matched,
+    // not just the basenames.
+    const leafSymbols = {
+      // browser_view_dashboard_transport.dart
+      'HostBrowserStatus',
+      'HostBrowserTab',
+      'HostBrowserFrame',
+      'HostBrowserInput',
+      'HostBrowserClick',
+      'HostBrowserType',
+      'HostBrowserPress',
+      'HostBrowserScroll',
+      'HostBrowserNavigate',
+      'HostBrowserHistory',
+      'HostBrowserHistoryMove',
+      'HostBrowserException',
+      'BrowserViewDashboardTransport',
+      'hostBrowserStatus',
+      'hostBrowserTabs',
+      'hostBrowserFrame',
+      'hostBrowserInput',
+      // genui_dashboard_transport.dart
+      'genUiBoardResponseLimit',
+      'GenUiDashboardTransport',
+      'readGenUiBoard',
+      'readGenUiBoardMarkdown',
+    };
+    // Every pinned symbol must really be declared by a part leaf,
+    // so a typo cannot silently pin nothing.
+    final partSources =
+        _src('lib/core/services/browser_view_dashboard_transport.dart') +
+        _src('lib/core/services/genui_dashboard_transport.dart');
+    for (final symbol in leafSymbols) {
+      expect(
+        RegExp('\\b$symbol\\b').hasMatch(partSources),
+        isTrue,
+        reason: 'leafSymbols entry not declared by a part leaf: $symbol',
+      );
+    }
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
-      if (entity.path == 'lib/core/services/connection_manager.dart') {
-        continue;
-      }
       if (entity.path.startsWith('lib/l10n/')) continue;
-      if (basenames.any(entity.readAsStringSync().contains)) {
-        offenders.add(entity.path);
+      var content = entity.readAsStringSync();
+      if (entity.path == 'lib/core/services/connection_manager.dart') {
+        // No blanket exemption for the part host: strip exactly
+        // the two part directives that make the transport parts
+        // compile, then scan the rest like any other file. Any
+        // other mention of a leaf file or symbol there offends.
+        for (final directive in const [
+          "part 'browser_view_dashboard_transport.dart';",
+          "part 'genui_dashboard_transport.dart';",
+        ]) {
+          expect(
+            _count(content, directive),
+            1,
+            reason: 'connection_manager part directive: $directive',
+          );
+          content = content.replaceFirst(directive, '');
+        }
+      }
+      for (final basename in basenames) {
+        if (content.contains(basename)) {
+          offenders.add('${entity.path}: $basename');
+        }
+      }
+      for (final symbol in leafSymbols) {
+        if (RegExp('\\b$symbol\\b').hasMatch(content)) {
+          offenders.add('${entity.path}: $symbol');
+        }
       }
     }
     expect(offenders, isEmpty);
