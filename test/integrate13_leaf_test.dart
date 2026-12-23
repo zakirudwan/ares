@@ -58,10 +58,20 @@ void main() {
       'ares_catalog_patch.dart',
       'server_plugins.dart',
     };
+    // Integrate16 dormant cluster: these three exact paths import the
+    // integrate13 leaves transitively while staying dormant themselves
+    // (hash-pinned in integrate16_leaf_test, no wired caller). Only
+    // these paths are skipped; any other importer still offends.
+    const dormantCluster = {
+      'lib/core/services/desktop_local_runtime/ares_local_catalog.dart',
+      'lib/core/services/desktop_local_runtime/hermes_installer.dart',
+      'lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart',
+    };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
+      if (dormantCluster.contains(entity.path)) continue;
       for (final line in entity.readAsLinesSync()) {
         if (line.startsWith('import') &&
             leaves.any((leaf) => line.contains(leaf))) {

@@ -305,6 +305,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     _pane?.invalidate();
     _target = null;
     _cancelRealtime();
+    // Cursor is per connection/profile scope: never carry it across.
+    _cursorByBoard.clear();
+    _boardEpoch++;
     if (mounted) {
       setState(() {
         _loading = false;
@@ -341,6 +344,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _target = null;
       _account = ConnectionMutationBarrier.capture(widget.route.connectionId);
       _cancelRealtime();
+      _cursorByBoard.clear();
+      _boardEpoch++;
+      _snapshot = null;
       _cardFilter = widget.initialCardFilter;
       _includeArchived = widget.initialIncludeArchived;
       _narrowColumnPicked = false;
@@ -518,7 +524,10 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       }
 
       final resolvedSlug = querySlug ?? boardsRes.current;
-      _cursorByBoard.putIfAbsent(resolvedSlug, () => snap.latestEventId);
+      // Seed or advance monotonically; never move the cursor backwards.
+      if (snap.latestEventId > (_cursorByBoard[resolvedSlug] ?? 0)) {
+        _cursorByBoard[resolvedSlug] = snap.latestEventId;
+      }
 
       setState(() {
         _boards = boardsRes.boards;
@@ -840,6 +849,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
         ),
       )) {
         return;
+      }
+      if (snap.latestEventId > (_cursorByBoard[_effectiveSlug] ?? 0)) {
+        _cursorByBoard[_effectiveSlug] = snap.latestEventId;
       }
       final liveIds = {for (final t in snap.allTasks) t.id};
       setState(() {

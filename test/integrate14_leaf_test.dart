@@ -62,10 +62,19 @@ void main() {
       'local_models_client.dart',
       'agent_browser_script.dart',
     };
+    // Integrate16 dormant installers import managed_server_release /
+    // model_booster_runner transitively while staying dormant
+    // themselves (hash-pinned in integrate16_leaf_test, no wired
+    // caller). Only these two exact paths are skipped.
+    const dormantInstallers = {
+      'lib/core/services/managed_server_installer.dart',
+      'lib/core/services/model_booster_installer.dart',
+    };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
+      if (dormantInstallers.contains(entity.path)) continue;
       // Whole-content scan (same strength as the media validator
       // scan): indented, comment-prefixed, or line-split imports
       // cannot evade a per-line import/export check.

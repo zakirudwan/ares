@@ -281,6 +281,1075 @@ void main() {
   });
   tearDown(() => HttpOverrides.global = rootHttpOverrides);
 
+  group('ngHttpErrorMessage integrate16', () {
+    // Fake secrets assembled by concatenation so no credential-shaped
+    // literal sits in the test source.
+    final bearer =
+        'abcd'
+        'efgh'
+        '1234'
+        '5678';
+    final assigned =
+        'super'
+        'secret'
+        'value123';
+
+    test('redacts secrets, caps body at 240, keeps benign text', () {
+      final msg = ngHttpErrorMessage(
+        401,
+        'denied Authorization: Bearer $bearer api_key=$assigned',
+      );
+      expect(msg, startsWith('HTTP 401: denied'));
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(bearer)));
+      expect(msg, isNot(contains(assigned)));
+      final long = ngHttpErrorMessage(500, 'x' * 1000);
+      expect(long.length, 'HTTP 500: '.length + 240);
+      expect(
+        ngHttpErrorMessage(404, 'not found here'),
+        'HTTP 404: not found here',
+      );
+      expect(ngHttpErrorMessage(404, ''), 'HTTP 404');
+      // Whitespace/control-only bodies collapse to the bare status.
+      expect(ngHttpErrorMessage(404, '  \n\t\x00 '), 'HTTP 404');
+    });
+
+    test('control char inside assignment cannot bypass redaction', () {
+      final msg = ngHttpErrorMessage(401, 'api_key\x00=$assigned denied');
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(assigned)));
+      final bearerMsg = ngHttpErrorMessage(
+        401,
+        'Authorization:\x01Bearer $bearer',
+      );
+      expect(bearerMsg, contains('[redacted]'));
+      expect(bearerMsg, isNot(contains(bearer)));
+    });
+
+    test('escaped JSON quotes cannot bypass redaction', () {
+      final msg = ngHttpErrorMessage(401, '{\\"api_key\\":\\"$assigned\\"}');
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains(assigned)));
+    });
+
+    test('control char inside the secret name cannot bypass redaction', () {
+      // Control->space alone splits these names (api _key=, pass word=)
+      // so the shape never matches; the control-removed variant joins
+      // them back (api_key=, password=) and must win on redaction count.
+      for (final body in [
+        'api\x00_key=$assigned denied',
+        'pass\x00word=$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
+
+    test('single-quoted dict shape cannot bypass redaction', () {
+      final plain = ngHttpErrorMessage(401, "{'api_key':'$assigned'}");
+      expect(plain, contains('[redacted]'));
+      expect(plain, isNot(contains(assigned)));
+      // Same shape with escaped single quotes ({\'api_key\':...}).
+      final escaped = ngHttpErrorMessage(
+        401,
+        '{\\\'api_key\\\':\\\'$assigned\\\'}',
+      );
+      expect(escaped, contains('[redacted]'));
+      expect(escaped, isNot(contains(assigned)));
+    });
+
+    test('double-escaped quotes cannot bypass redaction', () {
+      // Runtime bodies carry two backslashes before each quote
+      // ({\\"api_key\\":...} / {\\'api_key\\':...}); unescaping must
+      // repeat until the plain quoted shape is exposed. Backslash is
+      // concatenated so the escape depth is unambiguous in source.
+      final bs = r'\';
+      for (final q in ['"', "'"]) {
+        final body =
+            '{$bs$bs$q'
+            'api_key$bs$bs$q:$bs$bs$q$assigned$bs$bs$q}';
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
+    test('mixed join-and-space controls redact BOTH secrets (union)', () {
+      // api<NUL>_key only matches with the control removed, while
+      // Bearer<NUL>token only matches with it spaced. Picking either
+      // whole-string variant leaks the other secret; per-character
+      // left-context normalisation must redact both, in any order.
+      for (final body in [
+        'api\x00_key=$assigned Bearer\x00$bearer denied',
+        'Bearer\x00$bearer pass\x00word=$assigned denied',
+        'Authorization:\x00Bearer\x00$bearer api\x00_key=$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(
+          '[redacted]'.allMatches(msg).length,
+          greaterThanOrEqualTo(2),
+          reason: body,
+        );
+      }
+    });
+
+    test('control inside the secret value cannot leak the tail', () {
+      // Spacing the control would redact only the head fragment
+      // (api_key=super [redacted]-less tail); joining redacts whole.
+      final msg = ngHttpErrorMessage(
+        401,
+        'api_key=super\x00secretvalue123 denied',
+      );
+      expect(msg, contains('[redacted]'));
+      expect(msg, isNot(contains('secretvalue123')));
+      expect(msg, isNot(contains('super')));
+      final bearerMsg = ngHttpErrorMessage(
+        401,
+        'Bearer abcd\x00efgh12345678 denied',
+      );
+      expect(bearerMsg, contains('[redacted]'));
+      expect(bearerMsg, isNot(contains('efgh12345678')));
+      expect(bearerMsg, isNot(contains('abcd')));
+    });
+
+    test('C1, Unicode format and NBSP split shapes are redacted', () {
+      // Invisible class beyond C0: C1 controls, soft hyphen,
+      // zero-width space, word joiner, bidi override, BOM, NBSP and
+      // other Unicode spaces all split a name like NUL does; after
+      // Bearer/Basic/Authorization: they must become the separator.
+      for (final ch in [
+        '\u0085',
+        '\u009F',
+        '\u00AD',
+        '\u200B',
+        '\u2060',
+        '\u202E',
+        '\uFEFF',
+        '\u00A0',
+        '\u2003',
+        '\u202F',
+      ]) {
+        final named = ngHttpErrorMessage(401, 'api${ch}_key=$assigned');
+        expect(
+          named,
+          contains('[redacted]'),
+          reason: 'name U+${ch.codeUnitAt(0).toRadixString(16)}',
+        );
+        expect(named, isNot(contains(assigned)), reason: 'name split');
+        final bearerMsg = ngHttpErrorMessage(401, 'Bearer$ch$bearer');
+        expect(bearerMsg, contains('[redacted]'), reason: 'bearer split');
+        expect(bearerMsg, isNot(contains(bearer)), reason: 'bearer split');
+      }
+      final basic = ngHttpErrorMessage(401, 'Basic\u00A0$bearer');
+      expect(basic, contains('[redacted]'));
+      expect(basic, isNot(contains(bearer)));
+      final auth = ngHttpErrorMessage(
+        401,
+        'Authorization:\u00A0Bearer\u0085$bearer',
+      );
+      expect(auth, contains('[redacted]'));
+      expect(auth, isNot(contains(bearer)));
+    });
+
+    test('escaped separators and \\u00XX cannot bypass redaction', () {
+      final bs = r'\';
+      for (final body in [
+        'api${bs}_key$bs=$assigned denied',
+        'api_key$bs:$assigned denied',
+        'Authorization$bs: Bearer $bearer denied',
+        // Double-escaped separator: unescape must repeat.
+        'api$bs${bs}_key=$assigned denied',
+        // \u00XX forms: underscore, equals, colon, NUL, quote.
+        'api${bs}u005fkey=$assigned denied',
+        'api_key${bs}u003d$assigned denied',
+        'api${bs}u0000_key=$assigned denied',
+        'Bearer${bs}u0000$bearer denied',
+        // Encoded space: separator after Bearer, join inside a name.
+        'Bearer${bs}u0020$bearer denied',
+        'api${bs}u0020_key=$assigned denied',
+        '{${bs}u0022api_key${bs}u0022:${bs}u0022$assigned${bs}u0022}',
+        // Double-encoded: \\u005f -> \_ -> _ across repeated passes.
+        'api$bs${bs}u005fkey=$assigned denied',
+        // Escaped space after the scheme word.
+        'Bearer$bs $bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix1: quote before invisible cannot bypass redaction', () {
+      for (final body in [
+        'Authorization:"\x00$assigned denied',
+        "Authorization:'\x00$assigned denied",
+        'Authorization:"\x00Token $assigned denied',
+        "Authorization:'\x00Token $assigned denied",
+        'Bearer"\x00$bearer denied',
+        "Bearer'\x00$bearer denied",
+        'Authorization:" $assigned denied',
+        'Bearer" $bearer denied',
+        "Bearer' $bearer denied",
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix2: scheme inside assignment value, short tails', () {
+      for (final body in [
+        'api_key=Token\x00$assigned denied',
+        'api_key=ApiKey\x00$assigned denied',
+        'api-key=ApiKey\u0085$assigned denied',
+        'password=ApiKey\u0085$assigned denied',
+        'api_key=Token $assigned denied',
+        'api_key=Bearer\x00ab12 denied',
+        'api_key=Basic\x00ab12 denied',
+        'api_key=Bearer ab12 denied',
+        'password=Basic ab12 denied',
+        'Bearer\x00abc123 denied',
+        'Basic\x00abc123 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains('ab12')), reason: body);
+        expect(msg, isNot(contains('abc123')), reason: body);
+      }
+    });
+
+    test('must-fix3: invisible between backslash and escape', () {
+      final bs = r'\';
+      for (final body in [
+        'api$bs\x00_key=$assigned denied',
+        'api$bs\x00u005fkey=$assigned denied',
+        'api${bs}u00\x005fkey=$assigned denied',
+        'api$bs\u200b_key=$assigned denied',
+        '{$bs\x00"api_key":$bs\x00"$assigned"}',
+        'Bearer$bs\x00 $bearer denied',
+        'Bearer$bs\x00u0020$bearer denied',
+        'api$bs\x00x5fkey=$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix4: extended invisible class split shapes', () {
+      for (final code in [
+        0x1680,
+        0x034F,
+        0x115F,
+        0x1160,
+        0x17B4,
+        0x17B5,
+        0x180B,
+        0x180C,
+        0x180D,
+        0x180F,
+        0x2065,
+        0xFE00,
+        0xFE0F,
+        0xFFF0,
+        0xFFF9,
+        0xFFFA,
+        0xFFFB,
+        0xE0001,
+        0xE0020,
+        0xE007F,
+        0xE0100,
+        0xE01EF,
+        0x1BCA0,
+        0x1BCA3,
+        0x1D173,
+        0x1D17A,
+        0x2800,
+        0x3164,
+        0xFFA0,
+      ]) {
+        final ch = String.fromCharCode(code);
+        final named = ngHttpErrorMessage(401, 'api${ch}_key=$assigned');
+        expect(named, contains('[redacted]'), reason: 'U+$code name');
+        expect(named, isNot(contains(assigned)), reason: 'U+$code name');
+        final bearerMsg = ngHttpErrorMessage(401, 'Bearer$ch$bearer');
+        expect(bearerMsg, contains('[redacted]'), reason: 'U+$code bearer');
+        expect(bearerMsg, isNot(contains(bearer)), reason: 'U+$code bearer');
+      }
+    });
+
+    test('must-fix5: benign prefix cannot shield a secret tail', () {
+      for (final body in [
+        'api_key=***$assigned denied',
+        'api_key=[redacted]$assigned denied',
+        'api_key=<redacted>$assigned denied',
+        'password=none-$assigned denied',
+        'api_key=os.environ-$assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      expect(ngHttpErrorMessage(401, 'api_key=***'), contains('api_key=***'));
+      expect(
+        ngHttpErrorMessage(401, 'password=none'),
+        contains('password=none'),
+      );
+    });
+
+    test('must-fix6: percent separators, repeated encoding', () {
+      for (final body in [
+        'api%5fkey=$assigned denied',
+        'api%5Fkey=$assigned denied',
+        'Bearer%20$bearer denied',
+        'api%20_key=$assigned denied',
+        'Authorization:%22$assigned%22 denied',
+        'api%00_key=$assigned denied',
+        'Bearer%00$bearer denied',
+        'api%255fkey=$assigned denied',
+        'Bearer%2520$bearer denied',
+        'api%2520_key=$assigned denied',
+        'Authorization:%2522$assigned denied',
+        'api%2500_key=$assigned denied',
+        'Bearer%2500$bearer denied',
+        'api_key%253d$assigned denied',
+        'Bearer%252520$bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+    });
+
+    test('must-fix7: private key invisible spacing, perf shapes', () {
+      for (final body in [
+        '-----BEGIN\x00RSA PRIVATE KEY-----\n$assigned\n'
+            '-----END RSA PRIVATE KEY-----',
+        '-----BEGIN\x00PRIVATE\x00KEY-----\n$assigned',
+        '-----BEGINRSA PRIVATE KEY-----\n$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      final bs = r'\';
+      final manyInvisible = ngHttpErrorMessage(
+        401,
+        'Bearer${'\x00' * 2000}$bearer',
+      );
+      expect(manyInvisible, isNot(contains(bearer)));
+      final manyBackslash = ngHttpErrorMessage(
+        401,
+        'api${bs * 1000}_key=$assigned',
+      );
+      expect(manyBackslash, isNot(contains(assigned)));
+    });
+
+    test('plus: backslash-x escapes and Bearer colon/equals', () {
+      final bs = r'\';
+      for (final body in [
+        'api${bs}x5fkey=$assigned denied',
+        'api_key${bs}x3d$assigned denied',
+        'Bearer${bs}x20$bearer denied',
+        'api${bs}x20_key=$assigned denied',
+        'Authorization:${bs}x22$assigned denied',
+        'api${bs}x00_key=$assigned denied',
+        'Bearer${bs}x00$bearer denied',
+        'api$bs${bs}x5fkey=$assigned denied',
+        'Bearer:$bearer denied',
+        'Bearer=$bearer denied',
+        'Bearer: $bearer denied',
+        'Bearer=abc123 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('abc123')), reason: body);
+      }
+    });
+
+    test('revise2: unknown/benign tail, invisible joins, PGP, escapes', () {
+      final bs = r'\';
+      for (final body in [
+        'api_key=Custom $assigned denied',
+        'api_key=*** $assigned denied',
+        'password=none $assigned denied',
+        'https://x/?token=Custom $assigned&ok=1',
+        'https://x/?token=*** $assigned&ok=1',
+        'Credential=Custom $assigned, x=1',
+        'Credential=*** $assigned, x=1',
+        'Bea\u00a0rer $bearer denied',
+        'Bearer abc123\u00a0tail456 denied',
+        'sk\u00a0-proj1234abcdefghij denied',
+        '--\u00a0---BEGIN RSA PRIVATE KEY-----\n$assigned',
+        'api\u070f_key=$assigned denied',
+        'api\u08e2_key=$assigned denied',
+        'api\ufffc_key=$assigned denied',
+        '-----BEGIN PGP PRIVATE KEY BLOCK-----\n$assigned\n'
+            '-----END PGP PRIVATE KEY BLOCK-----',
+        'Bearer${bs}n$bearer denied',
+        'pass${bs}tword=$assigned denied',
+        'api_key${bs}n=$assigned denied',
+        'password${bs}b=$assigned denied',
+        'api_key:${bs}f$assigned denied',
+        'api${bs}u{5f}key=$assigned denied',
+        'Bearer${bs}u{20}$bearer denied',
+        'Bearer\u201c$bearer\u201d denied',
+        'Bearer`$bearer` denied',
+        'Bearer\u00ab$bearer\u00bb denied',
+        'Token\u2018$bearer\u2019 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('tail456')), reason: body);
+      }
+      // Benign whole remainder and benign percent/quote fidelity.
+      expect(
+        ngHttpErrorMessage(401, 'api_key=*** ***'),
+        contains('api_key=*** ***'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key=*** hello%20world'),
+        contains('[redacted]'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'denied hello%20world'),
+        contains('hello%20world'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{$bs"note$bs":$bs"hi$bs"} denied'),
+        contains('\\"note\\"'),
+      );
+    });
+
+    test('must-fix: escaped slash decode and extra quote runes', () {
+      final bs = r'\';
+      for (final body in [
+        'Bearer$bs/$bearer denied',
+        'api_key$bs/=$assigned denied',
+        'api$bs/_key=$assigned denied',
+        '{"api$bs/_key":"$assigned"}',
+        '{"token$bs/":"$assigned"}',
+        '{"api_key"$bs/:"$assigned"}',
+        'Bearer\u201b$bearer\u201b denied',
+        'Bearer\uff40$bearer\uff40 denied',
+        'Bearer\u00b4$bearer\u00b4 denied',
+        'Bearer\u2032$bearer\u2032 denied',
+        'Bearer\u02bc$bearer\u02bc denied',
+        'Bearer\u2033$bearer\u2033 denied',
+        'Bearer\u02b9$bearer\u02b9 denied',
+        'Bearer\u02bb$bearer\u02bb denied',
+        'Bearer\u02bd$bearer\u02bd denied',
+        'Bearer\u2035$bearer\u2035 denied',
+        'Bearer\u275b$bearer\u275b denied',
+        'Bearer\u201f$bearer\u201f denied',
+        'Bearer\u301d$bearer\u301d denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'denied path$bs/to/file'),
+        contains('path$bs/to/file'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"note":"path$bs/to/file"}'),
+        contains('path$bs/to/file'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u2033certificate\u2033 is ready'),
+        contains('\u2033certificate\u2033'),
+      );
+    });
+
+    test('must-fix2: scheme quote-nempel, JSON key shapes, quote runes', () {
+      final bs = r'\';
+      for (final body in [
+        'api_key=Custom"$assigned" denied',
+        'Authorization: Custom"$assigned" denied',
+        'OPENAI_API_KEY=Custom"$assigned" denied',
+        'Credential=Custom"$assigned", x=1',
+        '{"api\u200b$bs/_key":"$assigned"}',
+        '{"token\u00a0$bs/":"$assigned"}',
+        '{"api_key"\u200b$bs/:"$assigned"}',
+        '{\u301eapi_key\u301f:"$assigned"}',
+        '{"api_key"="$assigned"}',
+        'Bearer\u2036$bearer\u2036 denied',
+        'Bearer\u301e$bearer\u301f denied',
+        'Bearer\u300a$bearer\u300b denied',
+        'Bearer\ua78c$bearer\ua78d denied',
+        'Bearer\u02c8$bearer\u02c8 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u301ecertificate\u301e is ready'),
+        contains('\u301ecertificate\u301e'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"note":"path$bs/to/file"}'),
+        contains('path$bs/to/file'),
+      );
+    });
+
+    test('must-fix3: JSON key invisible+space, brackets, == assignment', () {
+      final bs = r'\';
+      for (final body in [
+        '{"api\u200b _key":"$assigned"}',
+        '{"api \u200b_key":"$assigned"}',
+        '{"api _key":"$assigned"}',
+        '{" api_key":"$assigned"}',
+        '{"api_key ":"$assigned"}',
+        '{"api_key"\u200b :"$assigned"}',
+        '{"access token":"$assigned"}',
+        '{"api$bs/ _key":"$assigned"}',
+        '{\u27e8api_key\u27e9:"$assigned"}',
+        '{"api_key":\u3010$assigned\u3011}',
+        'Bearer\u27ea$bearer\u27eb denied',
+        'Bearer\u275f$bearer\u275f denied',
+        'Bearer\u2760$bearer\u2760 denied',
+        'Bearer\u3011$bearer\u3011 denied',
+        'api_key == "$assigned"',
+        '{"api_key"=="$assigned"}',
+        'Bearer==$bearer denied',
+        'Authorization==Bearer $bearer denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer \u27e8certificate\u27e9 is ready'),
+        contains('\u27e8certificate\u27e9'),
+      );
+      expect(
+        ngHttpErrorMessage(401, '{"my note":"hello world"}'),
+        contains('hello world'),
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key == null'),
+        contains('api_key == null'),
+      );
+    });
+
+    test('must-fix4: nested delimiters, split ==, two-word names', () {
+      for (final body in [
+        'Bearer\u27e8"$bearer"\u27e9 denied',
+        'Bearer \u27e8"$bearer"\u27e9 denied',
+        'Token\u27e8"$bearer"\u27e9 denied',
+        'api_key = = "$assigned" denied',
+        'api_key =\u200b= "$assigned" denied',
+        '{"api_key" = = "$assigned"}',
+        'Bearer = = $bearer denied',
+        'Bearer=\u200b= $bearer denied',
+        'Api Key=$assigned denied',
+        'Secret Key=$assigned denied',
+        'Token Value=$assigned denied',
+        'Master Key=$assigned denied',
+        '{"api secret":"$assigned"}',
+        '{"bearer token":"$assigned"}',
+        '{"pass-word":"$assigned"}',
+        '{"api__key":"$assigned"}',
+        '{"api--key":"$assigned"}',
+        'Bearer\u3008$bearer\u3009 denied',
+        'Bearer\u3016$bearer\u3017 denied',
+        'Bearer\u3018$bearer\u3019 denied',
+        'Bearer\u301a$bearer\u301b denied',
+        'Bearer\u27e6$bearer\u27e7 denied',
+        'Bearer\uff08$bearer\uff09 denied',
+        'Bearer\uff5b$bearer\uff5d denied',
+        'Bearer\uff62$bearer\uff62 denied',
+        'Bearer\uff63$bearer\uff63 denied',
+        'Bearer\ufe41$bearer\ufe41 denied',
+        'Bearer\ufe43$bearer\ufe43 denied',
+        'Bearer\u2034$bearer\u2034 denied',
+        'Bearer\u2017$bearer\u2017 denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      // Benign comparisons stay byte-identical in aggressive mode.
+      for (final body in [
+        'access token == ready',
+        'api key == null',
+        'Access Token == ready',
+        'Api Key == null',
+        'Bearer \u27e8"certificate"\u27e9 is ready',
+        'Bearer \u3008certificate\u3009 is ready',
+        '{"api note":"hello world"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+    });
+
+    test('must-fix5: benign == continuation, separator runs, perf', () {
+      for (final body in [
+        'api___key=$assigned denied',
+        'pass---word=$assigned denied',
+        'access___token=$assigned denied',
+        '{"api___key":"$assigned"}',
+        'Api---Key $bearer denied',
+        'api_key == ready $assigned',
+        'api_key == "ready"',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready now please',
+        '{"api_key" == ready now}',
+        'password == correct horse battery',
+        'access token == ready now please',
+        'api___key == ready now',
+        'Authorization == Custom ready now',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      final run = '\u27e8"' * 4000;
+      final sw = Stopwatch()..start();
+      final msg = ngHttpErrorMessage(401, 'Bearer $run$bearer denied');
+      sw.stop();
+      expect(msg, isNot(contains(bearer)));
+      expect(sw.elapsedMilliseconds, lessThan(2000));
+    });
+
+    test('must-fix6: plain shield, escape runs, punctuation', () {
+      for (final body in [
+        'api_key == ready now please $assigned',
+        'password == correct horse battery $assigned',
+        '{"api_key" == ready now please $assigned}',
+        'Authorization == ready now please $assigned',
+        'api_key = ready now please $assigned',
+        'Authorization: ready now please $assigned',
+        'api_key == ready, $assigned',
+        r'api\_\_key=' + assigned,
+        r'api\-\-key=' + assigned,
+        r'pass\_\_word=' + assigned,
+        '{"api\\_\\_key":"$assigned"}',
+        r'api_key\_\_=' + assigned,
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready now please',
+        'api_key == ready!',
+        'api_key == ready-now please',
+        'password == correct horse!',
+        r'path\_to\_file is ready',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive mode shows the normalised name; the benign
+      // comparison itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, r'api\_\_key == ready now please'),
+        'HTTP 401: api__key == ready now please',
+      );
+    });
+
+    test('must-fix8: ellipsis/ampersand shield, trailing mixed, newline', () {
+      for (final body in [
+        'api_key == ready... $assigned',
+        'api_key == ready.. $assigned',
+        'api_key == ready…… $assigned',
+        'api_key == ready & $assigned',
+        'api_key == ready && now please $assigned',
+        'Authorization: ready... $assigned',
+        'api_key=ready & $assigned',
+        r'api_key\_-=' + assigned,
+        r'api_key_\_=' + assigned,
+        r'api_key\/\_=' + assigned,
+        r'api_key%5f-=' + assigned,
+        r'api_key--=' + assigned,
+        '{"api_key\\_-":"$assigned"}',
+        'api_key == ready\nnow please $assigned',
+        'api_key = ready\nnow $assigned',
+        'Authorization: ready\nnow $assigned',
+        'api_key == ready—now $assigned',
+        "api_key == don't worry $assigned",
+        'api_key == café résumé $assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready... denied',
+        'api_key == ready && denied now',
+        'api_key == ready—now please',
+        'api_key == ready/now please',
+        'api_key == ready+now please',
+        "api_key == don't worry now",
+        'api_key == café résumé naïve',
+        r'note\_-x hello world',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+    });
+
+    test('must-fix9: following label is never swallowed as a tail', () {
+      for (final (body, expected) in [
+        (
+          'api_key = os.environ["X"]\napi_key=***',
+          'HTTP 401: api_key = os.environ["X"]\napi_key=***',
+        ),
+        (
+          'Authorization: Custom\napi_key=***',
+          'HTTP 401: Authorization: [redacted]\napi_key=***',
+        ),
+        (
+          'Authorization: Custom\u00a0api_key=***',
+          'HTTP 401: Authorization: [redacted]\u00a0api_key=***',
+        ),
+        ('Bearer\napi_key=***', 'HTTP 401: Bearer\napi_key=***'),
+        ('api_key=***\napi_key=***', 'HTTP 401: api_key=***\napi_key=***'),
+        ('api_key="***"\napi_key=***', 'HTTP 401: api_key="***"\napi_key=***'),
+        ('api_key=*** note: hello', 'HTTP 401: api_key=*** note: hello'),
+      ]) {
+        expect(ngHttpErrorMessage(401, body), expected, reason: body);
+      }
+      for (final body in [
+        'api_key = os.environ["X"]\napi_key=$assigned',
+        'Authorization: Custom\napi_key=$assigned',
+        'api_key=*** abc123:def456',
+        'api\n_key=$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+      }
+    });
+
+    test('must-fix10: trailing punct, JSON closing-quote escape, pipe', () {
+      for (final body in [
+        'api_key...=$assigned',
+        'api_key.=$assigned',
+        'api_key…=$assigned',
+        'api_key&=$assigned',
+        'api_key&&=$assigned',
+        'api_key—=$assigned',
+        'api_key|=$assigned',
+        'password...=$assigned',
+        'Authorization...: $assigned',
+        'x-api-key&: $assigned',
+        '{"api_key...":"$assigned"}',
+        '{"api_key&":"$assigned"}',
+        '{"api_key"...:"$assigned"}',
+        '{"api_key"—:"$assigned"}',
+        'Bearer... $bearer',
+        'Bearer& $bearer',
+        'Bearer— $bearer',
+        'Token... $bearer',
+        'api_key\\.=$assigned',
+        'api_key\\&=$assigned',
+        'api_key%2e=$assigned',
+        'api_key\\u2014=$assigned',
+        '{"api_key"\\_:"$assigned"}',
+        '{"api_key"\\-:"$assigned"}',
+        '{"api_key"\\.:"$assigned"}',
+        '{"api_key"\\&:"$assigned"}',
+        '{"api_key"\\_-:"$assigned"}',
+        '{"api_key"%5f:"$assigned"}',
+        '{"api_key"\\u005f:"$assigned"}',
+        'api_key == ready | $assigned',
+        'api_key == ready || $assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'api_key == ready | denied',
+        'api_key == ready || denied now',
+        'api_key == ready|denied',
+        'api_key == ready||denied',
+        'password == correct | horse battery',
+        'note...: hello',
+        r'{"note"\_:"path/to"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+    });
+
+    test('must-fix11: all trailing punct, encoded, scheme space, pipe, '
+        'fullwidth', () {
+      const puncts = '!"#\$%&\'()*+,-./:;<=>?@[\\]^_`{|}~';
+      for (final ch in puncts.split('')) {
+        for (final body in [
+          'api_key$ch=$assigned',
+          'Bearer$ch $bearer',
+          '{"api_key$ch":"$assigned"}',
+          '{"api_key"$ch:"$assigned"}',
+        ]) {
+          final msg = ngHttpErrorMessage(401, body);
+          expect(msg, contains('[redacted]'), reason: body);
+          expect(msg, isNot(contains(assigned)), reason: body);
+          expect(msg, isNot(contains(bearer)), reason: body);
+        }
+      }
+      for (final body in [
+        'api_key\\!= $assigned',
+        'Bearer\\! $bearer',
+        'api_key%21=$assigned',
+        'api_key%25=$assigned',
+        'api_key\\u0021=$assigned',
+        '{"api_key"\\!:"$assigned"}',
+        'Bearer ... $bearer',
+        'Bearer ! $bearer',
+        'Bearer\u200b... $bearer',
+        'Authorization\u200b...: $assigned',
+        '{"api_key ...":"$assigned"}',
+        'password ! $assigned',
+        'Bearer certificate | $bearer',
+        'Token certificate | plain $bearer',
+        'api_key！=$assigned',
+        'Bearer！ $bearer',
+        '{"api_key"！:"$assigned"}',
+        'api_key＝$assigned',
+        'Authorization：$assigned',
+        'api_key == ready｜$assigned',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      for (final body in [
+        'Bearer certificate | denied',
+        'note： hello',
+        'api_key == ready｜denied',
+        'curl -H "Authorization: Bearer ***"',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive normalisation drops the trailing punctuation
+      // before a benign comparison/plain word; nothing redacts.
+      expect(
+        ngHttpErrorMessage(401, 'api_key! == ready'),
+        'HTTP 401: api_key== ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer ! certificate is ready'),
+        'HTTP 401: Bearer certificate is ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key！ == ready'),
+        'HTTP 401: api_key== ready',
+      );
+    });
+
+    test('must-fix12: benign var form after scheme stays (aggressive)', () {
+      for (final body in [
+        r'curl -H "Authorization: Bearer $TOKEN"',
+        r'Authorization: Bearer ${TOKEN}',
+        r'Authorization: Bearer {{TOKEN}}',
+        r'Authorization: Bearer <TOKEN>',
+        r'Authorization: Bearer %TOKEN%',
+        r'Authorization: Bearer $TOKEN_1A',
+        r'Authorization: Bearer !$TOKEN',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Encoded forms decode to the benign form, nothing redacts.
+      expect(
+        ngHttpErrorMessage(401, r'Authorization: Bearer %24TOKEN'),
+        r'HTTP 401: Authorization: Bearer $TOKEN',
+      );
+      expect(
+        ngHttpErrorMessage(401, r'Authorization: Bearer \$TOKEN'),
+        r'HTTP 401: Authorization: Bearer $TOKEN',
+      );
+      // Costume and secret tail still redact.
+      for (final body in [
+        r'Authorization: Bearer $abc123secret456',
+        'Authorization: Bearer \$TOKEN $bearer',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+        expect(msg, isNot(contains('abc123secret456')), reason: body);
+      }
+    });
+
+    test('must-fix13: comparison ops and wrapped scheme punct', () {
+      // Benign comparisons stay unredacted in aggressive mode too.
+      for (final body in [
+        'api_key != ready now please',
+        'api_key >= ready',
+        'password <= correct horse',
+        'access token != ready',
+        '{"api_key" != ready}',
+        'Authorization != Custom certificate',
+        'Bearer != certificate',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Aggressive mode shows the normalised form; the benign
+      // plain word itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"!" certificate is ready'),
+        'HTTP 401: Bearer certificate is ready',
+      );
+      for (final body in [
+        'api_key != $assigned denied',
+        'api_key >= $assigned denied',
+        'api_key <= ready $assigned',
+        'api_key != "ready"',
+        'Authorization != $assigned denied',
+        'Bearer"!" $bearer denied',
+        'Bearer\u27e8!\u27e9 $bearer denied',
+        'Token"!" $bearer denied',
+        'api_key=Custom"!" $assigned denied',
+        'Authorization: Custom"!" $assigned denied',
+        'Bearer: "!" $bearer denied',
+        'Bearer != "!" $bearer denied',
+        r'Bearer\"!\" ' + bearer,
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      // The operator is preserved on a redacted comparison.
+      expect(
+        ngHttpErrorMessage(401, 'api_key != $assigned'),
+        'HTTP 401: api_key != [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"!" $bearer'),
+        'HTTP 401: Bearer [redacted]',
+      );
+    });
+
+    test('must-fix14: wrapped structural + split comparison (aggressive)', () {
+      for (final body in [
+        'api_key !  = ready',
+        'api_key ！ = ready',
+        'api_key ! ＝ ready',
+        'access token !  = ready',
+        '{"api_key":"***"}',
+      ]) {
+        expect(ngHttpErrorMessage(401, body), 'HTTP 401: $body', reason: body);
+      }
+      // Tab/newline split: aggressive mode joins the operator,
+      // the benign plain word itself stays unredacted.
+      expect(
+        ngHttpErrorMessage(401, 'api_key !\t= ready'),
+        'HTTP 401: api_key != ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key !\n= ready'),
+        'HTTP 401: api_key != ready',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" certificate'),
+        'HTTP 401: Bearer certificate',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer"<" certificate'),
+        'HTTP 401: Bearer certificate',
+      );
+      for (final body in [
+        'Bearer";" $bearer',
+        'Bearer"<" $bearer',
+        'Token";" $bearer',
+        'api_key=Custom";" $assigned denied',
+        'Authorization: ";" $bearer',
+        'api_key !  = $assigned denied',
+        'api_key !\t= $assigned denied',
+        'api_key ! ! = $assigned denied',
+      ]) {
+        final msg = ngHttpErrorMessage(401, body);
+        expect(msg, contains('[redacted]'), reason: body);
+        expect(msg, isNot(contains(assigned)), reason: body);
+        expect(msg, isNot(contains(bearer)), reason: body);
+      }
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" $bearer'),
+        'HTTP 401: Bearer [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key !  = $assigned'),
+        'HTTP 401: api_key !  = [redacted]',
+      );
+    });
+
+    test('must-fix15: wrapped+plain, invisible/unicode-space comparison '
+        '(aggressive)', () {
+      // Wrapped structural + plain shield: segment drops, plain
+      // word stays, credential tail redacts.
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" ready $bearer'),
+        'HTTP 401: Bearer ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'password";" ready $assigned'),
+        'HTTP 401: password=ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'api_key=Custom";" ready $assigned denied'),
+        'HTTP 401: api_key=Custom [redacted] denied',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer ready $bearer'),
+        'HTTP 401: Bearer ready [redacted]',
+      );
+      expect(
+        ngHttpErrorMessage(401, 'Bearer";" ready denied'),
+        'HTTP 401: Bearer ready denied',
+      );
+      // Invisible / unicode-space split comparison: aggressive
+      // mode joins the operator, benign plain stays unredacted.
+      for (final gap in ['\u200b', '\ufeff', '\u00a0', '\u2003', '\u3000']) {
+        expect(
+          ngHttpErrorMessage(401, 'api_key !$gap= ready'),
+          'HTTP 401: api_key != ready',
+          reason: 'benign $gap',
+        );
+        expect(
+          ngHttpErrorMessage(401, 'api_key !$gap= $assigned'),
+          'HTTP 401: api_key != [redacted]',
+          reason: 'secret $gap',
+        );
+      }
+    });
+
+    test('revise2 perf: NBSP cluster and Bearer NUL run stay linear', () {
+      final bearerRun = ngHttpErrorMessage(
+        401,
+        'Bearer${'\x00' * 3000}$bearer',
+      );
+      expect(bearerRun, isNot(contains(bearer)));
+      final nbspCluster = ngHttpErrorMessage(
+        401,
+        'api${'\u00a0' * 3000}_key=$assigned',
+      );
+      expect(nbspCluster, isNot(contains(assigned)));
+    });
+  });
+
   group('SavedConnection', () {
     test('normalizes bare HTTP gateway hosts with fallback port', () {
       final normalized = SavedConnection.normalizeHostAndPort(

@@ -224,6 +224,65 @@ void main() {
     expect(stateCalls(), 3);
   });
 
+  testWidgets('integrate16: other-room broadcast does not consume id, '
+      'malformed room_ids fails closed', (tester) async {
+    await openRoom(tester, canary: true);
+    groupsChanged('shared-id', ['other-room']);
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+    // Same id for this room still refreshes (match before dedupe).
+    groupsChanged('shared-id', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+    events.add(
+      StreamEvent(
+        type: 'groups.changed',
+        data: {'broadcast_id': 'bad-1', 'room_ids': 'room-ops'},
+      ),
+    );
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+  });
+
+  testWidgets('integrate16: canary toggle off/on resubscribes cleanly', (
+    tester,
+  ) async {
+    await openRoom(tester, canary: true);
+    roomRecoveryCanaryEnabled.value = false;
+    await botsStep(tester);
+    groupsChanged('b-off-again', ['room-ops']);
+    reconnected.add(null);
+    await botsStep(tester);
+    expect(stateCalls(), 1);
+    roomRecoveryCanaryEnabled.value = true;
+    await botsStep(tester);
+    groupsChanged('b-on-again', ['room-ops']);
+    await botsStep(tester);
+    expect(stateCalls(), 2);
+  });
+
+  test('integrate16: generation token + cursor-clear source pins', () {
+    // A queued callback from a cancelled subscription is not
+    // observable through the public stream (cancel wins the race),
+    // so the generation guard is pinned at the source, following
+    // the dormant-leaf source-scan precedent.
+    final bots = File('lib/core/screens/bots_screen.dart').readAsStringSync();
+    expect(
+      'generation != _canaryGeneration'.allMatches(bots),
+      hasLength(2),
+      reason: 'events + reconnected callbacks both generation-gated',
+    );
+    expect(bots, contains('final generation = ++_canaryGeneration;'));
+    expect(bots, contains('_canaryGeneration++;'));
+    // Kanban board cursor is per connection/profile scope: both
+    // switch sites clear it and bump the board epoch.
+    final board = File(
+      'lib/core/screens/kanban_board_screen.dart',
+    ).readAsStringSync();
+    expect('_cursorByBoard.clear();'.allMatches(board), hasLength(2));
+    expect('_boardEpoch++;'.allMatches(board).length, greaterThanOrEqualTo(2));
+  });
+
   testWidgets('poll refreshes at 15 s, not before', (tester) async {
     await openRoom(tester, canary: true);
     expect(stateCalls(), 1);

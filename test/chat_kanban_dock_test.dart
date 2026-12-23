@@ -223,6 +223,122 @@ void main() {
       expect(source.count('board:default'), reads + 1);
     });
 
+    test('integrate16: empty gap frame re-reads board', () async {
+      final source = FakeKanbanSource()
+        ..put('default', _task('t_1', status: 'ready', session: 'chat-a'));
+      final dock = _dock(source)..attach();
+      await pumpEventQueue();
+      final reads = source.count('board:default');
+      // Cursor jumps with no events named: missed created card possible.
+      source.latestEventId = 20;
+      source.emit('default', const []);
+      await pumpEventQueue();
+      expect(source.count('board:default'), reads + 1);
+      expect(dock.cards.single.id, 't_1');
+    });
+
+    test('integrate16: named gap frame re-reads, empty cursor==seen '
+        'does not', () async {
+      final source = FakeKanbanSource()
+        ..put('default', _task('t_1', status: 'ready', session: 'chat-a'));
+      final dock = _dock(source)..attach();
+      await pumpEventQueue();
+      final reads = source.count('board:default');
+      // Empty frame, cursor still at the acked 10: nothing missed.
+      source.emit('default', const []);
+      await pumpEventQueue();
+      expect(source.count('board:default'), reads);
+      // Seen 10, one irrelevant named event 20, cursor 20: events
+      // 11..19 are unnamed and may hide this chat's created card.
+      source.put(
+        'default',
+        _task('t_missed', status: 'ready', session: 'chat-a'),
+      );
+      source.latestEventId = 19;
+      source.emit('default', [
+        {'id': 20, 'task_id': 't_other', 'kind': 'completed'},
+      ]);
+      await pumpEventQueue();
+      expect(source.count('board:default'), reads + 1);
+      expect(_ids(dock), containsAll(['t_1', 't_missed']));
+    });
+
+    testWidgets('integrate16: stale frame never rewinds the cursor', (
+      tester,
+    ) async {
+      final source = FakeKanbanSource()
+        ..put('default', _task('t_1', status: 'running', session: 'chat-a'));
+      final dock = ChatKanbanDockController(
+        connectionId: 'conn-a',
+        profile: 'work',
+        openSource: () => source,
+        pollInterval: const Duration(hours: 1),
+      )..setChat(primaryId: 'chat-a');
+      dock.attach();
+      await tester.pump();
+      await tester.pump();
+      expect(source.requests.last, 'watch:default@10');
+      source.latestEventId = 19;
+      source.emit('default', [
+        {'id': 20, 'task_id': 't_other', 'kind': 'completed'},
+      ]);
+      await tester.pump();
+      await tester.pump();
+      final reads = source.count('board:default');
+      // Stale frame at cursor 15: no re-read, no rewind.
+      source.latestEventId = 15;
+      source.emit('default', const []);
+      await tester.pump();
+      expect(source.count('board:default'), reads);
+      unawaited(source.drop('default'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(source.requests.last, 'watch:default@20');
+      dock.dispose();
+    });
+
+    testWidgets('integrate16: gap cursor acked only after re-read '
+        'succeeds', (tester) async {
+      final source = FakeKanbanSource()
+        ..put('default', _task('t_1', status: 'running', session: 'chat-a'));
+      final dock = ChatKanbanDockController(
+        connectionId: 'conn-a',
+        profile: 'work',
+        openSource: () => source,
+        pollInterval: const Duration(hours: 1),
+      )..setChat(primaryId: 'chat-a');
+      dock.attach();
+      await tester.pump();
+      await tester.pump();
+      expect(source.requests.last, 'watch:default@10');
+      // Hold the gap re-read, then drop the stream: the re-dial must
+      // replay from the acked 10, not the unapplied 20.
+      source.hold = Completer<void>();
+      source.latestEventId = 19;
+      source.emit('default', [
+        {'id': 20, 'task_id': 't_other', 'kind': 'completed'},
+      ]);
+      await tester.pump();
+      unawaited(source.drop('default'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump();
+      expect(source.requests.last, 'watch:default@10');
+      // Re-read succeeds: cursor acks to 20 for the next re-dial.
+      source.hold!.complete();
+      source.hold = null;
+      await tester.pump();
+      await tester.pump();
+      unawaited(source.drop('default'));
+      await tester.pump();
+      // Second drop waits the 2 s backoff step.
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(source.requests.last, 'watch:default@20');
+      dock.dispose();
+    });
+
     test('provenance finds this chat\'s cards and no one else\'s', () async {
       final source = FakeKanbanSource()
         ..put('default', _task('t_mine', session: 'chat-a'))

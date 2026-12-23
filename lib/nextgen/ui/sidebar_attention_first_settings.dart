@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
+// Leaf ported from Ares v5.5.2, wired integrate16. MIT, Sam Russell and
 // contributors (see upstream LICENSE).
 // Settings switch: "Show chats that need you first" (PR #478).
 import 'package:flutter/material.dart';

@@ -33,6 +33,21 @@ void main() {
       final offenders = dormantImportOffenders(
         adopted: adopted,
         leafBasenames: adopted.map((p) => p.split('/').last).toSet(),
+        // Integrate16 dormant cluster imports these adopted leaves
+        // transitively while staying dormant itself (hash-pinned in
+        // integrate16_leaf_test, no wired caller). Exact path ->
+        // exact basenames only; nothing else is allowed through.
+        allowedByPath: const {
+          'lib/core/services/desktop_local_runtime/ares_local_catalog.dart': {
+            'hermes_install_paths.dart',
+            'ares_catalog_patch.dart',
+          },
+          'lib/core/services/desktop_local_runtime/hermes_installer.dart': {
+            'hermes_install_paths.dart',
+          },
+          'lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart':
+              {'hermes_install_paths.dart'},
+        },
       );
       expect(offenders, <String>[]);
       for (final path in adopted) {

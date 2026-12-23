@@ -857,8 +857,6 @@ void main() {
       const adopted = {
         'lib/nextgen/data/kanban_block_notice_setting.dart',
         'lib/nextgen/ui/kanban_block_notice_settings.dart',
-        'lib/nextgen/data/sidebar_attention_first_setting.dart',
-        'lib/nextgen/ui/sidebar_attention_first_settings.dart',
         'lib/core/services/session_source_filter_preference.dart',
         'lib/core/services/verbose_mode_preference.dart',
         'lib/nextgen/icon_scale.dart',

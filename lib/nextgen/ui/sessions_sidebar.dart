@@ -24,8 +24,10 @@ import '../../core/widgets/new_chat_sheet.dart' show ProjectPickerSheet;
 import '../../core/widgets/server_profile_sheet.dart';
 import '../../core/widgets/session_organisation.dart';
 import '../data/nextgen_projects.dart' show NgProjectsPlanError;
+import '../data/chat_controller.dart' show NgInputRequest, NgRequestKind;
 import '../data/routines_inbox.dart';
 import '../data/seen_chats.dart';
+import '../data/sidebar_attention_first_setting.dart';
 import '../theme/nextgen_theme.dart';
 import 'nextgen_scope.dart';
 import 'widgets.dart';
@@ -1512,7 +1514,11 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     final scope = NgScope.of(context);
     final content = SafeArea(
       child: ListenableBuilder(
-        listenable: Listenable.merge([widget.model, scope.gateway]),
+        listenable: Listenable.merge([
+          widget.model,
+          scope.gateway,
+          nextGenSidebarAttentionFirst,
+        ]),
         builder: (context, _) {
           final needsYou = scope.gateway.needsYou;
           final all = widget.model.sessions;
@@ -1532,7 +1538,15 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
           final pinned = _filter == NgSidebarFilter.all
               ? filtered.where((s) => s.pinned).toList()
               : <Session>[];
-          final rest = filtered.where((s) => !pinned.contains(s)).toList();
+          final rest = ngAttentionFirstPartition(
+            filtered.where((s) => !pinned.contains(s)).toList(),
+            (s) => needsYou.contains(s.id),
+            // Upstream v5.5.2 gate exactly: flag + recent sort.
+            // An explicit sort stays literal; pinned stay above.
+            enabled:
+                nextGenSidebarAttentionFirst.value &&
+                widget.model.sort == SessionSort.recent,
+          );
           final listPlan = _ss2Plan(
             () => rust_ss.ss2ListPlan(
               filter: _filter.index,
@@ -1965,6 +1979,21 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
     );
   }
 
+  /// Why a waiting row waits, mirroring the notification kinds: an
+  /// approval (or phone-action approval) outranks every other prompt;
+  /// anything else is generic input. Ported from Ares v5.5.2.
+  String _attentionReason(NgScope scope, Session s) {
+    for (final r in scope.gateway.openRequests.values) {
+      final runtime = r.sessionId;
+      if (runtime == null) continue;
+      if ((scope.gateway.storedIdFor(runtime) ?? runtime) != s.id) continue;
+      if (NgInputRequest.parse(r)?.kind == NgRequestKind.approval) {
+        return context.sharedL10n.approval_needed;
+      }
+    }
+    return context.sharedL10n.input_needed;
+  }
+
   Widget _tile(NgColors c, Session s, Set<String> needsYou) {
     final selected = s.id == widget.currentSessionId;
     final waiting = needsYou.contains(s.id);
@@ -2001,6 +2030,9 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
       if (widget.model.details) sessionDetails(s),
       if (snippet != null && snippet.isNotEmpty) snippet,
       timeText,
+      if (nextGenSidebarAttentionFirst.value &&
+          attention == NgChatAttention.waiting)
+        _attentionReason(NgScope.of(context), s),
       if (marked)
         label
       else if (waiting)
@@ -2101,6 +2133,19 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                                           : FontWeight.w500,
                                     ),
                                   ),
+                                  if (nextGenSidebarAttentionFirst.value &&
+                                      attention == NgChatAttention.waiting)
+                                    Text(
+                                      _attentionReason(NgScope.of(context), s),
+                                      key: ValueKey(
+                                        'ng-session-${s.id}-reason',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: NgType.caption.copyWith(
+                                        color: c.warning,
+                                      ),
+                                    ),
                                   if (widget.model.details)
                                     Text(
                                       sessionDetails(s),

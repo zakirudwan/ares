@@ -236,7 +236,7 @@ String redactLogText(String text) {
   // benign prose. Card fields are the only log-specific extra.
   return redactSecrets(text).replaceAllMapped(
     RegExp(
-      r'''\b(cvc|cvv|card_number|cardNumber)["']?(\s*[:=]\s*)["']?([0-9][0-9 -]{10,}[0-9]|[0-9]{3,4})''',
+      r'''\b(cvc|cvv|card_number|cardNumber)["']?(\s*(?::|=(?:\s*=)*)\s*)["']?([0-9][0-9 -]{10,}[0-9]|[0-9]{3,4})''',
       caseSensitive: false,
     ),
     (match) => '${match[1]}${match[2]}[redacted]',

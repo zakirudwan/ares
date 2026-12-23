@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
+// Leaf ported from Ares v5.5.2, wired integrate16. MIT, Sam Russell and
 // contributors (see upstream LICENSE).
 // "Show chats that need you first" (PR #478): whether the sessions sidebar
 // lifts chats waiting on an approval or an answer to the top of the default
@@ -26,4 +26,20 @@ Future<void> ngSetSidebarAttentionFirst(
 ) async {
   nextGenSidebarAttentionFirst.value = value;
   await prefs.setBool(ngSidebarAttentionFirstKey, value);
+}
+
+/// Stable partition: waiting rows first, relative order preserved in
+/// both halves. Disabled (default) returns [rows] order unchanged.
+List<T> ngAttentionFirstPartition<T>(
+  List<T> rows,
+  bool Function(T row) isWaiting, {
+  required bool enabled,
+}) {
+  if (!enabled) return rows;
+  final waiting = <T>[];
+  final rest = <T>[];
+  for (final row in rows) {
+    (isWaiting(row) ? waiting : rest).add(row);
+  }
+  return [...waiting, ...rest];
 }

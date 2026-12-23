@@ -878,179 +878,208 @@ class _CronScreenState extends State<CronScreen> {
 
           return Card(
             margin: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
-              // Tap expands the run drill-down (desktop parity: cron output
-              // lives under the job, not in the chat list). Editing stays
-              // available from the overflow menu.
-              onTap: () => _toggleRuns(jobId),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          paused ? Icons.pause_circle : Icons.play_circle,
-                          color: paused ? tokens.warning : tokens.success,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            name,
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Icon(
-                          expanded ? Icons.expand_less : Icons.expand_more,
-                          size: 20,
-                          color: tokens.muted,
-                        ),
-                        if (isNoAgent)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            margin: const EdgeInsets.only(right: 4),
-                            decoration: BoxDecoration(
-                              color: tokens.accentContainer,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'script',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: tokens.onAccentContainer,
-                              ),
-                            ),
-                          ),
-                        PopupMenuButton<String>(
-                          onSelected: (action) {
-                            if (action == 'trigger') _triggerJob(job);
-                            if (action == 'edit' && !_editing) {
-                              _showEditJobDialog(job);
-                            }
-                            if (action == 'toggle') _togglePause(job);
-                            if (action == 'delete') _deleteJob(job);
-                          },
-                          itemBuilder: (_) => [
-                            PopupMenuItem(
-                              value: 'trigger',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.play_arrow, size: 18),
-                                  SizedBox(width: 8),
-                                  Text(context.l10n.trigger_now),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'edit',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.edit, size: 18),
-                                  SizedBox(width: 8),
-                                  Text(context.l10n.edit),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'toggle',
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        // Header only: the button/expanded node must
+                        // not swallow the overflow menu or the runs
+                        // drill-down below it.
+                        child: Semantics(
+                          container: true,
+                          button: true,
+                          expanded: expanded,
+                          label: name,
+                          onTap: () => _toggleRuns(jobId),
+                          child: InkWell(
+                            // Tap expands the run drill-down (desktop
+                            // parity: cron output lives under the job,
+                            // not in the chat list). Editing stays
+                            // available from the overflow menu.
+                            onTap: () => _toggleRuns(jobId),
+                            borderRadius: BorderRadius.circular(4),
+                            child: ExcludeSemantics(
                               child: Row(
                                 children: [
                                   Icon(
-                                    paused ? Icons.play_arrow : Icons.pause,
-                                    size: 18,
+                                    paused
+                                        ? Icons.pause_circle
+                                        : Icons.play_circle,
+                                    color: paused
+                                        ? tokens.warning
+                                        : tokens.success,
+                                    size: 20,
                                   ),
                                   const SizedBox(width: 8),
-                                  Text(
-                                    paused
-                                        ? context.sharedL10n.ng_resume
-                                        : context.sharedL10n.ng_pause,
+                                  Expanded(
+                                    child: Text(
+                                      name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: Row(
-                                children: [
                                   Icon(
-                                    Icons.delete,
-                                    size: 18,
-                                    color: tokens.danger,
+                                    expanded
+                                        ? Icons.expand_less
+                                        : Icons.expand_more,
+                                    size: 20,
+                                    color: tokens.muted,
                                   ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    context.l10n.delete,
-                                    style: TextStyle(color: tokens.danger),
-                                  ),
+                                  if (isNoAgent)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      margin: const EdgeInsets.only(right: 4),
+                                      decoration: BoxDecoration(
+                                        color: tokens.accentContainer,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        'script',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: tokens.onAccentContainer,
+                                        ),
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ],
-                    ),
-                    if (_crnBool(
-                      () => rust_crn.crnPromptVisible(len: prompt.length),
-                    )) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        prompt,
-                        style: TextStyle(fontSize: 12, color: tokens.muted),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    ],
-                    if (_crnBool(
-                      () => rust_crn.crnScheduleVisible(len: schedule.length),
-                    )) ...[
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(Icons.schedule, size: 14, color: tokens.muted),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              schedule,
-                              style: TextStyle(
-                                fontFamily: 'monospace',
-                                fontSize: 12,
-                                color: tokens.muted,
-                              ),
+                      PopupMenuButton<String>(
+                        tooltip: context.sharedL10n
+                            .release_core_session_files_view_actions_for(name),
+                        onSelected: (action) {
+                          if (action == 'trigger') _triggerJob(job);
+                          if (action == 'edit' && !_editing) {
+                            _showEditJobDialog(job);
+                          }
+                          if (action == 'toggle') _togglePause(job);
+                          if (action == 'delete') _deleteJob(job);
+                        },
+                        itemBuilder: (_) => [
+                          PopupMenuItem(
+                            value: 'trigger',
+                            child: Row(
+                              children: [
+                                Icon(Icons.play_arrow, size: 18),
+                                SizedBox(width: 8),
+                                Text(context.l10n.trigger_now),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'edit',
+                            child: Row(
+                              children: [
+                                Icon(Icons.edit, size: 18),
+                                SizedBox(width: 8),
+                                Text(context.l10n.edit),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'toggle',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  paused ? Icons.play_arrow : Icons.pause,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  paused
+                                      ? context.sharedL10n.ng_resume
+                                      : context.sharedL10n.ng_pause,
+                                ),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.delete,
+                                  size: 18,
+                                  color: tokens.danger,
+                                ),
+                                SizedBox(width: 8),
+                                Text(
+                                  context.l10n.delete,
+                                  style: TextStyle(color: tokens.danger),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ],
-                    if (lastRun != null) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        context.l10n.last(
-                          cronTimestampLabel(context.l10n, lastRun),
-                        ),
-                        style: TextStyle(fontSize: 11, color: tokens.muted),
-                      ),
-                    ],
-                    if (nextRun != null)
-                      Text(
-                        context.l10n.next(
-                          cronTimestampLabel(context.l10n, nextRun),
-                        ),
-                        style: TextStyle(fontSize: 11, color: tokens.muted),
-                      ),
-                    if (expanded) ...[
-                      const Divider(height: 16),
-                      _buildRunsSection(jobId),
-                    ],
+                  ),
+                  if (_crnBool(
+                    () => rust_crn.crnPromptVisible(len: prompt.length),
+                  )) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      prompt,
+                      style: TextStyle(fontSize: 12, color: tokens.muted),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
-                ),
+                  if (_crnBool(
+                    () => rust_crn.crnScheduleVisible(len: schedule.length),
+                  )) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(Icons.schedule, size: 14, color: tokens.muted),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            schedule,
+                            style: TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 12,
+                              color: tokens.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (lastRun != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      context.l10n.last(
+                        cronTimestampLabel(context.l10n, lastRun),
+                      ),
+                      style: TextStyle(fontSize: 11, color: tokens.muted),
+                    ),
+                  ],
+                  if (nextRun != null)
+                    Text(
+                      context.l10n.next(
+                        cronTimestampLabel(context.l10n, nextRun),
+                      ),
+                      style: TextStyle(fontSize: 11, color: tokens.muted),
+                    ),
+                  if (expanded) ...[
+                    const Divider(height: 16),
+                    _buildRunsSection(jobId),
+                  ],
+                ],
               ),
             ),
           );

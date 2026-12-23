@@ -6,7 +6,9 @@
 // time, and backgrounded or covered views never poll.
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert' show utf8;
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/widgets.dart';
 
 import 'ws_client.dart';
@@ -128,8 +130,12 @@ class BroadcastIdDeduper {
   /// Returns true if [broadcastId] is absent/empty or has not been observed
   /// yet, false when it is a duplicate copy of an earlier broadcast.
   bool accept(Object? broadcastId) {
-    final id = broadcastId is String ? broadcastId.trim() : '';
-    if (id.isEmpty) return true;
+    final raw = broadcastId is String ? broadcastId.trim() : '';
+    if (raw.isEmpty) return true;
+    // Cap stored key size: oversized ids are stored as their hash.
+    final id = raw.length <= 128
+        ? 'id:$raw'
+        : 'sha256:${sha256.convert(utf8.encode(raw))}';
     if (!_seen.add(id)) return false;
     while (_seen.length > maxEntries) {
       _seen.remove(_seen.first);
@@ -168,7 +174,8 @@ bool matchesGroupsChanged(Map<String, dynamic> payload, {String? roomId}) {
   if (target.isEmpty) return true;
   final raw = payload['room_ids'];
   if (raw == null) return true;
-  if (raw is! List) return true;
+  // Present but malformed: fail closed, do not refresh every room.
+  if (raw is! List) return false;
   for (final entry in raw) {
     if (entry is String && entry == target) return true;
   }
