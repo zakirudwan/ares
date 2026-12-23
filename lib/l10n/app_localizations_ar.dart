@@ -17493,4 +17493,89 @@ class AppLocalizationsAr extends AppLocalizations {
   String genui_unsupported_block_desc(String description) {
     return 'كتلة غير مدعومة — $description';
   }
+
+  @override
+  String get ng_bubbles_android_allow =>
+      'اسمح بالفقاعات في إعدادات إشعارات Android حتى يطفو الوكلاء المثبّتون فوق التطبيقات الأخرى.';
+
+  @override
+  String get ng_bubbles_android_allowed => 'فقاعات Android مسموح بها لـ Ares.';
+
+  @override
+  String get ng_bubbles_android_settings => 'إعدادات الفقاعات';
+
+  @override
+  String get ng_bubbles_none_pinned =>
+      'لا يوجد وكلاء مثبّتون بعد. ثبّت الوكلاء من قائمة الوكلاء لعرضهم كفقاعات.';
+
+  @override
+  String get ng_bubbles_not_connected => 'غير متصل ببوابة Hermes.';
+
+  @override
+  String ng_bubbles_pinned_count(int count, int max) {
+    return 'الفقاعات المثبّتة ($count/$max)';
+  }
+
+  @override
+  String get ng_bubbles_subtitle =>
+      'تعرض فقاعات عائمة للوكلاء المثبّتين عند تصغير Ares. اضغط على فقاعة لفتح محادثة سريعة فوق التطبيقات الأخرى.';
+
+  @override
+  String get ng_bubbles_title => 'فقاعات الوكلاء';
+
+  @override
+  String get ng_bubbles_turn_failed => 'فشل الدور';
+
+  @override
+  String get managed_server_body =>
+      'تثبيت اختياري عبر SSH مع التحقق من مفتاح المضيف، لحساب Linux/macOS غير جذري مع Python 3.11+ وGit وBash وCurl. ينشئ بيئة تشغيل ومجلد بيانات مستقلين. لا ينسخ أو يغيّر بيانات اعتماد المزوّدين أو السجل أو الملفات الشخصية أو الخدمات أو تثبيتات Hermes الحالية. يجب إعداد المزوّدين بشكل منفصل. لا يدعم Android المضمّن أو تثبيتات Docker/النظام أو الاستماع العام. يبدأ الإصدار 1 على العنوان المحلي loopback فقط؛ ويتطلب الوصول عن بُعد نفقًا آمنًا يُعدّ بشكل منفصل. لا يضيف اتصالًا تلقائيًا. يرفض الإصدارات المُدارة الموجودة والعمليات المشغولة أو مجهولة الحالة دون الكتابة فوقها.';
+
+  @override
+  String managed_server_consent(
+    String identity,
+    String fingerprint,
+    String release,
+  ) {
+    return 'أكّد حساب SSH ‏$identity ومفتاح المضيف المتحقق منه عبر قناة مستقلة:\n$fingerprint\n\nتثبيت $release داخل ~/.local/share/ares-server فقط. تستخدم التنزيلات والاعتماديات هذا المسار المستقل. لا تثبيت بصلاحيات root/sudo ولا ترحيل تلقائي. بعد إغلاق الشاشة قد تنتهي خطوة بعيدة سبق السماح بها؛ اقرأ الإيصال بدلًا من إعادة المحاولة. التثبيت لا يبدأ الخادم.';
+  }
+
+  @override
+  String get managed_server_install => 'تثبيت خادم مستقل';
+
+  @override
+  String get managed_server_progress =>
+      'تم السماح بالعملية. بانتظار الإيصال الدائم المحدد والتحقق عبر الواجهات الأصلية…';
+
+  @override
+  String get managed_server_progress_short => 'جارٍ العمل…';
+
+  @override
+  String get managed_server_ready =>
+      'بدأ الخادم المُدار على loopback. نجح التحقق من الواجهات الأصلية مع المصادقة؛ وتبقى المشاركة معطّلة. إعداد المزوّد والنفق الآمن منفصلان. لم يتغير الاتصال الأصلي.';
+
+  @override
+  String get managed_server_receipt => 'قراءة إيصال العملية الحالية';
+
+  @override
+  String managed_server_refused(String reason) {
+    return 'رُفضت العملية المُدارة: $reason. لم يتم تأكيد التوافق أو الاتصال.';
+  }
+
+  @override
+  String get managed_server_staged =>
+      'تم تجهيز الخادم المستقل. نجح التحقق من runtime.describe وchat.bridge.describe مع المصادقة في مجلد بيانات مؤقت. لم يبدأ الخادم المُدار بعد؛ ويتطلب البدء موافقة منفصلة.';
+
+  @override
+  String get managed_server_start => 'بدء على loopback (موافقة منفصلة)';
+
+  @override
+  String get managed_server_start_consent =>
+      'بدء خادم Ares المُدار الذي جرى تجهيزه والتحقق منه فقط على loopback مع المصادقة. لا يعيد تشغيل الخادم الأصلي ولا يفتح استماعًا عامًا/LAN ولا يُعدّ مزوّدًا أو يفعّل المشاركة أو يضيف اتصالًا. الجلسة الجديدة ليست المحادثة الأصلية. عند فقدان الرد اقرأ الإيصال ولا تبدأ نسخة ثانية.';
+
+  @override
+  String get managed_server_title => 'خادم مستقل تديره Ares';
+
+  @override
+  String get managed_server_unknown =>
+      'لا توجد نتيجة متحقق منها. قد يتعذر الوصول إلى المضيف أو المفتاح أو التنزيل أو الإيصال، أو ربما تغير الحساب. لا تعِد التثبيت ولا تبدأ نسخة ثانية. اقرأ الإيصال الحالي باستخدام حساب SSH المتحقق منه نفسه.';
 }

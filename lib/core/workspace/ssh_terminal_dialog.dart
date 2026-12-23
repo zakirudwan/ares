@@ -12,7 +12,12 @@ typedef SshLogin = ({
 
 /// Credentials entered here are never saved or borrowed from a gateway.
 class SshTerminalDialog extends StatefulWidget {
-  const SshTerminalDialog({super.key});
+  const SshTerminalDialog({super.key, this.title});
+
+  /// Optional dialog title (dormant managed-server leaf passes
+  /// its own verbatim from v5.5.2); existing callers keep the
+  /// default localized title.
+  final String? title;
   @override
   State<SshTerminalDialog> createState() => _SshState();
 }
@@ -32,7 +37,9 @@ class _SshState extends State<SshTerminalDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(context.sharedL10n.rel_ops_term_ssh_dialog_title),
+    title: Text(
+      widget.title ?? context.sharedL10n.rel_ops_term_ssh_dialog_title,
+    ),
     content: SingleChildScrollView(
       child: Column(
         mainAxisSize: MainAxisSize.min,

@@ -49,31 +49,48 @@ class ContextUsageBar extends StatelessWidget {
     required this.value,
     required this.color,
     required this.backgroundColor,
+    this.label,
+    this.percent,
   });
 
   final double value;
   final Color color;
   final Color backgroundColor;
 
+  /// Optional accessible name (dormant managed-server leaf passes
+  /// its progress label/percent verbatim from v5.5.2); existing
+  /// callers pass neither and keep the bare gauge.
+  final String? label;
+  final String? percent;
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 5,
-    width: double.infinity,
-    child: ClipRRect(
-      borderRadius: BorderRadius.circular(3),
-      child: ColoredBox(
-        color: backgroundColor,
-        child: Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FractionallySizedBox(
-            widthFactor: value.clamp(0, 1),
-            heightFactor: 1,
-            child: ColoredBox(color: color),
+  Widget build(BuildContext context) {
+    final bar = SizedBox(
+      height: 5,
+      width: double.infinity,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: ColoredBox(
+          color: backgroundColor,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FractionallySizedBox(
+              widthFactor: value.clamp(0, 1),
+              heightFactor: 1,
+              child: ColoredBox(color: color),
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+    final name = label;
+    if (name == null) return bar;
+    final pct = percent;
+    return Semantics(
+      label: pct == null || pct.isEmpty ? name : '$name $pct',
+      child: bar,
+    );
+  }
 }
 
 /// Persistent live context meter and customisable status items. The context

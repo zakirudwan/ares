@@ -41,6 +41,7 @@ import 'ui/local_runtime_screen.dart';
 import 'ui/main_page.dart';
 import 'ui/nextgen_scope.dart';
 import 'ui/widgets.dart';
+import '../core/l10n/l10n.dart';
 import 'nextgen_l10n.dart';
 import '../src/rust/api/nextgen_home.dart' as rust_nh;
 
@@ -2110,9 +2111,12 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text(
-              ngL.ng_couldn_t_read_your_saved_gateways(_loadError ?? ''),
-              textAlign: TextAlign.center,
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                ngL.ng_couldn_t_read_your_saved_gateways(_loadError ?? ''),
+                textAlign: TextAlign.center,
+              ),
             ),
           ),
         ),
@@ -2121,7 +2125,11 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
     if (connections == null) {
       return Scaffold(
         backgroundColor: c.background,
-        body: const Center(child: CircularProgressIndicator()),
+        body: Center(
+          child: CircularProgressIndicator(
+            semanticsLabel: context.sharedL10n.loading,
+          ),
+        ),
       );
     }
     final gateway = _gateway;
@@ -2203,12 +2211,17 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
                       ),
                       const SizedBox(height: 12),
                       if (error == null)
-                        const LinearProgressIndicator()
+                        LinearProgressIndicator(
+                          semanticsLabel: context.sharedL10n.loading,
+                        )
                       else
-                        Text(
-                          error,
-                          key: const ValueKey('ng-tailnet-recovery-error'),
-                          style: NgType.bodySmall.copyWith(color: c.danger),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error,
+                            key: const ValueKey('ng-tailnet-recovery-error'),
+                            style: NgType.bodySmall.copyWith(color: c.danger),
+                          ),
                         ),
                       TailnetConnectionCard(
                         key: ValueKey('ng-tailnet-card-${connection.id}'),
@@ -2266,14 +2279,19 @@ class _NextGenHomeState extends State<NextGenHome> with WidgetsBindingObserver {
                       ),
                       if (_localResuming) ...[
                         const SizedBox(height: 16),
-                        const LinearProgressIndicator(),
+                        LinearProgressIndicator(
+                          semanticsLabel: context.sharedL10n.loading,
+                        ),
                       ],
                       if (_localResumeError != null) ...[
                         const SizedBox(height: 14),
-                        Text(
-                          _localResumeError!,
-                          key: const ValueKey('ng-local-resume-error'),
-                          style: NgType.bodySmall.copyWith(color: c.danger),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            _localResumeError!,
+                            key: const ValueKey('ng-local-resume-error'),
+                            style: NgType.bodySmall.copyWith(color: c.danger),
+                          ),
                         ),
                         const SizedBox(height: 16),
                         NgPrimaryButton(

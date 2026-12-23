@@ -64,13 +64,17 @@ void main() {
       }),
       isFalse,
     );
+    // Tier 4 (integrate18): entries must be judgeable shapes, so
+    // the 64-exact boundary uses valid entries per key.
+    List<Object?> entries(String key, int n) => [
+      for (var i = 0; i < n; i++)
+        if (key == 'options') {'id': 'o$i', 'label': 'O$i'} else 's$i',
+    ];
     for (final key in ['options', 'plugins', 'suggested']) {
       expect(
         _p('setup_beat', {
           'beat': 'name',
-          'card': {
-            key: [for (var i = 0; i < 64; i++) i],
-          },
+          'card': {key: entries(key, 64)},
         }),
         isTrue,
         reason: key,
@@ -78,9 +82,7 @@ void main() {
       expect(
         _p('setup_beat', {
           'beat': 'name',
-          'card': {
-            key: [for (var i = 0; i < 65; i++) i],
-          },
+          'card': {key: entries(key, 65)},
         }),
         isFalse,
         reason: key,

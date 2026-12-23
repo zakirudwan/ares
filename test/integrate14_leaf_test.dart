@@ -69,6 +69,9 @@ void main() {
     const dormantInstallers = {
       'lib/core/services/managed_server_installer.dart',
       'lib/core/services/model_booster_installer.dart',
+      // Integrate18 dormant managed-server screen imports
+      // managed_server_release verbatim while staying dormant.
+      'lib/core/screens/managed_server_installer_screen.dart',
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {

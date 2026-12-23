@@ -1130,6 +1130,11 @@ class ChatKanbanDockController extends ChangeNotifier {
     bool Function() stale, {
     Set<String>? concerned,
   }) async {
+    // Pending-steal guard (integrate18): capture the pending
+    // cursor this read is responsible for up front. A frame that
+    // lands mid-read raises _pendingCursors past it; acking that
+    // newer cursor here would skip events this read never saw.
+    final pendingAtStart = _pendingCursors[board] ?? 0;
     final current = _currentBoard;
     final KanbanBoardSnapshot snap;
     try {
@@ -1140,7 +1145,9 @@ class ChatKanbanDockController extends ChangeNotifier {
       for (final e in _entries.where((e) => e.board == board).toList()) {
         _forget(e);
       }
-      _pendingCursors.remove(board);
+      if ((_pendingCursors[board] ?? 0) <= pendingAtStart) {
+        _pendingCursors.remove(board);
+      }
       return true;
     }
     if (stale()) return false;
@@ -1208,12 +1215,18 @@ class ChatKanbanDockController extends ChangeNotifier {
     // and the stream resumed past events never applied. The
     // pending cursor stays held until here, so a failed read
     // replays from the last acked cursor. Monotonic, forward only.
+    // Ack at most pendingAtStart (integrate18): a frame that
+    // arrived during this read keeps its pending cursor for the
+    // re-read it triggers, instead of being stolen by this ack.
     final ack = [
       snap.latestEventId,
-      _pendingCursors.remove(board) ?? 0,
+      pendingAtStart,
       _cursors[board] ?? 0,
     ].reduce((a, b) => a > b ? a : b);
     _cursors[board] = ack;
+    if ((_pendingCursors[board] ?? 0) <= ack) {
+      _pendingCursors.remove(board);
+    }
     return true;
   }
 

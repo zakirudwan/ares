@@ -570,7 +570,51 @@ void main() {
     handle.dispose();
   });
 
-  test('genui + skate keys present in all 15 ARB locales', () {
+  test('genui + skate keys exact set in all 15 ARB locales', () {
+    // Exact key sets (integrate18 mutant-kill): a renamed, dropped
+    // or extra genui_/ng_skate key in any locale fails, where the
+    // old >=28 / length-9 pins let a swap through.
+    const genuiKeys = {
+      'genui_additional_actions_omitted',
+      'genui_additional_content_omitted',
+      'genui_additional_items_omitted',
+      'genui_additional_table_omitted',
+      'genui_additional_tabs_omitted',
+      'genui_board_load_failed',
+      'genui_details',
+      'genui_fallback_load_failed',
+      'genui_fallback_unavailable',
+      'genui_invalid_block_list',
+      'genui_invalid_stat',
+      'genui_invalid_tab',
+      'genui_load_fallback',
+      'genui_loading_board',
+      'genui_loading_fallback',
+      'genui_message_refused_send_failed',
+      'genui_message_refused_wait',
+      'genui_nested_omitted',
+      'genui_no_data',
+      'genui_send_message_title',
+      'genui_unsupported_action',
+      'genui_unsupported_action_label',
+      'genui_unsupported_actions',
+      'genui_unsupported_block',
+      'genui_unsupported_block_desc',
+      'genui_unsupported_block_kind',
+      'genui_unsupported_block_kind_desc',
+      'genui_unsupported_item',
+    };
+    const skateKeys = {
+      'ng_skate',
+      'ng_skate_again',
+      'ng_skate_again_desktop',
+      'ng_skate_play',
+      'ng_skate_play_desktop',
+      'ng_skate_semantics',
+      'ng_skate_start',
+      'ng_skate_start_desktop',
+      'ng_skate_subtitle',
+    };
     final arbs = Directory('lib/l10n')
         .listSync()
         .whereType<File>()
@@ -579,10 +623,16 @@ void main() {
     expect(arbs, hasLength(15));
     for (final arb in arbs) {
       final data = jsonDecode(arb.readAsStringSync()) as Map;
-      final genui = data.keys.where((k) => '$k'.startsWith('genui_'));
-      final skate = data.keys.where((k) => '$k'.startsWith('ng_skate'));
-      expect(genui.length, greaterThanOrEqualTo(28), reason: arb.path);
-      expect(skate, hasLength(9), reason: arb.path);
+      final genui = data.keys
+          .map((k) => '$k')
+          .where((k) => k.startsWith('genui_'))
+          .toSet();
+      final skate = data.keys
+          .map((k) => '$k')
+          .where((k) => k.startsWith('ng_skate'))
+          .toSet();
+      expect(genui, genuiKeys, reason: arb.path);
+      expect(skate, skateKeys, reason: arb.path);
     }
   });
 
@@ -597,11 +647,11 @@ void main() {
       'cryptography': '2.9.0',
     };
     for (final entry in exact.entries) {
-      expect(
-        pubspec,
-        contains('\n  ${entry.key}: ${entry.value} # exact-pin sensitive'),
-        reason: entry.key,
-      );
+      // Anchor exactly once (integrate18 mutant-kill): a second
+      // same-name line (dependency override shadowing) must fail,
+      // where contains() let it through.
+      final anchor = '\n  ${entry.key}: ${entry.value} # exact-pin sensitive';
+      expect(anchor.allMatches(pubspec).length, 1, reason: entry.key);
       expect(
         _lockPinsExact(lock, entry.key, entry.value),
         isTrue,

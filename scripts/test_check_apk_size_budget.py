@@ -964,7 +964,7 @@ class WiringTest(unittest.TestCase):
         )
         for name, pin in {
             "apple-typecheck.yml":
-                "ec96778fbc1ecc01e89a3e747cd8620521515c7c0acbd883da45a508455cdf6b",
+                "f48334fd6ecbd10a01e47c3152c9f8e80fd2499373bf73c24f809c9c5f71cf76",
             "build-apk-rust.yml":
                 "e8789b325c1b8121b1e6486aaa7f619b"
                 "ce9d3d3b3035c9993718bd183026148a",
@@ -1000,6 +1000,7 @@ class WiringTest(unittest.TestCase):
                      "/.github/workflows/release.yml",
                      "/.github/workflows/pr-quality.yml",
                      "/.github/workflows/apple-typecheck.yml",
+                     "/.github/dependabot.yml",
                      "/.github/workflows/",
                      "/.github/CODEOWNERS",
                      "/android/app/build.gradle.kts",
@@ -1018,7 +1019,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/CODEOWNERS")
                 .read_bytes()).hexdigest(),
-            "2d0d01969997aefd601799c156a90ba9f9561db6c3c964d52eeac94e28409b08")
+            "e66d2a50ceb1e2921b14acf721cf9ac32c493e192b560a369a03ceece0ab0076")
 
     def test_baseline_multiline_all_null_with_automotive(self):
         text = self.read("tool/apk_size_baseline.json")

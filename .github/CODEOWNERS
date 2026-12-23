@@ -9,6 +9,7 @@
 /.github/workflows/build-apk-rust.yml @zakirudwan
 /.github/workflows/release-apk-rust.yml @zakirudwan
 /.github/workflows/apple-typecheck.yml @zakirudwan
+/.github/dependabot.yml @zakirudwan
 /.github/CODEOWNERS @zakirudwan
 /android/app/build.gradle.kts @zakirudwan
 /scripts/publish_github_release.py @zakirudwan
