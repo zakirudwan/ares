@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "Nachricht abgelehnt: Nachricht konnte nicht gesendet werden.",
   "genui_board_load_failed": "Board konnte nicht geladen werden.",
   "genui_load_fallback": "Klartext-Ersatz laden",
+  "genui_loading_board": "Board wird geladen…",
   "genui_loading_fallback": "Klartext-Ersatz wird geladen…",
   "genui_invalid_block_list": "Ungültige Blockliste.",
   "genui_nested_omitted": "Verschachtelter Inhalt ausgelassen.",

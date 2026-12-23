@@ -17650,6 +17650,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get genui_load_fallback => 'Загрузить текстовый вариант';
 
   @override
+  String get genui_loading_board => 'Загрузка доски…';
+
+  @override
   String get genui_loading_fallback => 'Загрузка текстового варианта…';
 
   @override

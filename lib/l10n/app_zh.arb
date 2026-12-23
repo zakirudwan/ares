@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "消息被拒绝：无法发送消息。",
   "genui_board_load_failed": "无法加载看板。",
   "genui_load_fallback": "加载纯文本备用内容",
+  "genui_loading_board": "正在加载看板…",
   "genui_loading_fallback": "正在加载纯文本备用内容…",
   "genui_invalid_block_list": "块列表无效。",
   "genui_nested_omitted": "已省略嵌套内容。",

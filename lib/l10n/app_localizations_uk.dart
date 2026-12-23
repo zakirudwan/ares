@@ -17640,6 +17640,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get genui_load_fallback => 'Завантажити текстовий варіант';
 
   @override
+  String get genui_loading_board => 'Завантаження дошки…';
+
+  @override
   String get genui_loading_fallback => 'Завантаження текстового варіанта…';
 
   @override

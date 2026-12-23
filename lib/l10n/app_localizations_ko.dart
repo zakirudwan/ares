@@ -16941,6 +16941,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get genui_load_fallback => '일반 텍스트 대체 표시 불러오기';
 
   @override
+  String get genui_loading_board => '보드 불러오는 중…';
+
+  @override
   String get genui_loading_fallback => '일반 텍스트 대체 표시 불러오는 중…';
 
   @override

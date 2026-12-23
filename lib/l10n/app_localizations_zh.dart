@@ -16587,6 +16587,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get genui_load_fallback => '加载纯文本备用内容';
 
   @override
+  String get genui_loading_board => '正在加载看板…';
+
+  @override
   String get genui_loading_fallback => '正在加载纯文本备用内容…';
 
   @override
@@ -33236,6 +33239,9 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get genui_load_fallback => '加载纯文本备用内容';
+
+  @override
+  String get genui_loading_board => '正在加载看板…';
 
   @override
   String get genui_loading_fallback => '正在加载纯文本备用内容…';
@@ -49899,6 +49905,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get genui_load_fallback => '載入純文字備用內容';
+
+  @override
+  String get genui_loading_board => '正在載入看板…';
 
   @override
   String get genui_loading_fallback => '正在載入純文字備用內容…';

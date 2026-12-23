@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "메시지가 거부되었습니다. 메시지를 보내지 못했습니다.",
   "genui_board_load_failed": "보드를 불러오지 못했습니다.",
   "genui_load_fallback": "일반 텍스트 대체 표시 불러오기",
+  "genui_loading_board": "보드 불러오는 중…",
   "genui_loading_fallback": "일반 텍스트 대체 표시 불러오는 중…",
   "genui_invalid_block_list": "잘못된 블록 목록입니다.",
   "genui_nested_omitted": "중첩된 콘텐츠가 생략되었습니다.",

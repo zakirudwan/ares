@@ -1,9 +1,11 @@
 name: Apple Typecheck
 
-# The Swift under ios/ and macos/ otherwise never compiles in CI:
-# every other workflow runs on Linux. This job builds the iOS app
-# without code signing so Runner Swift (and the plugins it links)
-# typechecks on a real Apple toolchain. Path-filtered so ordinary
+# The Swift under ios/ otherwise never compiles in CI: every other
+# workflow runs on Linux. This job builds only the iOS app without
+# code signing, so the iOS Runner Swift (and the plugins it links)
+# typechecks on a real Apple toolchain. The macOS app under macos/
+# is NOT built here; its path only triggers this job so a macos/
+# change still gets the iOS check. Path-filtered so ordinary
 # Dart/Rust changes do not pay for a macOS runner.
 on:
   workflow_dispatch:

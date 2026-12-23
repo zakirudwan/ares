@@ -8100,6 +8100,7 @@
   "genui_message_refused_send_failed": "Повідомлення відхилено: не вдалося надіслати повідомлення.",
   "genui_board_load_failed": "Не вдалося завантажити дошку.",
   "genui_load_fallback": "Завантажити текстовий варіант",
+  "genui_loading_board": "Завантаження дошки…",
   "genui_loading_fallback": "Завантаження текстового варіанта…",
   "genui_invalid_block_list": "Недійсний список блоків.",
   "genui_nested_omitted": "Вкладений вміст пропущено.",

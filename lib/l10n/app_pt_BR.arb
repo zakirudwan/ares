@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "Mensagem recusada: não foi possível enviar a mensagem.",
   "genui_board_load_failed": "Não foi possível carregar o quadro.",
   "genui_load_fallback": "Carregar alternativa em texto simples",
+  "genui_loading_board": "Carregando quadro…",
   "genui_loading_fallback": "Carregando alternativa em texto simples…",
   "genui_invalid_block_list": "Lista de blocos inválida.",
   "genui_nested_omitted": "Conteúdo aninhado omitido.",

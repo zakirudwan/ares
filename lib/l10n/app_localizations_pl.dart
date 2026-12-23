@@ -17647,6 +17647,9 @@ class AppLocalizationsPl extends AppLocalizations {
       'Wczytaj alternatywę w postaci zwykłego tekstu';
 
   @override
+  String get genui_loading_board => 'Wczytywanie tablicy…';
+
+  @override
   String get genui_loading_fallback =>
       'Wczytywanie alternatywy w postaci zwykłego tekstu…';
 

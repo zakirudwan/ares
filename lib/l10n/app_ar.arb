@@ -8930,6 +8930,7 @@
   "genui_message_refused_send_failed": "رُفضت الرسالة: تعذّر إرسالها.",
   "genui_board_load_failed": "تعذّر تحميل اللوحة.",
   "genui_load_fallback": "تحميل البديل النصي",
+  "genui_loading_board": "جارٍ تحميل اللوحة…",
   "genui_loading_fallback": "جارٍ تحميل البديل النصي…",
   "genui_invalid_block_list": "قائمة كتل غير صالحة.",
   "genui_nested_omitted": "حُذف المحتوى المتداخل.",

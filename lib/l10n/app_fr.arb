@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "Message refusé : impossible d’envoyer le message.",
   "genui_board_load_failed": "Impossible de charger le tableau.",
   "genui_load_fallback": "Charger l’alternative en texte brut",
+  "genui_loading_board": "Chargement du tableau…",
   "genui_loading_fallback": "Chargement de l’alternative en texte brut…",
   "genui_invalid_block_list": "Liste de blocs invalide.",
   "genui_nested_omitted": "Contenu imbriqué omis.",

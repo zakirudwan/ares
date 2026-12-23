@@ -17424,6 +17424,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get genui_load_fallback => 'تحميل البديل النصي';
 
   @override
+  String get genui_loading_board => 'جارٍ تحميل اللوحة…';
+
+  @override
   String get genui_loading_fallback => 'جارٍ تحميل البديل النصي…';
 
   @override

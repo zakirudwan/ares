@@ -17435,6 +17435,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get genui_load_fallback => 'Load plain-text fallback';
 
   @override
+  String get genui_loading_board => 'Loading board…';
+
+  @override
   String get genui_loading_fallback => 'Loading plain-text fallback…';
 
   @override

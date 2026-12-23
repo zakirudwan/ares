@@ -13858,6 +13858,7 @@
   "genui_message_refused_send_failed": "Wiadomość odrzucona: nie udało się wysłać wiadomości.",
   "genui_board_load_failed": "Nie udało się wczytać tablicy.",
   "genui_load_fallback": "Wczytaj alternatywę w postaci zwykłego tekstu",
+  "genui_loading_board": "Wczytywanie tablicy…",
   "genui_loading_fallback": "Wczytywanie alternatywy w postaci zwykłego tekstu…",
   "genui_invalid_block_list": "Nieprawidłowa lista bloków.",
   "genui_nested_omitted": "Pominięto zagnieżdżoną treść.",

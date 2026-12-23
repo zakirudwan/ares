@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "Mensaje rechazado: no se pudo enviar el mensaje.",
   "genui_board_load_failed": "No se pudo cargar el tablero.",
   "genui_load_fallback": "Cargar alternativa en texto plano",
+  "genui_loading_board": "Cargando tablero…",
   "genui_loading_fallback": "Cargando alternativa en texto plano…",
   "genui_invalid_block_list": "Lista de bloques no válida.",
   "genui_nested_omitted": "Contenido anidado omitido.",

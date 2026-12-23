@@ -8942,6 +8942,7 @@
   "genui_message_refused_send_failed": "訊息遭到拒絕：無法傳送訊息。",
   "genui_board_load_failed": "無法載入看板。",
   "genui_load_fallback": "載入純文字備用內容",
+  "genui_loading_board": "正在載入看板…",
   "genui_loading_fallback": "正在載入純文字備用內容…",
   "genui_invalid_block_list": "區塊清單無效。",
   "genui_nested_omitted": "已省略巢狀內容。",

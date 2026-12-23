@@ -17696,6 +17696,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get genui_load_fallback => 'Cargar alternativa en texto plano';
 
   @override
+  String get genui_loading_board => 'Cargando tablero…';
+
+  @override
   String get genui_loading_fallback => 'Cargando alternativa en texto plano…';
 
   @override

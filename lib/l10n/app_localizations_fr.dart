@@ -17744,6 +17744,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get genui_load_fallback => 'Charger l’alternative en texte brut';
 
   @override
+  String get genui_loading_board => 'Chargement du tableau…';
+
+  @override
   String get genui_loading_fallback =>
       'Chargement de l’alternative en texte brut…';
 

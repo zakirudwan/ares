@@ -135,7 +135,11 @@ bool _ngChoicesParseable(Object? value) {
   if (value == null) return true;
   if (value is! List || value.length > 64) return false;
   for (final entry in value) {
-    if (entry is! String || entry.length > 1024) return false;
+    // A blank choice is a pick the user cannot judge; decline it
+    // like a wrong type instead of offering an empty button.
+    if (entry is! String || entry.trim().isEmpty || entry.length > 1024) {
+      return false;
+    }
   }
   return true;
 }
@@ -308,11 +312,22 @@ bool ngServerRequestParseable({
       final card = params['card'];
       if (card != null && card is! Map) return false;
       if (card is Map) {
-        for (final key in const ['options', 'plugins', 'suggested']) {
+        for (final key in const ['options', 'plugins']) {
           final list = card[key];
           if (list != null && (list is! List || list.length > 64)) {
             return false;
           }
+        }
+        // `suggested` is polymorphic in the card contract: the name
+        // beat sends a String (the suggested name), the connectors
+        // beat a List of slugs. Either shape is bounded; anything
+        // else declines instead of being dropped silently.
+        final suggested = card['suggested'];
+        if (suggested is String) {
+          if (suggested.length > 1024) return false;
+        } else if (suggested != null &&
+            (suggested is! List || suggested.length > 64)) {
+          return false;
         }
       }
       return true;

@@ -13752,6 +13752,7 @@
   "genui_message_refused_send_failed": "Message refused: could not send message.",
   "genui_board_load_failed": "Could not load board.",
   "genui_load_fallback": "Load plain-text fallback",
+  "genui_loading_board": "Loading board…",
   "genui_loading_fallback": "Loading plain-text fallback…",
   "genui_invalid_block_list": "Invalid block list.",
   "genui_nested_omitted": "Nested content omitted.",

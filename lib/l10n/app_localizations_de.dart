@@ -17670,6 +17670,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get genui_load_fallback => 'Klartext-Ersatz laden';
 
   @override
+  String get genui_loading_board => 'Board wird geladen…';
+
+  @override
   String get genui_loading_fallback => 'Klartext-Ersatz wird geladen…';
 
   @override

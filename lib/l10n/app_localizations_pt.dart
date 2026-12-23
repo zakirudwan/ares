@@ -17688,6 +17688,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get genui_load_fallback => 'Carregar alternativa em texto simples';
 
   @override
+  String get genui_loading_board => 'A carregar quadro…';
+
+  @override
   String get genui_loading_fallback =>
       'A carregar alternativa em texto simples…';
 
@@ -35413,6 +35416,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get genui_load_fallback => 'Carregar alternativa em texto simples';
+
+  @override
+  String get genui_loading_board => 'Carregando quadro…';
 
   @override
   String get genui_loading_fallback =>

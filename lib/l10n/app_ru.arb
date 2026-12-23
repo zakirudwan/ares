@@ -7984,6 +7984,7 @@
   "genui_message_refused_send_failed": "Сообщение отклонено: не удалось отправить сообщение.",
   "genui_board_load_failed": "Не удалось загрузить доску.",
   "genui_load_fallback": "Загрузить текстовый вариант",
+  "genui_loading_board": "Загрузка доски…",
   "genui_loading_fallback": "Загрузка текстового варианта…",
   "genui_invalid_block_list": "Недопустимый список блоков.",
   "genui_nested_omitted": "Вложенное содержимое пропущено.",

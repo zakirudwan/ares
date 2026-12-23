@@ -183,10 +183,22 @@ class _GenuiBoardState extends State<GenuiBoard> {
       future: _board,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          // Announced as a live region with a spoken label: a bare
+          // spinner is silent to a screen reader.
+          return Semantics(
+            liveRegion: true,
+            child: Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.genui_loading_board,
+              ),
+            ),
+          );
         }
         if (snapshot.hasError || snapshot.data?['blocks'] is! List) {
-          return Text(context.sharedL10n.genui_board_load_failed);
+          return Semantics(
+            liveRegion: true,
+            child: Text(context.sharedL10n.genui_board_load_failed),
+          );
         }
         final renderer = _BoardRenderer(
           context,
@@ -208,14 +220,23 @@ class _GenuiBoardState extends State<GenuiBoard> {
                 child: Text(context.sharedL10n.genui_load_fallback),
               ),
               if (_fallbackLoading)
-                Text(context.sharedL10n.genui_loading_fallback),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(context.sharedL10n.genui_loading_fallback),
+                ),
               if (_fallbackError != null)
-                Text(_fallbackError!.text(context.sharedL10n)),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_fallbackError!.text(context.sharedL10n)),
+                ),
               if (_fallbackText != null)
                 widget.markdown(_safeFallback(_fallbackText!)),
             ],
             if (_actionError != null)
-              Text(_actionError!.text(context.sharedL10n)),
+              Semantics(
+                liveRegion: true,
+                child: Text(_actionError!.text(context.sharedL10n)),
+              ),
           ],
         );
       },

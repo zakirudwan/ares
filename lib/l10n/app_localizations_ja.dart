@@ -16934,6 +16934,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get genui_load_fallback => 'プレーンテキストの代替表示を読み込む';
 
   @override
+  String get genui_loading_board => 'ボードを読み込み中…';
+
+  @override
   String get genui_loading_fallback => 'プレーンテキストの代替表示を読み込み中…';
 
   @override

@@ -28520,6 +28520,12 @@ abstract class AppLocalizations {
   /// **'Load plain-text fallback'**
   String get genui_load_fallback;
 
+  /// No description provided for @genui_loading_board.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading board…'**
+  String get genui_loading_board;
+
   /// No description provided for @genui_loading_fallback.
   ///
   /// In en, this message translates to:
