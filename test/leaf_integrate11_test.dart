@@ -37,7 +37,15 @@ void main() {
         // transitively while staying dormant itself (hash-pinned in
         // integrate16_leaf_test, no wired caller). Exact path ->
         // exact basenames only; nothing else is allowed through.
+        // Same for the integrate18 agent-bubbles controller leaf
+        // (hash-pinned in integrate18_test, no wired caller): it
+        // renders Pantheon faces, so it imports the two Pantheon
+        // leaves while staying dormant itself.
         allowedByPath: const {
+          'lib/core/bubbles/agent_bubbles_controller.dart': {
+            'pantheon.dart',
+            'pantheon_picker.dart',
+          },
           'lib/core/services/desktop_local_runtime/ares_local_catalog.dart': {
             'hermes_install_paths.dart',
             'ares_catalog_patch.dart',
