@@ -17379,4 +17379,126 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get ng_bots_room_recovered => 'Reconnected. This room is up to date.';
+
+  @override
+  String get ng_skate_start => 'Tap to skate while you wait';
+
+  @override
+  String get ng_skate_again => 'Wiped out. Tap to go again';
+
+  @override
+  String get ng_skate_start_desktop =>
+      'Click or press Space to skate while you wait';
+
+  @override
+  String get ng_skate_again_desktop =>
+      'Wiped out. Click or press Space to go again';
+
+  @override
+  String get ng_skate_play => 'Tap to play';
+
+  @override
+  String get ng_skate_play_desktop => 'Click or press Space to play';
+
+  @override
+  String get ng_skate => 'Skate';
+
+  @override
+  String get ng_skate_subtitle => 'A one-button skateboard game';
+
+  @override
+  String get ng_skate_semantics =>
+      'Skateboard game. Tap to jump over obstacles.';
+
+  @override
+  String get genui_fallback_unavailable => 'Plain-text fallback unavailable.';
+
+  @override
+  String get genui_fallback_load_failed =>
+      'Could not load plain-text fallback.';
+
+  @override
+  String get genui_message_refused_wait =>
+      'Message refused: please wait before sending again.';
+
+  @override
+  String get genui_send_message_title => 'Send this message?';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      'Message refused: could not send message.';
+
+  @override
+  String get genui_board_load_failed => 'Could not load board.';
+
+  @override
+  String get genui_load_fallback => 'Load plain-text fallback';
+
+  @override
+  String get genui_loading_fallback => 'Loading plain-text fallback…';
+
+  @override
+  String get genui_invalid_block_list => 'Invalid block list.';
+
+  @override
+  String get genui_nested_omitted => 'Nested content omitted.';
+
+  @override
+  String get genui_additional_content_omitted => 'Additional content omitted.';
+
+  @override
+  String get genui_unsupported_block => 'Unsupported block.';
+
+  @override
+  String get genui_invalid_stat => 'Invalid stat.';
+
+  @override
+  String get genui_additional_items_omitted => 'Additional items omitted.';
+
+  @override
+  String get genui_details => 'Details';
+
+  @override
+  String get genui_invalid_tab => 'Invalid tab.';
+
+  @override
+  String get genui_additional_tabs_omitted => 'Additional tabs omitted.';
+
+  @override
+  String get genui_no_data => 'no data';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix Unsupported item';
+  }
+
+  @override
+  String get genui_additional_table_omitted => 'Additional table data omitted.';
+
+  @override
+  String get genui_unsupported_action => 'Unsupported action.';
+
+  @override
+  String get genui_unsupported_action_label => 'Unsupported action';
+
+  @override
+  String get genui_unsupported_actions => 'Unsupported actions.';
+
+  @override
+  String get genui_additional_actions_omitted => 'Additional actions omitted.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return 'Unsupported block: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return 'Unsupported block: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return 'Unsupported block — $description';
+  }
 }

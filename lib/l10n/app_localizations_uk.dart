@@ -17583,4 +17583,128 @@ class AppLocalizationsUk extends AppLocalizations {
   @override
   String get ng_bots_room_recovered =>
       'З’єднання відновлено. Кімната актуальна.';
+
+  @override
+  String get ng_skate_start => 'Торкніться й катайтеся, поки чекаєте';
+
+  @override
+  String get ng_skate_again => 'Падіння. Торкніться, щоб почати знову';
+
+  @override
+  String get ng_skate_start_desktop =>
+      'Клацніть або натисніть пробіл і катайтеся, поки чекаєте';
+
+  @override
+  String get ng_skate_again_desktop =>
+      'Падіння. Клацніть або натисніть пробіл, щоб почати знову';
+
+  @override
+  String get ng_skate_play => 'Торкніться, щоб грати';
+
+  @override
+  String get ng_skate_play_desktop =>
+      'Клацніть або натисніть пробіл, щоб грати';
+
+  @override
+  String get ng_skate => 'Скейт';
+
+  @override
+  String get ng_skate_subtitle => 'Гра зі скейтбордом на одну кнопку';
+
+  @override
+  String get ng_skate_semantics =>
+      'Гра зі скейтбордом. Торкайтеся, щоб перестрибувати перешкоди.';
+
+  @override
+  String get genui_fallback_unavailable => 'Текстовий варіант недоступний.';
+
+  @override
+  String get genui_fallback_load_failed =>
+      'Не вдалося завантажити текстовий варіант.';
+
+  @override
+  String get genui_message_refused_wait =>
+      'Повідомлення відхилено: зачекайте перед повторним надсиланням.';
+
+  @override
+  String get genui_send_message_title => 'Надіслати це повідомлення?';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      'Повідомлення відхилено: не вдалося надіслати повідомлення.';
+
+  @override
+  String get genui_board_load_failed => 'Не вдалося завантажити дошку.';
+
+  @override
+  String get genui_load_fallback => 'Завантажити текстовий варіант';
+
+  @override
+  String get genui_loading_fallback => 'Завантаження текстового варіанта…';
+
+  @override
+  String get genui_invalid_block_list => 'Недійсний список блоків.';
+
+  @override
+  String get genui_nested_omitted => 'Вкладений вміст пропущено.';
+
+  @override
+  String get genui_additional_content_omitted => 'Додатковий вміст пропущено.';
+
+  @override
+  String get genui_unsupported_block => 'Непідтримуваний блок.';
+
+  @override
+  String get genui_invalid_stat => 'Недійсна статистика.';
+
+  @override
+  String get genui_additional_items_omitted => 'Додаткові елементи пропущено.';
+
+  @override
+  String get genui_details => 'Докладніше';
+
+  @override
+  String get genui_invalid_tab => 'Недійсна вкладка.';
+
+  @override
+  String get genui_additional_tabs_omitted => 'Додаткові вкладки пропущено.';
+
+  @override
+  String get genui_no_data => 'немає даних';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix Непідтримуваний елемент';
+  }
+
+  @override
+  String get genui_additional_table_omitted =>
+      'Додаткові дані таблиці пропущено.';
+
+  @override
+  String get genui_unsupported_action => 'Непідтримувана дія.';
+
+  @override
+  String get genui_unsupported_action_label => 'Непідтримувана дія';
+
+  @override
+  String get genui_unsupported_actions => 'Непідтримувані дії.';
+
+  @override
+  String get genui_additional_actions_omitted => 'Додаткові дії пропущено.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return 'Непідтримуваний блок: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return 'Непідтримуваний блок: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return 'Непідтримуваний блок — $description';
+  }
 }

@@ -17370,4 +17370,124 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_bots_room_recovered => 'أعيد الاتصال. هذه الغرفة محدّثة.';
+
+  @override
+  String get ng_skate_start => 'انقر بإصبعك للتزلج أثناء الانتظار';
+
+  @override
+  String get ng_skate_again => 'سقطت. انقر للمحاولة مجددًا';
+
+  @override
+  String get ng_skate_start_desktop =>
+      'انقر بالفأرة أو اضغط مفتاح المسافة للتزلج أثناء الانتظار';
+
+  @override
+  String get ng_skate_again_desktop =>
+      'سقطت. انقر بالفأرة أو اضغط مفتاح المسافة للمحاولة مجددًا';
+
+  @override
+  String get ng_skate_play => 'انقر للعب';
+
+  @override
+  String get ng_skate_play_desktop => 'انقر بالفأرة أو اضغط مفتاح المسافة للعب';
+
+  @override
+  String get ng_skate => 'تزلّج';
+
+  @override
+  String get ng_skate_subtitle => 'لعبة لوح تزلج بزر واحد';
+
+  @override
+  String get ng_skate_semantics => 'لعبة لوح التزلج. انقر للقفز فوق العوائق.';
+
+  @override
+  String get genui_fallback_unavailable => 'البديل النصي غير متاح.';
+
+  @override
+  String get genui_fallback_load_failed => 'تعذّر تحميل البديل النصي.';
+
+  @override
+  String get genui_message_refused_wait =>
+      'رُفضت الرسالة: انتظر قبل الإرسال مجددًا.';
+
+  @override
+  String get genui_send_message_title => 'إرسال هذه الرسالة؟';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      'رُفضت الرسالة: تعذّر إرسالها.';
+
+  @override
+  String get genui_board_load_failed => 'تعذّر تحميل اللوحة.';
+
+  @override
+  String get genui_load_fallback => 'تحميل البديل النصي';
+
+  @override
+  String get genui_loading_fallback => 'جارٍ تحميل البديل النصي…';
+
+  @override
+  String get genui_invalid_block_list => 'قائمة كتل غير صالحة.';
+
+  @override
+  String get genui_nested_omitted => 'حُذف المحتوى المتداخل.';
+
+  @override
+  String get genui_additional_content_omitted => 'حُذف محتوى إضافي.';
+
+  @override
+  String get genui_unsupported_block => 'كتلة غير مدعومة.';
+
+  @override
+  String get genui_invalid_stat => 'إحصائية غير صالحة.';
+
+  @override
+  String get genui_additional_items_omitted => 'حُذفت عناصر إضافية.';
+
+  @override
+  String get genui_details => 'التفاصيل';
+
+  @override
+  String get genui_invalid_tab => 'علامة تبويب غير صالحة.';
+
+  @override
+  String get genui_additional_tabs_omitted => 'حُذفت علامات تبويب إضافية.';
+
+  @override
+  String get genui_no_data => 'لا بيانات';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix عنصر غير مدعوم';
+  }
+
+  @override
+  String get genui_additional_table_omitted => 'حُذفت بيانات جدول إضافية.';
+
+  @override
+  String get genui_unsupported_action => 'إجراء غير مدعوم.';
+
+  @override
+  String get genui_unsupported_action_label => 'إجراء غير مدعوم';
+
+  @override
+  String get genui_unsupported_actions => 'إجراءات غير مدعومة.';
+
+  @override
+  String get genui_additional_actions_omitted => 'حُذفت إجراءات إضافية.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return 'كتلة غير مدعومة: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return 'كتلة غير مدعومة: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return 'كتلة غير مدعومة — $description';
+  }
 }

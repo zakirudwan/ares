@@ -16537,6 +16537,122 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_bots_room_recovered => '已重新连接。此房间已是最新状态。';
+
+  @override
+  String get ng_skate_start => '等待时轻点来滑行';
+
+  @override
+  String get ng_skate_again => '摔倒了。轻点再来一次';
+
+  @override
+  String get ng_skate_start_desktop => '等待时点击或按空格键来滑行';
+
+  @override
+  String get ng_skate_again_desktop => '摔倒了。点击或按空格键再来一次';
+
+  @override
+  String get ng_skate_play => '轻点开始游戏';
+
+  @override
+  String get ng_skate_play_desktop => '点击或按空格键开始游戏';
+
+  @override
+  String get ng_skate => '滑板';
+
+  @override
+  String get ng_skate_subtitle => '单键滑板小游戏';
+
+  @override
+  String get ng_skate_semantics => '滑板小游戏。轻点以跳过障碍物。';
+
+  @override
+  String get genui_fallback_unavailable => '纯文本备用内容不可用。';
+
+  @override
+  String get genui_fallback_load_failed => '无法加载纯文本备用内容。';
+
+  @override
+  String get genui_message_refused_wait => '消息被拒绝：请稍候再重新发送。';
+
+  @override
+  String get genui_send_message_title => '发送这条消息？';
+
+  @override
+  String get genui_message_refused_send_failed => '消息被拒绝：无法发送消息。';
+
+  @override
+  String get genui_board_load_failed => '无法加载看板。';
+
+  @override
+  String get genui_load_fallback => '加载纯文本备用内容';
+
+  @override
+  String get genui_loading_fallback => '正在加载纯文本备用内容…';
+
+  @override
+  String get genui_invalid_block_list => '块列表无效。';
+
+  @override
+  String get genui_nested_omitted => '已省略嵌套内容。';
+
+  @override
+  String get genui_additional_content_omitted => '已省略其他内容。';
+
+  @override
+  String get genui_unsupported_block => '不支持的块。';
+
+  @override
+  String get genui_invalid_stat => '统计数据无效。';
+
+  @override
+  String get genui_additional_items_omitted => '已省略其他项目。';
+
+  @override
+  String get genui_details => '详情';
+
+  @override
+  String get genui_invalid_tab => '标签页无效。';
+
+  @override
+  String get genui_additional_tabs_omitted => '已省略其他标签页。';
+
+  @override
+  String get genui_no_data => '无数据';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix 不支持的项目';
+  }
+
+  @override
+  String get genui_additional_table_omitted => '已省略其他表格数据。';
+
+  @override
+  String get genui_unsupported_action => '不支持的操作。';
+
+  @override
+  String get genui_unsupported_action_label => '不支持的操作';
+
+  @override
+  String get genui_unsupported_actions => '不支持的操作。';
+
+  @override
+  String get genui_additional_actions_omitted => '已省略其他操作。';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return '不支持的块：$kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return '不支持的块：$kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return '不支持的块 — $description';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -33072,6 +33188,122 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_bots_room_recovered => '已重新连接。此房间已是最新状态。';
+
+  @override
+  String get ng_skate_start => '等待时轻点来滑行';
+
+  @override
+  String get ng_skate_again => '摔倒了。轻点再来一次';
+
+  @override
+  String get ng_skate_start_desktop => '等待时点击或按空格键来滑行';
+
+  @override
+  String get ng_skate_again_desktop => '摔倒了。点击或按空格键再来一次';
+
+  @override
+  String get ng_skate_play => '轻点开始游戏';
+
+  @override
+  String get ng_skate_play_desktop => '点击或按空格键开始游戏';
+
+  @override
+  String get ng_skate => '滑板';
+
+  @override
+  String get ng_skate_subtitle => '单键滑板小游戏';
+
+  @override
+  String get ng_skate_semantics => '滑板小游戏。轻点以跳过障碍物。';
+
+  @override
+  String get genui_fallback_unavailable => '纯文本备用内容不可用。';
+
+  @override
+  String get genui_fallback_load_failed => '无法加载纯文本备用内容。';
+
+  @override
+  String get genui_message_refused_wait => '消息被拒绝：请稍候再重新发送。';
+
+  @override
+  String get genui_send_message_title => '发送这条消息？';
+
+  @override
+  String get genui_message_refused_send_failed => '消息被拒绝：无法发送消息。';
+
+  @override
+  String get genui_board_load_failed => '无法加载看板。';
+
+  @override
+  String get genui_load_fallback => '加载纯文本备用内容';
+
+  @override
+  String get genui_loading_fallback => '正在加载纯文本备用内容…';
+
+  @override
+  String get genui_invalid_block_list => '块列表无效。';
+
+  @override
+  String get genui_nested_omitted => '已省略嵌套内容。';
+
+  @override
+  String get genui_additional_content_omitted => '已省略其他内容。';
+
+  @override
+  String get genui_unsupported_block => '不支持的块。';
+
+  @override
+  String get genui_invalid_stat => '统计数据无效。';
+
+  @override
+  String get genui_additional_items_omitted => '已省略其他项目。';
+
+  @override
+  String get genui_details => '详情';
+
+  @override
+  String get genui_invalid_tab => '标签页无效。';
+
+  @override
+  String get genui_additional_tabs_omitted => '已省略其他标签页。';
+
+  @override
+  String get genui_no_data => '无数据';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix 不支持的项目';
+  }
+
+  @override
+  String get genui_additional_table_omitted => '已省略其他表格数据。';
+
+  @override
+  String get genui_unsupported_action => '不支持的操作。';
+
+  @override
+  String get genui_unsupported_action_label => '不支持的操作';
+
+  @override
+  String get genui_unsupported_actions => '不支持的操作。';
+
+  @override
+  String get genui_additional_actions_omitted => '已省略其他操作。';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return '不支持的块：$kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return '不支持的块：$kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return '不支持的块 — $description';
+  }
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -49619,4 +49851,120 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_bots_room_recovered => '已重新連線。此房間已是最新狀態。';
+
+  @override
+  String get ng_skate_start => '等待時輕點來滑行';
+
+  @override
+  String get ng_skate_again => '摔倒了。輕點再來一次';
+
+  @override
+  String get ng_skate_start_desktop => '等待時點按滑鼠或按空白鍵來滑行';
+
+  @override
+  String get ng_skate_again_desktop => '摔倒了。點按滑鼠或按空白鍵再來一次';
+
+  @override
+  String get ng_skate_play => '輕點開始遊戲';
+
+  @override
+  String get ng_skate_play_desktop => '點按滑鼠或按空白鍵開始遊戲';
+
+  @override
+  String get ng_skate => '滑板';
+
+  @override
+  String get ng_skate_subtitle => '單鍵滑板小遊戲';
+
+  @override
+  String get ng_skate_semantics => '滑板小遊戲。輕點以跳過障礙物。';
+
+  @override
+  String get genui_fallback_unavailable => '純文字備用內容無法使用。';
+
+  @override
+  String get genui_fallback_load_failed => '無法載入純文字備用內容。';
+
+  @override
+  String get genui_message_refused_wait => '訊息遭到拒絕：請稍候再重新傳送。';
+
+  @override
+  String get genui_send_message_title => '傳送這則訊息？';
+
+  @override
+  String get genui_message_refused_send_failed => '訊息遭到拒絕：無法傳送訊息。';
+
+  @override
+  String get genui_board_load_failed => '無法載入看板。';
+
+  @override
+  String get genui_load_fallback => '載入純文字備用內容';
+
+  @override
+  String get genui_loading_fallback => '正在載入純文字備用內容…';
+
+  @override
+  String get genui_invalid_block_list => '區塊清單無效。';
+
+  @override
+  String get genui_nested_omitted => '已省略巢狀內容。';
+
+  @override
+  String get genui_additional_content_omitted => '已省略其他內容。';
+
+  @override
+  String get genui_unsupported_block => '不支援的區塊。';
+
+  @override
+  String get genui_invalid_stat => '統計資料無效。';
+
+  @override
+  String get genui_additional_items_omitted => '已省略其他項目。';
+
+  @override
+  String get genui_details => '詳細資料';
+
+  @override
+  String get genui_invalid_tab => '分頁無效。';
+
+  @override
+  String get genui_additional_tabs_omitted => '已省略其他分頁。';
+
+  @override
+  String get genui_no_data => '無資料';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix 不支援的項目';
+  }
+
+  @override
+  String get genui_additional_table_omitted => '已省略其他表格資料。';
+
+  @override
+  String get genui_unsupported_action => '不支援的動作。';
+
+  @override
+  String get genui_unsupported_action_label => '不支援的動作';
+
+  @override
+  String get genui_unsupported_actions => '不支援的動作。';
+
+  @override
+  String get genui_additional_actions_omitted => '已省略其他動作。';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return '不支援的區塊：$kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return '不支援的區塊：$kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return '不支援的區塊 — $description';
+  }
 }

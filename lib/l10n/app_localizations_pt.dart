@@ -17631,6 +17631,132 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get ng_bots_room_recovered =>
       'Reconectado. Esta sala está atualizada.';
+
+  @override
+  String get ng_skate_start => 'Toque para andar de skate enquanto espera';
+
+  @override
+  String get ng_skate_again => 'Caiu. Toque para tentar de novo';
+
+  @override
+  String get ng_skate_start_desktop =>
+      'Clique ou prima Espaço para andar de skate enquanto espera';
+
+  @override
+  String get ng_skate_again_desktop =>
+      'Caiu. Clique ou prima Espaço para tentar de novo';
+
+  @override
+  String get ng_skate_play => 'Toque para jogar';
+
+  @override
+  String get ng_skate_play_desktop => 'Clique ou prima Espaço para jogar';
+
+  @override
+  String get ng_skate => 'Skate';
+
+  @override
+  String get ng_skate_subtitle => 'Um jogo de skate de um só botão';
+
+  @override
+  String get ng_skate_semantics =>
+      'Jogo de skate. Toque para saltar os obstáculos.';
+
+  @override
+  String get genui_fallback_unavailable =>
+      'Alternativa em texto simples indisponível.';
+
+  @override
+  String get genui_fallback_load_failed =>
+      'Não foi possível carregar a alternativa em texto simples.';
+
+  @override
+  String get genui_message_refused_wait =>
+      'Mensagem recusada: aguarde antes de enviar novamente.';
+
+  @override
+  String get genui_send_message_title => 'Enviar esta mensagem?';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      'Mensagem recusada: não foi possível enviar a mensagem.';
+
+  @override
+  String get genui_board_load_failed => 'Não foi possível carregar o quadro.';
+
+  @override
+  String get genui_load_fallback => 'Carregar alternativa em texto simples';
+
+  @override
+  String get genui_loading_fallback =>
+      'A carregar alternativa em texto simples…';
+
+  @override
+  String get genui_invalid_block_list => 'Lista de blocos inválida.';
+
+  @override
+  String get genui_nested_omitted => 'Conteúdo aninhado omitido.';
+
+  @override
+  String get genui_additional_content_omitted => 'Conteúdo adicional omitido.';
+
+  @override
+  String get genui_unsupported_block => 'Bloco não suportado.';
+
+  @override
+  String get genui_invalid_stat => 'Estatística inválida.';
+
+  @override
+  String get genui_additional_items_omitted => 'Itens adicionais omitidos.';
+
+  @override
+  String get genui_details => 'Detalhes';
+
+  @override
+  String get genui_invalid_tab => 'Separador inválido.';
+
+  @override
+  String get genui_additional_tabs_omitted =>
+      'Separadores adicionais omitidos.';
+
+  @override
+  String get genui_no_data => 'sem dados';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix Item não suportado';
+  }
+
+  @override
+  String get genui_additional_table_omitted =>
+      'Dados adicionais da tabela omitidos.';
+
+  @override
+  String get genui_unsupported_action => 'Ação não suportada.';
+
+  @override
+  String get genui_unsupported_action_label => 'Ação não suportada';
+
+  @override
+  String get genui_unsupported_actions => 'Ações não suportadas.';
+
+  @override
+  String get genui_additional_actions_omitted => 'Ações adicionais omitidas.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return 'Bloco não suportado: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return 'Bloco não suportado: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return 'Bloco não suportado — $description';
+  }
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -35232,4 +35358,129 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get ng_bots_room_recovered =>
       'Reconectado. Esta sala está atualizada.';
+
+  @override
+  String get ng_skate_start => 'Toque para andar de skate enquanto espera';
+
+  @override
+  String get ng_skate_again => 'Você caiu. Toque para tentar de novo';
+
+  @override
+  String get ng_skate_start_desktop =>
+      'Clique ou pressione Espaço para andar de skate enquanto espera';
+
+  @override
+  String get ng_skate_again_desktop =>
+      'Você caiu. Clique ou pressione Espaço para tentar de novo';
+
+  @override
+  String get ng_skate_play => 'Toque para jogar';
+
+  @override
+  String get ng_skate_play_desktop => 'Clique ou pressione Espaço para jogar';
+
+  @override
+  String get ng_skate => 'Skate';
+
+  @override
+  String get ng_skate_subtitle => 'Um jogo de skate de um botão só';
+
+  @override
+  String get ng_skate_semantics =>
+      'Jogo de skate. Toque para pular os obstáculos.';
+
+  @override
+  String get genui_fallback_unavailable =>
+      'Alternativa em texto simples indisponível.';
+
+  @override
+  String get genui_fallback_load_failed =>
+      'Não foi possível carregar a alternativa em texto simples.';
+
+  @override
+  String get genui_message_refused_wait =>
+      'Mensagem recusada: aguarde antes de enviar novamente.';
+
+  @override
+  String get genui_send_message_title => 'Enviar esta mensagem?';
+
+  @override
+  String get genui_message_refused_send_failed =>
+      'Mensagem recusada: não foi possível enviar a mensagem.';
+
+  @override
+  String get genui_board_load_failed => 'Não foi possível carregar o quadro.';
+
+  @override
+  String get genui_load_fallback => 'Carregar alternativa em texto simples';
+
+  @override
+  String get genui_loading_fallback =>
+      'Carregando alternativa em texto simples…';
+
+  @override
+  String get genui_invalid_block_list => 'Lista de blocos inválida.';
+
+  @override
+  String get genui_nested_omitted => 'Conteúdo aninhado omitido.';
+
+  @override
+  String get genui_additional_content_omitted => 'Conteúdo adicional omitido.';
+
+  @override
+  String get genui_unsupported_block => 'Bloco não suportado.';
+
+  @override
+  String get genui_invalid_stat => 'Estatística inválida.';
+
+  @override
+  String get genui_additional_items_omitted => 'Itens adicionais omitidos.';
+
+  @override
+  String get genui_details => 'Detalhes';
+
+  @override
+  String get genui_invalid_tab => 'Guia inválida.';
+
+  @override
+  String get genui_additional_tabs_omitted => 'Guias adicionais omitidas.';
+
+  @override
+  String get genui_no_data => 'sem dados';
+
+  @override
+  String genui_unsupported_item(String prefix) {
+    return '$prefix Item não suportado';
+  }
+
+  @override
+  String get genui_additional_table_omitted =>
+      'Dados adicionais da tabela omitidos.';
+
+  @override
+  String get genui_unsupported_action => 'Ação não suportada.';
+
+  @override
+  String get genui_unsupported_action_label => 'Ação não suportada';
+
+  @override
+  String get genui_unsupported_actions => 'Ações não suportadas.';
+
+  @override
+  String get genui_additional_actions_omitted => 'Ações adicionais omitidas.';
+
+  @override
+  String genui_unsupported_block_kind(String kind) {
+    return 'Bloco não suportado: $kind';
+  }
+
+  @override
+  String genui_unsupported_block_kind_desc(String kind, String description) {
+    return 'Bloco não suportado: $kind — $description';
+  }
+
+  @override
+  String genui_unsupported_block_desc(String description) {
+    return 'Bloco não suportado — $description';
+  }
 }
