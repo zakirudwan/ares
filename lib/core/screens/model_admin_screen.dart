@@ -855,7 +855,11 @@ class _ModelAdminScreenState extends State<ModelAdminScreen> {
                     _load();
                   },
           ),
-          if (_error != null) Text(_error!, key: const Key('admin-error')),
+          if (_error != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(_error!, key: const Key('admin-error')),
+            ),
           if (_notice != null) Text(_notice!, key: const Key('admin-notice')),
           const SizedBox(height: 12),
           ...switch (_section) {

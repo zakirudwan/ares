@@ -72,7 +72,13 @@ class _SkillsScreenState extends State<SkillsScreen> {
 
   Widget _buildBody() {
     final tokens = HermesTokens.of(context);
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) {
+      return Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: context.sharedL10n.loading,
+        ),
+      );
+    }
     if (_error != null) {
       return Center(
         child: Padding(

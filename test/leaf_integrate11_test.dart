@@ -46,6 +46,17 @@ void main() {
             'pantheon.dart',
             'pantheon_picker.dart',
           },
+          // Integrate19 dormant leaves import these adopted leaves
+          // verbatim while staying dormant (hash-pinned in
+          // integrate19_test, no wired caller).
+          'lib/core/bubbles/agent_bubbles_window.dart': {'pantheon.dart'},
+          'lib/core/services/server_maintenance.dart': {
+            'server_maintenance_payload.dart',
+            'server_maintenance_release.dart',
+          },
+          'lib/core/services/server_maintenance_diagnostics.dart': {
+            'server_maintenance_release.dart',
+          },
           'lib/core/services/desktop_local_runtime/ares_local_catalog.dart': {
             'hermes_install_paths.dart',
             'ares_catalog_patch.dart',

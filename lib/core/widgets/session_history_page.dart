@@ -944,15 +944,22 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            )
           : ListView(
               key: const ValueKey('history-scroll'),
               padding: const EdgeInsets.all(16),
               children: [
                 if (_error != null)
-                  Text(
-                    l10n.history_failed(_error!),
-                    key: const ValueKey('history-error'),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      l10n.history_failed(_error!),
+                      key: const ValueKey('history-error'),
+                    ),
                   ),
                 if (_notice != null)
                   Wrap(
@@ -1386,9 +1393,13 @@ class _SessionHistoryPageState extends State<SessionHistoryPage> {
                       ),
                     ),
                   if (_foreignPreviewLoading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Center(child: CircularProgressIndicator()),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Center(
+                        child: CircularProgressIndicator(
+                          semanticsLabel: context.sharedL10n.loading,
+                        ),
+                      ),
                     ),
                   if (_foreignPreviewError != null) ...[
                     Text(

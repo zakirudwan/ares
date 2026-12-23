@@ -17037,6 +17037,141 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'ターンが失敗しました';
 
   @override
+  String get ng_bubbles_collapse => '折りたたむ';
+
+  @override
+  String get ng_bubbles_hide => 'バブルを隠す';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return '$name へのメッセージ…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Ares で開く';
+
+  @override
+  String get ng_bubbles_send => '送信';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return '$name と簡単なチャットを始める';
+  }
+
+  @override
+  String get ng_bubbles_working => '作業中…';
+
+  @override
+  String get ng_booster_title => 'クォータブースター';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'サブスクリプションの利用枠が $hours 時間以内にリセットされ、まだ残量がある場合、ゲートウェイはそのモデルを高い推論レベルで既定モデルにし、枠を使い切るかリセットされると元に戻します。';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'ブースト中';
+
+  @override
+  String get ng_booster_state_watching => '監視中';
+
+  @override
+  String get ng_booster_state_observe => '監視のみ';
+
+  @override
+  String get ng_booster_state_paused => '一時停止中';
+
+  @override
+  String get ng_booster_pause => '一時停止';
+
+  @override
+  String get ng_booster_resume => '再開';
+
+  @override
+  String get ng_booster_paused_toast => 'ブースターを一時停止しました。';
+
+  @override
+  String get ng_booster_resumed_toast => 'ブースターを再開しました。';
+
+  @override
+  String get ng_booster_action_failed => 'ブースターを変更できませんでした。もう一度お試しください。';
+
+  @override
+  String get ng_booster_unavailable => 'クォータブースターを読み込めませんでした。';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '$model（推論レベル: $effort）を使用中';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: 残り $percent%、リセット $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'その後 $model に戻ります';
+  }
+
+  @override
+  String get ng_booster_not_run => 'このゲートウェイではブースターはまだ実行されていません。';
+
+  @override
+  String get ng_booster_observe_note => '監視のみ: 実行内容を記録するだけで、既定モデルは変更しません。';
+
+  @override
+  String get ng_booster_usage_stale => '使用状況データがないか古いため、新しいブーストは開始されません。';
+
+  @override
+  String ng_booster_error(String message) {
+    return '前回の実行で問題が報告されました: $message';
+  }
+
+  @override
+  String get ng_booster_watched => '監視中の利用枠';
+
+  @override
+  String get ng_booster_eligible => '準備完了';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '残り $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'リセット $time';
+  }
+
+  @override
+  String get ng_booster_unknown => '不明';
+
+  @override
+  String get ng_booster_recent => '最近の変更';
+
+  @override
+  String get ng_booster_event_start => 'ブースト';
+
+  @override
+  String get ng_booster_event_switch => '切り替え';
+
+  @override
+  String get ng_booster_event_revert => '復元';
+
+  @override
+  String get ng_booster_event_abandon => 'あなたの変更を維持';
+
+  @override
+  String get ng_booster_event_heal => '推論レベルを再適用';
+
+  @override
+  String get ng_booster_event_would => 'ブースト予定';
+
+  @override
+  String get ng_booster_event_error => '問題';
+
+  @override
   String get managed_server_body =>
       'ホスト鍵を検証した SSH による任意のインストールです。Python 3.11 以降、Git、Bash、Curl を備えた Linux/macOS の非 root アカウントが対象です。独立した実行環境とデータ領域を作成し、既存の Hermes、認証情報、履歴、プロファイル、サービスはコピーも変更もしません。プロバイダーは別途設定してください。組み込み Android、Docker/システム導入、公開リスナーには非対応です。バージョン 1 はループバックのみで起動します。リモート接続には別途安全なトンネルが必要です。接続は自動追加されません。既存の管理バージョン、不明または実行中の操作は上書きせず拒否します。';
 

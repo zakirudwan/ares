@@ -444,7 +444,10 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
           ),
           if (_hosInt(() => rust_hos.hosPresentCode(has: _error != null), 1) ==
               1)
-            Text(_errorText(l, _error!), key: const Key('host-error')),
+            Semantics(
+              liveRegion: true,
+              child: Text(_errorText(l, _error!), key: const Key('host-error')),
+            ),
           if (_hosInt(() => rust_hos.hosPresentCode(has: _status != null), 1) ==
               1)
             Text(

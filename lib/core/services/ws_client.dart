@@ -1045,6 +1045,15 @@ class WsClient {
     // leaving it to hang until its timeout.
     if (rawMethod != null && rawMethod is! String) {
       final pending = _pending.remove(id);
+      // Tier 5 (integrate19): no pending caller to fail, but a
+      // judgeable id (String / finite num) gets an explicit
+      // -32600 echo instead of silence. Bool/Map/List ids drop.
+      if (pending == null && (id is String || (id is num && id.isFinite))) {
+        _sendServerResponse(
+          id as Object,
+          error: const {'code': -32600, 'message': 'Invalid Request'},
+        );
+      }
       if (pending != null) {
         pending.timer?.cancel();
         _streams.remove(id);
@@ -1058,6 +1067,37 @@ class WsClient {
     }
     final method = rawMethod as String?;
     final params = data['params'];
+
+    // Tier 5 (integrate19): a server-request frame whose params
+    // are present but not a Map declines explicitly (-32601)
+    // instead of being delivered with {} -- the handler would
+    // judge a prompt the server never sent. Absent/null params
+    // stay whole (bare sudo is legitimate).
+    if (method != null &&
+        method != 'event' &&
+        params != null &&
+        params is! Map &&
+        (id is String || (id is num && id.isFinite))) {
+      _sendServerResponse(
+        id as Object,
+        error: const {'code': -32601, 'message': 'Method not found'},
+      );
+      return;
+    }
+    // Tier 5: a numeric-id request we hold no pending call for is
+    // not ours to answer as a result; decline it echoing the num
+    // id. hasPending guards streaming int responses (route 4).
+    if (id is num &&
+        id.isFinite &&
+        method != null &&
+        method != 'event' &&
+        !_pending.containsKey(id)) {
+      _sendServerResponse(
+        id,
+        error: const {'code': -32601, 'message': 'Method not found'},
+      );
+      return;
+    }
 
     // JSON-RPC is peer-to-peer. Hermes uses string IDs (`srq-...`) for
     // server→client requests so they cannot collide with our integer IDs.
@@ -1380,7 +1420,17 @@ class WsClient {
         3 => (answers as Map).values.first,
         _ => null,
       };
-      params = {'prompt_id': id, 'answer': answer?.toString() ?? ''};
+      // Tier 5: the selected clarify answer surfaces only as a
+      // String or finite num; a Map/List/bool/non-finite value
+      // stringified would send an answer nobody picked.
+      params = {
+        'prompt_id': id,
+        'answer': switch (answer) {
+          String s => s,
+          num n when n.isFinite => n.toString(),
+          _ => '',
+        },
+      };
     }
     unawaited(
       send(
@@ -1412,6 +1462,19 @@ class WsClient {
         ),
         3,
       );
+      // Tier 5: replayed params present but not a Map decline
+      // explicitly, exactly like the live path; absent/null stay
+      // whole (bare sudo replay is legitimate).
+      if (id is String &&
+          method is String &&
+          rawParams != null &&
+          rawParams is! Map) {
+        _sendServerResponse(
+          id,
+          error: const {'code': -32601, 'message': 'Method not found'},
+        );
+        continue;
+      }
       if (rowMask & 1 == 0) continue;
       _deliverServerRequest(
         id as String,
@@ -1425,7 +1488,7 @@ class WsClient {
   }
 
   bool _sendServerResponse(
-    String id, {
+    Object id, {
     Map<String, dynamic>? result,
     Map<String, dynamic>? error,
   }) {

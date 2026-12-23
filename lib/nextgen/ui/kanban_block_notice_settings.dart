@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
+// Ported from Ares v5.5.2; wired in integrate19 (was dormant). MIT, Sam Russell and
 // contributors (see upstream LICENSE).
 // Settings switch: "Warn when Kanban is unavailable" (#546).
 import 'package:flutter/material.dart';

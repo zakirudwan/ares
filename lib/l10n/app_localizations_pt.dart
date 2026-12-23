@@ -17795,6 +17795,146 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'A vez falhou';
 
   @override
+  String get ng_bubbles_collapse => 'Recolher';
+
+  @override
+  String get ng_bubbles_hide => 'Ocultar bolhas';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Mensagem para $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Abrir no Ares';
+
+  @override
+  String get ng_bubbles_send => 'Enviar';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Comece um chat rápido com $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'A trabalhar…';
+
+  @override
+  String get ng_booster_title => 'Impulsionador de quota';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Quando a quota de uma subscrição é reposta dentro de $hours h e ainda tem saldo, o gateway torna esse modelo o predefinido com esforço elevado e volta atrás quando a quota se esgota ou é reposta.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'A impulsionar';
+
+  @override
+  String get ng_booster_state_watching => 'A vigiar';
+
+  @override
+  String get ng_booster_state_observe => 'Só observar';
+
+  @override
+  String get ng_booster_state_paused => 'Em pausa';
+
+  @override
+  String get ng_booster_pause => 'Pausar';
+
+  @override
+  String get ng_booster_resume => 'Retomar';
+
+  @override
+  String get ng_booster_paused_toast => 'Impulsionador em pausa.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Impulsionador retomado.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Não foi possível alterar o impulsionador. Tente novamente.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'Não foi possível carregar o impulsionador de quota.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'A usar $model com esforço $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: resta $percent%, reposição $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Depois volta a $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'O impulsionador ainda não foi executado neste gateway.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Só observar: regista o que faria e não altera o modelo predefinido.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Os dados de utilização faltam ou estão desatualizados, por isso não começa nenhum novo impulso.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'A última execução comunicou um problema: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Quotas vigiadas';
+
+  @override
+  String get ng_booster_eligible => 'Pronto';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'Resta $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'reposição $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'desconhecido';
+
+  @override
+  String get ng_booster_recent => 'Alterações recentes';
+
+  @override
+  String get ng_booster_event_start => 'Impulsionado';
+
+  @override
+  String get ng_booster_event_switch => 'Trocado';
+
+  @override
+  String get ng_booster_event_revert => 'Reposto';
+
+  @override
+  String get ng_booster_event_abandon => 'A sua alteração foi mantida';
+
+  @override
+  String get ng_booster_event_heal => 'Esforço reaplicado';
+
+  @override
+  String get ng_booster_event_would => 'Impulsionaria';
+
+  @override
+  String get ng_booster_event_error => 'Problema';
+
+  @override
   String get managed_server_body =>
       'Instalação opcional via SSH com chave do host verificada, para contas Linux/macOS sem root com Python 3.11+, Git, Bash e Curl. Cria ambiente e diretório de dados separados. Não copia nem altera credenciais, histórico, perfis, serviços ou instalações existentes do Hermes. Configure os provedores separadamente. Não suporta Android integrado, Docker/instalações de sistema ou escuta pública. A versão 1 inicia apenas em loopback; acesso remoto exige um túnel seguro configurado à parte. Nenhuma conexão é adicionada automaticamente. Versões gerenciadas existentes e operações ocupadas ou desconhecidas são recusadas, não sobrescritas.';
 
@@ -35609,6 +35749,146 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_bubbles_turn_failed => 'A rodada falhou';
+
+  @override
+  String get ng_bubbles_collapse => 'Recolher';
+
+  @override
+  String get ng_bubbles_hide => 'Ocultar bolhas';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Mensagem para $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Abrir no Ares';
+
+  @override
+  String get ng_bubbles_send => 'Enviar';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Comece um chat rápido com $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Trabalhando…';
+
+  @override
+  String get ng_booster_title => 'Impulsionador de cota';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Quando a cota de uma assinatura é renovada em até $hours h e ainda tem saldo, o gateway torna esse modelo o padrão com esforço alto e volta ao anterior quando a cota acaba ou é renovada.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Impulsionando';
+
+  @override
+  String get ng_booster_state_watching => 'Monitorando';
+
+  @override
+  String get ng_booster_state_observe => 'Só observar';
+
+  @override
+  String get ng_booster_state_paused => 'Pausado';
+
+  @override
+  String get ng_booster_pause => 'Pausar';
+
+  @override
+  String get ng_booster_resume => 'Retomar';
+
+  @override
+  String get ng_booster_paused_toast => 'Impulsionador pausado.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Impulsionador retomado.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Não foi possível alterar o impulsionador. Tente de novo.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'Não foi possível carregar o impulsionador de cota.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'Usando $model com esforço $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: resta $percent%, renova $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Depois volta para $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'O impulsionador ainda não rodou neste gateway.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Só observar: registra o que faria e não muda o modelo padrão.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Os dados de uso estão ausentes ou desatualizados, então nenhum novo impulso vai começar.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'A última execução relatou um problema: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Cotas monitoradas';
+
+  @override
+  String get ng_booster_eligible => 'Pronto';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'Resta $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'renova $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'desconhecido';
+
+  @override
+  String get ng_booster_recent => 'Mudanças recentes';
+
+  @override
+  String get ng_booster_event_start => 'Impulsionado';
+
+  @override
+  String get ng_booster_event_switch => 'Trocado';
+
+  @override
+  String get ng_booster_event_revert => 'Restaurado';
+
+  @override
+  String get ng_booster_event_abandon => 'Sua mudança foi mantida';
+
+  @override
+  String get ng_booster_event_heal => 'Esforço reaplicado';
+
+  @override
+  String get ng_booster_event_would => 'Impulsionaria';
+
+  @override
+  String get ng_booster_event_error => 'Problema';
 
   @override
   String get managed_server_body =>

@@ -800,10 +800,29 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       ),
       2,
     );
-    if (freshPlan == 2) {
+    // Partial-gap frame (integrate19): some fresh events arrived
+    // but the cursor jumped past unnamed ids -- a created card
+    // may hide in the unnamed span. Hold the cursor at `seen`
+    // until the snapshot succeeds (it advances the cursor from
+    // latestEventId); a redial meanwhile resumes from `seen`.
+    // A frame with no unnamed span is never held.
+    final namedFresh = {
+      for (final event in fresh)
+        if (event.id != null && event.id! > seen && event.id! <= frame.cursor)
+          event.id!,
+    };
+    final partialGap =
+        frame.cursor > seen && frame.cursor - seen > namedFresh.length;
+    if (freshPlan == 2 || partialGap) {
       // Gap frame: cursor claims progress but no fresh event arrived.
       // Hold the cursor at `seen` (never ack the gap) and reload the
-      // snapshot so the missed range is re-read, not skipped.
+      // snapshot so the missed range is re-read, not skipped. A
+      // partial-gap frame still delivers its named fresh events;
+      // only the cursor ack is held.
+      if (partialGap && freshPlan != 2) {
+        widget.onLiveEvents?.call(slug, List.unmodifiable(fresh));
+        _notifyTerminalEvents(fresh);
+      }
       _frameReload?.cancel();
       final generation = _realtimeGeneration;
       _frameReload = Timer(_frameDebounce, () {

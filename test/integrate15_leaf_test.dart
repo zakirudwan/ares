@@ -55,6 +55,9 @@ void main() {
     const dormantImporters = {
       'lib/core/bubbles/agent_bubbles_settings_card.dart',
       'lib/core/bubbles/agent_bubbles_controller.dart',
+      // Integrate19 dormant model-booster section imports the
+      // dormant model_booster leaf verbatim.
+      'lib/nextgen/ui/model_booster_section.dart',
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {

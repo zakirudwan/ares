@@ -651,34 +651,31 @@ void main() {
       );
     });
 
-    test(
-      'recoverForComposer skips retrieval while clarify picker is active '
-      '(salvaged upstream)',
-      () async {
-        await _prefs({});
-        final gate = Completer<void>();
-        final started = Completer<void>();
-        var retrieved = false;
-        final pending = ImagePickerRecoveryGuard.pickForClarification<void>(
-          owner: 'req-active:q-1',
-          pick: () async {
-            started.complete();
-            await gate.future;
-          },
-        );
-        await started.future;
-        final recovered = await ImagePickerRecoveryGuard.recoverForComposer(
-          () async {
-            retrieved = true;
-            return LostDataResponse(file: XFile('/tmp/photo.png'));
-          },
-        );
-        expect(recovered, isNull);
-        expect(retrieved, isFalse);
-        gate.complete();
-        await pending;
-      },
-    );
+    test('recoverForComposer skips retrieval while clarify picker is active '
+        '(salvaged upstream)', () async {
+      await _prefs({});
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      var retrieved = false;
+      final pending = ImagePickerRecoveryGuard.pickForClarification<void>(
+        owner: 'req-active:q-1',
+        pick: () async {
+          started.complete();
+          await gate.future;
+        },
+      );
+      await started.future;
+      final recovered = await ImagePickerRecoveryGuard.recoverForComposer(
+        () async {
+          retrieved = true;
+          return LostDataResponse(file: XFile('/tmp/photo.png'));
+        },
+      );
+      expect(recovered, isNull);
+      expect(retrieved, isFalse);
+      gate.complete();
+      await pending;
+    });
 
     test('a second concurrent pick is rejected', () async {
       await _prefs({});
@@ -852,15 +849,14 @@ void main() {
 
   // prompt_cache_ui_preference graduated from this dormant set in
   // integrate8 (wired end to end; see prompt_cache_status_ui_test).
+  // Integrate19 graduated icon_scale + icon_scale_setting +
+  // kanban_block_notice_setting + kanban_block_notice_settings
+  // (wired end to end; see integrate19_test).
   group('dormant: no importer outside the adopted set', () {
     test('lib imports of adopted leaves stay inside the adopted set', () {
       const adopted = {
-        'lib/nextgen/data/kanban_block_notice_setting.dart',
-        'lib/nextgen/ui/kanban_block_notice_settings.dart',
         'lib/core/services/session_source_filter_preference.dart',
         'lib/core/services/verbose_mode_preference.dart',
-        'lib/nextgen/icon_scale.dart',
-        'lib/nextgen/ui/icon_scale_setting.dart',
         'lib/core/services/read_aloud_preference.dart',
         'lib/core/widgets/read_aloud_settings_card.dart',
         'lib/nextgen/data/sidebar_shortcuts.dart',

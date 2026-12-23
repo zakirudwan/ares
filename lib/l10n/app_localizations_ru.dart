@@ -17758,6 +17758,145 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'Ход завершился ошибкой';
 
   @override
+  String get ng_bubbles_collapse => 'Свернуть';
+
+  @override
+  String get ng_bubbles_hide => 'Скрыть пузыри';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Сообщение для $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Открыть в Ares';
+
+  @override
+  String get ng_bubbles_send => 'Отправить';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Начните быстрый чат с $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Работает…';
+
+  @override
+  String get ng_booster_title => 'Ускоритель квот';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Если квота подписки обнуляется в течение $hours ч и в ней ещё есть остаток, шлюз делает эту модель моделью по умолчанию с высоким усилием и возвращает прежнюю, когда квота закончится или обнулится.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Ускорение';
+
+  @override
+  String get ng_booster_state_watching => 'Наблюдение';
+
+  @override
+  String get ng_booster_state_observe => 'Только наблюдение';
+
+  @override
+  String get ng_booster_state_paused => 'Пауза';
+
+  @override
+  String get ng_booster_pause => 'Приостановить';
+
+  @override
+  String get ng_booster_resume => 'Продолжить';
+
+  @override
+  String get ng_booster_paused_toast => 'Ускоритель приостановлен.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Ускоритель возобновлён.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Не удалось изменить ускоритель. Попробуйте ещё раз.';
+
+  @override
+  String get ng_booster_unavailable => 'Не удалось загрузить ускоритель квот.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '$model, усилие: $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: осталось $percent%, обнуление $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Затем возврат к $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'Ускоритель ещё не запускался на этом шлюзе.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Только наблюдение: записывает, что сделал бы, и не меняет модель по умолчанию.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Данных об использовании нет или они устарели, поэтому новое ускорение не начнётся.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'Последний запуск сообщил о проблеме: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Отслеживаемые квоты';
+
+  @override
+  String get ng_booster_eligible => 'Готово';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'Осталось $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'обнуление $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'неизвестно';
+
+  @override
+  String get ng_booster_recent => 'Последние изменения';
+
+  @override
+  String get ng_booster_event_start => 'Ускорено';
+
+  @override
+  String get ng_booster_event_switch => 'Переключено';
+
+  @override
+  String get ng_booster_event_revert => 'Восстановлено';
+
+  @override
+  String get ng_booster_event_abandon => 'Ваше изменение сохранено';
+
+  @override
+  String get ng_booster_event_heal => 'Усилие восстановлено';
+
+  @override
+  String get ng_booster_event_would => 'Ускорил бы';
+
+  @override
+  String get ng_booster_event_error => 'Проблема';
+
+  @override
   String get managed_server_body =>
       'Установка только по согласию через SSH с проверенным ключом хоста для обычных учётных записей Linux/macOS с Python 3.11+, Git, Bash и Curl. Создаёт отдельную среду и каталог данных. Не копирует и не меняет ключи провайдеров, историю, профили, службы и существующие установки Hermes. Провайдеры настраиваются отдельно. Встроенный Android, Docker/системные установки и публичные слушатели не поддерживаются. Версия 1 запускается только на loopback; для удалённого доступа нужен отдельно настроенный защищённый туннель. Подключение автоматически не добавляется. Существующие управляемые версии, занятые и неизвестные операции не перезаписываются.';
 

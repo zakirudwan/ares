@@ -17527,6 +17527,143 @@ class AppLocalizationsAr extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'فشل الدور';
 
   @override
+  String get ng_bubbles_collapse => 'طي';
+
+  @override
+  String get ng_bubbles_hide => 'إخفاء الفقاعات';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'رسالة إلى $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'فتح في Ares';
+
+  @override
+  String get ng_bubbles_send => 'إرسال';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'ابدأ محادثة سريعة مع $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'يعمل…';
+
+  @override
+  String get ng_booster_title => 'معزّز الحصة';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'عندما تُعاد حصة اشتراك خلال $hours ساعة ولا يزال فيها رصيد، تجعل البوابة ذلك النموذج هو الافتراضي بجهد مرتفع، ثم تعود إلى السابق عند نفاد الحصة أو إعادة ضبطها.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'تعزيز نشط';
+
+  @override
+  String get ng_booster_state_watching => 'مراقبة';
+
+  @override
+  String get ng_booster_state_observe => 'مراقبة فقط';
+
+  @override
+  String get ng_booster_state_paused => 'متوقف مؤقتًا';
+
+  @override
+  String get ng_booster_pause => 'إيقاف مؤقت';
+
+  @override
+  String get ng_booster_resume => 'استئناف';
+
+  @override
+  String get ng_booster_paused_toast => 'تم إيقاف المعزّز مؤقتًا.';
+
+  @override
+  String get ng_booster_resumed_toast => 'تم استئناف المعزّز.';
+
+  @override
+  String get ng_booster_action_failed => 'تعذّر تغيير المعزّز. حاول مرة أخرى.';
+
+  @override
+  String get ng_booster_unavailable => 'تعذّر تحميل معزّز الحصة.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'يستخدم $model بجهد $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: المتبقي $percent%، إعادة الضبط $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'ثم العودة إلى $model';
+  }
+
+  @override
+  String get ng_booster_not_run => 'لم يعمل المعزّز على هذه البوابة بعد.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'مراقبة فقط: يسجّل ما كان سيفعله ولا يغيّر النموذج الافتراضي.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'بيانات الاستخدام مفقودة أو قديمة، لذا لن يبدأ أي تعزيز جديد.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'أبلغ التشغيل الأخير عن مشكلة: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'الحصص المراقبة';
+
+  @override
+  String get ng_booster_eligible => 'جاهز';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'المتبقي $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'إعادة الضبط $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'غير معروف';
+
+  @override
+  String get ng_booster_recent => 'التغييرات الأخيرة';
+
+  @override
+  String get ng_booster_event_start => 'تم التعزيز';
+
+  @override
+  String get ng_booster_event_switch => 'تم التبديل';
+
+  @override
+  String get ng_booster_event_revert => 'تمت الاستعادة';
+
+  @override
+  String get ng_booster_event_abandon => 'تم الإبقاء على تغييرك';
+
+  @override
+  String get ng_booster_event_heal => 'أُعيد تطبيق الجهد';
+
+  @override
+  String get ng_booster_event_would => 'كان سيعزّز';
+
+  @override
+  String get ng_booster_event_error => 'مشكلة';
+
+  @override
   String get managed_server_body =>
       'تثبيت اختياري عبر SSH مع التحقق من مفتاح المضيف، لحساب Linux/macOS غير جذري مع Python 3.11+ وGit وBash وCurl. ينشئ بيئة تشغيل ومجلد بيانات مستقلين. لا ينسخ أو يغيّر بيانات اعتماد المزوّدين أو السجل أو الملفات الشخصية أو الخدمات أو تثبيتات Hermes الحالية. يجب إعداد المزوّدين بشكل منفصل. لا يدعم Android المضمّن أو تثبيتات Docker/النظام أو الاستماع العام. يبدأ الإصدار 1 على العنوان المحلي loopback فقط؛ ويتطلب الوصول عن بُعد نفقًا آمنًا يُعدّ بشكل منفصل. لا يضيف اتصالًا تلقائيًا. يرفض الإصدارات المُدارة الموجودة والعمليات المشغولة أو مجهولة الحالة دون الكتابة فوقها.';
 

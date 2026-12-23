@@ -209,7 +209,10 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
             ),
             Text(l10n.provider_quota_notice),
             Text(l10n.provider_quota_windows_notice),
-            if (_quotaLoading) const LinearProgressIndicator(),
+            if (_quotaLoading)
+              LinearProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
             if (_quotaFailed) Text(l10n.provider_quota_failed),
             if (!_quotaLoading && _quota == null && !_quotaFailed)
               Text(l10n.provider_quota_unavailable),
@@ -251,7 +254,12 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
           ],
           Text(l10n.provider_usage_notice),
           const SizedBox(height: 16),
-          if (_loading) const Center(child: CircularProgressIndicator()),
+          if (_loading)
+            Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
+            ),
           if (_failed) ...[
             Text(l10n.provider_usage_failed),
             if (!_quotaFailed)

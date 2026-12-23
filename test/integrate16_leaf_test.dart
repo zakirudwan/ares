@@ -66,6 +66,9 @@ void main() {
     // not wiring.
     const dormantImporters = {
       'lib/core/screens/managed_server_installer_screen.dart',
+      // Integrate19 dormant server-maintenance leaf imports the
+      // dormant managed-server installer verbatim.
+      'lib/core/services/server_maintenance.dart',
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {

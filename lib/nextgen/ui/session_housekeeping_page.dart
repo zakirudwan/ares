@@ -26,6 +26,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/l10n/l10n.dart';
 import '../../core/services/connection_manager.dart';
 import '../../core/services/session_housekeeping.dart';
 import '../../core/widgets/a11y_controls.dart';
@@ -423,7 +424,11 @@ class _NgSessionHousekeepingPageState extends State<NgSessionHousekeepingPage> {
 
   Widget _body(BuildContext context, NgColors c) {
     if (_loading && _stats == null && _sessions.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(
+          semanticsLabel: context.sharedL10n.loading,
+        ),
+      );
     }
     if (_error != null) {
       return Semantics(
@@ -466,7 +471,10 @@ class _NgSessionHousekeepingPageState extends State<NgSessionHousekeepingPage> {
                     key: const ValueKey('ng-hk-busy-status'),
                     liveRegion: true,
                     label: ngL.loading,
-                    child: LinearProgressIndicator(color: c.accent),
+                    child: LinearProgressIndicator(
+                      color: c.accent,
+                      semanticsLabel: context.sharedL10n.loading,
+                    ),
                   ),
                 ),
               if (_statsSupported && stats != null) ...[

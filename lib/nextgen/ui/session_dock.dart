@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/chat_kanban_dock.dart';
 import '../../core/widgets/kanban_dock.dart';
 import '../data/chat_controller.dart';
+import '../data/kanban_block_notice_setting.dart';
 import '../data/session_control.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
@@ -146,7 +147,7 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
     final kanban = widget.kanban;
     if (kanban == null) return _build(context, null);
     return ListenableBuilder(
-      listenable: kanban,
+      listenable: Listenable.merge([kanban, nextGenKanbanBlockNotice]),
       builder: (context, _) => _build(context, kanban),
     );
   }
@@ -643,6 +644,7 @@ class _NgDockState extends State<NgDock> with KanbanDockAttachment<NgDock> {
         style: style,
         onOpen: kanbanMask & 2 != 0 ? widget.onOpenKanbanCard! : (_) {},
         onShowAll: kanbanMask & 4 != 0 ? widget.onShowAllKanban! : () {},
+        showBlockNotice: nextGenKanbanBlockNotice.value,
       ),
     );
   }

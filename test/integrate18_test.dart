@@ -463,6 +463,14 @@ void main() {
       'ng_bubbles_subtitle',
       'ng_bubbles_title',
       'ng_bubbles_turn_failed',
+      // Integrate19 agent-bubbles window leaf keys (18 -> 25).
+      'ng_bubbles_collapse',
+      'ng_bubbles_hide',
+      'ng_bubbles_message_hint',
+      'ng_bubbles_open_in_ares',
+      'ng_bubbles_send',
+      'ng_bubbles_start_chat',
+      'ng_bubbles_working',
     };
     const expectedManaged = {
       'managed_server_body',

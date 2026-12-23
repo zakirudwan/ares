@@ -79,6 +79,16 @@ class _ImageRecoveryCapabilityNoticeState
     ).toDouble();
     final style = Theme.of(context).textTheme.bodySmall;
     return Semantics(
+      container: true,
+      label: text,
+      onTap: () => setState(
+        () => _expanded =
+            _ircnCode(
+              () => rust_ircn.ircnToggleExpandedCode(expanded: _expanded),
+              1,
+            ) ==
+            1,
+      ),
       button: _ircnCode(() => rust_ircn.ircnSemanticsButtonCode(), 1) == 1,
       expanded:
           _ircnCode(
@@ -95,68 +105,74 @@ class _ImageRecoveryCapabilityNoticeState
               ) ==
               1,
         ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(padH, padV, padH, padV),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(
-                  right: _ircnCode(
-                    () => rust_ircn.ircnLeadingIconRightCode(),
-                    6,
-                  ).toDouble(),
-                  top: _ircnCode(
-                    () => rust_ircn.ircnLeadingIconTopCode(),
-                    1,
-                  ).toDouble(),
-                ),
-                child: Icon(
-                  Icons.info_outline,
-                  size: iconSize,
-                  color: style?.color,
-                ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: ExcludeSemantics(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(padH, padV, padH, padV),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(
+                      right: _ircnCode(
+                        () => rust_ircn.ircnLeadingIconRightCode(),
+                        6,
+                      ).toDouble(),
+                      top: _ircnCode(
+                        () => rust_ircn.ircnLeadingIconTopCode(),
+                        1,
+                      ).toDouble(),
+                    ),
+                    child: Icon(
+                      Icons.info_outline,
+                      size: iconSize,
+                      color: style?.color,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      text,
+                      key: ValueKey('image-recovery-gap-${widget.gap.name}'),
+                      style: style,
+                      maxLines:
+                          _ircnCode(
+                                () => rust_ircn.ircnMaxLinesCode(
+                                  expanded: _expanded,
+                                ),
+                                1,
+                              ) ==
+                              0
+                          ? null
+                          : 1,
+                      overflow:
+                          _ircnCode(
+                                () => rust_ircn.ircnOverflowRoute(
+                                  expanded: _expanded,
+                                ),
+                                1,
+                              ) ==
+                              0
+                          ? null
+                          : TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Icon(
+                    _ircnCode(
+                              () => rust_ircn.ircnTrailingIconRoute(
+                                expanded: _expanded,
+                              ),
+                              1,
+                            ) ==
+                            1
+                        ? Icons.expand_less
+                        : Icons.expand_more,
+                    size: iconSize,
+                    color: style?.color,
+                  ),
+                ],
               ),
-              Expanded(
-                child: Text(
-                  text,
-                  key: ValueKey('image-recovery-gap-${widget.gap.name}'),
-                  style: style,
-                  maxLines:
-                      _ircnCode(
-                            () =>
-                                rust_ircn.ircnMaxLinesCode(expanded: _expanded),
-                            1,
-                          ) ==
-                          0
-                      ? null
-                      : 1,
-                  overflow:
-                      _ircnCode(
-                            () => rust_ircn.ircnOverflowRoute(
-                              expanded: _expanded,
-                            ),
-                            1,
-                          ) ==
-                          0
-                      ? null
-                      : TextOverflow.ellipsis,
-                ),
-              ),
-              Icon(
-                _ircnCode(
-                          () => rust_ircn.ircnTrailingIconRoute(
-                            expanded: _expanded,
-                          ),
-                          1,
-                        ) ==
-                        1
-                    ? Icons.expand_less
-                    : Icons.expand_more,
-                size: iconSize,
-                color: style?.color,
-              ),
-            ],
+            ),
           ),
         ),
       ),

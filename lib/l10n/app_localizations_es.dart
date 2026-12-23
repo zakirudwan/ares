@@ -17804,6 +17804,146 @@ class AppLocalizationsEs extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'El turno falló';
 
   @override
+  String get ng_bubbles_collapse => 'Contraer';
+
+  @override
+  String get ng_bubbles_hide => 'Ocultar burbujas';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Mensaje para $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'Abrir en Ares';
+
+  @override
+  String get ng_bubbles_send => 'Enviar';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Empieza un chat rápido con $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Trabajando…';
+
+  @override
+  String get ng_booster_title => 'Potenciador de cuota';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Cuando la cuota de una suscripción se restablece en $hours h y aún le queda saldo, el gateway convierte ese modelo en el predeterminado con esfuerzo alto y vuelve al anterior cuando la cuota se agota o se restablece.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Potenciando';
+
+  @override
+  String get ng_booster_state_watching => 'Vigilando';
+
+  @override
+  String get ng_booster_state_observe => 'Solo observar';
+
+  @override
+  String get ng_booster_state_paused => 'En pausa';
+
+  @override
+  String get ng_booster_pause => 'Pausar';
+
+  @override
+  String get ng_booster_resume => 'Reanudar';
+
+  @override
+  String get ng_booster_paused_toast => 'Potenciador en pausa.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Potenciador reanudado.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'No se pudo cambiar el potenciador. Inténtalo de nuevo.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'No se pudo cargar el potenciador de cuota.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return 'Usando $model con esfuerzo $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: queda un $percent %, se restablece $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Después vuelve a $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'El potenciador aún no se ha ejecutado en este gateway.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Solo observar: registra lo que haría y no cambia el modelo predeterminado.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Faltan datos de uso o están desactualizados, así que no empezará ningún nuevo impulso.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'La última ejecución informó de un problema: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Cuotas vigiladas';
+
+  @override
+  String get ng_booster_eligible => 'Listo';
+
+  @override
+  String ng_booster_left(String percent) {
+    return 'Queda un $percent %';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'se restablece $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'desconocido';
+
+  @override
+  String get ng_booster_recent => 'Cambios recientes';
+
+  @override
+  String get ng_booster_event_start => 'Potenciado';
+
+  @override
+  String get ng_booster_event_switch => 'Cambiado';
+
+  @override
+  String get ng_booster_event_revert => 'Restaurado';
+
+  @override
+  String get ng_booster_event_abandon => 'Se mantuvo tu cambio';
+
+  @override
+  String get ng_booster_event_heal => 'Esfuerzo reaplicado';
+
+  @override
+  String get ng_booster_event_would => 'Potenciaría';
+
+  @override
+  String get ng_booster_event_error => 'Problema';
+
+  @override
   String get managed_server_body =>
       'Instalación opcional por SSH con clave de host verificada, para cuentas Linux/macOS sin root con Python 3.11+, Git, Bash y Curl. Crea un entorno y un directorio de datos independientes. No copia ni modifica credenciales, historial, perfiles, servicios ni instalaciones existentes de Hermes. Configura los proveedores aparte. No admite Android integrado, instalaciones Docker/de sistema ni escucha pública. La versión 1 solo inicia en loopback; el acceso remoto requiere un túnel seguro configurado aparte. No añade conexiones automáticamente. Rechaza versiones gestionadas existentes y operaciones ocupadas o desconocidas, sin sobrescribirlas.';
 

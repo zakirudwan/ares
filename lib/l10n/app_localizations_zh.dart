@@ -16689,6 +16689,141 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ng_bubbles_turn_failed => '这一轮失败了';
 
   @override
+  String get ng_bubbles_collapse => '收起';
+
+  @override
+  String get ng_bubbles_hide => '隐藏气泡';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return '发消息给 $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => '在 Ares 中打开';
+
+  @override
+  String get ng_bubbles_send => '发送';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return '与 $name 开始快速聊天';
+  }
+
+  @override
+  String get ng_bubbles_working => '工作中…';
+
+  @override
+  String get ng_booster_title => '配额加速器';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return '当某个订阅额度将在 $hours 小时内重置且仍有剩余时，网关会把该模型设为默认模型并使用高推理强度，额度用完或重置后再切换回原来的模型。';
+  }
+
+  @override
+  String get ng_booster_state_boosting => '加速中';
+
+  @override
+  String get ng_booster_state_watching => '监视中';
+
+  @override
+  String get ng_booster_state_observe => '仅观察';
+
+  @override
+  String get ng_booster_state_paused => '已暂停';
+
+  @override
+  String get ng_booster_pause => '暂停';
+
+  @override
+  String get ng_booster_resume => '恢复';
+
+  @override
+  String get ng_booster_paused_toast => '加速器已暂停。';
+
+  @override
+  String get ng_booster_resumed_toast => '加速器已恢复。';
+
+  @override
+  String get ng_booster_action_failed => '无法更改加速器，请重试。';
+
+  @override
+  String get ng_booster_unavailable => '无法加载配额加速器。';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '正在使用 $model（推理强度：$effort）';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window：剩余 $percent%，$time 重置';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return '之后切换回 $model';
+  }
+
+  @override
+  String get ng_booster_not_run => '加速器尚未在此网关上运行。';
+
+  @override
+  String get ng_booster_observe_note => '仅观察：只记录将要执行的操作，不更改默认模型。';
+
+  @override
+  String get ng_booster_usage_stale => '用量数据缺失或已过期，因此不会开始新的加速。';
+
+  @override
+  String ng_booster_error(String message) {
+    return '上次运行报告了问题：$message';
+  }
+
+  @override
+  String get ng_booster_watched => '监视的额度';
+
+  @override
+  String get ng_booster_eligible => '就绪';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '剩余 $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return '$time 重置';
+  }
+
+  @override
+  String get ng_booster_unknown => '未知';
+
+  @override
+  String get ng_booster_recent => '最近更改';
+
+  @override
+  String get ng_booster_event_start => '已加速';
+
+  @override
+  String get ng_booster_event_switch => '已切换';
+
+  @override
+  String get ng_booster_event_revert => '已恢复';
+
+  @override
+  String get ng_booster_event_abandon => '保留了你的更改';
+
+  @override
+  String get ng_booster_event_heal => '已重新应用推理强度';
+
+  @override
+  String get ng_booster_event_would => '将会加速';
+
+  @override
+  String get ng_booster_event_error => '问题';
+
+  @override
   String get managed_server_body =>
       '通过已验证主机密钥的 SSH 自愿安装。需要非 root 的 Linux/macOS 账户以及 Python 3.11+、Git、Bash 和 Curl。创建独立的运行环境和数据目录，不复制或修改现有 Hermes、提供商凭据、历史记录、配置档案或服务。提供商需另行设置。不支持内置 Android、Docker/系统安装或公共监听。版本 1 仅在回环地址启动；远程访问需要另行配置安全隧道。不会自动添加连接。现有托管版本以及繁忙或状态未知的事务将被拒绝，不会覆盖。';
 
@@ -33424,6 +33559,141 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_turn_failed => '这一轮失败了';
+
+  @override
+  String get ng_bubbles_collapse => '收起';
+
+  @override
+  String get ng_bubbles_hide => '隐藏气泡';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return '发消息给 $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => '在 Ares 中打开';
+
+  @override
+  String get ng_bubbles_send => '发送';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return '与 $name 开始快速聊天';
+  }
+
+  @override
+  String get ng_bubbles_working => '工作中…';
+
+  @override
+  String get ng_booster_title => '配额加速器';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return '当某个订阅额度将在 $hours 小时内重置且仍有剩余时，网关会把该模型设为默认模型并使用高推理强度，额度用完或重置后再切换回原来的模型。';
+  }
+
+  @override
+  String get ng_booster_state_boosting => '加速中';
+
+  @override
+  String get ng_booster_state_watching => '监视中';
+
+  @override
+  String get ng_booster_state_observe => '仅观察';
+
+  @override
+  String get ng_booster_state_paused => '已暂停';
+
+  @override
+  String get ng_booster_pause => '暂停';
+
+  @override
+  String get ng_booster_resume => '恢复';
+
+  @override
+  String get ng_booster_paused_toast => '加速器已暂停。';
+
+  @override
+  String get ng_booster_resumed_toast => '加速器已恢复。';
+
+  @override
+  String get ng_booster_action_failed => '无法更改加速器，请重试。';
+
+  @override
+  String get ng_booster_unavailable => '无法加载配额加速器。';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '正在使用 $model（推理强度：$effort）';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window：剩余 $percent%，$time 重置';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return '之后切换回 $model';
+  }
+
+  @override
+  String get ng_booster_not_run => '加速器尚未在此网关上运行。';
+
+  @override
+  String get ng_booster_observe_note => '仅观察：只记录将要执行的操作，不更改默认模型。';
+
+  @override
+  String get ng_booster_usage_stale => '用量数据缺失或已过期，因此不会开始新的加速。';
+
+  @override
+  String ng_booster_error(String message) {
+    return '上次运行报告了问题：$message';
+  }
+
+  @override
+  String get ng_booster_watched => '监视的额度';
+
+  @override
+  String get ng_booster_eligible => '就绪';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '剩余 $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return '$time 重置';
+  }
+
+  @override
+  String get ng_booster_unknown => '未知';
+
+  @override
+  String get ng_booster_recent => '最近更改';
+
+  @override
+  String get ng_booster_event_start => '已加速';
+
+  @override
+  String get ng_booster_event_switch => '已切换';
+
+  @override
+  String get ng_booster_event_revert => '已恢复';
+
+  @override
+  String get ng_booster_event_abandon => '保留了你的更改';
+
+  @override
+  String get ng_booster_event_heal => '已重新应用推理强度';
+
+  @override
+  String get ng_booster_event_would => '将会加速';
+
+  @override
+  String get ng_booster_event_error => '问题';
 
   @override
   String get managed_server_body =>
@@ -50173,6 +50443,141 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_bubbles_turn_failed => '這一輪失敗了';
+
+  @override
+  String get ng_bubbles_collapse => '收合';
+
+  @override
+  String get ng_bubbles_hide => '隱藏氣泡';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return '傳訊息給 $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => '在 Ares 中開啟';
+
+  @override
+  String get ng_bubbles_send => '傳送';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return '與 $name 開始快速聊天';
+  }
+
+  @override
+  String get ng_bubbles_working => '工作中…';
+
+  @override
+  String get ng_booster_title => '配額加速器';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return '當某個訂閱額度將在 $hours 小時內重設且仍有剩餘時，閘道會把該模型設為預設模型並使用高推理強度，額度用完或重設後再切換回原來的模型。';
+  }
+
+  @override
+  String get ng_booster_state_boosting => '加速中';
+
+  @override
+  String get ng_booster_state_watching => '監視中';
+
+  @override
+  String get ng_booster_state_observe => '僅觀察';
+
+  @override
+  String get ng_booster_state_paused => '已暫停';
+
+  @override
+  String get ng_booster_pause => '暫停';
+
+  @override
+  String get ng_booster_resume => '繼續';
+
+  @override
+  String get ng_booster_paused_toast => '加速器已暫停。';
+
+  @override
+  String get ng_booster_resumed_toast => '加速器已繼續。';
+
+  @override
+  String get ng_booster_action_failed => '無法變更加速器，請再試一次。';
+
+  @override
+  String get ng_booster_unavailable => '無法載入配額加速器。';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '正在使用 $model（推理強度：$effort）';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window：剩餘 $percent%，$time 重設';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return '之後切換回 $model';
+  }
+
+  @override
+  String get ng_booster_not_run => '加速器尚未在此閘道上執行。';
+
+  @override
+  String get ng_booster_observe_note => '僅觀察：只記錄將要執行的操作，不變更預設模型。';
+
+  @override
+  String get ng_booster_usage_stale => '用量資料缺失或已過期，因此不會開始新的加速。';
+
+  @override
+  String ng_booster_error(String message) {
+    return '上次執行回報了問題：$message';
+  }
+
+  @override
+  String get ng_booster_watched => '監視的額度';
+
+  @override
+  String get ng_booster_eligible => '就緒';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '剩餘 $percent%';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return '$time 重設';
+  }
+
+  @override
+  String get ng_booster_unknown => '未知';
+
+  @override
+  String get ng_booster_recent => '最近變更';
+
+  @override
+  String get ng_booster_event_start => '已加速';
+
+  @override
+  String get ng_booster_event_switch => '已切換';
+
+  @override
+  String get ng_booster_event_revert => '已還原';
+
+  @override
+  String get ng_booster_event_abandon => '保留了你的變更';
+
+  @override
+  String get ng_booster_event_heal => '已重新套用推理強度';
+
+  @override
+  String get ng_booster_event_would => '將會加速';
+
+  @override
+  String get ng_booster_event_error => '問題';
 
   @override
   String get managed_server_body =>

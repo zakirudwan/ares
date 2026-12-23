@@ -17777,6 +17777,146 @@ class AppLocalizationsDe extends AppLocalizations {
   String get ng_bubbles_turn_failed => 'Der Durchlauf ist fehlgeschlagen';
 
   @override
+  String get ng_bubbles_collapse => 'Einklappen';
+
+  @override
+  String get ng_bubbles_hide => 'Bubbles ausblenden';
+
+  @override
+  String ng_bubbles_message_hint(String name) {
+    return 'Nachricht an $name…';
+  }
+
+  @override
+  String get ng_bubbles_open_in_ares => 'In Ares öffnen';
+
+  @override
+  String get ng_bubbles_send => 'Senden';
+
+  @override
+  String ng_bubbles_start_chat(String name) {
+    return 'Starte einen kurzen Chat mit $name';
+  }
+
+  @override
+  String get ng_bubbles_working => 'Arbeitet…';
+
+  @override
+  String get ng_booster_title => 'Kontingent-Booster';
+
+  @override
+  String ng_booster_intro(int hours) {
+    return 'Wenn ein Abo-Kontingent innerhalb von $hours Std. zurückgesetzt wird und noch Guthaben übrig ist, macht das Gateway dieses Modell mit hohem Aufwand zum Standard und wechselt zurück, sobald das Kontingent aufgebraucht ist oder zurückgesetzt wird.';
+  }
+
+  @override
+  String get ng_booster_state_boosting => 'Boost aktiv';
+
+  @override
+  String get ng_booster_state_watching => 'Beobachtet';
+
+  @override
+  String get ng_booster_state_observe => 'Nur beobachten';
+
+  @override
+  String get ng_booster_state_paused => 'Pausiert';
+
+  @override
+  String get ng_booster_pause => 'Pausieren';
+
+  @override
+  String get ng_booster_resume => 'Fortsetzen';
+
+  @override
+  String get ng_booster_paused_toast => 'Booster pausiert.';
+
+  @override
+  String get ng_booster_resumed_toast => 'Booster fortgesetzt.';
+
+  @override
+  String get ng_booster_action_failed =>
+      'Booster konnte nicht geändert werden. Versuche es erneut.';
+
+  @override
+  String get ng_booster_unavailable =>
+      'Kontingent-Booster konnte nicht geladen werden.';
+
+  @override
+  String ng_booster_active(String model, String effort) {
+    return '$model mit Aufwand $effort';
+  }
+
+  @override
+  String ng_booster_active_reason(String window, String percent, String time) {
+    return '$window: $percent % übrig, Zurücksetzung $time';
+  }
+
+  @override
+  String ng_booster_returns_to(String model) {
+    return 'Danach zurück zu $model';
+  }
+
+  @override
+  String get ng_booster_not_run =>
+      'Der Booster ist auf diesem Gateway noch nicht gelaufen.';
+
+  @override
+  String get ng_booster_observe_note =>
+      'Nur beobachten: Er protokolliert, was er tun würde, und lässt das Standardmodell unverändert.';
+
+  @override
+  String get ng_booster_usage_stale =>
+      'Nutzungsdaten fehlen oder sind veraltet, daher startet kein neuer Boost.';
+
+  @override
+  String ng_booster_error(String message) {
+    return 'Letzter Lauf meldete ein Problem: $message';
+  }
+
+  @override
+  String get ng_booster_watched => 'Beobachtete Kontingente';
+
+  @override
+  String get ng_booster_eligible => 'Bereit';
+
+  @override
+  String ng_booster_left(String percent) {
+    return '$percent % übrig';
+  }
+
+  @override
+  String ng_booster_resets(String time) {
+    return 'Zurücksetzung $time';
+  }
+
+  @override
+  String get ng_booster_unknown => 'unbekannt';
+
+  @override
+  String get ng_booster_recent => 'Letzte Änderungen';
+
+  @override
+  String get ng_booster_event_start => 'Geboostet';
+
+  @override
+  String get ng_booster_event_switch => 'Gewechselt';
+
+  @override
+  String get ng_booster_event_revert => 'Wiederhergestellt';
+
+  @override
+  String get ng_booster_event_abandon => 'Deine Änderung beibehalten';
+
+  @override
+  String get ng_booster_event_heal => 'Aufwand erneut gesetzt';
+
+  @override
+  String get ng_booster_event_would => 'Würde boosten';
+
+  @override
+  String get ng_booster_event_error => 'Problem';
+
+  @override
   String get managed_server_body =>
       'Optionale Installation über SSH mit geprüftem Hostschlüssel für Linux/macOS-Konten ohne Root-Rechte, mit Python 3.11+, Git, Bash und Curl. Laufzeit und Datenverzeichnis sind getrennt. Bestehende Hermes-Installationen, Zugangsdaten, Verlauf, Profile und Dienste bleiben unverändert und werden nicht kopiert. Anbieter müssen separat eingerichtet werden. Eingebettetes Android, Docker/Systeminstallationen und öffentliche Listener werden nicht unterstützt. Version 1 startet nur auf Loopback; Fernzugriff benötigt einen separat eingerichteten sicheren Tunnel. Keine Verbindung wird automatisch hinzugefügt. Vorhandene verwaltete Versionen sowie unbekannte oder laufende Vorgänge werden nicht überschrieben.';
 
