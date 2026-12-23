@@ -300,6 +300,8 @@ class AttachmentDraftService {
     required Uint8List png,
     required int pin,
     required Iterable<AttachmentDraft> existingDrafts,
+    String? displayName,
+    int maxTotalBytes = maxRemoteAttachmentDraftBytes,
   }) async {
     final cropPlan = _adrfPlan(
       () => rust_adrf.adrfPreviewCrop(pngLen: png.length),
@@ -313,9 +315,10 @@ class AttachmentDraftService {
       await _cacheFileWriter(source, png);
       return await prepareImage(
         sourcePath: source.path,
-        displayName: 'preview-$pin.png',
+        displayName: displayName ?? 'preview-$pin.png',
         existingDrafts: existingDrafts,
         mode: AttachmentDraftMode.remoteGateway,
+        maxTotalBytes: maxTotalBytes,
       );
     } finally {
       await _deleteIfPresent(source);

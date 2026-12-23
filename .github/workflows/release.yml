@@ -29,16 +29,15 @@ concurrency:
 jobs:
   build:
     if: github.event_name != 'workflow_dispatch' || (!inputs.automotive_only && !inputs.linux_only)
-    name: Build and verify APK
+    name: Build APK (unsigned)
+    outputs:
+      has_keystore: ${{ steps.signing-gate.outputs.has_keystore }}
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.KEY_ALIAS != '' }}
-      # Pin the production signer so a valid but wrong keystore cannot silently
-      # break in-place upgrades. This is the certificate used for v2.1.0+.
-      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
       # F-Droid ABI split: the Gradle versionCodeOverride derives per-ABI codes
       # as base * 10 + ABI code (arm64-v8a = 2). The pubspec value is the base.
       ARM64_ABI_CODE: '2'
@@ -47,6 +46,8 @@ jobs:
       PUB_CACHE: ${{ github.workspace }}/.pub-cache
 
     steps:
+      - id: signing-gate
+        run: echo "has_keystore=$HAS_RELEASE_KEYSTORE" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -185,56 +186,22 @@ jobs:
         if: env.HAS_RELEASE_KEYSTORE != 'true'
         run: flutter build apk --debug --split-per-abi
 
-      - name: Sign APKs + Play bundle in isolation (keystore never coexists with repo code)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-          umask 077
-          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
-            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
-          done
-          key=$(mktemp "$RUNNER_TEMP/ares-release.XXXXXX")
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
-          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
-            "$BT/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/aligned.apk"
-            "$BT/apksigner" sign --ks "$key" --ks-pass env:STORE_PASSWORD \
-              --key-pass env:KEY_PASSWORD --ks-key-alias "$KEY_ALIAS" \
-              --out "$apk" "$RUNNER_TEMP/aligned.apk"
-            "$BT/zipalign" -c -P 16 4 "$apk"
-          done
-          rm -f "$RUNNER_TEMP/aligned.apk"
-          jarsigner -keystore "$key" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
-            -signedjar "$RUNNER_TEMP/app-release.aab" \
-            build/app/outputs/bundle/release/app-release.aab "$KEY_ALIAS"
-          mv "$RUNNER_TEMP/app-release.aab" build/app/outputs/bundle/release/app-release.aab
-
-      - name: Verify signed Play bundle (after isolated signing)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        run: python3 scripts/verify_play_bundle.py --bundle build/app/outputs/bundle/release/app-release.aab --merged-manifest build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
-
-      - name: APK size budget (Play AAB, signed only)
+      - name: Stage unsigned release for isolated signing
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: |
-          AAB=build/app/outputs/bundle/release/app-release.aab
-          python3 scripts/check_apk_size_budget.py --require play-aab "play-aab=$AAB"
-          (cd "$(dirname "$AAB")" && sha256sum "$(basename "$AAB")" > SHA256SUMS-play && sha256sum -c SHA256SUMS-play)
+          mkdir -p unsigned-staging/flutter-apk unsigned-staging/bundle unsigned-staging/merged
+          cp build/app/outputs/flutter-apk/app-*-release.apk unsigned-staging/flutter-apk/
+          cp build/app/outputs/bundle/release/app-release.aab unsigned-staging/bundle/
+          cp build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml unsigned-staging/merged/
 
-      - name: Upload Play app bundle
+      - name: Upload unsigned release for isolated signing
         if: env.HAS_RELEASE_KEYSTORE == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ares-play-app-bundle
-          path: |
-            build/app/outputs/bundle/release/app-release.aab
-            build/app/outputs/bundle/release/SHA256SUMS-play
-          retention-days: 30
+          name: unsigned-release
+          if-no-files-found: error
+          retention-days: 1
+          path: unsigned-staging/
 
       - name: Verify arm64 split APK effective versionCode
         run: |
@@ -286,8 +253,113 @@ jobs:
           )
           PY
 
+      - name: Upload debug validation APKs
+        if: env.HAS_RELEASE_KEYSTORE != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: debug-validation-apks
+          path: build/app/outputs/flutter-apk/app-*-debug.apk
+          retention-days: 30
+
+  # Fresh runner, no checkout/cache/repo code.
+  sign:
+    name: Sign APKs + Play bundle in isolation
+    needs: build
+    if: needs.build.outputs.has_keystore == 'true'
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download unsigned release (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-release
+          path: unsigned-staging
+      - name: Sign APKs + Play bundle in isolation (keystore never coexists with repo code)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          for v in KEYSTORE_BASE64 STORE_PASSWORD KEY_PASSWORD KEY_ALIAS; do
+            if [ -z "${!v}" ]; then echo "Missing secret: $v"; exit 1; fi
+          done
+          key=$(mktemp "$RUNNER_TEMP/ares-release.XXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          mkdir -p signed-staging/flutter-apk signed-staging/bundle signed-staging/merged
+          for apk in unsigned-staging/flutter-apk/app-*-release.apk; do
+            out="signed-staging/flutter-apk/$(basename "$apk")"
+            "$BT/zipalign" -f -P 16 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+            "$BT/apksigner" sign --ks "$key" --ks-pass env:STORE_PASSWORD \
+              --key-pass env:KEY_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+              --out "$out" "$RUNNER_TEMP/aligned.apk"
+            "$BT/zipalign" -c -P 16 4 "$out"
+          done
+          rm -f "$RUNNER_TEMP/aligned.apk"
+          jarsigner -keystore "$key" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
+            -signedjar signed-staging/bundle/app-release.aab \
+            unsigned-staging/bundle/app-release.aab "$KEY_ALIAS"
+          cp unsigned-staging/merged/AndroidManifest.xml signed-staging/merged/
+      - name: Upload signed release for verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-release
+          if-no-files-found: error
+          retention-days: 1
+          path: signed-staging/
+
+  publish:
+    name: Verify and publish signed release
+    needs: sign
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download signed release (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-release
+          path: signed-staging
+      - name: Verify signed Play bundle (after isolated signing)
+        run: python3 scripts/verify_play_bundle.py --bundle signed-staging/bundle/app-release.aab --merged-manifest signed-staging/merged/AndroidManifest.xml
+
+      - name: APK size budget (Play AAB, signed only)
+        run: |
+          AAB=signed-staging/bundle/app-release.aab
+          python3 scripts/check_apk_size_budget.py --require play-aab "play-aab=$AAB"
+          (cd "$(dirname "$AAB")" && sha256sum "$(basename "$AAB")" > SHA256SUMS-play && sha256sum -c SHA256SUMS-play)
+
+      - name: Upload Play app bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ares-play-app-bundle
+          path: |
+            signed-staging/bundle/app-release.aab
+            signed-staging/bundle/SHA256SUMS-play
+          retention-days: 30
+
       - name: Verify release APKs are signed
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: |
           python3 - <<'PY'
           import glob
@@ -297,7 +369,7 @@ jobs:
           import subprocess
 
           apk_paths = sorted(glob.glob(
-              "build/app/outputs/flutter-apk/app-*-release.apk"
+              "signed-staging/flutter-apk/app-*-release.apk"
           ))
           if not apk_paths:
               raise SystemExit("No release APKs were produced")
@@ -346,9 +418,8 @@ jobs:
           PY
 
       - name: APK size budget (upstream split APKs, signed only)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         run: |
-          DIR=build/app/outputs/flutter-apk
+          DIR=signed-staging/flutter-apk
           python3 scripts/check_apk_size_budget.py \
             --require upstream-arm64-v8a-release \
             --require upstream-armeabi-v7a-release \
@@ -359,45 +430,37 @@ jobs:
           (cd "$DIR" && sha256sum app-*-release.apk > SHA256SUMS-upstream && sha256sum -c SHA256SUMS-upstream)
 
       - name: Upload signed release APKs
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-release-apks
           path: |
-            build/app/outputs/flutter-apk/app-*-release.apk
-            build/app/outputs/flutter-apk/SHA256SUMS-upstream
-          retention-days: 30
-
-      - name: Upload debug validation APKs
-        if: env.HAS_RELEASE_KEYSTORE != 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: debug-validation-apks
-          path: build/app/outputs/flutter-apk/app-*-debug.apk
+            signed-staging/flutter-apk/app-*-release.apk
+            signed-staging/flutter-apk/SHA256SUMS-upstream
           retention-days: 30
 
       - name: Create Release
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_RELEASE_KEYSTORE == 'true'
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 scripts/publish_github_release.py \
             --tag "$GITHUB_REF_NAME" \
             --target "$GITHUB_SHA" \
-            --assets-dir build/app/outputs/flutter-apk
+            --assets-dir signed-staging/flutter-apk
 
 
   linux:
     name: Build Linux x86_64 tarball and AppImage
     permissions:
       contents: write
-    needs: build
+    needs: [build, publish]
     # Tags: only after the APK job (tests included) succeeds. linux_only
     # dispatches skip the APK job and never publish (no tag).
     if: >-
       always() &&
       (github.event_name != 'workflow_dispatch' || !inputs.automotive_only) &&
-      (needs.build.result == 'success' ||
+      (needs.publish.result == 'success' ||
+       (needs.build.result == 'success' && needs.publish.result == 'skipped') ||
        (github.event_name == 'workflow_dispatch' && inputs.linux_only))
     runs-on: ubuntu-22.04
     timeout-minutes: 60
@@ -480,8 +543,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
 
-  automotive:
-    name: Build and verify Automotive AAB (no publishing)
+  automotive-build:
+    name: Build Automotive AAB (unsigned, no publishing)
     if: github.event_name == 'workflow_dispatch' && inputs.automotive_only
     permissions:
       contents: read
@@ -518,6 +581,36 @@ jobs:
             --dart-define=ARES_PARKED_AUTOMOTIVE=true --split-debug-info=symbols-automotive
           python3 scripts/verify_play_bundle.py --automotive --allow-unsigned \
             --bundle build/app/outputs/bundle/release/app-release.aab --bundletool "$RUNNER_TEMP/bundletool.jar"
+      - name: Stage unsigned Automotive bundle for isolated signing
+        run: |
+          mkdir -p unsigned-automotive
+          cp build/app/outputs/bundle/release/app-release.aab unsigned-automotive/
+      - name: Upload unsigned Automotive bundle for isolated signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-automotive
+          if-no-files-found: error
+          retention-days: 1
+          path: unsigned-automotive/
+
+  automotive-sign:
+    name: Sign Automotive AAB in isolation
+    if: github.event_name == 'workflow_dispatch' && inputs.automotive_only
+    needs: automotive-build
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download unsigned Automotive bundle (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-automotive
+          path: unsigned-automotive
       - name: Sign only the verified Automotive bundle
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -535,7 +628,43 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
           mkdir -p automotive-verified
           jarsigner -keystore "$key" -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD \
-            -signedjar automotive-verified/Ares-Automotive.aab build/app/outputs/bundle/release/app-release.aab "$KEY_ALIAS"
+            -signedjar automotive-verified/Ares-Automotive.aab unsigned-automotive/app-release.aab "$KEY_ALIAS"
+      - name: Upload signed Automotive bundle for verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-automotive
+          if-no-files-found: error
+          retention-days: 1
+          path: automotive-verified/
+
+  automotive-publish:
+    name: Verify Automotive AAB (no publishing)
+    if: github.event_name == 'workflow_dispatch' && inputs.automotive_only
+    needs: automotive-sign
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download signed Automotive bundle (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-automotive
+          path: automotive-verified
+      - name: Prepare pinned verification tools
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/bundletool.jar" \
+            https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          printf '%s  %s\n' a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29 "$RUNNER_TEMP/bundletool.jar" | sha256sum --check
       - name: Verify signed artifact and bind receipt to this revision
         run: |
           set -euo pipefail

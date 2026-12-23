@@ -786,8 +786,9 @@ void main() {
     }
     // Revise: job-level write allowlist is exact -- every
     // `<scope>: write` permission line in every workflow, no
-    // more, no fewer. release build+linux and release-apk-rust
-    // release-apk are the only jobs that may write contents.
+    // more, no fewer. release publish+linux and release-apk-rust
+    // publish-apk are the only jobs that may write contents
+    // (integrate21: write only in publish).
     const writeAllowlist = {
       'apple-typecheck.yml': <String>[],
       'build-apk-rust.yml': <String>[],
@@ -816,16 +817,16 @@ void main() {
     expect(
       releaseApk,
       contains(
-        '  release-apk:\n    name: Build and release APK with Rust\n'
-        '    permissions:\n      contents: write',
+        '  publish-apk:\n    name: Verify and publish APK with Rust\n'
+        '    needs: sign-apk\n    permissions:\n      contents: write',
       ),
     );
     final release = _src('.github/workflows/release.yml');
     expect(
       _count(
         release,
-        '    name: Build and verify APK\n'
-        '    permissions:\n      contents: write',
+        '    name: Verify and publish signed release\n'
+        '    needs: sign\n    permissions:\n      contents: write',
       ),
       1,
     );
@@ -837,8 +838,7 @@ void main() {
       ),
       1,
     );
-    // Signing isolation deferred to the next batch (recorded in
-    // the PR body + graphify), not silently claimed here.
+    // Signing job isolation landed in integrate21.
   });
 
   test(

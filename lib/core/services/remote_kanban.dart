@@ -6,6 +6,16 @@ part of 'remote_workspace.dart';
 String? _rwStr(Object? v) => v is String ? v : null;
 int? _rwInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 
+/// Tier 7 (integrate21): identity fields never stringify a map/list/
+/// bool into a fabricated id; a String id is capped at 1024 (overlong
+/// degrades to the caller's default), a finite number keeps its
+/// historic string form.
+String? _rwId(Object? v) => switch (v) {
+  String s when s.length <= 1024 => s,
+  num n when n.isFinite => n.toString(),
+  _ => null,
+};
+
 /// Record-default mask from Rust (bit0 primary default, bit1 secondary);
 /// the fallback mask is the verbatim Dart presence logic at the call site.
 int _rk2Defaults(int kind, bool aPresent, bool bPresent, int fallbackMask) =>
@@ -115,7 +125,8 @@ class KanbanBoardMeta {
                 () => rust_kb.rk2CountsEntry(
                   countsIsMap: true,
                   keyIsString: entry.key is String,
-                  valueIsNum: entry.value is num,
+                  valueIsNum:
+                      entry.value is num && (entry.value as num).isFinite,
                 ),
                 1,
               ) ==
@@ -272,10 +283,10 @@ class KanbanTaskCard {
       1,
     );
     return KanbanTaskCard(
-      id: raw['id']?.toString() ?? '',
-      title: raw['title']?.toString() ?? '',
-      status: raw['status']?.toString() ?? 'todo',
-      body: raw['body']?.toString() ?? '',
+      id: _rwId(raw['id']) ?? '',
+      title: _rwStr(raw['title']) ?? '',
+      status: _rwStr(raw['status']) ?? 'todo',
+      body: _rwStr(raw['body']) ?? '',
       assignee: assignee,
       tenant: _rwStr(raw['tenant']),
       priority: _rwInt(raw['priority']) ?? 0,
@@ -474,8 +485,10 @@ class KanbanCommentRecord {
       raw['author'] == null ? 1 : 0,
     );
     return KanbanCommentRecord(
-      author: defaults & 1 != 0 ? 'unknown' : raw['author'].toString(),
-      body: raw['body']?.toString() ?? '',
+      author: defaults & 1 != 0
+          ? 'unknown'
+          : _rwStr(raw['author']) ?? 'unknown',
+      body: _rwStr(raw['body']) ?? '',
       createdAt: _rwInt(raw['created_at']) ?? 0,
     );
   }
@@ -510,8 +523,8 @@ class KanbanRunRecord {
     );
     return KanbanRunRecord(
       id: _rwInt(raw['id']) ?? 0,
-      profile: defaults & 1 != 0 ? '' : raw['profile'].toString(),
-      status: defaults & 2 != 0 ? '' : raw['status'].toString(),
+      profile: defaults & 1 != 0 ? '' : _rwStr(raw['profile']) ?? '',
+      status: defaults & 2 != 0 ? '' : _rwStr(raw['status']) ?? '',
       outcome: _rwStr(raw['outcome']),
       summary: _rwStr(raw['summary']),
       error: _rwStr(raw['error']),
@@ -544,8 +557,8 @@ class KanbanEventRecord {
     );
     return KanbanEventRecord(
       id: _rwInt(raw['id']),
-      taskId: defaults & 2 != 0 ? null : raw['task_id'].toString(),
-      kind: defaults & 1 != 0 ? 'event' : raw['kind'].toString(),
+      taskId: defaults & 2 != 0 ? null : _rwId(raw['task_id']),
+      kind: defaults & 1 != 0 ? 'event' : _rwStr(raw['kind']) ?? 'event',
       payload: raw['payload'],
       createdAt: _rwInt(raw['created_at']) ?? 0,
     );
@@ -570,11 +583,11 @@ class KanbanLinkedTask {
       (raw['title'] == null ? 1 : 0) | (raw['status'] == null ? 2 : 0),
     );
     return KanbanLinkedTask(
-      id: raw['id']?.toString() ?? '',
+      id: _rwId(raw['id']) ?? '',
       title: defaults & 1 != 0
-          ? raw['id']?.toString() ?? ''
-          : raw['title'].toString(),
-      status: defaults & 2 != 0 ? 'todo' : raw['status'].toString(),
+          ? _rwId(raw['id']) ?? ''
+          : _rwStr(raw['title']) ?? '',
+      status: defaults & 2 != 0 ? 'todo' : _rwStr(raw['status']) ?? 'todo',
     );
   }
 }
@@ -603,8 +616,8 @@ class KanbanAttachmentRecord {
       (raw['filename'] == null ? 1 : 0) | (raw['id'] == null ? 2 : 0),
     );
     return KanbanAttachmentRecord(
-      id: defaults & 2 != 0 ? '' : raw['id'].toString(),
-      filename: defaults & 1 != 0 ? '' : raw['filename'].toString(),
+      id: defaults & 2 != 0 ? '' : _rwId(raw['id']) ?? '',
+      filename: defaults & 1 != 0 ? '' : _rwStr(raw['filename']) ?? '',
       size: _rwInt(raw['size']) ?? 0,
       contentType: _rwStr(raw['content_type']),
       uploadedBy: _rwStr(raw['uploaded_by']),
@@ -633,10 +646,14 @@ class KanbanDiagnosticRecord {
       (raw['kind'] == null ? 1 : 0) | (raw['severity'] == null ? 2 : 0),
     );
     return KanbanDiagnosticRecord(
-      kind: defaults & 1 != 0 ? 'diagnostic' : raw['kind'].toString(),
-      severity: defaults & 2 != 0 ? 'warning' : raw['severity'].toString(),
-      title: raw['title']?.toString() ?? '',
-      detail: raw['detail']?.toString() ?? '',
+      kind: defaults & 1 != 0
+          ? 'diagnostic'
+          : _rwStr(raw['kind']) ?? 'diagnostic',
+      severity: defaults & 2 != 0
+          ? 'warning'
+          : _rwStr(raw['severity']) ?? 'warning',
+      title: _rwStr(raw['title']) ?? '',
+      detail: _rwStr(raw['detail']) ?? '',
     );
   }
 }
@@ -795,10 +812,10 @@ class KanbanWorkerLog {
       raw['task_id'] == null ? 1 : 0,
     );
     return KanbanWorkerLog(
-      taskId: defaults & 1 != 0 ? '' : raw['task_id'].toString(),
+      taskId: defaults & 1 != 0 ? '' : _rwId(raw['task_id']) ?? '',
       exists: raw['exists'] == true,
       sizeBytes: _rwInt(raw['size_bytes']) ?? 0,
-      content: raw['content']?.toString() ?? '',
+      content: _rwStr(raw['content']) ?? '',
       truncated: raw['truncated'] == true,
     );
   }
@@ -830,11 +847,11 @@ class KanbanProfileEntry {
       (raw['name'] == null ? 1 : 0) | (raw['description'] == null ? 2 : 0),
     );
     return KanbanProfileEntry(
-      name: defaults & 1 != 0 ? 'default' : raw['name'].toString(),
+      name: defaults & 1 != 0 ? 'default' : _rwStr(raw['name']) ?? 'default',
       isDefault: raw['is_default'] == true,
       model: _rwStr(raw['model']),
       provider: _rwStr(raw['provider']),
-      description: defaults & 2 != 0 ? '' : raw['description'].toString(),
+      description: defaults & 2 != 0 ? '' : _rwStr(raw['description']) ?? '',
       descriptionAuto: raw['description_auto'] == true,
       skillCount: _rwInt(raw['skill_count']) ?? 0,
     );
@@ -854,9 +871,9 @@ class KanbanProjectEntry {
   final String? primaryPath;
 
   factory KanbanProjectEntry.fromJson(Map raw) => KanbanProjectEntry(
-    id: raw['id']?.toString() ?? '',
-    slug: raw['slug']?.toString() ?? '',
-    name: raw['name']?.toString() ?? '',
+    id: _rwId(raw['id']) ?? '',
+    slug: _rwId(raw['slug']) ?? '',
+    name: _rwStr(raw['name']) ?? '',
     primaryPath: _rwStr(raw['primary_path']),
   );
 }
@@ -1322,7 +1339,7 @@ extension WorkspaceKanban on WorkspaceTarget {
       _fail(WorkspaceFailure.invalid);
     }
     return (
-      board: raw['board']?.toString() ?? slug,
+      board: _rwId(raw['board']) ?? slug,
       archive: archive as String,
       size: _rwInt(raw['size']) ?? 0,
     );
@@ -1346,7 +1363,7 @@ extension WorkspaceKanban on WorkspaceTarget {
     }
     return (
       board: board as String,
-      name: raw['name']?.toString() ?? board,
+      name: _rwStr(raw['name']) ?? board,
       renamed: raw['renamed'] == true,
       warnings: List<String>.unmodifiable(
         _kanbanCleanWarnings(raw['warnings']),
@@ -1385,7 +1402,7 @@ extension WorkspaceKanban on WorkspaceTarget {
     final raw = await _kanbanMap(
       KanbanProfilePatch(name: name, description: description),
     );
-    return raw['description']?.toString() ?? description;
+    return _rwStr(raw['description']) ?? description;
   }
 
   Future<({bool ok, String description, String? reason})>
@@ -1393,7 +1410,7 @@ extension WorkspaceKanban on WorkspaceTarget {
     final raw = await _kanbanMap(KanbanProfileDescribeAuto(name));
     return (
       ok: raw['ok'] == true,
-      description: raw['description']?.toString() ?? '',
+      description: _rwStr(raw['description']) ?? '',
       reason: _rwStr(raw['reason']),
     );
   }

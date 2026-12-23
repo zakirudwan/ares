@@ -231,7 +231,9 @@ bool ngServerRequestParseable({
       if (kind is String && kind.length > ngPromptFieldCapRunes) {
         return false;
       }
-      return switch (kind) {
+      // Tier 7 (integrate21): kind variants (' Access ', 'NETWORK')
+      // judge as the grant they name, never as a plain command.
+      return switch (kind is String ? kind.trim().toLowerCase() : kind) {
         'access' =>
           _ngField(params, 'path') == _NgField.valid &&
               _ngField(params, 'description') != _NgField.invalid &&
@@ -285,7 +287,8 @@ bool ngServerRequestParseable({
           if (q is! Map || q['qid'] == null) return false;
           anyQid = true;
           // Duplicate qids make answers ambiguous: decline.
-          if (q['qid'] is String && !seenQids.add(q['qid'] as String)) {
+          if (q['qid'] is String &&
+              !seenQids.add((q['qid'] as String).trim())) {
             return false;
           }
           final qid = q['qid'];

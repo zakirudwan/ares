@@ -79,6 +79,15 @@ updates:
       interval: weekly
       time: "06:00"
     open-pull-requests-limit: 10
+  # Fleet SSH fixture (go.mod/go.sum)
+  - package-ecosystem: "gomod"
+    directory: "/tool/fleet_ssh_fixture"
+    labels:
+      - "pr: dependency-update"
+    schedule:
+      interval: weekly
+      time: "06:00"
+    open-pull-requests-limit: 10
   # Rust builder plugin + cargokit build tool (path deps, own manifests)
   - package-ecosystem: "pub"
     directory: "/rust_builder"
