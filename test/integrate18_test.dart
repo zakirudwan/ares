@@ -11,8 +11,11 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/services/chat_kanban_dock.dart';
+import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/widgets/composer_context_status.dart';
+import 'package:hermes_android/core/widgets/connection_editor_dialogs.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -439,16 +442,59 @@ void main() {
         .where((f) => f.path.endsWith('.arb'))
         .toList();
     expect(arbs, hasLength(15));
+    // Exact leaf key-sets, not counts: a same-prefix rename in one
+    // locale must fail, not survive on an unchanged count.
+    const expectedBubbles = {
+      'ng_bubbles_reaction_thumbs_up',
+      'ng_bubbles_reaction_thumbs_down',
+      'ng_bubbles_reaction_done',
+      'ng_bubbles_reaction_looking',
+      'ng_bubbles_reaction_question',
+      'ng_bubbles_copy_all',
+      'ng_bubbles_more_actions',
+      'ng_bubbles_setting_subtitle',
+      'ng_bubbles_setting_title',
+      'ng_bubbles_android_allow',
+      'ng_bubbles_android_allowed',
+      'ng_bubbles_android_settings',
+      'ng_bubbles_none_pinned',
+      'ng_bubbles_not_connected',
+      'ng_bubbles_pinned_count',
+      'ng_bubbles_subtitle',
+      'ng_bubbles_title',
+      'ng_bubbles_turn_failed',
+    };
+    const expectedManaged = {
+      'managed_server_body',
+      'managed_server_consent',
+      'managed_server_install',
+      'managed_server_progress',
+      'managed_server_progress_short',
+      'managed_server_ready',
+      'managed_server_receipt',
+      'managed_server_refused',
+      'managed_server_staged',
+      'managed_server_start',
+      'managed_server_start_consent',
+      'managed_server_title',
+      'managed_server_unknown',
+    };
     for (final arb in arbs) {
       final data = jsonDecode(arb.readAsStringSync()) as Map;
       expect(
-        data.keys.where((k) => '$k'.startsWith('ng_bubbles_')).length,
-        18,
+        data.keys
+            .map((k) => '$k')
+            .where((k) => k.startsWith('ng_bubbles_'))
+            .toSet(),
+        expectedBubbles,
         reason: arb.path,
       );
       expect(
-        data.keys.where((k) => '$k'.startsWith('managed_server_')).length,
-        13,
+        data.keys
+            .map((k) => '$k')
+            .where((k) => k.startsWith('managed_server_'))
+            .toSet(),
+        expectedManaged,
         reason: arb.path,
       );
     }
@@ -478,6 +524,77 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('editor dashboard toggle is one semantics node', (tester) async {
+    final handle = tester.ensureSemantics();
+    tester.view.physicalSize = const Size(1000, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: LegacyConnectionEditorDialog(
+            connManager: ConnectionManager(prefs),
+            onCertificateFilesReleased: () async {},
+            onSave:
+                (
+                  label,
+                  host,
+                  port,
+                  apiKey, {
+                  gatewayPrefix,
+                  dashboardPrefix,
+                  dashboardProxied = false,
+                  desktopGatewayUrl,
+                  dashboardPort,
+                  dashboardUsername,
+                  dashboardPassword,
+                  gatewayProfile,
+                  clientCertificate,
+                  clearClientCertificate = false,
+                  deploymentToken,
+                  customHeaders = const <String, String>{},
+                }) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    const label = 'Custom proxy and dashboard details';
+    // Exactly one node carries the label (visible text excluded).
+    expect(find.bySemanticsLabel(label), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(label)),
+      matchesSemantics(
+        label: label,
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: false,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    await tester.tap(find.bySemanticsLabel(label));
+    await tester.pump();
+    expect(find.bySemanticsLabel(label), findsOneWidget);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(label)),
+      matchesSemantics(
+        label: label,
+        isButton: true,
+        hasExpandedState: true,
+        isExpanded: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    handle.dispose();
+  });
+
   test('a11y pins: editor toggle, main/home loading + error', () {
     final editor = File(
       'lib/core/widgets/connection_editor_dialogs.dart',
@@ -486,10 +603,16 @@ void main() {
     expect(toggleAt, greaterThan(0));
     final around = editor.substring(
       toggleAt - 400 < 0 ? 0 : toggleAt - 400,
-      toggleAt + 200,
+      toggleAt + 400,
     );
+    expect(around, contains('container: true'));
     expect(around, contains('button: true'));
     expect(around, contains('expanded: _showDashboard'));
+    expect(
+      around,
+      contains('label: context.l10n.custom_proxy_and_dashboard_details'),
+    );
+    expect(around, contains('enabled: !_validating'));
     expect(around, contains('minHeight: 48'));
     final main = File('lib/main.dart').readAsStringSync();
     expect(
@@ -549,7 +672,7 @@ void main() {
     final workflows = Directory('.github/workflows')
         .listSync()
         .whereType<File>()
-        .where((f) => f.path.endsWith('.yml'))
+        .where((f) => f.path.endsWith('.yml') || f.path.endsWith('.yaml'))
         .toList();
     expect(workflows, isNotEmpty);
     final usesLine = RegExp(r'^\s*-?\s*uses:\s*(\S+)', multiLine: true);
