@@ -220,11 +220,14 @@ Future<bool> showApiKeyUpdateDialog(
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        error!,
-                        style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.onErrorContainer,
-                          fontSize: 13,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.onErrorContainer,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),
@@ -402,11 +405,14 @@ Future<bool> showDashboardAuthDialog(
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          error!,
-                          style: TextStyle(
-                            color: Theme.of(ctx).colorScheme.onErrorContainer,
-                            fontSize: 13,
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            error!,
+                            style: TextStyle(
+                              color: Theme.of(ctx).colorScheme.onErrorContainer,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                       ),
@@ -1512,11 +1518,16 @@ class _LegacyConnectionEditorDialogState
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onErrorContainer,
-                          fontSize: 13,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onErrorContainer,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),

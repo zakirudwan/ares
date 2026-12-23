@@ -339,11 +339,14 @@ class _GatewayApprovalDialogState extends State<GatewayApprovalDialog> {
                     ) ==
                     1) ...[
                   const SizedBox(height: 14),
-                  Text(
-                    _error!,
-                    key: const Key('approval-error'),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _error!,
+                      key: const Key('approval-error'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.error,
+                      ),
                     ),
                   ),
                 ],

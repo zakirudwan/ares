@@ -28,15 +28,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-apk:
-    name: Build and release APK with Rust
+  build-apk:
+    name: Build APK with Rust (unsigned)
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && secrets.KEY_ALIAS != '' }}
-      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
     steps:
       - name: Validate release tag
         env:
@@ -141,8 +140,32 @@ jobs:
           ls -lh "$APK"
 
 
+      - name: Upload unsigned APK for isolated signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-apk-rust-release
+          if-no-files-found: error
+          retention-days: 1
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  sign-apk:
+    name: Sign APK in isolation
+    needs: build-apk
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download unsigned APK (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-apk-rust-release
+          path: unsigned
       - name: Sign APK in isolation (keystore never coexists with repo code)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -158,20 +181,49 @@ jobs:
           trap 'rm -f "$key"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-          APK=build/app/outputs/flutter-apk/app-release.apk
-          "$BT/zipalign" -f -P 16 4 "$APK" "$RUNNER_TEMP/app-aligned.apk"
+          mkdir -p "$(dirname "signed/app-release.apk")"
+          "$BT/zipalign" -f -P 16 4 "unsigned/app-release.apk" "$RUNNER_TEMP/app-aligned.apk"
           "$BT/apksigner" sign --ks "$key" --ks-pass env:STORE_PASSWORD \
             --key-pass env:KEY_PASSWORD --ks-key-alias "$KEY_ALIAS" \
-            --out "$APK" "$RUNNER_TEMP/app-aligned.apk"
-          "$BT/zipalign" -c -P 16 4 "$APK"
+            --out "signed/app-release.apk" "$RUNNER_TEMP/app-aligned.apk"
+          "$BT/zipalign" -c -P 16 4 "signed/app-release.apk"
           rm -f "$RUNNER_TEMP/app-aligned.apk"
+      - name: Upload signed APK for verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-apk-rust-release
+          if-no-files-found: error
+          retention-days: 1
+          path: signed/app-release.apk
 
+  publish-apk:
+    name: Verify and publish APK with Rust
+    needs: sign-apk
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXPECTED_RELEASE_CERT_SHA256: '475baf431b16d050c8f658ac838783b273f7c10bba06ed1d16bb0a4239f592fb'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Download signed APK (exact name)
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-apk-rust-release
+          path: build/app/outputs/flutter-apk
       - name: Size budget + checksum (signed APK)
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
           python3 scripts/check_apk_size_budget.py --require rust-arm64-release "rust-arm64-release=$APK"
           (cd "$(dirname "$APK")" && sha256sum "$(basename "$APK")" > SHA256SUMS && sha256sum -c SHA256SUMS)
-
       - name: Verify APK signature (fail if unsigned)
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk
@@ -187,7 +239,6 @@ jobs:
             echo "Signer mismatch: expected pinned release cert, found: $DIGEST"
             exit 1
           fi
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

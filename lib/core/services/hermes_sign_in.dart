@@ -479,6 +479,11 @@ class AccessToken {
 const cfAccessClientIdHeader = 'CF-Access-Client-Id';
 const cfAccessClientSecretHeader = 'CF-Access-Client-Secret';
 
+/// Provider marker for a Hermes Cloud agent bearer `<redacted>` by RFC 8693 token
+/// exchange (`hermes-agent/apps/desktop/electron/portal-oauth.ts:33`).
+/// Such a session carries no refresh token; `userId` holds the agent id.
+const cloudAgentTokenProvider = 'hermes-cloud-agent';
+
 /// Bearer tokens from a browser sign-in. [expiresAt] is Unix seconds.
 @immutable
 class NativeSession {

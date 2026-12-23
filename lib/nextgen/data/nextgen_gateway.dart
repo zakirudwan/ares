@@ -231,6 +231,19 @@ bool ngServerRequestParseable({
       if (kind is String && kind.length > ngPromptFieldCapRunes) {
         return false;
       }
+      // Tier 7 revise (integrate21): a non-exact kind variant
+      // (' Access ', 'NETWORK') declines outright. The parser
+      // exact-matches 'access'/'network', so normalizing here
+      // would accept a grant the card then renders as a plain
+      // command -- the user would approve a folder/network grant
+      // under a command prompt. Declining is the safer side:
+      // a server meaning access/network sends the exact kind.
+      if (kind is String && kind != 'access' && kind != 'network') {
+        final normalized = kind.trim().toLowerCase();
+        if (normalized == 'access' || normalized == 'network') {
+          return false;
+        }
+      }
       return switch (kind) {
         'access' =>
           _ngField(params, 'path') == _NgField.valid &&
@@ -285,7 +298,8 @@ bool ngServerRequestParseable({
           if (q is! Map || q['qid'] == null) return false;
           anyQid = true;
           // Duplicate qids make answers ambiguous: decline.
-          if (q['qid'] is String && !seenQids.add(q['qid'] as String)) {
+          if (q['qid'] is String &&
+              !seenQids.add((q['qid'] as String).trim())) {
             return false;
           }
           final qid = q['qid'];

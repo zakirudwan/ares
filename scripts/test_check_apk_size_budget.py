@@ -443,8 +443,95 @@ class UpdateCliTest(unittest.TestCase):
 class WiringTest(unittest.TestCase):
     root = Path(__file__).resolve().parent.parent
 
+    # Integrate21 job isolation moved signed-only from a step-level
+    # HAS_RELEASE_KEYSTORE condition to the job graph: the budget
+    # and checksum steps live in a publish job that `needs` the
+    # isolated sign job, and the sign job itself is gated on the
+    # build job's has_keystore output (all four signing secrets
+    # present). A skipped or failed sign job therefore skips
+    # publish (default needs semantics), so unsigned artifacts are
+    # never measured or checksummed as signed. The pins below
+    # prove that structure exactly; removing the needs edge, the
+    # sign gate, or adding an always()/job-if escape to publish
+    # must fail here, not silently weaken signed-only.
+    HAS_EXPR = (
+        "HAS_RELEASE_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' && "
+        "secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' && "
+        "secrets.KEY_ALIAS != '' }}")
+
     def read(self, rel):
         return (self.root / rel).read_text(encoding="utf-8")
+
+    def job_block(self, y, job):
+        start = y.index(f"\n  {job}:\n") + 1
+        rest = y[start:]
+        nxt = re.search(r"\n  [a-z][a-z0-9-]*:\n", rest[3:])
+        return rest if nxt is None else rest[:nxt.start() + 3]
+
+    def job_header(self, block):
+        return block[:block.index("    steps:\n")]
+
+    def assert_sign_gate(self, y, build_job, sign_job):
+        # Build publishes has_keystore from the exact four-secret
+        # expression; sign runs only when it is 'true'.
+        build = self.job_block(y, build_job)
+        self.assertIn(self.HAS_EXPR, build)
+        self.assertIn(
+            "      has_keystore: "
+            "${{ steps.signing-gate.outputs.has_keystore }}\n", build)
+        self.assertIn(
+            'run: echo "has_keystore=$HAS_RELEASE_KEYSTORE" '
+            '>> "$GITHUB_OUTPUT"', build)
+        sign = self.job_block(y, sign_job)
+        header = self.job_header(sign)
+        self.assertIn(f"    needs: {build_job}\n", header)
+        self.assertIn(
+            f"    if: needs.{build_job}.outputs.has_keystore == 'true'\n",
+            header)
+        self.assertEqual(
+            len(re.findall(r"^    if:", header, re.M)), 1, sign_job)
+        self.assertNotIn("always(", sign)
+        # No budget/checksum work on the sign runner.
+        self.assertNotIn("check_apk_size_budget.py", sign)
+        self.assertNotIn("SHA256SUMS", sign)
+        return sign
+
+    def assert_publish_signed_only(self, y, sign_job, publish_job,
+                                   needles, publish_if=None):
+        publish = self.job_block(y, publish_job)
+        header = self.job_header(publish)
+        # Publish runs only after sign succeeds: exact needs edge,
+        # and no job-level if that could resurrect it past a
+        # skipped/failed sign (automotive keeps its exact dispatch
+        # condition, which contains no status escape).
+        self.assertIn(f"    needs: {sign_job}\n", header)
+        if publish_if is None:
+            self.assertIsNone(
+                re.search(r"^    if:", header, re.M), publish_job)
+        else:
+            self.assertIn(f"    if: {publish_if}\n", header)
+            self.assertEqual(
+                len(re.findall(r"^    if:", header, re.M)), 1,
+                publish_job)
+        self.assertNotIn("always(", publish)
+        # Every budget/checksum needle is confined to publish:
+        # its whole-workflow count equals its publish count, so a
+        # copy in build/sign (measuring unsigned bytes) fails.
+        for needle in needles:
+            self.assertGreater(publish.count(needle), 0, needle)
+            self.assertEqual(y.count(needle), publish.count(needle),
+                             needle)
+        return publish
+
+    def assert_step_unconditional(self, block, step_name):
+        # The budget step itself carries no step-level if: inside
+        # publish it cannot be skipped while the upload proceeds.
+        start = block.index(f"- name: {step_name}")
+        rest = block[start:]
+        nxt = rest.find("\n      - ", 1)
+        step = rest if nxt < 0 else rest[:nxt]
+        self.assertNotIn("\n        if:", step, step_name)
+        return step
 
     def test_release_gates_before_upload_signed_only_and_sha(self):
         y = self.read(".github/workflows/release.yml")
@@ -459,9 +546,47 @@ class WiringTest(unittest.TestCase):
         self.assertIn("SHA256SUMS-play", y)
         self.assertIn("SHA256SUMS-upstream", y)
         self.assertIn("cd automotive-verified && sha256sum Ares-Automotive.aab > SHA256SUMS", y)
-        # signed-only: gate steps carry the keystore condition
-        gate = y[y.index("APK size budget (Play AAB, signed only)"):]
-        self.assertIn("HAS_RELEASE_KEYSTORE == 'true'", gate[:400])
+        # Signed-only via job isolation (see class comment): sign
+        # gated on has_keystore, publish needs sign, budget and
+        # checksums confined to publish, budget steps unconditional.
+        self.assert_sign_gate(y, "build", "sign")
+        publish = self.assert_publish_signed_only(
+            y, "sign", "publish",
+            ("--require play-aab",
+             "--require upstream-arm64-v8a-release",
+             "--require upstream-armeabi-v7a-release",
+             "--require upstream-x86_64-release",
+             "SHA256SUMS-play", "SHA256SUMS-upstream"))
+        self.assertEqual(publish.count("check_apk_size_budget.py"), 2)
+        self.assert_step_unconditional(
+            publish, "APK size budget (Play AAB, signed only)")
+        self.assert_step_unconditional(
+            publish, "APK size budget (upstream split APKs, signed only)")
+        # Automotive lane: same isolation shape; sign needs the
+        # unsigned build under the exact dispatch condition and
+        # fails closed on missing secrets, publish needs sign.
+        auto_sign = self.job_block(y, "automotive-sign")
+        auto_header = self.job_header(auto_sign)
+        self.assertIn("    needs: automotive-build\n", auto_header)
+        self.assertIn(
+            "    if: github.event_name == 'workflow_dispatch' && "
+            "inputs.automotive_only\n", auto_header)
+        self.assertNotIn("always(", auto_sign)
+        self.assertNotIn("check_apk_size_budget.py", auto_sign)
+        auto_publish = self.assert_publish_signed_only(
+            y, "automotive-sign", "automotive-publish",
+            ("--require automotive-aab",
+             "cd automotive-verified && sha256sum "
+             "Ares-Automotive.aab > SHA256SUMS"),
+            publish_if="github.event_name == 'workflow_dispatch' && "
+                       "inputs.automotive_only")
+        self.assertEqual(
+            auto_publish.count("check_apk_size_budget.py"), 1)
+        self.assert_step_unconditional(
+            auto_publish,
+            "Verify signed artifact and bind receipt to this revision")
+        # All three budget invocations are accounted for above.
+        self.assertEqual(y.count("check_apk_size_budget.py"), 3)
 
     def test_rust_lanes_require(self):
         for rel in (".github/workflows/build-apk-rust.yml",
@@ -469,14 +594,45 @@ class WiringTest(unittest.TestCase):
             self.assertIn("--require rust-arm64-release", self.read(rel), rel)
         # build-apk-rust budget is signed-only: unsigned compile-proof
         # builds must never be measured against the signed variant.
+        # Integrate21: that is the job graph, not a step condition --
+        # sign-apk gated on has_keystore, publish-apk needs sign-apk,
+        # budget + checksum confined to publish-apk.
         y = self.read(".github/workflows/build-apk-rust.yml")
-        # Integrate20: budget step itself is signed-only (step if),
-        # measured after isolated signing.
-        gate = y[y.index("Size budget + checksum (signed APK only)"):]
-        self.assertIn("HAS_RELEASE_KEYSTORE == 'true'", gate[:200])
-        self.assertIn("--require rust-arm64-release", gate[:600])
-        # release provenance: tag must point at the built SHA.
+        self.assert_sign_gate(y, "build-apk", "sign-apk")
+        publish = self.assert_publish_signed_only(
+            y, "sign-apk", "publish-apk",
+            ("--require rust-arm64-release", "SHA256SUMS"))
+        self.assertEqual(publish.count("check_apk_size_budget.py"), 1)
+        step = self.assert_step_unconditional(
+            publish, "Size budget + checksum (signed APK only)")
+        self.assertIn("--require rust-arm64-release", step)
+        self.assertIn("sha256sum -c SHA256SUMS", step)
+        # release-apk-rust: build refuses an unsigned release
+        # outright, sign needs build, publish needs sign; budget
+        # and checksums confined to publish.
         r = self.read(".github/workflows/release-apk-rust.yml")
+        build = self.job_block(r, "build-apk")
+        self.assertIn(self.HAS_EXPR, build)
+        self.assertIn(
+            "      - name: Refuse unsigned Rust release\n"
+            "        if: env.HAS_RELEASE_KEYSTORE != 'true'\n", build)
+        refuse = build[build.index("Refuse unsigned Rust release"):]
+        self.assertIn("exit 1", refuse[:400])
+        sign = self.job_block(r, "sign-apk")
+        sign_header = self.job_header(sign)
+        self.assertIn("    needs: build-apk\n", sign_header)
+        self.assertIsNone(re.search(r"^    if:", sign_header, re.M))
+        self.assertNotIn("always(", sign)
+        self.assertNotIn("check_apk_size_budget.py", sign)
+        r_publish = self.assert_publish_signed_only(
+            r, "sign-apk", "publish-apk",
+            ("--require rust-arm64-release", "SHA256SUMS"))
+        self.assertEqual(r_publish.count("check_apk_size_budget.py"), 1)
+        r_step = self.assert_step_unconditional(
+            r_publish, "Size budget + checksum (signed APK)")
+        self.assertIn("--require rust-arm64-release", r_step)
+        self.assertIn("sha256sum -c SHA256SUMS", r_step)
+        # release provenance: tag must point at the built SHA.
         self.assertIn('--target "$GITHUB_SHA"', r)
         self.assertIn('tag $TAG points at $EXISTING, not build SHA', r)
 
@@ -966,19 +1122,22 @@ class WiringTest(unittest.TestCase):
         for name, pin in {
             "apple-typecheck.yml":
                 "f48334fd6ecbd10a01e47c3152c9f8e80fd2499373bf73c24f809c9c5f71cf76",
+            # Integrate21: signing job isolation (build/sign/publish).
             "build-apk-rust.yml":
-                "f07482a4617ef7925610a412ce4918f9"
-                "83aaf0f3cdc91a723b656e3b52e67f37",
+                "26554404b98ff1778e96ec51a30563bd"
+                "835bc282b73e332dc76f898bd71e2772",
             "native-server.yml":
                 "a1b9ba16139ec43a3b7e02bcbfa7c39e"
                 "45847fa97f4cb372c77c3c4587efe6cb",
             # Integrate19: top-level read-only, write at job level.
+            # Integrate21: signing job isolation (build/sign/publish,
+            # automotive split, linux needs sign skipped).
             "release-apk-rust.yml":
-                "0c065809225329f94fa5f9dd43cd4c98"
-                "4bfa8207ec8744e531b19d0de8b5039f",
+                "9ca7e04e594e259dab0975dcb62335d2"
+                "9d514f5848a2330ce17e04477b6ee9cf",
             "release.yml":
-                "0f19e2bc2c01f6e2a14a2d094b967551"
-                "df946d2d5d946031c958efecf4ee01af",
+                "02f1b202ede9ae512a4e731c6c6f4a26"
+                "e1103fc94817650069ea4ffd47e7ecb8",
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":
