@@ -19,6 +19,20 @@ import 'support/fake_kanban_source.dart';
 bool _parseable(String method, Map<String, dynamic> params) =>
     ngServerRequestParseable(method: method, id: 'r1', params: params);
 
+/// True only when [name]'s own pubspec.lock package block pins
+/// [version]. Lines after the `  name:` header must stay indented
+/// at least 4 spaces, so the match cannot cross into the next
+/// 2-space package block and borrow its version line; dots in
+/// [version] are escaped and the line is end-anchored, so fake
+/// versions like `4x1y0` or `4.1.0.1` never match `4.1.0`.
+bool _lockPinsExact(String lock, String name, String version) {
+  final escaped = version.replaceAll('.', r'\.');
+  return RegExp(
+    '^  $name:\\n(?: {4,}.*\\n)*?    version: "$escaped"' r'$',
+    multiLine: true,
+  ).hasMatch(lock);
+}
+
 class _CardHoldSource extends FakeKanbanSource {
   Completer<void>? cardHold;
 
@@ -300,12 +314,55 @@ void main() {
         contains('\n  ${entry.key}: ${entry.value} # exact-pin sensitive'),
         reason: entry.key,
       );
-      final lockEntry = RegExp(
-        '^  ${entry.key}:\\n(?:.*\\n)*?    version: "${entry.value}"',
-        multiLine: true,
+      expect(
+        _lockPinsExact(lock, entry.key, entry.value),
+        isTrue,
+        reason: entry.key,
       );
-      expect(lockEntry.hasMatch(lock), isTrue, reason: entry.key);
     }
+    // Negative pins: a fake version in the package's own block must
+    // not pass by borrowing the wanted version from a later block,
+    // and dot-lookalike / extended versions are not the exact pin.
+    String fakeLock(String version) =>
+        'packages:\n'
+        '  dartssh2:\n'
+        '    dependency: "direct main"\n'
+        '    source: hosted\n'
+        '    version: "$version"\n'
+        '  dbus:\n'
+        '    dependency: transitive\n'
+        '    source: hosted\n'
+        '    version: "4.1.0"\n';
+    expect(_lockPinsExact(fakeLock('4.1.0'), 'dartssh2', '4.1.0'), isTrue);
+    expect(_lockPinsExact(fakeLock('9.9.9'), 'dartssh2', '4.1.0'), isFalse);
+    expect(_lockPinsExact(fakeLock('4x1y0'), 'dartssh2', '4.1.0'), isFalse);
+    expect(_lockPinsExact(fakeLock('4.1.0.1'), 'dartssh2', '4.1.0'), isFalse);
+    expect(_lockPinsExact(fakeLock('4.1'), 'dartssh2', '4.1.0'), isFalse);
+  });
+
+  test('apple CI pins Rust like the other Rust workflows', () {
+    final workflow =
+        File('.github/workflows/apple-typecheck.yml').readAsStringSync();
+    // Same dtolnay/rust-toolchain SHA pin as build-apk-rust.yml and
+    // release-apk-rust.yml, with the Apple targets cargokit needs.
+    expect(
+      workflow,
+      contains(
+        'dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b'
+        ' # 1.100.1',
+      ),
+    );
+    expect(
+      workflow,
+      contains(
+        'targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios',
+      ),
+    );
+    expect(workflow, contains("grep -F 'rustc 1.100.1 '"));
+    expect(workflow, isNot(contains('rustup toolchain install stable')));
+    // Repo culture is *-latest runners (ubuntu-latest everywhere
+    // except the AppImage job), so macos-latest stays unpinned.
+    expect(workflow, contains('runs-on: macos-latest'));
   });
 
   test('skate + tailnet leaves verbatim below header, no callers', () {

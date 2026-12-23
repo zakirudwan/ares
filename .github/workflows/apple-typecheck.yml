@@ -48,11 +48,13 @@ jobs:
           flutter-version: '3.44.0'
           channel: 'stable'
 
-      - name: Set up Rust (ares_rust ffi plugin builds via cargokit)
-        run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+      - name: Set up Rust (Apple targets, ares_rust ffi plugin builds via cargokit)
+        uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+
+      - name: Verify pinned Rust
+        run: rustc --version | grep -F 'rustc 1.100.1 '
 
       - name: Install dependencies
         run: flutter pub get --enforce-lockfile
