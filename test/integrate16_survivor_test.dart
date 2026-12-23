@@ -71,9 +71,12 @@ void main() {
         if (key == 'options') {'id': 'o$i', 'label': 'O$i'} else 's$i',
     ];
     for (final key in ['options', 'plugins', 'suggested']) {
+      // Tier 6 (integrate20): a suggested List is only valid on
+      // the connectors beat; on name it declines per-beat.
+      final beat = key == 'suggested' ? 'connectors' : 'name';
       expect(
         _p('setup_beat', {
-          'beat': 'name',
+          'beat': beat,
           'card': {key: entries(key, 64)},
         }),
         isTrue,
@@ -81,7 +84,7 @@ void main() {
       );
       expect(
         _p('setup_beat', {
-          'beat': 'name',
+          'beat': beat,
           'card': {key: entries(key, 65)},
         }),
         isFalse,

@@ -180,7 +180,7 @@ jobs:
           restore-keys: rust-${{ runner.os }}-
 
       - name: Build Rust core for Dart contract smoke
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --locked --release --manifest-path rust/Cargo.toml
 
       - name: Run required real Dart HTTP contract
         env:

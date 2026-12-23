@@ -297,9 +297,12 @@ class _ScheduleDeskScreenState extends State<ScheduleDeskScreen> {
           if (_sdeskBool(
             () => rust_sdesk.sdeskErrorShown(errorNull: _error == null),
           ))
-            Text(
-              workspaceErrorText(context.sharedL10n, _error!),
-              key: const Key('schedule-error'),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                workspaceErrorText(context.sharedL10n, _error!),
+                key: const Key('schedule-error'),
+              ),
             ),
           Text(
             _output?.call(context.sharedL10n) ?? '',
@@ -652,7 +655,10 @@ class _DeliveryEditorState extends State<_DeliveryEditor> {
     if (_sdeskBool(
       () => rust_sdesk.sdeskDeliveryErrorShown(errorNull: _error == null),
     )) {
-      return Text(workspaceErrorText(context.sharedL10n, _error!));
+      return Semantics(
+        liveRegion: true,
+        child: Text(workspaceErrorText(context.sharedL10n, _error!)),
+      );
     }
     if (_sdeskBool(
       () => rust_sdesk.sdeskDeliveryLoading(targetsNull: targets == null),

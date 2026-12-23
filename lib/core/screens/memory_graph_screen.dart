@@ -472,9 +472,12 @@ class _MemoryGraphScreenState extends State<MemoryGraphScreen> {
             ),
           ),
           if (_mgCode(() => rust_mg.mgPresentCode(has: _error != null), 1) == 1)
-            Text(
-              workspaceErrorText(context.sharedL10n, _error!),
-              key: const Key('memory-error'),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                workspaceErrorText(context.sharedL10n, _error!),
+                key: const Key('memory-error'),
+              ),
             ),
           if (_mgCode(
                 () => rust_mg.mgLayersCode(

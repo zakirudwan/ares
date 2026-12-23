@@ -185,7 +185,9 @@ class _ResumePickerState extends State<_ResumePicker> {
                     1,
                   ) ==
                   1)
-                const LinearProgressIndicator(),
+                LinearProgressIndicator(
+                  semanticsLabel: context.sharedL10n.loading,
+                ),
               if (_rspCode(
                     () => rust_rsp.rspErrorRoute(hasError: _error != null),
                     1,
@@ -195,7 +197,7 @@ class _ResumePickerState extends State<_ResumePicker> {
                   padding: EdgeInsets.all(
                     _rspCode(() => rust_rsp.rspPaddingCode(), 16).toDouble(),
                   ),
-                  child: Text('$_error'),
+                  child: Semantics(liveRegion: true, child: Text('$_error')),
                 ),
               if (_rspCode(
                     () => rust_rsp.rspEmptyRoute(

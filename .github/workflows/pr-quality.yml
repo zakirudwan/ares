@@ -210,7 +210,7 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/src/**/*.rs') }}
 
       - name: Build Rust core for tests
-        run: cargo build --release --manifest-path rust/Cargo.toml
+        run: cargo build --locked --release --manifest-path rust/Cargo.toml
 
       - name: Verify release identity and upgrade versionCode
         env:

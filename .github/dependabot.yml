@@ -58,3 +58,33 @@ updates:
       interval: weekly
       time: "06:00"
     open-pull-requests-limit: 10
+  # Rust core (Cargo.toml/Cargo.lock); CI builds --locked
+  - package-ecosystem: "cargo"
+    directory: "/rust"
+    labels:
+      - "pr: dependency-update"
+    schedule:
+      interval: weekly
+      time: "06:00"
+    open-pull-requests-limit: 10
+    ignore:
+      # Dart/Rust pair must bump together with codegen, never Dependabot alone.
+      - dependency-name: "flutter_rust_bridge"
+  # Embedded Tailscale (go.mod/go.sum)
+  - package-ecosystem: "gomod"
+    directory: "/native/tailscale"
+    labels:
+      - "pr: dependency-update"
+    schedule:
+      interval: weekly
+      time: "06:00"
+    open-pull-requests-limit: 10
+  # Rust builder plugin + cargokit build tool (path deps, own manifests)
+  - package-ecosystem: "pub"
+    directory: "/rust_builder"
+    labels:
+      - "pr: dependency-update"
+    schedule:
+      interval: weekly
+      time: "06:00"
+    open-pull-requests-limit: 10

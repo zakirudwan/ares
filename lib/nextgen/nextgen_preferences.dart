@@ -15,6 +15,7 @@ import '../core/theme/hermes_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
+import '../core/services/verbose_mode_preference.dart';
 import 'data/kanban_block_notice_setting.dart';
 import 'data/session_links.dart';
 import 'icon_scale.dart';
@@ -320,6 +321,8 @@ abstract final class NextGenPreferences {
     // kanban block notice default ON -- both exactly as upstream.
     NgIconScale.load(prefs);
     nextGenKanbanBlockNotice.value = ngKanbanBlockNoticeEnabled(prefs);
+    // Integrate20 wiring: verbose mode default OFF = behaviour today.
+    VerboseModePreferenceStore.read(prefs);
     nextGenSidebarAttentionFirst.value = ngSidebarAttentionFirstEnabled(prefs);
     nextGenHistoryLinePosition.value = historyLinePosition(prefs);
     nextGenReplyStartInView.value = replyStartInView(prefs);
