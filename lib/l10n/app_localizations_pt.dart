@@ -13,13 +13,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.';
 
   @override
-  String get ng_chat_toolbar_actions => 'Ações da barra de chat';
-
-  @override
-  String get ng_chat_toolbar_actions_hint =>
-      'Escolha os ícones da barra. As outras ferramentas disponíveis continuam no menu.';
-
-  @override
   String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';
 
   @override
@@ -19401,13 +19394,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get attachment_audio_failed =>
       'Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da prévia foi excedido. Tente novamente, salve ou compartilhe o arquivo original.';
-
-  @override
-  String get ng_chat_toolbar_actions => 'Ações da barra de chat';
-
-  @override
-  String get ng_chat_toolbar_actions_hint =>
-      'Escolha os ícones da barra. As outras ferramentas disponíveis continuam no menu.';
 
   @override
   String get ng_shell_scale_icons => 'Ajustar ícones ao tamanho do texto';

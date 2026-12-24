@@ -1,7 +1,8 @@
 // Integrate26: mount NgPushPreviewSettings after
 // NgMobileConnectorCard (consumer live, defaults unchanged) +
-// NgChatToolbarSettingsCard as upstream with 2 verbatim en ARB
-// keys (toolbar consumer dormant, stored choice only), parse
+// NgChatToolbarSettingsCard mount DEFERRED (consumer dormant;
+// no existing l10n key honestly says so, and a switch that only
+// stores a choice must not promise an effect), parse
 // tier12, a11y liveRegion batch, short-identical l10n ceilings,
 // intl/fake_async lock guard. Leaf: none added, 58 lib files
 // still missing vs Ares v5.5.2 (free_models seam not this
@@ -9,7 +10,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/bubbles/agent_bubbles_protocol.dart';
+import 'package:hermes_android/core/bubbles/agent_bubbles_window.dart';
+import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:hermes_android/nextgen/nextgen_preferences.dart';
+import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
 import 'package:hermes_android/core/capabilities/capability_admin.dart';
 import 'package:hermes_android/core/services/canonical_wire.dart';
 import 'package:hermes_android/core/services/hermes_sign_in.dart';
@@ -74,33 +81,24 @@ void main() {
     expect(NotificationPrefs.defaults.pushLockScreen, isFalse);
   });
 
-  test('wiring: chat toolbar card as upstream, consumer dormant', () {
+  test('wiring: chat toolbar mount deferred, leaf dormant', () {
     final settings = _src('lib/nextgen/ui/settings_page.dart');
-    expect(_count(settings, "import 'chat_toolbar_settings.dart';"), 1);
-    expect(_count(settings, "id: 'ng.chat.toolbar'"), 1);
-    expect(
-      _count(settings, 'NgChatToolbarSettingsCard(prefs: scope.prefs)'),
-      1,
-    );
-    expect(settings, contains('title: (l) => l.ng_chat_toolbar_actions,'));
-    expect(
-      settings,
-      contains('summary: (l) => l.ng_chat_toolbar_actions_hint,'),
-    );
-    // Upstream position: right after separate reply bubbles.
-    expect(
-      settings.indexOf("id: 'ng.chat.toolbar'"),
-      greaterThan(
-        settings.indexOf('ngSeparateReplyBubblesSettingsItem(scope.prefs)'),
-      ),
-    );
+    // No mount, no import, no search item: the consumer is
+    // dormant and no existing l10n key honestly labels that,
+    // so the card is not mounted at all (reviewer blocker).
+    // Mounting it also pushed ng-reopen-chat off-screen in
+    // settings_redesign_test (tap center y=1108 > 600).
+    expect(_count(settings, "import 'chat_toolbar_settings.dart';"), 0);
+    expect(_count(settings, "id: 'ng.chat.toolbar'"), 0);
+    expect(_count(settings, 'NgChatToolbarSettingsCard('), 0);
+    expect(_count(settings, 'NgChatToolbarSettingsCard mount deferred'), 1);
     var mounts = 0;
     for (final e in Directory('lib').listSync(recursive: true)) {
       if (e is File && e.path.endsWith('.dart')) {
         mounts += _count(e.readAsStringSync(), 'NgChatToolbarSettingsCard(');
       }
     }
-    expect(mounts, 2, reason: 'definition + single settings mount');
+    expect(mounts, 1, reason: 'definition only, no mount');
     // Consumer dormant honestly: the selection store is read
     // only by the settings card itself, nowhere else in lib.
     final readers = <String>[];
@@ -115,52 +113,10 @@ void main() {
       'lib/nextgen/chat_toolbar_selection.dart',
       'lib/nextgen/ui/chat_toolbar_settings.dart',
     ]);
-    // ARB en verbatim upstream, exactly the 2 keys.
-    final en = jsonDecode(_src('lib/l10n/app_en.arb')) as Map<String, dynamic>;
-    expect(en['ng_chat_toolbar_actions'], 'Chat toolbar actions');
-    expect(
-      en['ng_chat_toolbar_actions_hint'],
-      'Choose which chat tools appear as icons. Other available '
-      'tools remain in More chat tools.',
-    );
-    // Generated getters in abstract + every locale impl.
-    expect(
-      _count(
-        _src('lib/l10n/app_localizations.dart'),
-        'String get ng_chat_toolbar_actions',
-      ),
-      2,
-    );
-    // Base locale classes carry both getters; pt/zh files
-    // also carry their subclass overrides (pt_BR, zh_Hans,
-    // zh_Hant) with the upstream translations.
-    const getterCounts = {
-      'app_localizations_ar.dart': 2,
-      'app_localizations_de.dart': 2,
-      'app_localizations_en.dart': 2,
-      'app_localizations_es.dart': 2,
-      'app_localizations_fr.dart': 2,
-      'app_localizations_ja.dart': 2,
-      'app_localizations_ko.dart': 2,
-      'app_localizations_pl.dart': 2,
-      'app_localizations_pt.dart': 4,
-      'app_localizations_ru.dart': 2,
-      'app_localizations_uk.dart': 2,
-      'app_localizations_zh.dart': 6,
-    };
-    for (final entry in getterCounts.entries) {
-      expect(
-        _count(
-          _src('lib/l10n/${entry.key}'),
-          'String get ng_chat_toolbar_actions',
-        ),
-        entry.value,
-        reason: entry.key,
-      );
-    }
-    // Every locale ARB carries both keys (parity pin), with
-    // upstream translations, not English filler.
+    // The 2 toolbar ARB keys went with the deferred mount:
+    // absent from en, every locale ARB, and generated getters.
     for (final locale in const [
+      'en',
       'ar',
       'de',
       'es',
@@ -179,15 +135,24 @@ void main() {
       final arb =
           jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
       expect(
-        arb['ng_chat_toolbar_actions'],
-        isNot('Chat toolbar actions'),
+        arb.containsKey('ng_chat_toolbar_actions'),
+        isFalse,
         reason: locale,
       );
       expect(
         arb.containsKey('ng_chat_toolbar_actions_hint'),
-        isTrue,
+        isFalse,
         reason: locale,
       );
+    }
+    for (final e in Directory('lib/l10n').listSync()) {
+      if (e is File && e.path.endsWith('.dart')) {
+        expect(
+          _count(e.readAsStringSync(), 'ng_chat_toolbar_actions'),
+          0,
+          reason: e.path,
+        );
+      }
     }
   });
 
@@ -431,6 +396,17 @@ void main() {
       ),
       1,
     );
+    // Announcement label is static (no query): a label embedding
+    // the query re-announces per keystroke. Visual message may
+    // still embed the query.
+    expect(_count(project, 'semanticLabel: context.l10n.no_matches,'), 1);
+    expect(_count(project, 'semanticLabel:'), 1);
+    final components = _src('lib/core/widgets/hermes_components.dart');
+    expect(_count(components, 'final String? semanticLabel;'), 1);
+    expect(
+      _count(components, "label: semanticLabel ?? '\$title \u00b7 \$message',"),
+      1,
+    );
     final gateway = _src('lib/nextgen/ui/gateway_html_preview_pane.dart');
     expect(_count(gateway, 'ExcludeSemantics('), 1);
     expect(_count(gateway, 'LinearProgressIndicator('), 1);
@@ -599,5 +575,37 @@ void main() {
       _count(native, 'fun cancelAllTakesDownOnlyConnectorNotifications()'),
       1,
     );
+  });
+
+  testWidgets('bubbles header buttons keep 48dp targets', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: nextGenTheme(Brightness.light, NextGenLook.instance),
+        home: AgentBubblesSurface(
+          agents: const [
+            BubbleAgent(name: 'a', title: 'A', god: 'g', tone: 't'),
+          ],
+          selectedAgent: 'a',
+          onToggleAgent: (_) {},
+          onCollapse: () {},
+          onSend: (_, _) {},
+          onOpenInMain: (_) {},
+          onDismiss: () {},
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final key in const [
+      'agent-bubble-open-main',
+      'agent-bubble-collapse',
+    ]) {
+      final size = tester.getSize(find.byKey(Key(key)));
+      expect(size.width, greaterThanOrEqualTo(48), reason: key);
+      expect(size.height, greaterThanOrEqualTo(48), reason: key);
+    }
+    expect(tester.takeException(), isNull);
   });
 }

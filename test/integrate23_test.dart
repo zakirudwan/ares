@@ -505,7 +505,7 @@ void main() {
       final keys = arb.keys.where((k) => !k.startsWith('@')).toSet();
       // Integrate26 adds the 2 chat-toolbar keys in every
       // locale (upstream translations verbatim).
-      expect(keys, hasLength(5158), reason: locale);
+      expect(keys, hasLength(5156), reason: locale);
       expect(keys.containsAll(expectedKeys), isTrue, reason: locale);
     }
   });

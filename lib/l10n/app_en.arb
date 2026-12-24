@@ -1,7 +1,5 @@
 {
   "attachment_audio_failed": "This audio could not be played. Its format or codec may not be supported, or the preview size limit was exceeded. Retry, or save or share the original file.",
-  "ng_chat_toolbar_actions": "Chat toolbar actions",
-  "ng_chat_toolbar_actions_hint": "Choose which chat tools appear as icons. Other available tools remain in More chat tools.",
   "ng_shell_scale_icons": "Scale icons with text size",
   "@ng_shell_scale_icons": {"description": "Settings > Appearance switch: icons (and their touch targets) grow with the text size setting, up to 1.3x."},
   "ng_shell_scale_icons_hint": "Larger text also makes icons and their tap areas bigger, up to 1.3 times.",

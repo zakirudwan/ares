@@ -814,6 +814,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               child: EmptyState(
                 icon: Icons.search_off,
                 liveRegion: true,
+                // Static announcement: the visual message embeds
+                // the query, which changes per keystroke and would
+                // re-announce the live region on every keystroke.
+                semanticLabel: context.l10n.no_matches,
                 title: context.l10n.no_matches,
                 message: context.l10n.no_chats_in_this_project_match(
                   _searchQuery.trim(),

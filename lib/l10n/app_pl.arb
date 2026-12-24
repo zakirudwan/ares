@@ -1,7 +1,5 @@
 {
   "attachment_audio_failed": "Tego dźwięku nie udało się odtworzyć. Format lub kodek mogą nie być obsługiwane albo przekroczono limit rozmiaru podglądu. Spróbuj ponownie lub zapisz albo udostępnij oryginalny plik.",
-  "ng_chat_toolbar_actions": "Akcje paska narzędzi czatu",
-  "ng_chat_toolbar_actions_hint": "Wybierz, które narzędzia czatu mają być widoczne jako ikony. Pozostałe dostępne narzędzia zostaną w menu Więcej narzędzi czatu.",
   "ng_shell_scale_icons": "Skaluj ikony razem z rozmiarem tekstu",
   "ng_shell_scale_icons_hint": "Większy tekst powiększa też ikony i ich obszary dotyku, maksymalnie 1,3 razy.",
   "attachment_audio_seek": "Pozycja dźwięku",

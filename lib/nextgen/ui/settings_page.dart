@@ -48,7 +48,6 @@ import 'verbose_mode_settings.dart';
 import 'reply_bubbles_setting.dart';
 import 'sidebar_attention_first_settings.dart';
 import 'android_auto_settings.dart';
-import 'chat_toolbar_settings.dart';
 import 'push_previews_settings.dart';
 
 final class _SpPlanError extends StateError {
@@ -473,18 +472,10 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             ngSeparateReplyBubblesSettingsItem(scope.prefs),
-            // Integrate26: chat toolbar card mounted as upstream;
-            // its toolbar consumer is still dormant, so the
-            // switches only store the choice for now.
-            SettingsItem(
-              id: 'ng.chat.toolbar',
-              category: SettingsCategory.chat,
-              title: (l) => l.ng_chat_toolbar_actions,
-              summary: (l) => l.ng_chat_toolbar_actions_hint,
-              terms: (l) =>
-                  '${l.ng_shell_toolbar_customisable} ${l.ng_shell_toolbar_show_title}',
-              builder: (_) => NgChatToolbarSettingsCard(prefs: scope.prefs),
-            ),
+            // Integrate26: NgChatToolbarSettingsCard mount deferred
+            // until its chat_view consumer lands; mounting switches
+            // that only store a choice would promise an effect that
+            // does not happen yet. Leaf stays dormant.
             ngKanbanBlockNoticeSettingsItem(scope.prefs),
             ngVerboseModeSettingsItem(scope.prefs),
             ngSidebarAttentionFirstSettingsItem(scope.prefs),
