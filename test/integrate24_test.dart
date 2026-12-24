@@ -305,8 +305,9 @@ void main() {
     const sites = <String, List<int>>{
       'lib/core/screens/fleet_managed_ssh_screen.dart': [1, 1],
       'lib/nextgen/ui/gateway_html_preview_pane.dart': [0, 2],
-      // integrate25 added 2 liveRegion error states here.
-      'lib/nextgen/ui/host_browser_page.dart': [3, 2],
+      // integrate25 added 2 liveRegion error states here;
+      // integrate26 added the conditional install-error one.
+      'lib/nextgen/ui/host_browser_page.dart': [3, 3],
       'lib/nextgen/ui/model_booster_section.dart': [1, 0],
       'lib/core/workspace/popout_bootstrap.dart': [1, 0],
     };

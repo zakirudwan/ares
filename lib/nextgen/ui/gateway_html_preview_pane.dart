@@ -207,10 +207,14 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
                 ),
               ),
               if (controller.loading)
-                LinearProgressIndicator(
-                  minHeight: 2,
-                  color: c.accent,
-                  backgroundColor: c.stroke,
+                // Decorative twin of the loading live region in
+                // the body; keep it out of the semantics tree.
+                ExcludeSemantics(
+                  child: LinearProgressIndicator(
+                    minHeight: 2,
+                    color: c.accent,
+                    backgroundColor: c.stroke,
+                  ),
                 ),
               Expanded(child: _buildBody(context, c, l)),
             ],

@@ -216,16 +216,21 @@ class ApprovalCancelledEvent {
     final sid = _nonEmptyStr(p['session_id']) ?? _nonEmptyStr(event.sessionId);
     final stored = _nonEmptyStr(p['stored_session_id']) ?? '';
     final reason = _nonEmptyStr(p['reason']) ?? '';
-    final count = p['cancelled_count'] is num
-        ? (p['cancelled_count'] as num).toInt()
-        : 0;
+    // Tier 12 (integrate26): a present non-List request_ids, or
+    // any non-string entry (null included), declines instead of
+    // toString-spoofing an id nobody sent; blank strings keep
+    // the old skip. Non-finite / unsafe-magnitude counts fall
+    // back to the absent default instead of toInt() throwing.
     final rawIds = p['request_ids'];
-    final ids = <String>[
-      if (rawIds is List)
-        for (final entry in rawIds)
-          if (entry != null && entry.toString().trim().isNotEmpty)
-            entry.toString().trim(),
-    ];
+    if (rawIds != null && rawIds is! List) return null;
+    final ids = <String>[];
+    if (rawIds is List) {
+      for (final entry in rawIds) {
+        if (entry is! String) return null;
+        if (entry.trim().isNotEmpty) ids.add(entry.trim());
+      }
+    }
+    final count = _finiteInt(p['cancelled_count']) ?? 0;
     if (sid == null && stored.isEmpty && ids.isEmpty) return null;
     return ApprovalCancelledEvent(
       sessionId: sid ?? '',
@@ -297,15 +302,23 @@ class SessionResumeProgressEvent {
       _ => null,
     };
     if (status == null) return null;
-    final rawCount = p['message_count'];
     return SessionResumeProgressEvent(
       phase: phase,
       status: status,
-      messageCount: rawCount is num ? rawCount.toInt() : null,
+      // Tier 12: non-finite / unsafe message_count declines to
+      // null instead of toInt() throwing or saturating.
+      messageCount: _finiteInt(p['message_count']),
       message: _nonEmptyStr(p['message']),
     );
   }
 }
+
+/// Finite, safe-magnitude wire number as int, else null
+/// (tier 12; same bound as tier 11 F4).
+int? _finiteInt(Object? value) =>
+    value is num && value.isFinite && value.abs() <= 9007199254740991
+    ? value.toInt()
+    : null;
 
 String? _nonEmptyStr(Object? value) {
   if (value is! String) return null;

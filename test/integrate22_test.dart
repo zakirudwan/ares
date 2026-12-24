@@ -33,7 +33,7 @@ void main() {
       'lib/nextgen/ui/host_browser_image_viewer.dart':
           '403b2f3fd6934c8c902c89ffece8af6abdeb37cc8fbd0f35297b471a96b3cdb3',
       'lib/nextgen/ui/host_browser_page.dart':
-          'ae63fc34209607dd534d1b757fe5173e6f2fd29bb744aa8a467d7bef17a91007',
+          '28fb531cafba8103f07445ea5f6af51957a9a434dcc753f8703baec1c6f076a2',
       'lib/core/services/browser_view_dashboard_transport.dart':
           'd39544d15f04cf37dc2be2407e95ce4bf790f6aacdf4406837ad462ec096ab22',
       'lib/core/services/genui_dashboard_transport.dart':

@@ -46,13 +46,13 @@ void main() {
       'lib/core/screens/server_maintenance_screen.dart':
           '4cee0af018c90090b3ee09e3c05b756828767661d06bff0da595b780e88836a2',
       'lib/nextgen/ui/model_booster_install_page.dart':
-          'bc10bcb61fed9126c1654c5705b1cf8d8286710d604e3c049db0c3d521fb2fb9',
+          'e7ab9508e6ff5836ed7028174422a63e580a3682564971455142b01751d9a92f',
       'lib/nextgen/ui/server_plugins_page.dart':
-          '73e0dee47218616bf0a4a92591256f3c588f8aec77250c0e0e2b6c03ad994cd1',
+          '933eba47806ca5aa6b8a4ee085a6420107265ca651f9130b55e7862b39471116',
       'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
           '5c27acfa0fe5d8a03c75fe3a22baca5f00dffc0ee723a038d3c3384380f400f6',
       'lib/nextgen/ui/desktop_local_runtime_view.dart':
-          '76f6fd0b6fc06dfd8ba012d4d9631de98eb18a4163834d18eaa8aa9c51ac5d18',
+          'e73b1c395df412c213c015de67503fc949b09f22985a6b2c3f017e6aa018bc48',
     };
     expect(expected, hasLength(6));
     for (final entry in expected.entries) {
@@ -503,6 +503,8 @@ void main() {
       final arb =
           jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
       final keys = arb.keys.where((k) => !k.startsWith('@')).toSet();
+      // Integrate26 adds the 2 chat-toolbar keys in every
+      // locale (upstream translations verbatim).
       expect(keys, hasLength(5156), reason: locale);
       expect(keys.containsAll(expectedKeys), isTrue, reason: locale);
     }

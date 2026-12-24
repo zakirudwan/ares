@@ -220,9 +220,12 @@ class _SpaceMigrationPreviewState extends State<SpaceMigrationPreview> {
           const SizedBox(height: HermesSpacing.md),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: HermesSpacing.lg),
-            child: Text(
-              context.l10n.migration_failed_local_spaces_were_kept_unchanged,
-              style: tokens.typography.body.copyWith(color: tokens.danger),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                context.l10n.migration_failed_local_spaces_were_kept_unchanged,
+                style: tokens.typography.body.copyWith(color: tokens.danger),
+              ),
             ),
           ),
         ],

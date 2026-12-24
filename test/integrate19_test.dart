@@ -50,7 +50,7 @@ void main() {
       'lib/core/services/server_maintenance_diagnostics.dart':
           '4c3f10f2d79cc1eb7a6a122f52a1faacd3709f1d70746eb878df05d19e4dbf28',
       'lib/core/bubbles/agent_bubbles_window.dart':
-          'd05a44df96001c0134a8be621d1d8b84339a60f0eb17ff35e116ec8e5121a58b',
+          '9b3a8c741b189ad29b17a7aa1f593515dda1fca014d40d15787b3bd0757d6728',
       'lib/nextgen/ui/model_booster_section.dart':
           '395ec13c53cf58922756af5867d26c67b745382e4e8274fcb015e1af68f9e9b5',
     };

@@ -372,6 +372,12 @@ class EmptyState extends StatelessWidget {
   /// when the empty state is the result of an action/filter.
   final bool liveRegion;
 
+  /// Static semantics label overriding title+message. Use when
+  /// the message embeds changing input (e.g. a search query):
+  /// a live region whose label changes per keystroke re-announces
+  /// on every keystroke (WCAG 4.1.3 status, not spam).
+  final String? semanticLabel;
+
   const EmptyState({
     required this.icon,
     required this.title,
@@ -379,6 +385,7 @@ class EmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.liveRegion = false,
+    this.semanticLabel,
     super.key,
   });
 
@@ -413,7 +420,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: HermesSpacing.lg),
           Semantics(
             liveRegion: liveRegion,
-            label: '$title · $message',
+            label: semanticLabel ?? '$title · $message',
             child: ExcludeSemantics(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

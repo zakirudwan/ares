@@ -345,20 +345,28 @@ class _NgModelBoosterInstallPageState extends State<NgModelBoosterInstallPage> {
                   ],
                   if (busy) ...[
                     const SizedBox(height: 12),
-                    const LinearProgressIndicator(minHeight: 2),
+                    const ExcludeSemantics(
+                      child: LinearProgressIndicator(minHeight: 2),
+                    ),
                     const SizedBox(height: 6),
-                    Text(
-                      ngL.ng_boosterhost_working,
-                      style: NgType.caption.copyWith(color: c.text3),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        ngL.ng_boosterhost_working,
+                        style: NgType.caption.copyWith(color: c.text3),
+                      ),
                     ),
                   ],
                   if (_message case final message?) ...[
                     const SizedBox(height: 10),
-                    Text(
-                      message,
-                      key: const ValueKey('booster-host-message'),
-                      style: NgType.bodySmall.copyWith(
-                        color: _messageIsError ? c.warning : c.text,
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        message,
+                        key: const ValueKey('booster-host-message'),
+                        style: NgType.bodySmall.copyWith(
+                          color: _messageIsError ? c.warning : c.text,
+                        ),
                       ),
                     ),
                   ],

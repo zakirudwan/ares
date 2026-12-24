@@ -48,6 +48,7 @@ import 'verbose_mode_settings.dart';
 import 'reply_bubbles_setting.dart';
 import 'sidebar_attention_first_settings.dart';
 import 'android_auto_settings.dart';
+import 'push_previews_settings.dart';
 
 final class _SpPlanError extends StateError {
   _SpPlanError(super.message);
@@ -471,6 +472,10 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             ngSeparateReplyBubblesSettingsItem(scope.prefs),
+            // Integrate26: NgChatToolbarSettingsCard mount deferred
+            // until its chat_view consumer lands; mounting switches
+            // that only store a choice would promise an effect that
+            // does not happen yet. Leaf stays dormant.
             ngKanbanBlockNoticeSettingsItem(scope.prefs),
             ngVerboseModeSettingsItem(scope.prefs),
             ngSidebarAttentionFirstSettingsItem(scope.prefs),
@@ -518,6 +523,7 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               id: 'ng.notifications',
               category: SettingsCategory.notifications,
               title: (l) => l.ng_notifications,
+              terms: ngPushPreviewTerms,
               // The NextGen notification panel lost its mount when settings
               // moved into scoped categories (only Classic registered one).
               builder: (_) => const NgNotificationSettings(),
@@ -1520,6 +1526,8 @@ class NgNotificationSettings extends StatelessWidget {
                   connectionId: scope.connection.id,
                   profile: scope.connection.gatewayProfile,
                 ),
+                const SizedBox(height: 10),
+                NgPushPreviewSettings(connectionId: scope.connection.id),
                 const SizedBox(height: 10),
               ],
               NgCard(

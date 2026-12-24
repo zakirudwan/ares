@@ -1,4 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/push_previews_settings.dart), no callers wired.
+// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/push_previews_settings.dart),
+// mounted in NextGen Settings > Notifications in integrate26
+// (consumer live; defaults unchanged).
 import 'package:flutter/material.dart';
 
 import '../../core/services/connector_push.dart';
@@ -8,9 +10,11 @@ import '../../l10n/app_localizations.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
 
-/// Opt-in message previews for server push (docs/push-previews.md). Both
-/// switches default off. Previews off: notifications stay activity-only.
-/// Lock screen off: the lock screen gets the redacted public version.
+/// Message previews for server push (docs/push-previews.md). Previews
+/// default on; the lock-screen switch is opt-in and defaults off.
+/// Previews off: notifications stay activity-only and the sealed
+/// preview is not opened. Lock screen off: the lock screen gets the
+/// redacted public version.
 class NgPushPreviewSettings extends StatelessWidget {
   const NgPushPreviewSettings({
     required this.connectionId,
