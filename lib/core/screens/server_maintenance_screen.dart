@@ -2,7 +2,7 @@
 // no callers wired.
 // WIRING GATE: dormant, no callers wired; server maintenance screen; wire only behind an explicit maintenance product decision with SSH host-key confirmation.
 // Dormant-on-dormant imports stay verbatim; nothing calls this yet.
-// Body below is verbatim v5.5.2; do not edit without re-pinning.
+// Body diverged from v5.5.2 in integrate28 (a11y A1/A2, dead elapsed timer removed); re-pin hash on edit.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -79,9 +79,7 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
   bool voiceConsent = false;
   bool busy = false;
   bool _inFlight = false;
-  int _elapsedSeconds = 0;
   int _runGeneration = 0;
-  Timer? _elapsedTimer;
   late Future<void> _ledgerLoadFuture;
 
   // Non-secret SSH convenience prefill scoped only to this screen instance.
@@ -104,7 +102,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
         oldWidget.scope != widget.scope ||
         oldWidget.gatewayHost != widget.gatewayHost) {
       _runGeneration++;
-      _stopElapsedTimer();
       if (_ownsController) controller.close();
       _ownsController = widget.controller == null;
       controller = _createController();
@@ -127,7 +124,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
   @override
   void dispose() {
     _runGeneration++;
-    _stopElapsedTimer();
     if (_ownsController || busy) controller.close();
     super.dispose();
   }
@@ -151,23 +147,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
     } catch (_) {
       // Stale admission or unavailable prefs: leave clean initial state.
     }
-  }
-
-  void _startElapsedTimer(int generation) {
-    _stopElapsedTimer();
-    _elapsedSeconds = 0;
-    _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!_isActive(generation) || !busy) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _elapsedSeconds++);
-    });
-  }
-
-  void _stopElapsedTimer() {
-    _elapsedTimer?.cancel();
-    _elapsedTimer = null;
   }
 
   bool get _voiceEligible =>
@@ -341,8 +320,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
           phaseStartedAt: DateTime.now(),
         );
       });
-      _startElapsedTimer(gen);
-
       try {
         final result = await controller.run(
           operation: effectiveOperation,
@@ -423,7 +400,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
           }
         });
       } finally {
-        _stopElapsedTimer();
         if (mounted && gen == _runGeneration) {
           setState(() {
             busy = false;
@@ -1744,8 +1720,8 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
     final phase = progress?.phase ?? MaintenancePhase.preparing;
     final phaseText = _phaseLabel(l, phase);
     // A1 (integrate28): the live region is only the static
-    // operation+phase node; the bar (elapsed time ticking every
-    // second) is excluded so it cannot re-announce per second.
+    // operation+phase node; the bar is excluded so progress
+    // cannot re-announce per phase tick.
     return Container(
       key: const Key('maintenance-busy-card'),
       padding: const EdgeInsets.all(14),
@@ -1776,8 +1752,8 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          // The same starfield bar as the context meter: filled to the
-          // phase reached, with the elapsed time at its end.
+          // The same starfield bar as the context meter: filled to
+          // the phase reached.
           ExcludeSemantics(
             child: ContextUsageBar(
               key: const Key('maintenance-progress-bar'),

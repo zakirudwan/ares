@@ -2,7 +2,8 @@
 // between typesetMaths and sessionLinks, 14 sources, sidebar
 // consumer gate + crons), read-aloud segment caption mount in
 // _AssistantBlock before MessageReaction (liveRegion removed,
-// declared a11y divergence), parse tier14 F1 hidden display
+// segment text in the semantics label, declared a11y
+// divergence), parse tier14 F1 hidden display
 // rows on every display surface, F2 regenerate/rewind target
 // gates, F3 capability_admin nullable identity/grant/flags,
 // F4 join identity only String, F5 finite guards, a11y
@@ -22,19 +23,28 @@ import 'package:hermes_android/core/models/project_sessions_tree.dart';
 import 'package:hermes_android/core/models/projects_tree_overview.dart';
 import 'package:hermes_android/core/models/turn_changed_files.dart';
 import 'package:hermes_android/core/render/artifact_library.dart';
+import 'package:hermes_android/core/services/connection_manager.dart';
+import 'package:hermes_android/core/services/dashboard_api_client.dart';
 import 'package:hermes_android/core/services/chat_kanban_dock.dart';
 import 'package:hermes_android/core/services/delegated_task_history.dart';
 import 'package:hermes_android/core/services/local_runtime_platform.dart';
+import 'package:hermes_android/core/services/server_profile_switcher.dart';
+import 'package:hermes_android/core/services/session_source_filter_preference.dart';
 import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/utils/generated_media.dart';
 import 'package:hermes_android/core/widgets/hermes_components.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:hermes_android/nextgen/data/read_aloud.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
+import 'package:hermes_android/nextgen/ui/nextgen_scope.dart';
 import 'package:hermes_android/nextgen/ui/read_aloud_segment_caption.dart';
+import 'package:hermes_android/nextgen/ui/sessions_sidebar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/l10n_test_utils.dart';
+import 'support/settings_fixture.dart';
 
 String _src(String path) => File(path).readAsStringSync();
 int _count(String haystack, String needle) =>
@@ -50,6 +60,61 @@ class _FakeReadAloud extends NgReadAloud {
   @override
   int get segmentCount => 3;
 }
+
+Session _sourceRow(String id, String source) => Session(
+  id: id,
+  title: 'Chat $id',
+  model: 'm',
+  source: source,
+  messageCount: 2,
+  isActive: false,
+  preview: '',
+  startedAt: 1000,
+  lastActive: 2000,
+);
+
+class _FillApi extends DashboardApiClient {
+  _FillApi(super.dashboard, this.rows) : super.withDashboard();
+
+  final List<Session> rows;
+  final offsets = <int>[];
+
+  @override
+  Future<bool?> showSubagentSessions({String? profile}) async => false;
+
+  @override
+  Future<SessionListPage> getSessionsPage({
+    int limit = 50,
+    int offset = 0,
+    String? title,
+    String? excludeSources,
+    bool Function()? maySendSearch,
+    Duration timeout = ApiClient.requestTimeout,
+  }) async {
+    offsets.add(offset);
+    final page = rows.skip(offset).take(limit).toList();
+    return SessionListPage(
+      sessions: page,
+      hasMore: offset + page.length < rows.length,
+    );
+  }
+}
+
+NgScope _scopeFor(
+  SharedPreferences prefs,
+  NextGenGateway gateway,
+  SavedConnection connection,
+) => NgScope(
+  connManager: ConnectionManager(prefs),
+  gateway: gateway,
+  connections: [connection],
+  switchTo: (_) async {},
+  addGateway: () async {},
+  signOut: (_) async {},
+  reload: () async {},
+  signInAgain: () async {},
+  child: const SizedBox(),
+);
 
 void main() {
   test('wiring A: session sources item order, 14 keys, sidebar gate', () {
@@ -125,30 +190,106 @@ void main() {
     );
   });
 
-  testWidgets('wiring A: checkbox rows are >=48dp, default all ON', (
-    tester,
-  ) async {
-    // The filter widget is private to settings_page; pin its
-    // row shape by pumping the same CheckboxListTile contract:
-    // no dense, title only. The settings mount itself is
-    // source-pinned above.
-    await tester.pumpWidget(
-      testAppWithL10n(
-        Scaffold(
-          body: CheckboxListTile(
-            key: const ValueKey('ng-session-source-telegram'),
-            title: const Text('Telegram messages'),
-            value: true,
-            onChanged: (_) {},
-          ),
-        ),
-      ),
-    );
-    final rect = tester.getRect(
-      find.byKey(const ValueKey('ng-session-source-telegram')),
-    );
-    expect(rect.height, greaterThanOrEqualTo(48));
-  });
+  testWidgets(
+    'wiring A: real settings tap persists excluded set, sidebar gate',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      SettingsFixture.platforms();
+      final prefs = await SharedPreferences.getInstance();
+      final fixture = SettingsFixture(prefs);
+      addTearDown(fixture.dispose);
+      await tester.pumpWidget(fixture.app(target: 'ng.chat.sessionSources'));
+      await tester.pumpAndSettle();
+      final telegram = find.byKey(const ValueKey('ng-session-source-telegram'));
+      await tester.ensureVisible(telegram);
+      await tester.pumpAndSettle();
+      // Real row, default ON, >=48dp (dense dropped).
+      expect(tester.widget<CheckboxListTile>(telegram).value, isTrue);
+      expect(tester.getRect(telegram).height, greaterThanOrEqualTo(48));
+      await tester.tap(telegram);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(telegram).value, isFalse);
+      final scopeKey = connectionProfileScopeKey(
+        fixture.connection.id,
+        fixture.connection.gatewayProfile,
+      );
+      expect(readExcludedSessionSources(prefs, scopeKey), {'telegram'});
+      // Sidebar consumer gate reads the same persisted set.
+      final model = NgSessionsModel(
+        _scopeFor(prefs, fixture.gateway, fixture.connection),
+      );
+      addTearDown(model.dispose);
+      expect(model.isSourceExcluded('telegram'), isTrue);
+      expect(model.includesChat(_sourceRow('t1', 'telegram')), isFalse);
+      expect(model.includesChat(_sourceRow('d1', 'desktop')), isTrue);
+    },
+  );
+
+  test(
+    'wiring A: filter change refreshes so the list stays filled; '
+    'same-gateway scope reload notifies only on prefs/scope change',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final connection = SavedConnection(
+        id: 'c1',
+        label: 'Home',
+        host: '10.0.0.5',
+        port: 9119,
+        apiKey: 'fixture',
+        desktopGatewayUrl: 'http://10.0.0.5:9119',
+        singleLogin: true,
+        signInMethod: 'none',
+      );
+      final gateway = NextGenGateway(connection);
+      final api = _FillApi(gateway.dashboard, [
+        for (var i = 0; i < 50; i++) _sourceRow('t$i', 'telegram'),
+        for (var i = 0; i < 10; i++) _sourceRow('d$i', 'desktop'),
+        for (var i = 0; i < 30; i++) _sourceRow('e$i', 'desktop'),
+      ]);
+      gateway.api = api;
+      final model = NgSessionsModel(_scopeFor(prefs, gateway, connection));
+      addTearDown(() {
+        model.dispose();
+        gateway.dispose();
+      });
+      int visible() => model.sessions.where(model.includesChat).length;
+      await model.refresh();
+      expect(api.offsets, [0]);
+      expect(visible(), 60);
+      // Excluding telegram leaves only 10 visible in page 1; the
+      // listener must refresh (upstream) so refresh pages on to
+      // offset 60 and the list stays filled, not just re-render.
+      await saveExcludedSessionSources(prefs, 'c1', {'telegram'});
+      await pumpEventQueue();
+      await pumpEventQueue();
+      expect(model.isSourceExcluded('telegram'), isTrue);
+      expect(api.offsets, [0, 0, 60]);
+      expect(visible(), 40);
+      expect(
+        model.sessions
+            .where((s) => s.source == 'telegram')
+            .where(model.includesChat),
+        isEmpty,
+      );
+      // Same-gateway scope swap: new prefs reload + notify once;
+      // re-assigning the same scope (same prefs, same source
+      // scope key) must not notify again (upstream 125-140).
+      var notified = 0;
+      model.addListener(() => notified++);
+      SharedPreferences.setMockInitialValues({
+        'excluded_session_sources_c1': ['desktop'],
+      });
+      final prefs2 = await SharedPreferences.getInstance();
+      final scope2 = _scopeFor(prefs2, gateway, connection);
+      model.scope = scope2;
+      expect(notified, 1);
+      expect(model.isSourceExcluded('desktop'), isTrue);
+      expect(model.isSourceExcluded('telegram'), isFalse);
+      model.scope = scope2;
+      expect(notified, 1);
+    },
+  );
 
   testWidgets(
     'wiring B: caption mounted before MessageReaction, no liveRegion',
@@ -185,8 +326,9 @@ void main() {
       final node = tester.getSemantics(
         find.byKey(NgReadAloudSegmentCaption.captionKey),
       );
-      expect(node.label, contains('2'));
-      expect(node.label, contains('3'));
+      // Segment text itself is in the semantics label (child
+      // excluded, so it is read once, on focus), not live.
+      expect(node.label, 'Part 2 of 3. Second sentence here.');
       expect(node.getSemanticsData().flagsCollection.isLiveRegion, isFalse);
     },
   );
@@ -859,6 +1001,8 @@ void main() {
     expect(_count(maintenance, "label: '\$opTitle. \$phaseText'"), 1);
     expect(_count(maintenance, 'percent: null,'), 1);
     expect(_count(maintenance, '_elapsedLabel'), 0);
+    expect(_count(maintenance, '_elapsedSeconds'), 0);
+    expect(_count(maintenance, '_elapsedTimer'), 0);
     // A2: failure narrative label; action narrative live only.
     expect(_count(maintenance, "label: '\$title. \$body'"), 1);
     expect(_count(maintenance, 'liveRegion: true'), 3);

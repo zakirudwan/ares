@@ -48,12 +48,13 @@ class NgReadAloudSegmentCaption extends StatelessWidget {
         // A11y divergence from upstream (integrate28): no
         // liveRegion — it re-announced every segment (spam,
         // WCAG 4.1.3); one container node carries the progress
-        // label, readable on focus, and the rich text below is
-        // excluded so the segment is not read twice.
+        // and the segment text in its label, readable on focus,
+        // and the rich text below is excluded so the segment is
+        // not read twice.
         return Semantics(
           key: captionKey,
           container: true,
-          label: progress,
+          label: '$progress. ${plainSegmentText(segment)}',
           child: Container(
             width: double.infinity,
             margin: const EdgeInsets.only(top: 6),

@@ -117,15 +117,15 @@ class NgSessionsModel extends ChangeNotifier {
   /// Session Sources for this connection+profile (integrate28
   /// wiring); empty = every source shown, the upstream default.
   Set<String> _excludedSources = const <String>{};
+  String _loadedSourceScopeKey = '';
 
   String get _sourceScopeKey =>
       connectionProfileScopeKey(_scope.connection.id, _scope.gateway.profile);
 
   void _loadExcludedSources() {
-    _excludedSources = readExcludedSessionSources(
-      _scope.prefs,
-      _sourceScopeKey,
-    );
+    final key = _sourceScopeKey;
+    _loadedSourceScopeKey = key;
+    _excludedSources = readExcludedSessionSources(_scope.prefs, key);
   }
 
   void _onSourceFilterChanged() {
@@ -133,6 +133,7 @@ class NgSessionsModel extends ChangeNotifier {
     if (setEquals(next, _excludedSources)) return;
     _excludedSources = next;
     notifyListeners();
+    unawaited(refresh());
   }
 
   bool isSourceExcluded(String source) => _excludedSources.contains(source);
@@ -177,8 +178,16 @@ class NgSessionsModel extends ChangeNotifier {
       15,
     );
     if (plan & 1 != 0) {
+      final nextSourceScope = connectionProfileScopeKey(
+        value.connection.id,
+        value.gateway.profile,
+      );
+      final prefsChanged = !identical(value.prefs, _scope.prefs);
       _scope = value;
-      _loadExcludedSources();
+      if (prefsChanged || nextSourceScope != _loadedSourceScopeKey) {
+        _loadExcludedSources();
+        notifyListeners();
+      }
       return;
     }
     if (plan & 2 == 0) return;
