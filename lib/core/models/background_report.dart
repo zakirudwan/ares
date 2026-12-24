@@ -60,7 +60,7 @@ class BackgroundReport {
   /// (malformed, e.g. the string 'true'). Absent/null/false keep
   /// the old visible contract. Surfaces must skip such rows
   /// entirely, not merely decline to classify them as reports.
-  static bool isModelOnlyHidden(Map<String, dynamic> message) {
+  static bool isModelOnlyHidden(Map<dynamic, dynamic> message) {
     final metadata = message['display_metadata'];
     if (metadata is! Map) return false;
     final modelOnly = metadata['model_only'];

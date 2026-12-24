@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import '../../src/rust/api/changed_files.dart' as rust_changed;
+import 'background_report.dart';
 
 /// Rust plan disagreed with the exact Dart twin or native call failed.
 final class TurnChangedFilesPlanError extends StateError {
@@ -109,7 +110,10 @@ List<TurnChangedFile> changedFilesInLatestTurn(
 ) {
   var start = -1;
   for (var i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]['role'] == 'user') {
+    // A model_only (true or malformed) row is not a visible turn
+    // boundary, call, or result on this display surface.
+    if (messages[i]['role'] == 'user' &&
+        !BackgroundReport.isModelOnlyHidden(messages[i])) {
       start = i;
       break;
     }
@@ -117,7 +121,10 @@ List<TurnChangedFile> changedFilesInLatestTurn(
   if (start < 0) return const [];
   final results = <String, String>{};
   for (final message in messages.skip(start + 1)) {
-    if (message['role'] != 'tool') continue;
+    if (message['role'] != 'tool' ||
+        BackgroundReport.isModelOnlyHidden(message)) {
+      continue;
+    }
     final id = message['tool_call_id'] ?? message['toolCallId'];
     final content = message['content'];
     if (id is String && content is String) results[id] = content;
@@ -127,7 +134,10 @@ List<TurnChangedFile> changedFilesInLatestTurn(
         ({String name, Object? args, Object? result, bool failed, bool running})
       >[];
   for (final message in messages.skip(start + 1)) {
-    if (message['role'] != 'assistant') continue;
+    if (message['role'] != 'assistant' ||
+        BackgroundReport.isModelOnlyHidden(message)) {
+      continue;
+    }
     final calls = message['tool_calls'];
     if (calls is! List) {
       continue;

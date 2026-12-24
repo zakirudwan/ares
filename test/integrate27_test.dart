@@ -20,6 +20,9 @@ import 'package:hermes_android/core/capabilities/discover_operation_models.dart'
 import 'package:hermes_android/core/composer/failure_recovery.dart';
 import 'package:hermes_android/core/models/background_report.dart';
 import 'package:hermes_android/core/models/session.dart';
+import 'package:hermes_android/core/models/turn_changed_files.dart';
+import 'package:hermes_android/core/render/artifact_library.dart';
+import 'package:hermes_android/core/services/chat_kanban_dock.dart';
 import 'package:hermes_android/core/render/catalog_install.dart';
 import 'package:hermes_android/core/services/cloud_machines_service.dart';
 import 'package:hermes_android/core/services/delegated_task_history.dart';
@@ -471,6 +474,193 @@ void main() {
     expect(
       _src('lib/nextgen/ui/skate_game.dart'),
       startsWith('// Mounted leaf ported from Ares v5.5.2'),
+    );
+  });
+
+  test('model_only fail-closed artifact/kanban/changed surfaces (fix2)', () {
+    Map<String, dynamic> meta(Object? modelOnly) => {
+      'display_metadata': {'model_only': modelOnly},
+    };
+    // Artifact index: assistant prose and tool output alike.
+    List<IndexedArtifact> index(Map<String, dynamic> row) =>
+        indexArtifactsFromMessages(
+          sessionId: 's',
+          sessionTitle: 't',
+          messages: [row],
+        );
+    for (final bad in ['true', 1, true]) {
+      expect(
+        index({
+          'role': 'assistant',
+          'content': 'See https://secret.example/x.pdf',
+          'timestamp': 1,
+          ...meta(bad),
+        }),
+        isEmpty,
+        reason: 'artifact assistant $bad',
+      );
+      expect(
+        index({
+          'role': 'tool',
+          'tool_name': 'terminal',
+          'content': 'See https://secret.example/x.pdf',
+          'timestamp': 1,
+          ...meta(bad),
+        }),
+        isEmpty,
+        reason: 'artifact tool $bad',
+      );
+    }
+    expect(
+      index({
+        'role': 'assistant',
+        'content': 'See https://public.example/x.pdf',
+        'timestamp': 1,
+        ...meta(false),
+      }).map((item) => item.value),
+      contains('https://public.example/x.pdf'),
+    );
+    // A public projection replaces the private carrier wholesale.
+    expect(
+      index({
+        'role': 'assistant',
+        'content': 'See https://secret.example/x.pdf',
+        'display_content': 'See https://public.example/y.pdf',
+        'timestamp': 1,
+      }).map((item) => item.value),
+      ['https://public.example/y.pdf'],
+    );
+    expect(
+      index({
+        'role': 'assistant',
+        'content': 'See https://secret.example/x.pdf',
+        'display_content': null,
+        'timestamp': 1,
+      }),
+      isEmpty,
+    );
+    // Kanban dock seeds: either row hidden kills the card, and a
+    // visible result cannot resurrect a hidden call by name.
+    List<Map<String, dynamic>> kanbanRows(Object? call, Object? result) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'content': '',
+        'tool_calls': [
+          {
+            'id': 'c1',
+            'type': 'function',
+            'function': {
+              'name': 'kanban_create',
+              'arguments': '{"title":"Secret card","assignee":"builder"}',
+            },
+          },
+        ],
+        ...meta(call),
+      },
+      {
+        'id': 2,
+        'role': 'tool',
+        'tool_call_id': 'c1',
+        'name': 'kanban_create',
+        'content': '{"ok": true, "task_id": "t_secret", "status": "ready"}',
+        ...meta(result),
+      },
+    ];
+    for (final bad in ['true', 1, true]) {
+      expect(
+        chatKanbanSeedsFromHistoryRows(kanbanRows(bad, false)),
+        isEmpty,
+        reason: 'kanban call $bad',
+      );
+      expect(
+        chatKanbanSeedsFromHistoryRows(kanbanRows(false, bad)),
+        isEmpty,
+        reason: 'kanban result $bad',
+      );
+    }
+    expect(
+      chatKanbanSeedsFromHistoryRows(
+        kanbanRows(false, false),
+      ).map((seed) => seed.taskId),
+      ['t_secret'],
+    );
+    // Changed-files card: either row hidden kills the file; a
+    // hidden user row is not the latest-turn boundary.
+    List<Map<String, dynamic>> changedRows(
+      Object? call,
+      Object? result, {
+      bool hiddenUserAfter = false,
+    }) => [
+      {'role': 'user', 'content': 'edit the notes'},
+      {
+        'role': 'assistant',
+        'tool_calls': [
+          {
+            'id': 'ok',
+            'function': {
+              'name': 'patch',
+              'arguments': jsonEncode({'path': 'notes.txt'}),
+            },
+          },
+        ],
+        ...meta(call),
+      },
+      {
+        'role': 'tool',
+        'tool_call_id': 'ok',
+        'content': jsonEncode({'diff': '+one\n'}),
+        ...meta(result),
+      },
+      if (hiddenUserAfter)
+        {'role': 'user', 'content': 'carrier', ...meta('true')},
+    ];
+    for (final bad in ['true', 1, true]) {
+      expect(
+        changedFilesInLatestTurn(changedRows(bad, false)),
+        isEmpty,
+        reason: 'changed call $bad',
+      );
+      expect(
+        changedFilesInLatestTurn(changedRows(false, bad)),
+        isEmpty,
+        reason: 'changed result $bad',
+      );
+    }
+    expect(
+      changedFilesInLatestTurn(
+        changedRows(false, false),
+      ).map((file) => file.path),
+      ['notes.txt'],
+    );
+    expect(
+      changedFilesInLatestTurn(
+        changedRows(false, false, hiddenUserAfter: true),
+      ).map((file) => file.path),
+      ['notes.txt'],
+    );
+    // Session-history preview/transcript gates, source-pinned
+    // (RPC surfaces; absent metadata keeps the old contract).
+    expect(
+      _count(
+        _src('lib/core/services/session_history.dart'),
+        'if (BackgroundReport.isModelOnlyHidden(row)) continue;',
+      ),
+      2,
+    );
+    expect(
+      _count(
+        _src('lib/core/render/artifact_library.dart'),
+        'if (BackgroundReport.isModelOnlyHidden(message)) continue;',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        _src('lib/core/services/chat_kanban_dock.dart'),
+        'if (BackgroundReport.isModelOnlyHidden(row)) {',
+      ),
+      1,
     );
   });
 

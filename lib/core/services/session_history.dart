@@ -426,6 +426,8 @@ extension SessionHistory on WorkspaceTarget {
     final messages = <ForeignTurn>[];
     for (final row in rows) {
       if (row is! Map) continue;
+      // Fail-closed: model_only (true or malformed) never previews.
+      if (BackgroundReport.isModelOnlyHidden(row)) continue;
       final role = row['role'];
       final content = row['content'];
       if ((role != 'user' && role != 'assistant') || content is! String) {
@@ -480,6 +482,8 @@ extension SessionHistory on WorkspaceTarget {
     final messages = <HistoryMessage>[];
     for (final row in rows) {
       if (row is! Map) continue;
+      // Fail-closed: model_only (true or malformed) never lists.
+      if (BackgroundReport.isModelOnlyHidden(row)) continue;
       final id = row['row_id'] ?? row['id'];
       final role = row['role'];
       if (id is! int || id <= 0) continue;

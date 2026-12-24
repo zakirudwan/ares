@@ -21,6 +21,7 @@ import 'host_operations.dart';
 import 'ws_client.dart';
 import 'preview_peer.dart';
 import '../history/foreign_session.dart';
+import '../models/background_report.dart';
 import '../history/fork_lineage.dart';
 import '../history/transcript_redaction.dart';
 import '../../nextgen/data/silent_reply.dart' show ngIsSilentText;

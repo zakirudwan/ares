@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../models/background_report.dart';
 import '../utils/media_tags.dart';
 import '../../src/rust/api/artifact_library.dart' as rust_al;
 
@@ -1017,8 +1018,17 @@ List<IndexedArtifact> indexArtifactsFromMessages({
 }) {
   final found = <String, IndexedArtifact>{};
   for (final message in messages) {
+    // Fail-closed: model_only (true or malformed) rows never index,
+    // whatever the role; a public display projection, when present,
+    // is the only text inspected, never the private carrier.
+    if (BackgroundReport.isModelOnlyHidden(message)) continue;
     final role = message['role']?.toString() ?? '';
-    final text = message['content']?.toString() ?? '';
+    final text =
+        (message.containsKey('display_content')
+                ? message['display_content']
+                : message['content'])
+            ?.toString() ??
+        '';
     final timestamp = _timestampOf(message);
     final roleCode = _alCode(
       () => rust_al.alRoleCode(

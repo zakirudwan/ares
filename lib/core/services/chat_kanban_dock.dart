@@ -20,6 +20,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/background_report.dart';
 import 'connection_manager.dart' show KanbanBoardNotFoundException;
 import 'remote_workspace.dart';
 import '../../src/rust/api/chat_kanban.dart' as rust_ck;
@@ -204,9 +205,25 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   Iterable<Map<dynamic, dynamic>> rows,
 ) {
   final calls = <String, ({String name, Object? args})>{};
+  // Call ids from model_only (true or malformed) assistant rows: a
+  // visible tool row must not resurrect their card through the
+  // name fallback below. Hidden tool rows are skipped outright.
+  final hiddenCalls = <String>{};
   final seeds = <ChatKanbanSeed>[];
   for (final row in rows) {
     final role = row['role']?.toString();
+    if (BackgroundReport.isModelOnlyHidden(row)) {
+      if (role == 'assistant' || role == 'agent') {
+        final list = row['tool_calls'];
+        if (list is List) {
+          for (final call in list) {
+            final id = call is Map ? call['id']?.toString() : null;
+            if (id != null) hiddenCalls.add(id);
+          }
+        }
+      }
+      continue;
+    }
     final roleCode = _ckCode(
       () => rust_ck
           .ckHistoryRole(
@@ -247,6 +264,7 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
         );
       }
     } else if (roleCode == 2) {
+      if (hiddenCalls.contains(row['tool_call_id']?.toString())) continue;
       final call = calls[row['tool_call_id']?.toString()];
       final name =
           call?.name ??
