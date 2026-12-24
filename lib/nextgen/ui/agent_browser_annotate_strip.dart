@@ -140,7 +140,7 @@ class AgentBrowserAnnotateBanner extends StatelessWidget {
             style: TextButton.styleFrom(
               visualDensity: VisualDensity.compact,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              minimumSize: const Size(0, 32),
+              minimumSize: const Size(0, 48),
             ),
             onPressed: onDone,
             child: Text(
@@ -245,7 +245,7 @@ class AgentBrowserAnnotateStrip extends StatelessWidget {
                 backgroundColor: c.accent,
                 foregroundColor: c.onAccent,
                 visualDensity: VisualDensity.compact,
-                minimumSize: const Size(0, 38),
+                minimumSize: const Size(0, 48),
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 8,
@@ -361,8 +361,8 @@ class _PinChip extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
-                    minWidth: 26,
-                    minHeight: 26,
+                    minWidth: 48,
+                    minHeight: 48,
                   ),
                   onPressed: disabled ? null : onRemove,
                 ),

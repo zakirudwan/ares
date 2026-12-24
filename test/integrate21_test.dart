@@ -119,7 +119,7 @@ void main() {
       'lib/core/agent_browser/agent_browser_annotate_script.dart':
           '7beddc8b862014083196a9b52c018043911cc36ebf4c4a17d2def437d971450a',
       'lib/core/services/cloud_machines_service.dart':
-          '572aeffd68dc925358f79c3c38072d0bd9d7736e3eac483d7b8d21321c2e1ee1',
+          '60b64de734524bcacd8843bc5fdd38de987cc8a40da4f46a44cd36ee264bd269',
     };
     for (final entry in expected.entries) {
       final lines = File(entry.key).readAsStringSync().split('\n');

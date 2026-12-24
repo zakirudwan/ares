@@ -10,12 +10,20 @@ String? jsonTrimmedString(Object? value) {
 /// Coerces numeric JSON values to `int` when possible.
 int? jsonInt(Object? value) {
   if (value is int) return value;
-  if (value is num) return value.toInt();
+  // Tier 11 (integrate25) F4: non-finite / unsafe-magnitude
+  // numbers decline to null instead of toInt() saturating.
+  if (value is num) {
+    return value.isFinite && value.abs() <= 9007199254740991
+        ? value.toInt()
+        : null;
+  }
   return null;
 }
 
 /// Coerces numeric JSON values to `double` when possible.
-double? jsonDouble(Object? value) => value is num ? value.toDouble() : null;
+/// Non-finite values decline to null (tier 11 F4).
+double? jsonDouble(Object? value) =>
+    value is num && value.isFinite ? value.toDouble() : null;
 
 /// Decodes a list of project-scoped session rows, skipping any entry without
 /// a non-blank id and ignoring fixed `is_active` placeholders.

@@ -1,4 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart), no callers wired.
+// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/sidebar_shortcuts_ui.dart);
+// setting row mounted in NextGen Settings in integrate25, tile
+// consumer still dormant (stored choice only, sidebar unchanged).
 // WIRING GATE (a11y, pre-wiring): do not wire the shortcut tiles,
 // picker or setting row until every destination below is handled
 // per-destination, proven by semantics tests written at wiring

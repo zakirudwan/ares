@@ -28,9 +28,20 @@ void _gcDeclineSpoof(Map<dynamic, dynamic> data) {
       throw GatewayClarifyPlanError('clarify field not string: $field');
     }
   }
-  if (data['multi_select'] != null && data['multi_select'] is! bool) {
+  // Tier 11 (integrate25) F3: multi_select null declines too,
+  // matching the classic approval flags (containsKey). Divergence
+  // noted: the nextgen judge still treats null as absent.
+  if (data.containsKey('multi_select') && data['multi_select'] is! bool) {
     throw GatewayClarifyPlanError('clarify multi_select not bool');
   }
+  // Tier 11 F3 shape: present non-List choices declines instead
+  // of silently becoming no choices (free-text only).
+  final choices = data['choices'];
+  if (choices != null && choices is! List) {
+    throw GatewayClarifyPlanError('clarify choices not a list');
+  }
+  // Non-string entries keep Desktop-parity normalisation
+  // (dropped in _normalizeChoices, official-shape test).
 }
 
 bool _gcLoneSurrogate(String value) {
@@ -137,10 +148,18 @@ class GatewayClarifyRequest {
     if (requestId.isEmpty) return const [];
 
     final rawQuestions = data['questions'];
+    // Tier 11 F3 shape: present non-List questions declines
+    // instead of falling back to the flat shape, and a non-Map
+    // entry declines instead of being silently dropped.
+    if (rawQuestions != null && rawQuestions is! List) {
+      throw GatewayClarifyPlanError('clarify questions not a list');
+    }
     if (rawQuestions is List) {
       final requests = <GatewayClarifyRequest>[];
       for (final rawQuestion in rawQuestions) {
-        if (rawQuestion is! Map) continue;
+        if (rawQuestion is! Map) {
+          throw GatewayClarifyPlanError('clarify question not a map');
+        }
         // Tier 10 F1/F2: spoofed qid/question and a present
         // non-bool multi_select decline (see flat shape below).
         _gcDeclineSpoof(rawQuestion);

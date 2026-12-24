@@ -239,6 +239,7 @@ class _NgScheduledPageState extends State<NgScheduledPage> {
                     icon: Icons.schedule,
                     title: ngL.ng_nothing_scheduled,
                     body: ngL.ng_ask_hermes_to_do_something_on,
+                    liveRegion: true,
                   ),
                 ],
               )

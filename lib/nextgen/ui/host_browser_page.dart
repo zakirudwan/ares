@@ -667,6 +667,7 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
         key: const ValueKey('host-browser-error'),
         icon: Icons.public_off_outlined,
         title: ngL.ng_host_browser_error_title,
+        liveRegion: true,
         body: '$_error'
             .replaceFirst('Exception: ', '')
             .replaceFirst('DashboardHttpException', 'HTTP'),
@@ -747,6 +748,7 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
         key: const ValueKey('host-browser-unreachable'),
         icon: Icons.cloud_off_outlined,
         title: ngL.ng_host_browser_unreachable_title,
+        liveRegion: true,
         body: ngL.ng_host_browser_unreachable_body,
         action: retry,
       );
@@ -949,7 +951,7 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
       tooltip: tooltip,
       icon: Icon(icon, size: 20),
       color: c.text2,
-      constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
       onPressed: onPressed,
     );
     InputDecoration field(String hint) => InputDecoration(

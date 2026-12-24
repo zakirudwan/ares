@@ -33,19 +33,19 @@ void main() {
       'lib/nextgen/ui/host_browser_image_viewer.dart':
           '403b2f3fd6934c8c902c89ffece8af6abdeb37cc8fbd0f35297b471a96b3cdb3',
       'lib/nextgen/ui/host_browser_page.dart':
-          '63bcee753e1027b4628c282454bc6f91ae1382d3c5ad18bf6991948497c5c1ae',
+          'ae63fc34209607dd534d1b757fe5173e6f2fd29bb744aa8a467d7bef17a91007',
       'lib/core/services/browser_view_dashboard_transport.dart':
           'd39544d15f04cf37dc2be2407e95ce4bf790f6aacdf4406837ad462ec096ab22',
       'lib/core/services/genui_dashboard_transport.dart':
           'f85ba4358287906c0f0f0b37ed49ade818197139a917a47b23ca1ab2a455b61b',
       'lib/nextgen/data/discover/directory_clients.dart':
-          'c1e8362b9ae553e5c15897bef7b9588cbbe50d48864861663af50232f3855ea6',
+          '8a4f7dffb519db15f784952d3e1ecab0d10ff10f77d891312426c9a76fbc44d9',
       'lib/nextgen/data/discover/discover_hub_client.dart':
           '9ef815762e370bb99f3977e02dbf8bbed4819dfc6160571d6e305ecc5d6e8945',
       'lib/nextgen/data/discover/plugin_catalog_client.dart':
           '6743ec28e848b63c708a833b20e56ddd65d6fc0914f8a5e0746bff5468e5f6a7',
       'lib/nextgen/ui/agent_browser_annotate_strip.dart':
-          'd8cd799dd4a776a364537f2d523cbabb3ab78e1ecc6ec0f7ca194b7b6fb6c426',
+          '8332f20f6a1cd1010164ef36d4edc55cc99399ae9ef56fc30c3caf73103226c2',
     };
     expect(expected, hasLength(11));
     for (final entry in expected.entries) {

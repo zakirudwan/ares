@@ -899,6 +899,12 @@ void main() {
           'lib/nextgen/ui/server_plugins_page.dart': {
             'gateway_runtime_check.dart',
           },
+          // integrate25 mount: read-aloud card in Settings >
+          // Voice; only that leaf may be imported from
+          // settings_page, every other leaf still offends.
+          'lib/nextgen/ui/settings_page.dart': {
+            'read_aloud_settings_card.dart',
+          },
         },
       );
       expect(offenders, <String>[]);

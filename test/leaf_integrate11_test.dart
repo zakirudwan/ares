@@ -80,6 +80,10 @@ void main() {
           'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
               {'hermes_install_paths.dart'},
           'lib/nextgen/ui/server_plugins_page.dart': {'server_plugins.dart'},
+          // Integrate25 mount: sidebar-shortcuts setting row in
+          // NextGen Settings; tile consumer still dormant.
+          // Exact path -> exact basename only.
+          'lib/nextgen/ui/settings_page.dart': {'sidebar_shortcuts_ui.dart'},
         },
       );
       expect(offenders, <String>[]);

@@ -1830,7 +1830,7 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
               child: TextButton.icon(
                 key: const Key('maintenance-copy-diagnostic'),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 40),
+                  minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   tapTargetSize: MaterialTapTargetSize.padded,
                 ),

@@ -44,15 +44,15 @@ void main() {
       'lib/core/l10n/tailnet_l10n.dart':
           '8b29949879efffac8e05062a5f07c167689b52f23c829450c357c3b6fe76a431',
       'lib/core/screens/server_maintenance_screen.dart':
-          '3c8f514671f0656eb9a42874c5543296544a025dbda5fa6ad00a28e529c8af49',
+          '4cee0af018c90090b3ee09e3c05b756828767661d06bff0da595b780e88836a2',
       'lib/nextgen/ui/model_booster_install_page.dart':
           'bc10bcb61fed9126c1654c5705b1cf8d8286710d604e3c049db0c3d521fb2fb9',
       'lib/nextgen/ui/server_plugins_page.dart':
-          '5ee4f9bcdfc1956ef2ac3157a73c91e66d11907239dbf8033a5b00585cc1f302',
+          '73e0dee47218616bf0a4a92591256f3c588f8aec77250c0e0e2b6c03ad994cd1',
       'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
           '5c27acfa0fe5d8a03c75fe3a22baca5f00dffc0ee723a038d3c3384380f400f6',
       'lib/nextgen/ui/desktop_local_runtime_view.dart':
-          '9ffecc7a68e2b30b733690f084db0f1b0f551861c4b2170f94ea11542722c0bb',
+          '76f6fd0b6fc06dfd8ba012d4d9631de98eb18a4163834d18eaa8aa9c51ac5d18',
     };
     expect(expected, hasLength(6));
     for (final entry in expected.entries) {

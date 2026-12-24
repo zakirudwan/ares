@@ -208,7 +208,9 @@ class CloudMachineAccount {
           : null,
       source: _str(json['source']) ?? 'install',
       canCreate: json['canCreate'] == true,
-      canConnect: json['canConnect'] != false,
+      // Tier 11 (integrate25) F4: fail-closed; only exact true
+      // grants connect (absent/null/other decline to false).
+      canConnect: json['canConnect'] == true,
     );
   }
 }
