@@ -259,10 +259,13 @@ class AttachmentActions extends StatelessWidget {
           style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           onPressed: enabled ? save : null,
           icon: _apdCode(() => rust_apd.apdSaveIconCode(acting: acting), 1) == 1
-              ? const SizedBox(
+              ? SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: l10n.loading,
+                  ),
                 )
               : const Icon(Icons.download_outlined),
           label: Text(l10n.download),

@@ -79,6 +79,10 @@ class ApkUpdateGuardrailsTest(unittest.TestCase):
             "lib/core/services/desktop_local_runtime/ares_local_catalog.dart",
             "lib/core/services/desktop_local_runtime/hermes_installer.dart",
             "lib/core/services/desktop_local_runtime/hermes_serve_supervisor.dart",
+            # Integrate23: the dormant desktop platform leaf imports
+            # hermes_install_paths verbatim; exact path only, dormant
+            # header asserted below like every cluster member.
+            "lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart",
         }
         for leaf in dormant_cluster:
             leaf_text = (ROOT / leaf).read_text(encoding="utf-8")

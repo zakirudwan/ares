@@ -69,14 +69,27 @@ void main() {
       );
     }
     // No caller outside the leaves themselves (diagnostics imports
-    // server_maintenance dormant-on-dormant, verbatim).
+    // server_maintenance dormant-on-dormant, verbatim). The
+    // integrate23 dormant maintenance screen imports the
+    // maintenance + diagnostics leaves verbatim while staying
+    // dormant: exact path -> exact basenames only.
+    const allowedByPath = {
+      'lib/core/screens/server_maintenance_screen.dart': {
+        'server_maintenance.dart',
+        'server_maintenance_diagnostics.dart',
+      },
+    };
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
-      if (basenames.any(entity.readAsStringSync().contains)) {
-        offenders.add(entity.path);
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
+      final content = entity.readAsStringSync();
+      for (final leaf in basenames) {
+        if (!allowed.contains(leaf) && content.contains(leaf)) {
+          offenders.add('${entity.path}: $leaf');
+        }
       }
     }
     expect(offenders, isEmpty);
@@ -830,12 +843,20 @@ void main() {
       ),
       1,
     );
+    // Integrate23 split: linux build is read-only; the write
+    // token moved to publish-linux (no checkout, no repo code).
     expect(
       _count(
         release,
-        '    name: Build Linux x86_64 tarball and AppImage\n'
-        '    permissions:\n      contents: write',
+        '  publish-linux:\n'
+        '    name: Attach Linux builds to the GitHub release\n'
+        '    permissions:\n      contents: write\n'
+        '    needs: [linux]',
       ),
+      1,
+    );
+    expect(
+      _count(release, '    name: Build Linux x86_64 tarball and AppImage\n'),
       1,
     );
     // Signing job isolation landed in integrate21.

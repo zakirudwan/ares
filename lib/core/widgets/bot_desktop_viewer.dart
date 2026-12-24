@@ -209,13 +209,16 @@ class _BotDesktopViewerPageState extends State<BotDesktopViewerPage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        _status(),
-                        key: const Key('bots-viewer-status'),
-                        style: TextStyle(
-                          color: closed
-                              ? scheme.onErrorContainer
-                              : scheme.onSecondaryContainer,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _status(),
+                          key: const Key('bots-viewer-status'),
+                          style: TextStyle(
+                            color: closed
+                                ? scheme.onErrorContainer
+                                : scheme.onSecondaryContainer,
+                          ),
                         ),
                       ),
                     ),

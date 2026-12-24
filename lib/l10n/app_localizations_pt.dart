@@ -18190,6 +18190,1201 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get ng_h1ba_annotate_save_note => 'Guardar';
+
+  @override
+  String get maint_queue_badge_cancelled => 'Fila cancelada';
+
+  @override
+  String get maint_queue_badge_expired => 'Fila expirada';
+
+  @override
+  String get maint_queue_badge_failed => 'Falha na atualização em fila';
+
+  @override
+  String get maint_queue_badge_running => 'A atualizar agora';
+
+  @override
+  String get maint_queue_badge_waiting => 'A aguardar inatividade';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'O Ares verificará a cada 5 minutos e instalará a atualização assim que nada estiver em execução (o gateway reiniciará brevemente). Se a verificação falhar, reverte automaticamente. A fila expira após 7 dias e remove-se depois.';
+
+  @override
+  String get maint_queue_confirm_cancel_body =>
+      'Remover a tarefa agendada de atualização do servidor? Nada foi parado nem alterado.';
+
+  @override
+  String get maint_queue_confirm_cancel_title =>
+      'Cancelar atualização em fila?';
+
+  @override
+  String get maint_queue_confirm_title =>
+      'Executar atualização quando estiver inativo?';
+
+  @override
+  String get maint_queue_cta_cancel => 'Cancelar atualização em fila';
+
+  @override
+  String get maint_queue_cta_run_when_idle => 'Executar quando estiver inativo';
+
+  @override
+  String get maint_queue_details_state => 'Estado da fila';
+
+  @override
+  String maint_queue_expires(String time) {
+    return 'Expira em: $time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return 'Última verificação: $time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled =>
+      'A atualização em fila foi cancelada e a tarefa agendada foi removida. Nada foi alterado.';
+
+  @override
+  String get maint_queue_outcome_done =>
+      'A atualização em fila terminou automaticamente e removeu a tarefa agendada.';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      'A atualização em fila expirou após 7 dias sem encontrar uma janela de inatividade e removeu a tarefa agendada. Nada foi alterado.';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return 'A atualização em fila parou e removeu a tarefa agendada. $reason';
+  }
+
+  @override
+  String get maint_queue_running_body =>
+      'O servidor está inativo e a instalar a atualização agora. Verifique o estado novamente num instante.';
+
+  @override
+  String get maint_queue_voice_checkbox =>
+      'Pausar também o serviço Voice inativo durante a atualização e reiniciá-lo depois';
+
+  @override
+  String get maint_queue_waiting_body =>
+      'O servidor verifica a cada 5 minutos e instalará a atualização automaticamente assim que nada estiver em execução, removendo esta tarefa depois.';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return 'A aguardar porque: $reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title =>
+      'A aguardar que o servidor fique inativo';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'Core atualizado e verificado. Voice continua em pausa; restaure-o explicitamente para concluir.';
+
+  @override
+  String get maintenance_title => 'Manutenção do servidor por SSH';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => 'A aguardar verificação';
+
+  @override
+  String get maintenance_ux_badge_blocked => 'Não está pronto';
+
+  @override
+  String get maintenance_ux_badge_busy => 'Servidor ocupado';
+
+  @override
+  String get maintenance_ux_badge_cancelled => 'Atualização cancelada';
+
+  @override
+  String get maintenance_ux_badge_checking => 'Em curso';
+
+  @override
+  String get maintenance_ux_badge_not_checked => 'Ainda não verificado';
+
+  @override
+  String get maintenance_ux_badge_prepared => 'Ficheiros preparados';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => 'Pronto a preparar';
+
+  @override
+  String get maintenance_ux_badge_restart_required => 'Reinício necessário';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => 'Versão anterior restaurada';
+
+  @override
+  String get maintenance_ux_badge_uncertain => 'Verificação necessária';
+
+  @override
+  String get maintenance_ux_badge_updated => 'Atualizado';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'Voice em pausa';
+
+  @override
+  String get maintenance_ux_benefit =>
+      'Atualiza o software Hermes no seu servidor para que os chats de grupo possam atribuir tarefas a agentes e receber um relatório quando cada uma terminar, e para que possa enviar ficheiros até 256 MiB (ficheiros acima de 25 MiB precisam desta atualização).';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      'Reiniciar o servidor com os novos ficheiros e verificar tarefas de grupo? Definições, modelos e salas mantêm-se.';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      'Parar temporariamente o servidor e o painel para instalar a atualização? Definições, modelos e salas são preservados. O reinício exige confirmação separada.';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      'Cancelar a atualização sem alterar Core e reiniciar o Voice?';
+
+  @override
+  String get maintenance_ux_confirm_inspect =>
+      'Executar verificação só de leitura? Nada será parado nem alterado.';
+
+  @override
+  String get maintenance_ux_confirm_receipt =>
+      'Ler o recibo guardado no servidor? Só de leitura — nada muda.';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      'Verificar o passo Voice pendente sem o repetir? Nada será parado nem iniciado.';
+
+  @override
+  String get maintenance_ux_confirm_renew =>
+      'Verificar a atualização concluída e limpar este registo? Nada será parado nem reiniciado.';
+
+  @override
+  String get maintenance_ux_confirm_restart_old =>
+      'Reiniciar o servidor com a versão anterior restaurada? A nova atualização não ficará ativa.';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice =>
+      'Iniciar novamente o serviço Voice autónomo e verificar se está em execução?';
+
+  @override
+  String get maintenance_ux_confirm_rollback =>
+      'Restaurar os ficheiros Core anteriores e manter o servidor offline? O reinício exige confirmação separada.';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      'Preparar cópias verificadas da atualização? O servidor continua online e Core não muda.';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      'Pausar o Voice inativo e preparar cópias? Core não muda neste passo.';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return 'Destino: $target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic =>
+      'Copiar relatório de diagnóstico';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => 'Cancelar e restaurar Voice';
+
+  @override
+  String get maintenance_ux_cta_check => 'Verificar servidor';
+
+  @override
+  String get maintenance_ux_cta_check_again => 'Verificar novamente';
+
+  @override
+  String get maintenance_ux_cta_check_status =>
+      'Verificar estado da atualização';
+
+  @override
+  String get maintenance_ux_cta_finish =>
+      'Verificar e permitir futuras atualizações';
+
+  @override
+  String get maintenance_ux_cta_install => 'Parar servidor e instalar';
+
+  @override
+  String get maintenance_ux_cta_prepare => 'Preparar atualização';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => 'Pausar Voice e preparar';
+
+  @override
+  String get maintenance_ux_cta_recheck => 'Verificar novamente';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice =>
+      'Verificar estado Voice pendente';
+
+  @override
+  String get maintenance_ux_cta_restart => 'Reiniciar e verificar';
+
+  @override
+  String get maintenance_ux_cta_restart_old => 'Reiniciar servidor anterior';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => 'Restaurar serviço Voice';
+
+  @override
+  String get maintenance_ux_cta_rollback => 'Repor ficheiros anteriores';
+
+  @override
+  String get maintenance_ux_details_action_id => 'ID da ação';
+
+  @override
+  String get maintenance_ux_details_raw_code => 'Código de diagnóstico';
+
+  @override
+  String get maintenance_ux_details_raw_state => 'Estado bruto';
+
+  @override
+  String get maintenance_ux_details_recovery => 'Ações de recuperação';
+
+  @override
+  String get maintenance_ux_details_title => 'Detalhes técnicos e recuperação';
+
+  @override
+  String get maintenance_ux_details_version => 'Versão da atualização';
+
+  @override
+  String get maintenance_ux_diagnostic_copied =>
+      'Relatório de diagnóstico copiado (sem palavras-passe).';
+
+  @override
+  String get maintenance_ux_err_auth_body =>
+      'Verifica o utilizador e palavra-passe SSH e tenta novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'Falha na autenticação SSH';
+
+  @override
+  String get maintenance_ux_err_blocked_body =>
+      'Já existe uma atualização por concluir. Verifica o estado em vez de repetir o passo.';
+
+  @override
+  String get maintenance_ux_err_blocked_title =>
+      'Ação bloqueada para proteger o servidor';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      'Verifica se o servidor está online e acessível na rede. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      'A ligação caiu após o envio do passo. Não assumas que nada mudou — verifica primeiro o estado.';
+
+  @override
+  String get maintenance_ux_err_connection_title =>
+      'Não foi possível contactar o servidor';
+
+  @override
+  String get maintenance_ux_err_diff_release_body =>
+      'Verifica primeiro o estado para concluir o registo anterior.';
+
+  @override
+  String get maintenance_ux_err_diff_release_title =>
+      'Atualização pendente de outra versão';
+
+  @override
+  String get maintenance_ux_err_host_key_body =>
+      'A chave do servidor não coincide com a impressão digital introduzida. Verifica antes de tentar novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      'A chave SSH deste servidor é diferente da que aprovou antes. Pode acontecer após reinstalar o servidor, mas também pode significar que alguém está a intercetar a ligação. O Ares parou antes de iniciar sessão. Se esperava a mudança, introduza a nova impressão digital na janela SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      'O servidor neste endereço não é a máquina onde o seu gateway corre: a chave SSH não corresponde às chaves que o gateway indica. O Ares parou antes de iniciar sessão. Se acede ao servidor por outro endereço ou por um contentor, introduza a impressão digital na janela SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_title =>
+      'Impressão digital SSH não corresponde';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      'Verifique o anfitrião, a porta e o nome de utilizador. A impressão digital é opcional; se a introduzir, deve ser SHA256: seguido de 43 caracteres. Nada foi alterado no seu servidor.';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'Dados SSH inválidos';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      'O servidor devolveu um recibo ilegível ou inválido. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      'O servidor devolveu um recibo ilegível após envio. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_malformed_title =>
+      'Não foi possível verificar a resposta do servidor';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      'Introduz a palavra-passe SSH para ligar. Nunca é guardada. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_missing_password_title =>
+      'Palavra-passe SSH necessária';
+
+  @override
+  String get maintenance_ux_err_stale_body =>
+      'Volta a Plugins do servidor e reabre este ecrã para o servidor atual.';
+
+  @override
+  String get maintenance_ux_err_stale_title =>
+      'A ligação ativa do servidor mudou';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      'Usa o mesmo host, porta, utilizador e impressão digital SSH que iniciaram a atualização, ou verifica novamente.';
+
+  @override
+  String get maintenance_ux_err_target_changed_title =>
+      'Destino SSH ou registo alterado';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      'A verificação expirou. Verifica a rede e tenta novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      'O pedido expirou após envio. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_timeout_title =>
+      'O servidor não respondeu a tempo';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      'Não foi possível concluir a verificação. Sem alterações. Podes copiar um relatório seguro abaixo.';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      'O passo terminou sem confirmação. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_unknown_title => 'Algo correu mal';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      'Não foi possível confirmar o processo na ligação autenticada. Verifica o estado após o arranque.';
+
+  @override
+  String get maintenance_ux_err_unverified_title =>
+      'Não foi possível verificar o servidor ativo';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      'Restaura o serviço Voice em pausa antes de terminar este registo.';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title =>
+      'Restaura o Voice primeiro';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return 'Esta ligação exige o host exato $host. Introduz $host no diálogo SSH. Não foram feitas alterações.';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title =>
+      'Host de servidor incorreto';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      'Como funciona: o Ares inicia sessão no seu servidor por SSH e só executa cada passo depois de o aprovar. A verificação não altera nada. As suas definições, modelos, chats e salas são mantidos, e pode restaurar a versão anterior se algo correr mal.';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return 'Última observação às $time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      'Verifica o servidor para começar. A verificação é só de leitura — nada será parado nem alterado.';
+
+  @override
+  String get maintenance_ux_phase_connecting => 'A ligar por SSH...';
+
+  @override
+  String get maintenance_ux_phase_preparing => 'A preparar verificação...';
+
+  @override
+  String get maintenance_ux_phase_sending => 'A enviar pedido ao servidor...';
+
+  @override
+  String get maintenance_ux_phase_verifying =>
+      'A verificar servidor autenticado...';
+
+  @override
+  String get maintenance_ux_phase_waiting =>
+      'A aguardar resultado do servidor...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return 'Passo $step de $total';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline =>
+      'Os ficheiros atuais do servidor não correspondem à versão base esperada.';
+
+  @override
+  String get maintenance_ux_reason_busy =>
+      'Ainda há chats ou tarefas a decorrer no seu servidor ou no serviço Voice.';
+
+  @override
+  String get maintenance_ux_reason_generic =>
+      'O servidor recusou este passo para manter a configuração segura.';
+
+  @override
+  String get maintenance_ux_reason_lifecycle =>
+      'O servidor não confirmou a paragem ou arranque corretamente.';
+
+  @override
+  String get maintenance_ux_reason_other_gateway =>
+      'Existe outro processo de gateway em execução neste servidor.';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      'O Hermes está a reiniciar no seu servidor. A atualização aguarda até que volte e nada esteja a decorrer.';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env =>
+      'Esta instalação ou gestor de serviços não suporta atualizações automáticas.';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail =>
+      'Não foi possível controlar automaticamente o serviço Voice.';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      'Guardado de uma sessão anterior — é necessária nova verificação para o estado atual.';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return 'Inicie sessão em $host com o nome de utilizador e a palavra-passe que usa para SSH nessa máquina. O Ares usa a palavra-passe uma vez e nunca a guarda.';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return 'Deve corresponder exatamente a: $host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      'O servidor reiniciou, mas a funcionalidade ainda não foi confirmada. Verifica o estado sem reiniciar novamente.';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      'Ficheiros instalados e servidor offline. Aprova o reinício para o colocar online e verificar.';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'O Hermes está ocupado: há chats ou tarefas a decorrer no seu servidor, incluindo chats abertos nesta app. Aguarde que terminem e verifique de novo. Nada foi parado nem alterado.';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      'Atualização cancelada antes de alterar Core. O servidor anterior e o Voice estão em execução.';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      'Atualização verificada, mas o Voice continua em pausa. Restaura o Voice para concluir.';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      'Foi encontrado um registo anterior neste dispositivo. É um registo local, não uma verificação em direto — verifica o estado antes de avançar.';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      'O teu servidor está atualizado e verificado. As ligações e conclusão de tarefas de grupo estão prontas.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      'Verificação concluída. O servidor está pronto para preparar a atualização sem parar nem alterar ficheiros Core.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      'Verificação concluída. O serviço Voice está inativo e pode ser pausado em segurança durante a atualização.';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note =>
+      'O serviço Voice também foi restaurado e confirmado em execução.';
+
+  @override
+  String get maintenance_ux_state_refused_body =>
+      'O servidor recusou este passo para proteger a instalação. Consulta o motivo abaixo.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      'O servidor está a executar a versão anterior restaurada. A nova atualização não está instalada.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      'Ficheiros anteriores restaurados. O servidor está offline e não foi atualizado. Reinicia o servidor anterior quando estiveres pronto.';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      'Ficheiros preparados. O servidor mantém-se inalterado na versão anterior. Instalar irá pará-lo brevemente e reiniciar requer aprovação separada.';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'O Voice está em pausa. Podes instalar agora ou cancelar e restaurar o Voice sem alterar Core.';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      'Não foi possível confirmar o último passo. Não o repitas. Verifica o recibo guardado no servidor.';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      'Esta configuração não está pronta para atualização automática. Nada foi parado nem alterado.';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'O Voice foi pausado, mas a preparação foi recusada antes de alterar Core. Restaura o Voice agora.';
+
+  @override
+  String get maintenance_ux_step_check => 'Verificar';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      'analisa o seu servidor sem alterar nada e confirma que não há chats nem tarefas a decorrer.';
+
+  @override
+  String get maintenance_ux_step_install => 'Instalar';
+
+  @override
+  String get maintenance_ux_step_install_desc =>
+      'para o seu servidor por um momento e coloca os novos ficheiros.';
+
+  @override
+  String get maintenance_ux_step_prepare => 'Preparar';
+
+  @override
+  String get maintenance_ux_step_prepare_desc =>
+      'transfere a atualização e faz cópia de segurança dos ficheiros atuais. O seu servidor continua a funcionar.';
+
+  @override
+  String get maintenance_ux_step_restart => 'Reiniciar e verificar';
+
+  @override
+  String get maintenance_ux_step_restart_desc =>
+      'volta a iniciar o seu servidor e confirma que a atualização funciona.';
+
+  @override
+  String get maintenance_ux_step_restore_voice => 'Restaurar Voice';
+
+  @override
+  String get maintenance_ux_title => 'Atualizar o servidor';
+
+  @override
+  String get maintenance_ux_trust_accept => 'Confiar e continuar';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return 'É a primeira vez que o Ares se liga a $host por SSH, e o seu gateway não conseguiu confirmar que máquina é. Esta é a impressão digital da chave SSH do servidor:';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      'Para a verificar, execute ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub no servidor. O Ares lembra-se da sua resposta e para se a chave deste servidor mudar.';
+
+  @override
+  String get maintenance_ux_trust_title => 'Confiar neste servidor?';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      'Pausar temporariamente o serviço Voice verificado antes de preparar e restaurá-lo após conclusão verificada ou cancelamento';
+
+  @override
+  String get maintenance_voice_paused =>
+      'O serviço Voice verificado está em pausa para esta ação de manutenção. Restaure-o após a ativação verificada do Core, reversão ou cancelamento.';
+
+  @override
+  String get ng_boosterhost_activate => 'Ligar';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      'A partir de agora o servidor altera o seu próprio modelo predefinido enquanto uma quota estiver prestes a ser reposta e volta atrás depois. Pode pausá-lo na página Modelos.';
+
+  @override
+  String get ng_boosterhost_activate_title => 'Ligar o impulsionador?';
+
+  @override
+  String get ng_boosterhost_card_body =>
+      'Usa as quotas de subscrição que estão prestes a ser repostas. Instale, atualize ou ligue-o por SSH.';
+
+  @override
+  String get ng_boosterhost_check => 'Verificar servidor';
+
+  @override
+  String get ng_boosterhost_done => 'Concluído.';
+
+  @override
+  String get ng_boosterhost_err_busy =>
+      'Está em curso outra alteração do impulsionador no servidor. Tente novamente daqui a pouco.';
+
+  @override
+  String get ng_boosterhost_err_connect =>
+      'Não foi possível ligar por SSH. Verifique o anfitrião, a porta, o utilizador, a palavra-passe e a impressão digital.';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      'Esses dados de SSH não são válidos. Verifique o anfitrião, o utilizador e a impressão digital (SHA256:…).';
+
+  @override
+  String get ng_boosterhost_err_enable =>
+      'O plugin foi copiado, mas o Hermes não o conseguiu ativar.';
+
+  @override
+  String get ng_boosterhost_err_hermes =>
+      'O Hermes não foi encontrado na pasta pessoal desta conta no servidor.';
+
+  @override
+  String get ng_boosterhost_err_host_key =>
+      'A chave de anfitrião do servidor não corresponde. Nada foi enviado.';
+
+  @override
+  String get ng_boosterhost_err_import =>
+      'O plugin não arrancou com o Python do Hermes deste servidor. Nada foi alterado.';
+
+  @override
+  String get ng_boosterhost_err_not_installed =>
+      'O impulsionador não está instalado neste servidor.';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return 'O servidor não conseguiu concluir isto ($code).';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt =>
+      'A resposta do servidor não corresponde a este pedido, por isso nada é assumido. Verifique o servidor novamente.';
+
+  @override
+  String get ng_boosterhost_err_settings =>
+      'As definições do impulsionador no servidor não são válidas.';
+
+  @override
+  String get ng_boosterhost_err_unreachable =>
+      'O servidor não respondeu nesse endereço e porta.';
+
+  @override
+  String get ng_boosterhost_install => 'Instalar';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return 'Instalado: $version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      'Instala o impulsionador de quota no servidor deste gateway por SSH, tal como a manutenção do servidor atualiza o Core do chat de grupo. É executado a cada 5 minutos, começa em modo de observação e só altera o modelo predefinido depois de o ligar. As quotas vigiadas definem-se no respetivo ficheiro de definições no servidor.';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return 'Modelo predefinido: $model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return 'Modo: $mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => 'Ativo';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      'Adicione regras em ~/.hermes/plugin-data/model-booster/settings.json no servidor para escolher as quotas vigiadas.';
+
+  @override
+  String get ng_boosterhost_not_checked =>
+      'Ainda não verificado. «Verificar servidor» liga-se por SSH e não altera nada.';
+
+  @override
+  String get ng_boosterhost_not_installed => 'Não instalado';
+
+  @override
+  String get ng_boosterhost_open => 'Configurar';
+
+  @override
+  String get ng_boosterhost_remove => 'Remover';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      'Qualquer impulso ativo é desfeito primeiro, por isso o modelo predefinido volta ao anterior. As definições e o registo de alterações ficam no servidor.';
+
+  @override
+  String get ng_boosterhost_remove_title => 'Remover o impulsionador de quota?';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'A vigiar $count quotas',
+      one: 'A vigiar 1 quota',
+      zero: 'Nenhuma quota vigiada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => 'executa a cada 5 minutos';
+
+  @override
+  String get ng_boosterhost_sched_missing => 'não configurado';
+
+  @override
+  String get ng_boosterhost_sched_stopped => 'instalado mas parado';
+
+  @override
+  String get ng_boosterhost_sched_unsupported =>
+      'este servidor não tem launchd nem systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return 'Agendamento: $state';
+  }
+
+  @override
+  String get ng_boosterhost_title => 'Impulsionador de quota';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      'Existe uma cópia que não foi instalada pelo Ares. A instalação substitui-a e guarda a cópia antiga no servidor.';
+
+  @override
+  String get ng_boosterhost_update => 'Atualizar';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return 'Há uma atualização disponível ($version).';
+  }
+
+  @override
+  String get ng_boosterhost_working => 'A trabalhar no servidor…';
+
+  @override
+  String get ng_core_handoff_supported =>
+      'Este servidor ligado suporta a entrega dos resultados das tarefas do grupo.';
+
+  @override
+  String get ng_core_handoff_title => 'Conclusão de tarefas do grupo';
+
+  @override
+  String get ng_core_handoff_unknown =>
+      'Não foi possível verificar a funcionalidade do Core deste servidor. Não foi tentada qualquer atualização.';
+
+  @override
+  String get ng_core_handoff_update =>
+      'Falta suporte do Core. A manutenção SSH abaixo verifica se este servidor pode ser atualizado em segurança. Os plugins não adicionam esta funcionalidade Core.';
+
+  @override
+  String get ng_desktop_local_account_label => 'Este computador (Hermes local)';
+
+  @override
+  String get ng_desktop_local_action_activate => 'Ativar';
+
+  @override
+  String get ng_desktop_local_action_delete => 'Eliminar';
+
+  @override
+  String get ng_desktop_local_action_download => 'Transferir';
+
+  @override
+  String get ng_desktop_local_action_eject => 'Descarregar';
+
+  @override
+  String get ng_desktop_local_badge_computer => 'Este computador';
+
+  @override
+  String get ng_desktop_local_cancel_install => 'Cancelar';
+
+  @override
+  String get ng_desktop_local_catalog_empty =>
+      'Nenhum modelo de catálogo disponível.';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Aparecerão mais $count modelos',
+      one: 'Aparecerá mais 1 modelo',
+    );
+    return '$_temp0 quando a versão mais recente do Hermes e o respetivo motor de modelos estiverem instalados.';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => 'Catálogo de modelos';
+
+  @override
+  String get ng_desktop_local_checking =>
+      'A verificar a instalação local do Hermes…';
+
+  @override
+  String get ng_desktop_local_custom_models_section =>
+      'Modelos transferidos e importados';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return 'Eliminar $model deste computador?';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => 'Instalar motor';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return 'Motor de modelos local pronto ($backend)';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed =>
+      'Motor de modelos local ainda não instalado';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'O Hermes parou inesperadamente (código de saída $code).';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'O Hermes terminou durante o arranque (código de saída $code).';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout =>
+      'O Hermes demorou demasiado tempo a ficar pronto.';
+
+  @override
+  String get ng_desktop_local_error_not_installed =>
+      'O Hermes ainda não está instalado neste computador.';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed =>
+      'Não foi possível iniciar o Hermes neste computador.';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return 'RAM do sistema: $available livres de $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => 'Hardware e motor';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return 'Memória unificada: $vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return 'Memória GPU: $vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => 'Hermes neste computador';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return 'Ficheiros GGUF em $repo';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint =>
+      'Pesquisar modelos GGUF (ex. Qwen3, Llama, Gemma)…';
+
+  @override
+  String get ng_desktop_local_hf_no_files =>
+      'Nenhum ficheiro GGUF utilizável encontrado neste repositório.';
+
+  @override
+  String get ng_desktop_local_hf_no_results =>
+      'Nenhum repositório GGUF correspondente encontrado.';
+
+  @override
+  String get ng_desktop_local_hf_search => 'Pesquisar';
+
+  @override
+  String get ng_desktop_local_hf_section => 'Pesquisar GGUF no Hugging Face';
+
+  @override
+  String get ng_desktop_local_install => 'Instalar o Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => 'Falha na instalação';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return 'Falha na instalação (código de saída $code)';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => 'Instalado';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return 'Instalado (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => 'A instalar o Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => 'Em pausa';
+
+  @override
+  String get ng_desktop_local_log_copied => 'Registo copiado';
+
+  @override
+  String get ng_desktop_local_log_empty => 'Ainda sem saída de registo.';
+
+  @override
+  String get ng_desktop_local_log_install_tab => 'Instalador';
+
+  @override
+  String get ng_desktop_local_log_server_tab => 'Servidor';
+
+  @override
+  String get ng_desktop_local_log_title => 'Registos do Hermes local';
+
+  @override
+  String get ng_desktop_local_models_section => 'Modelos locais';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      'Inicie o Hermes local acima para verificar a compatibilidade de hardware, transferir modelos e gerir o servidor local.';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      'Esta versão do Hermes não expõe a API de modelos locais. Atualize o Hermes para gerir modelos locais aqui.';
+
+  @override
+  String get ng_desktop_local_not_installed => 'Não instalado';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      'Transferir e instalar a versão oficial mais recente do Hermes na pasta privada do Ares.';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'O Ares gere uma instalação privada do Hermes na sua própria pasta, separada de qualquer instalação existente neste computador.';
+
+  @override
+  String get ng_desktop_local_phone_chat => 'Apenas conversa básica';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return '$ram de RAM';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => 'Modelos pequenos';
+
+  @override
+  String get ng_desktop_local_phone_tools => 'Ferramentas';
+
+  @override
+  String get ng_desktop_local_pill_active => 'Ativo';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => 'Transferido';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => 'Cabe na GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => 'Carregado';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine =>
+      'Atualização do motor necessária';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => 'Usa RAM';
+
+  @override
+  String get ng_desktop_local_pill_recommended => 'Recomendado';
+
+  @override
+  String get ng_desktop_local_pill_too_big => 'Demasiado grande';
+
+  @override
+  String get ng_desktop_local_pill_vision => 'Visão';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'O Hermes $version está pronto. Reinicie para concluir a atualização; demora poucos segundos.';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => 'Reiniciar para atualizar';
+
+  @override
+  String get ng_desktop_local_retry_install => 'Tentar novamente';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return 'Em execução neste computador (porta $port)';
+  }
+
+  @override
+  String get ng_desktop_local_server_running =>
+      'Servidor de modelos em execução';
+
+  @override
+  String get ng_desktop_local_server_start => 'Iniciar servidor';
+
+  @override
+  String get ng_desktop_local_server_stop => 'Parar servidor';
+
+  @override
+  String get ng_desktop_local_server_stopped => 'Servidor de modelos parado';
+
+  @override
+  String get ng_desktop_local_sideload_button => 'Importar GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      'Registar um ficheiro .gguf já existente neste computador sem o copiar quando possível.';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return '$model importado';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title =>
+      'Importar um ficheiro GGUF local';
+
+  @override
+  String get ng_desktop_local_update => 'Atualizar';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return 'Atualização disponível (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => 'A atualizar o Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => 'Usar este computador';
+
+  @override
+  String get ng_desktop_local_view_log => 'Ver registo';
+
+  @override
+  String get ng_local_already_downloading =>
+      'Este modelo já está a ser transferido';
+
+  @override
+  String get ng_local_downloading => 'A transferir';
+
+  @override
+  String get ng_server_plugins_also_needed => 'Também é necessário';
+
+  @override
+  String get ng_server_plugins_camofox_for =>
+      'O navegador que o Hermes controla e que o navegador do anfitrião mostra.';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      'Um servidor de navegador Camofox, com CAMOFOX_URL definido no servidor Hermes.';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'O Ares vai pedir a este servidor Hermes que transfira $name de $source e o ative.';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return 'Instalar $name?';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for =>
+      'Emparelha este dispositivo para notificações push.';
+
+  @override
+  String get ng_server_plugins_connector_note =>
+      'Um relay de push a que o conector consiga chegar, como o relay de push do Ares.';
+
+  @override
+  String get ng_server_plugins_enable => 'Ativar';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      'Navegador do anfitrião: mostra o navegador que o Hermes usa no seu próprio computador.';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return '$name está instalado.';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      'Estes plugins correm no seu servidor Hermes. O Ares pede ao Hermes que transfira um e o ative; nada é instalado sem a sua confirmação.';
+
+  @override
+  String get ng_server_plugins_mobile_push_for =>
+      'Notificações em segundo plano através de UnifiedPush.';
+
+  @override
+  String get ng_server_plugins_mobile_push_note =>
+      'Uma chave de assinatura e definições no servidor. Consulte o guia de configuração de push.';
+
+  @override
+  String get ng_server_plugins_phone_for =>
+      'Uso do telemóvel quando a conversa corre neste servidor e não no telemóvel.';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      'Um Hermes com suporte para ferramentas de cliente. Servidores mais antigos precisam do patch do guia de uso do telemóvel.';
+
+  @override
+  String get ng_server_plugins_relay_for =>
+      'Entrega ao Ares as notificações do conector.';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      'O próprio serviço de relay, iniciado no servidor com o install.sh do repositório do Ares.';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      'Se um plugin não funcionar depois de instalado, reinicie o gateway em Anfitrião. Um reinício interrompe as conversas em curso.';
+
+  @override
+  String get ng_server_plugins_state_missing => 'Não instalado';
+
+  @override
+  String get ng_server_plugins_state_off => 'Instalado, desativado';
+
+  @override
+  String get ng_server_plugins_state_on => 'Instalado';
+
+  @override
+  String get ng_server_plugins_title => 'Plugins do servidor';
+
+  @override
+  String get ng_server_plugins_unavailable =>
+      'Este Hermes não consegue listar nem instalar plugins a partir do Ares.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      'Deixe em branco: o Ares confirma o servidor com o seu gateway ou pergunta-lhe uma vez.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional =>
+      'Impressão digital da chave do anfitrião (opcional)';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -36352,4 +37547,1198 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_h1ba_annotate_save_note => 'Salvar';
+
+  @override
+  String get maint_queue_badge_cancelled => 'Fila cancelada';
+
+  @override
+  String get maint_queue_badge_expired => 'Fila expirada';
+
+  @override
+  String get maint_queue_badge_failed => 'Falha na atualização na fila';
+
+  @override
+  String get maint_queue_badge_running => 'Atualizando agora';
+
+  @override
+  String get maint_queue_badge_waiting => 'Aguardando ociosidade';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'O Ares vai verificar a cada 5 minutos e instalar a atualização assim que nada estiver em execução (seu gateway será reiniciado brevemente). Se a verificação falhar, ele reverte automaticamente. A fila expira após 7 dias e se remove depois.';
+
+  @override
+  String get maint_queue_confirm_cancel_body =>
+      'Remover a tarefa agendada de atualização do seu servidor? Nada foi parado ou alterado.';
+
+  @override
+  String get maint_queue_confirm_cancel_title =>
+      'Cancelar atualização na fila?';
+
+  @override
+  String get maint_queue_confirm_title =>
+      'Executar atualização quando ficar ocioso?';
+
+  @override
+  String get maint_queue_cta_cancel => 'Cancelar atualização na fila';
+
+  @override
+  String get maint_queue_cta_run_when_idle => 'Executar quando ficar ocioso';
+
+  @override
+  String get maint_queue_details_state => 'Status da fila';
+
+  @override
+  String maint_queue_expires(String time) {
+    return 'Expira em: $time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return 'Última verificação: $time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled =>
+      'A atualização na fila foi cancelada e a tarefa agendada foi removida. Nada foi alterado.';
+
+  @override
+  String get maint_queue_outcome_done =>
+      'A atualização na fila terminou automaticamente e removeu a tarefa agendada.';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      'A atualização na fila expirou após 7 dias sem encontrar um período ocioso e removeu a tarefa agendada. Nada foi alterado.';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return 'A atualização na fila parou e removeu a tarefa agendada. $reason';
+  }
+
+  @override
+  String get maint_queue_running_body =>
+      'Seu servidor está ocioso e instalando a atualização agora. Verifique o status novamente em um instante.';
+
+  @override
+  String get maint_queue_voice_checkbox =>
+      'Pausar também meu serviço Voice ocioso durante a atualização e reiniciá-lo depois';
+
+  @override
+  String get maint_queue_waiting_body =>
+      'Seu servidor está verificando a cada 5 minutos e instalará a atualização automaticamente assim que nada estiver rodando, removendo esta tarefa depois.';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return 'Aguardando porque: $reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title => 'Aguardando o servidor ficar ocioso';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'Core atualizado e verificado. Voice continua pausado; restaure-o explicitamente para concluir.';
+
+  @override
+  String get maintenance_title => 'Manutenção do servidor por SSH';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => 'A aguardar verificação';
+
+  @override
+  String get maintenance_ux_badge_blocked => 'Não está pronto';
+
+  @override
+  String get maintenance_ux_badge_busy => 'Servidor ocupado';
+
+  @override
+  String get maintenance_ux_badge_cancelled => 'Atualização cancelada';
+
+  @override
+  String get maintenance_ux_badge_checking => 'Em curso';
+
+  @override
+  String get maintenance_ux_badge_not_checked => 'Ainda não verificado';
+
+  @override
+  String get maintenance_ux_badge_prepared => 'Arquivos preparados';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => 'Pronto a preparar';
+
+  @override
+  String get maintenance_ux_badge_restart_required => 'Reinício necessário';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => 'Versão anterior restaurada';
+
+  @override
+  String get maintenance_ux_badge_uncertain => 'Verificação necessária';
+
+  @override
+  String get maintenance_ux_badge_updated => 'Atualizado';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'Voice em pausa';
+
+  @override
+  String get maintenance_ux_benefit =>
+      'Atualiza o software Hermes no seu servidor para que os chats em grupo possam passar tarefas para agentes e receber um relatório quando cada uma terminar, e para que você possa enviar arquivos de até 256 MiB (arquivos acima de 25 MiB precisam desta atualização).';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      'Reiniciar o servidor com os novos ficheiros e verificar tarefas de grupo? Definições, modelos e salas mantêm-se.';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      'Parar temporariamente o servidor e o painel para instalar a atualização? Definições, modelos e salas são preservados. O reinício exige confirmação separada.';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      'Cancelar a atualização sem alterar Core e reiniciar o Voice?';
+
+  @override
+  String get maintenance_ux_confirm_inspect =>
+      'Executar verificação só de leitura? Nada será parado nem alterado.';
+
+  @override
+  String get maintenance_ux_confirm_receipt =>
+      'Ler o recibo guardado no servidor? Só de leitura — nada muda.';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      'Verificar o passo Voice pendente sem o repetir? Nada será parado nem iniciado.';
+
+  @override
+  String get maintenance_ux_confirm_renew =>
+      'Verificar a atualização concluída e limpar este registo? Nada será parado nem reiniciado.';
+
+  @override
+  String get maintenance_ux_confirm_restart_old =>
+      'Reiniciar o servidor com a versão anterior restaurada? A nova atualização não ficará ativa.';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice =>
+      'Iniciar novamente o serviço Voice autónomo e verificar se está em execução?';
+
+  @override
+  String get maintenance_ux_confirm_rollback =>
+      'Restaurar os ficheiros Core anteriores e manter o servidor offline? O reinício exige confirmação separada.';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      'Preparar cópias verificadas da atualização? O servidor continua online e Core não muda.';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      'Pausar o Voice inativo e preparar cópias? Core não muda neste passo.';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return 'Destino: $target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic =>
+      'Copiar relatório de diagnóstico';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => 'Cancelar e restaurar Voice';
+
+  @override
+  String get maintenance_ux_cta_check => 'Verificar servidor';
+
+  @override
+  String get maintenance_ux_cta_check_again => 'Verificar novamente';
+
+  @override
+  String get maintenance_ux_cta_check_status =>
+      'Verificar estado da atualização';
+
+  @override
+  String get maintenance_ux_cta_finish =>
+      'Verificar e permitir futuras atualizações';
+
+  @override
+  String get maintenance_ux_cta_install => 'Parar servidor e instalar';
+
+  @override
+  String get maintenance_ux_cta_prepare => 'Preparar atualização';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => 'Pausar Voice e preparar';
+
+  @override
+  String get maintenance_ux_cta_recheck => 'Verificar novamente';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice =>
+      'Verificar estado Voice pendente';
+
+  @override
+  String get maintenance_ux_cta_restart => 'Reiniciar e verificar';
+
+  @override
+  String get maintenance_ux_cta_restart_old => 'Reiniciar servidor anterior';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => 'Restaurar serviço Voice';
+
+  @override
+  String get maintenance_ux_cta_rollback => 'Voltar aos arquivos anteriores';
+
+  @override
+  String get maintenance_ux_details_action_id => 'ID da ação';
+
+  @override
+  String get maintenance_ux_details_raw_code => 'Código de diagnóstico';
+
+  @override
+  String get maintenance_ux_details_raw_state => 'Estado bruto';
+
+  @override
+  String get maintenance_ux_details_recovery => 'Ações de recuperação';
+
+  @override
+  String get maintenance_ux_details_title => 'Detalhes técnicos e recuperação';
+
+  @override
+  String get maintenance_ux_details_version => 'Versão da atualização';
+
+  @override
+  String get maintenance_ux_diagnostic_copied =>
+      'Relatório de diagnóstico copiado (sem senhas).';
+
+  @override
+  String get maintenance_ux_err_auth_body =>
+      'Verifica o utilizador e palavra-passe SSH e tenta novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'Falha na autenticação SSH';
+
+  @override
+  String get maintenance_ux_err_blocked_body =>
+      'Já existe uma atualização por concluir. Verifica o estado em vez de repetir o passo.';
+
+  @override
+  String get maintenance_ux_err_blocked_title =>
+      'Ação bloqueada para proteger o servidor';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      'Verifica se o servidor está online e acessível na rede. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      'A ligação caiu após o envio do passo. Não assumas que nada mudou — verifica primeiro o estado.';
+
+  @override
+  String get maintenance_ux_err_connection_title =>
+      'Não foi possível contactar o servidor';
+
+  @override
+  String get maintenance_ux_err_diff_release_body =>
+      'Verifica primeiro o estado para concluir o registo anterior.';
+
+  @override
+  String get maintenance_ux_err_diff_release_title =>
+      'Atualização pendente de outra versão';
+
+  @override
+  String get maintenance_ux_err_host_key_body =>
+      'A chave do servidor não coincide com a impressão digital introduzida. Verifica antes de tentar novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      'A chave SSH deste servidor é diferente da que você aprovou antes. Isso pode acontecer depois de reinstalar o servidor, mas também pode significar que alguém está interceptando a conexão. O Ares parou antes de entrar. Se você esperava a mudança, digite a nova impressão digital na janela SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      'O servidor neste endereço não é a máquina onde seu gateway roda: a chave SSH dele não bate com as chaves que seu gateway informa. O Ares parou antes de entrar. Se você acessa o servidor por outro endereço ou por um contêiner, digite a impressão digital na janela SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_title =>
+      'Impressão digital SSH não corresponde';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      'Confira o host, a porta e o usuário. A impressão digital é opcional; se você digitar uma, ela deve ser SHA256: seguido de 43 caracteres. Nada foi alterado no seu servidor.';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'Dados SSH inválidos';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      'O servidor devolveu um recibo ilegível ou inválido. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      'O servidor devolveu um recibo ilegível após envio. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_malformed_title =>
+      'Não foi possível verificar a resposta do servidor';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      'Digite sua senha SSH para conectar. Senhas nunca são salvas. Nenhuma alteração foi feita.';
+
+  @override
+  String get maintenance_ux_err_missing_password_title =>
+      'Senha SSH obrigatória';
+
+  @override
+  String get maintenance_ux_err_stale_body =>
+      'Volta a Plugins do servidor e reabre este ecrã para o servidor atual.';
+
+  @override
+  String get maintenance_ux_err_stale_title =>
+      'A ligação ativa do servidor mudou';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      'Usa o mesmo host, porta, utilizador e impressão digital SSH que iniciaram a atualização, ou verifica novamente.';
+
+  @override
+  String get maintenance_ux_err_target_changed_title =>
+      'Destino SSH ou registo alterado';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      'A verificação expirou. Verifica a rede e tenta novamente. Sem alterações.';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      'O pedido expirou após envio. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_timeout_title =>
+      'O servidor não respondeu a tempo';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      'Não foi possível concluir a verificação. Sem alterações. Podes copiar um relatório seguro abaixo.';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      'O passo terminou sem confirmação. Verifica o estado antes de continuar.';
+
+  @override
+  String get maintenance_ux_err_unknown_title => 'Algo correu mal';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      'Não foi possível confirmar o processo na ligação autenticada. Verifica o estado após o arranque.';
+
+  @override
+  String get maintenance_ux_err_unverified_title =>
+      'Não foi possível verificar o servidor ativo';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      'Restaura o serviço Voice em pausa antes de terminar este registo.';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title =>
+      'Restaura o Voice primeiro';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return 'Esta conexão exige o host exato $host. Digite $host na janela SSH. Nenhuma alteração foi feita.';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title =>
+      'Host de servidor incorreto';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      'Como funciona: o Ares entra no seu servidor por SSH e só executa cada etapa depois que você aprova. A verificação não altera nada. Suas configurações, modelos, chats e salas são mantidos, e você pode restaurar a versão anterior se algo der errado.';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return 'Última observação às $time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      'Verifique seu servidor para começar. A verificação é somente leitura — nada será parado nem alterado.';
+
+  @override
+  String get maintenance_ux_phase_connecting => 'A ligar por SSH...';
+
+  @override
+  String get maintenance_ux_phase_preparing => 'A preparar verificação...';
+
+  @override
+  String get maintenance_ux_phase_sending => 'A enviar pedido ao servidor...';
+
+  @override
+  String get maintenance_ux_phase_verifying =>
+      'A verificar servidor autenticado...';
+
+  @override
+  String get maintenance_ux_phase_waiting =>
+      'A aguardar resultado do servidor...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return 'Etapa $step de $total';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline =>
+      'Os ficheiros atuais do servidor não correspondem à versão base esperada.';
+
+  @override
+  String get maintenance_ux_reason_busy =>
+      'Ainda há chats ou tarefas em andamento no seu servidor ou no serviço Voice.';
+
+  @override
+  String get maintenance_ux_reason_generic =>
+      'O servidor recusou este passo para manter a configuração segura.';
+
+  @override
+  String get maintenance_ux_reason_lifecycle =>
+      'O servidor não confirmou a paragem ou arranque corretamente.';
+
+  @override
+  String get maintenance_ux_reason_other_gateway =>
+      'Existe outro processo de gateway em execução neste servidor.';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      'O Hermes está reiniciando no seu servidor. A atualização espera até que ele volte e nada esteja em andamento.';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env =>
+      'Esta instalação ou gestor de serviços não suporta atualizações automáticas.';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail =>
+      'Não foi possível controlar automaticamente o serviço Voice.';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      'Salvo de uma sessão anterior — é necessária nova verificação para o status atual.';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return 'Entre em $host com o usuário e a senha que você usa para SSH nessa máquina. O Ares usa a senha uma vez e nunca a salva.';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return 'Deve corresponder exatamente a: $host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      'O servidor reiniciou, mas a funcionalidade ainda não foi confirmada. Verifica o estado sem reiniciar novamente.';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      'Arquivos instalados e servidor offline. Aprove o reinício para colocá-lo online e verificar.';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'O Hermes está ocupado: há chats ou tarefas em andamento no seu servidor, incluindo chats abertos neste app. Espere terminarem e verifique de novo. Nada foi parado nem alterado.';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      'Atualização cancelada antes de alterar Core. O servidor anterior e o Voice estão em execução.';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      'Atualização verificada, mas o Voice continua em pausa. Restaura o Voice para concluir.';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      'Foi encontrado um registo anterior neste dispositivo. É um registo local, não uma verificação em direto — verifica o estado antes de avançar.';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      'Seu servidor está atualizado e verificado. Os links e a conclusão de tarefas de grupo estão prontos.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      'Verificação aprovada. Seu servidor está pronto para preparar a atualização sem parar nem alterar arquivos do Core.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      'Verificação concluída. O serviço Voice está inativo e pode ser pausado em segurança durante a atualização.';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note =>
+      'O serviço Voice também foi restaurado e confirmado em execução.';
+
+  @override
+  String get maintenance_ux_state_refused_body =>
+      'O servidor recusou este passo para proteger a instalação. Consulta o motivo abaixo.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      'O servidor está a executar a versão anterior restaurada. A nova atualização não está instalada.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      'Ficheiros anteriores restaurados. O servidor está offline e não foi atualizado. Reinicia o servidor anterior quando estiveres pronto.';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      'Arquivos preparados. Seu servidor continua na versão anterior sem alterações. Instalar vai pará-lo brevemente e reiniciar exige aprovação separada.';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'O Voice está em pausa. Podes instalar agora ou cancelar e restaurar o Voice sem alterar Core.';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      'Não foi possível confirmar o último passo. Não o repitas. Verifica o recibo guardado no servidor.';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      'Esta configuração não está pronta para atualização automática. Nada foi parado nem alterado.';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'O Voice foi pausado, mas a preparação foi recusada antes de alterar Core. Restaura o Voice agora.';
+
+  @override
+  String get maintenance_ux_step_check => 'Verificar';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      'olha o seu servidor sem alterar nada e confirma que não há chats nem tarefas em andamento.';
+
+  @override
+  String get maintenance_ux_step_install => 'Instalar';
+
+  @override
+  String get maintenance_ux_step_install_desc =>
+      'para o seu servidor por um instante e coloca os novos arquivos no lugar.';
+
+  @override
+  String get maintenance_ux_step_prepare => 'Preparar';
+
+  @override
+  String get maintenance_ux_step_prepare_desc =>
+      'baixa a atualização e faz backup dos seus arquivos atuais. Seu servidor continua funcionando.';
+
+  @override
+  String get maintenance_ux_step_restart => 'Reiniciar e verificar';
+
+  @override
+  String get maintenance_ux_step_restart_desc =>
+      'inicia o seu servidor de novo e confirma que a atualização funciona.';
+
+  @override
+  String get maintenance_ux_step_restore_voice => 'Restaurar Voice';
+
+  @override
+  String get maintenance_ux_title => 'Atualizar seu servidor';
+
+  @override
+  String get maintenance_ux_trust_accept => 'Confiar e continuar';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return 'É a primeira vez que o Ares se conecta a $host por SSH, e seu gateway não conseguiu confirmar qual máquina é. Esta é a impressão digital da chave SSH do servidor:';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      'Para conferir, execute ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub no servidor. O Ares lembra sua resposta e para se a chave deste servidor mudar.';
+
+  @override
+  String get maintenance_ux_trust_title => 'Confiar neste servidor?';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      'Pausar temporariamente o serviço Voice verificado antes de preparar e restaurá-lo após conclusão verificada ou cancelamento';
+
+  @override
+  String get maintenance_voice_paused =>
+      'O serviço Voice verificado está pausado para esta ação de manutenção. Restaure-o após ativação verificada do Core, reversão ou cancelamento.';
+
+  @override
+  String get ng_boosterhost_activate => 'Ligar';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      'De agora em diante o servidor muda o próprio modelo padrão quando uma cota estiver para renovar e depois volta ao anterior. Você pode pausar na página Modelos.';
+
+  @override
+  String get ng_boosterhost_activate_title => 'Ligar o impulsionador?';
+
+  @override
+  String get ng_boosterhost_card_body =>
+      'Usa as cotas de assinatura que estão para renovar. Instale, atualize ou ligue por SSH.';
+
+  @override
+  String get ng_boosterhost_check => 'Verificar servidor';
+
+  @override
+  String get ng_boosterhost_done => 'Pronto.';
+
+  @override
+  String get ng_boosterhost_err_busy =>
+      'Outra mudança do impulsionador está rodando no servidor. Tente de novo daqui a pouco.';
+
+  @override
+  String get ng_boosterhost_err_connect =>
+      'Não foi possível conectar por SSH. Confira host, porta, usuário, senha e impressão digital.';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      'Esses dados de SSH não são válidos. Confira host, usuário e impressão digital (SHA256:…).';
+
+  @override
+  String get ng_boosterhost_err_enable =>
+      'O plugin foi copiado, mas o Hermes não conseguiu ativá-lo.';
+
+  @override
+  String get ng_boosterhost_err_hermes =>
+      'O Hermes não foi encontrado na pasta pessoal desta conta no servidor.';
+
+  @override
+  String get ng_boosterhost_err_host_key =>
+      'A chave de host do servidor não confere. Nada foi enviado.';
+
+  @override
+  String get ng_boosterhost_err_import =>
+      'O plugin não iniciou com o Python do Hermes deste servidor. Nada foi alterado.';
+
+  @override
+  String get ng_boosterhost_err_not_installed =>
+      'O impulsionador não está instalado neste servidor.';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return 'O servidor não conseguiu terminar isto ($code).';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt =>
+      'A resposta do servidor não corresponde a esta solicitação, então nada é presumido. Verifique o servidor de novo.';
+
+  @override
+  String get ng_boosterhost_err_settings =>
+      'As configurações do impulsionador no servidor não são válidas.';
+
+  @override
+  String get ng_boosterhost_err_unreachable =>
+      'O servidor não respondeu nesse endereço e porta.';
+
+  @override
+  String get ng_boosterhost_install => 'Instalar';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return 'Instalado: $version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      'Instala o impulsionador de cota no servidor deste gateway por SSH, do mesmo jeito que a manutenção do servidor atualiza o Core do chat em grupo. Ele roda a cada 5 minutos, começa no modo de observação e só muda o modelo padrão depois que você o liga. As cotas monitoradas ficam no arquivo de configurações dele no servidor.';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return 'Modelo padrão: $model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return 'Modo: $mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => 'Ativo';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      'Adicione regras em ~/.hermes/plugin-data/model-booster/settings.json no servidor para escolher as cotas monitoradas.';
+
+  @override
+  String get ng_boosterhost_not_checked =>
+      'Ainda não verificado. \"Verificar servidor\" conecta por SSH e não muda nada.';
+
+  @override
+  String get ng_boosterhost_not_installed => 'Não instalado';
+
+  @override
+  String get ng_boosterhost_open => 'Configurar';
+
+  @override
+  String get ng_boosterhost_remove => 'Remover';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      'Qualquer impulso ativo é desfeito antes, então o modelo padrão volta ao que era. As configurações e o registro de mudanças ficam no servidor.';
+
+  @override
+  String get ng_boosterhost_remove_title => 'Remover o impulsionador de cota?';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Monitorando $count cotas',
+      one: 'Monitorando 1 cota',
+      zero: 'Nenhuma cota monitorada',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => 'roda a cada 5 minutos';
+
+  @override
+  String get ng_boosterhost_sched_missing => 'não configurado';
+
+  @override
+  String get ng_boosterhost_sched_stopped => 'instalado, mas parado';
+
+  @override
+  String get ng_boosterhost_sched_unsupported =>
+      'este servidor não tem launchd nem systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return 'Agendamento: $state';
+  }
+
+  @override
+  String get ng_boosterhost_title => 'Impulsionador de cota';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      'Há uma cópia que não foi instalada pelo Ares. Instalar substitui essa cópia e guarda a antiga no servidor.';
+
+  @override
+  String get ng_boosterhost_update => 'Atualizar';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return 'Há uma atualização disponível ($version).';
+  }
+
+  @override
+  String get ng_boosterhost_working => 'Trabalhando no servidor…';
+
+  @override
+  String get ng_core_handoff_supported =>
+      'Este servidor conectado oferece suporte à entrega dos resultados das tarefas do grupo.';
+
+  @override
+  String get ng_core_handoff_title => 'Conclusão de tarefas do grupo';
+
+  @override
+  String get ng_core_handoff_unknown =>
+      'Não foi possível verificar o recurso do Core deste servidor. Nenhuma atualização foi tentada.';
+
+  @override
+  String get ng_core_handoff_update =>
+      'Falta suporte do Core. A manutenção SSH abaixo verifica se este servidor pode ser atualizado com segurança. Os plugins não adicionam este recurso Core.';
+
+  @override
+  String get ng_desktop_local_account_label => 'Este computador (Hermes local)';
+
+  @override
+  String get ng_desktop_local_action_activate => 'Ativar';
+
+  @override
+  String get ng_desktop_local_action_delete => 'Excluir';
+
+  @override
+  String get ng_desktop_local_action_download => 'Baixar';
+
+  @override
+  String get ng_desktop_local_action_eject => 'Descarregar';
+
+  @override
+  String get ng_desktop_local_badge_computer => 'Este computador';
+
+  @override
+  String get ng_desktop_local_cancel_install => 'Cancelar';
+
+  @override
+  String get ng_desktop_local_catalog_empty =>
+      'Nenhum modelo de catálogo disponível.';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mais $count modelos aparecerão',
+      one: 'Mais 1 modelo aparecerá',
+    );
+    return '$_temp0 quando a versão mais recente do Hermes e seu mecanismo de modelos estiverem instalados.';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => 'Catálogo de modelos';
+
+  @override
+  String get ng_desktop_local_checking =>
+      'Verificando a instalação local do Hermes…';
+
+  @override
+  String get ng_desktop_local_custom_models_section =>
+      'Modelos baixados e importados';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return 'Excluir $model deste computador?';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => 'Instalar motor';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return 'Motor de modelos local pronto ($backend)';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed =>
+      'Motor de modelos local ainda não instalado';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'O Hermes parou inesperadamente (código de saída $code).';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'O Hermes encerrou durante a inicialização (código de saída $code).';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout =>
+      'O Hermes demorou muito para ficar pronto.';
+
+  @override
+  String get ng_desktop_local_error_not_installed =>
+      'O Hermes ainda não está instalado neste computador.';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed =>
+      'Não foi possível iniciar o Hermes neste computador.';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return 'RAM do sistema: $available livres de $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => 'Hardware e motor';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return 'Memória unificada: $vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return 'Memória GPU: $vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => 'Hermes neste computador';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return 'Arquivos GGUF em $repo';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint =>
+      'Pesquisar modelos GGUF (ex. Qwen3, Llama, Gemma)…';
+
+  @override
+  String get ng_desktop_local_hf_no_files =>
+      'Nenhum arquivo GGUF utilizável encontrado neste repositório.';
+
+  @override
+  String get ng_desktop_local_hf_no_results =>
+      'Nenhum repositório GGUF correspondente encontrado.';
+
+  @override
+  String get ng_desktop_local_hf_search => 'Pesquisar';
+
+  @override
+  String get ng_desktop_local_hf_section => 'Pesquisar GGUF no Hugging Face';
+
+  @override
+  String get ng_desktop_local_install => 'Instalar o Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => 'Falha na instalação';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return 'Falha na instalação (código de saída $code)';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => 'Instalado';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return 'Instalado (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => 'Instalando o Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => 'Pausado';
+
+  @override
+  String get ng_desktop_local_log_copied => 'Log copiado';
+
+  @override
+  String get ng_desktop_local_log_empty => 'Nenhuma saída de log ainda.';
+
+  @override
+  String get ng_desktop_local_log_install_tab => 'Instalador';
+
+  @override
+  String get ng_desktop_local_log_server_tab => 'Servidor';
+
+  @override
+  String get ng_desktop_local_log_title => 'Logs do Hermes local';
+
+  @override
+  String get ng_desktop_local_models_section => 'Modelos locais';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      'Inicie o Hermes local acima para verificar a compatibilidade de hardware, baixar modelos e gerenciar o servidor local.';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      'Esta versão do Hermes não expõe a API de modelos locais. Atualize o Hermes para gerenciar modelos locais aqui.';
+
+  @override
+  String get ng_desktop_local_not_installed => 'Não instalado';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      'Baixar e instalar a versão oficial mais recente do Hermes na pasta privada do Ares.';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'O Ares gerencia uma instalação privada do Hermes em sua própria pasta, separada de qualquer instalação existente neste computador.';
+
+  @override
+  String get ng_desktop_local_phone_chat => 'Somente chat básico';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return '$ram de RAM';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => 'Modelos pequenos';
+
+  @override
+  String get ng_desktop_local_phone_tools => 'Ferramentas';
+
+  @override
+  String get ng_desktop_local_pill_active => 'Ativo';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => 'Baixado';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => 'Cabe na GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => 'Carregado';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine =>
+      'Atualização do motor necessária';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => 'Usa RAM';
+
+  @override
+  String get ng_desktop_local_pill_recommended => 'Recomendado';
+
+  @override
+  String get ng_desktop_local_pill_too_big => 'Grande demais';
+
+  @override
+  String get ng_desktop_local_pill_vision => 'Visão';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'O Hermes $version está pronto. Reinicie para concluir a atualização; leva poucos segundos.';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => 'Reiniciar para atualizar';
+
+  @override
+  String get ng_desktop_local_retry_install => 'Tentar novamente';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return 'Em execução neste computador (porta $port)';
+  }
+
+  @override
+  String get ng_desktop_local_server_running =>
+      'Servidor de modelos em execução';
+
+  @override
+  String get ng_desktop_local_server_start => 'Iniciar servidor';
+
+  @override
+  String get ng_desktop_local_server_stop => 'Parar servidor';
+
+  @override
+  String get ng_desktop_local_server_stopped => 'Servidor de modelos parado';
+
+  @override
+  String get ng_desktop_local_sideload_button => 'Importar GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      'Registrar um arquivo .gguf já presente neste computador sem copiá-lo quando possível.';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return '$model importado';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title =>
+      'Importar um arquivo GGUF local';
+
+  @override
+  String get ng_desktop_local_update => 'Atualizar';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return 'Atualização disponível (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => 'Atualizando o Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => 'Usar este computador';
+
+  @override
+  String get ng_desktop_local_view_log => 'Ver log';
+
+  @override
+  String get ng_local_already_downloading =>
+      'Este modelo já está sendo baixado';
+
+  @override
+  String get ng_local_downloading => 'Baixando';
+
+  @override
+  String get ng_server_plugins_also_needed => 'Também é necessário';
+
+  @override
+  String get ng_server_plugins_camofox_for =>
+      'O navegador que o Hermes controla e que o navegador do host mostra.';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      'Um servidor de navegador Camofox, com CAMOFOX_URL definido no servidor Hermes.';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'O Ares vai pedir a este servidor Hermes que baixe $name de $source e o ative.';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return 'Instalar $name?';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for =>
+      'Pareia este dispositivo para notificações push.';
+
+  @override
+  String get ng_server_plugins_connector_note =>
+      'Um relay de push que o conector consiga alcançar, como o relay de push do Ares.';
+
+  @override
+  String get ng_server_plugins_enable => 'Ativar';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      'Navegador do host: mostra o navegador que o Hermes usa no próprio computador.';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return '$name está instalado.';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      'Estes plugins rodam no seu servidor Hermes. O Ares pede ao Hermes que baixe um e o ative; nada é instalado sem a sua confirmação.';
+
+  @override
+  String get ng_server_plugins_mobile_push_for =>
+      'Notificações em segundo plano via UnifiedPush.';
+
+  @override
+  String get ng_server_plugins_mobile_push_note =>
+      'Uma chave de assinatura e configurações no servidor. Consulte o guia de configuração de push.';
+
+  @override
+  String get ng_server_plugins_phone_for =>
+      'Uso do celular quando a conversa roda neste servidor e não no celular.';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      'Um Hermes com suporte a ferramentas de cliente. Servidores mais antigos precisam do patch do guia de uso do celular.';
+
+  @override
+  String get ng_server_plugins_relay_for =>
+      'Entrega ao Ares as notificações do conector.';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      'O próprio serviço de relay, iniciado no servidor com o install.sh do repositório do Ares.';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      'Se um plugin não funcionar depois de instalado, reinicie o gateway em Host. Uma reinicialização interrompe as conversas em andamento.';
+
+  @override
+  String get ng_server_plugins_state_missing => 'Não instalado';
+
+  @override
+  String get ng_server_plugins_state_off => 'Instalado, desativado';
+
+  @override
+  String get ng_server_plugins_state_on => 'Instalado';
+
+  @override
+  String get ng_server_plugins_title => 'Plugins do servidor';
+
+  @override
+  String get ng_server_plugins_unavailable =>
+      'Este Hermes não consegue listar nem instalar plugins pelo Ares.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      'Deixe em branco: o Ares confirma o servidor com seu gateway ou pergunta uma vez.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional =>
+      'Impressão digital da chave do host (opcional)';
 }

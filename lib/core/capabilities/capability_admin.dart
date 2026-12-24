@@ -1699,25 +1699,34 @@ class CapabilityAdmin {
       ),
       3,
     );
+    // Tier 9 (integrate23) fail-closed: a non-finite, absurd, or
+    // non-positive timeout/limit degrades to the safe default
+    // instead of throwing on toInt() or adopting a value the save
+    // gate would reject; allowlist entries are real non-empty
+    // strings only, never a stringified map/number/bool the
+    // server did not send as a command.
+    int positiveOr(Object? value, int fallback) =>
+        value is num &&
+            value.isFinite &&
+            value >= 1 &&
+            value <= 9007199254740991
+        ? value.toInt()
+        : fallback;
     return AgentPolicy(
       approvalMode: modeCode == 2
           ? candidate
           : (modeCode == 0 ? 'off' : 'manual'),
-      approvalTimeout: approvals['timeout'] is num
-          ? (approvals['timeout'] as num).toInt()
-          : 60,
+      approvalTimeout: positiveOr(approvals['timeout'], 60),
       confirmMcpReload: approvals['mcp_reload_confirm'] != false,
       allowlist: [
         for (final command
             in decoded['command_allowlist'] is List
                 ? decoded['command_allowlist'] as List
                 : const [])
-          '$command',
+          if (command is String && command.trim().isNotEmpty) command,
       ],
       checkpointsEnabled: checkpoints['enabled'] == true,
-      checkpointLimit: checkpoints['max_snapshots'] is num
-          ? (checkpoints['max_snapshots'] as num).toInt()
-          : 20,
+      checkpointLimit: positiveOr(checkpoints['max_snapshots'], 20),
       browserPrivateUrls: browser['allow_private_urls'] == true,
       realBrowserProfile: browser['use_real_profile'] == true,
     );

@@ -4,7 +4,12 @@ part of 'remote_workspace.dart';
 /// null/default instead of throwing and killing the whole
 /// board/room snapshot (one malformed card/member).
 String? _rwStr(Object? v) => v is String ? v : null;
-int? _rwInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
+
+/// Tier 9 (integrate23): also cap at the exact-integer range
+/// (2^53-1); an absurd revision/seq/cursor is no authority, so it
+/// degrades to the caller's default like a non-finite value.
+int? _rwInt(Object? v) =>
+    v is num && v.isFinite && v.abs() <= 9007199254740991 ? v.toInt() : null;
 
 /// Tier 7 (integrate21): identity fields never stringify a map/list/
 /// bool into a fabricated id; a String id is capped at 1024 (overlong

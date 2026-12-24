@@ -367,6 +367,13 @@ class CatalogOperation {
     )) {
       return null;
     }
+    // Tier 9 (integrate23): a non-finite or absurd seq (beyond
+    // the exact-integer range) is no authority; the frame opens
+    // nothing instead of throwing on toInt() or adopting a seq
+    // no later frame could ever exceed.
+    if (seq is! num || !seq.isFinite || seq.abs() > 9007199254740991) {
+      return null;
+    }
     final rows = [for (final target in targets) ?CatalogRow.parse(target)];
     if (!_cinstBool(() => rust_cinst.cinstOpRowsOk(rowCount: rows.length))) {
       return null;

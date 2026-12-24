@@ -61,22 +61,47 @@ void main() {
   test('no lib caller outside the batch imports the leaves', () {
     final batch = expected.keys.toSet();
     final basenames = batch.map((p) => p.split('/').last).toSet();
-    // Integrate18 dormant managed-server screen imports the
-    // dormant installer leaf verbatim; dormant-on-dormant is
-    // not wiring.
-    const dormantImporters = {
-      'lib/core/screens/managed_server_installer_screen.dart',
-      // Integrate19 dormant server-maintenance leaf imports the
-      // dormant managed-server installer verbatim.
-      'lib/core/services/server_maintenance.dart',
+    // Dormant-on-dormant importers, exact path -> exact basenames
+    // only (integrate23 tightened the old whole-path skip): the
+    // integrate18 screen, integrate19 maintenance leaf, and the
+    // integrate23 dormant leaves import these leaves verbatim
+    // while staying dormant themselves. An exempt path naming
+    // any other leaf still offends.
+    const allowedByPath = {
+      'lib/core/screens/managed_server_installer_screen.dart': {
+        'managed_server_installer.dart',
+      },
+      'lib/core/services/server_maintenance.dart': {
+        'managed_server_installer.dart',
+      },
+      'lib/core/screens/server_maintenance_screen.dart': {
+        'managed_server_installer.dart',
+      },
+      'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
+          {
+            'ares_local_catalog.dart',
+            'hermes_installer.dart',
+            'hermes_serve_supervisor.dart',
+          },
+      'lib/nextgen/ui/model_booster_install_page.dart': {
+        'managed_server_installer.dart',
+        'model_booster_installer.dart',
+      },
+      'lib/nextgen/ui/desktop_local_runtime_view.dart': {
+        'hermes_serve_supervisor.dart',
+      },
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (batch.contains(entity.path)) continue;
-      if (dormantImporters.contains(entity.path)) continue;
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
       final content = entity.readAsStringSync();
-      if (basenames.any(content.contains)) offenders.add(entity.path);
+      for (final leaf in basenames) {
+        if (!allowed.contains(leaf) && content.contains(leaf)) {
+          offenders.add('${entity.path}: $leaf');
+        }
+      }
     }
     expect(offenders, isEmpty);
   });

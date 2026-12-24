@@ -142,7 +142,11 @@ final class HostKeyNeedsConfirmation extends HostKeyResolution {
 
 /// The server presented a key the gateway does not report, or a key other than
 /// the one approved earlier. Never continue.
-final class HostKeyMismatch extends HostKeyResolution {
+// Not final: HostKeyInvalidManual below is a mismatch subtype, so
+// exhaustive switches written against the upstream v5.5.2 variant
+// set (dormant maintenance/booster leaves) fail closed on it
+// through their mismatch case instead of not compiling.
+class HostKeyMismatch extends HostKeyResolution {
   const HostKeyMismatch(this.presented, {required this.againstGateway});
   final String presented;
   final bool againstGateway;
@@ -156,8 +160,8 @@ final class HostKeyUnreachable extends HostKeyResolution {
 /// A fingerprint the user typed is not a well-formed OpenSSH SHA256
 /// fingerprint. Never trusted, never probed around: fail closed so a
 /// mistyped or pasted value cannot silently pin the wrong thing.
-final class HostKeyInvalidManual extends HostKeyResolution {
-  const HostKeyInvalidManual();
+final class HostKeyInvalidManual extends HostKeyMismatch {
+  const HostKeyInvalidManual() : super('', againstGateway: false);
 }
 
 typedef HostKeyProbe = Future<String?> Function(String host, int port);

@@ -77,7 +77,7 @@ class SessionStoreStats {
     if (rawSources is Map) {
       for (final entry in rawSources.entries) {
         final value = entry.value;
-        if (value is num) {
+        if (value is num && value.isFinite && value.abs() <= 9007199254740991) {
           bySource['${entry.key}'] = value.toInt();
         }
       }
@@ -203,7 +203,9 @@ class SessionImportResult {
           for (final id in rawSkippedIds)
             if (id != null && '$id'.isNotEmpty) '$id',
       ]),
-      revision: rev is num ? rev.toInt() : null,
+      revision: rev is num && rev.isFinite && rev.abs() <= 9007199254740991
+          ? rev.toInt()
+          : null,
     );
   }
 }
@@ -512,7 +514,9 @@ class SessionHousekeepingClient {
     final data = _decodeJsonMap(res);
     if (data['exists'] == false) return 0;
     final rev = data['runtime_revision'];
-    return rev is num ? rev.toInt() : 0;
+    return rev is num && rev.isFinite && rev.abs() <= 9007199254740991
+        ? rev.toInt()
+        : 0;
   }
 
   static bool _looksJson(http.Response res) {
@@ -632,8 +636,20 @@ Future<String?> defaultPickSessionImportFile() async {
   return utf8.decode(builder.takeBytes());
 }
 
-int _asInt(Object? value) =>
-    value is num ? value.toInt() : int.tryParse('$value') ?? 0;
+// Tier 9 (integrate23): non-finite or absurd-magnitude counts
+// degrade to 0/null instead of throwing on toInt() or poisoning
+// stats; cap is the exact-integer range (2^53-1).
+int _asInt(Object? value) {
+  if (value is num) {
+    return value.isFinite && value.abs() <= 9007199254740991
+        ? value.toInt()
+        : 0;
+  }
+  final parsed = int.tryParse('$value');
+  return parsed != null && parsed.abs() <= 9007199254740991 ? parsed : 0;
+}
 
-double? _asDouble(Object? value) =>
-    value is num ? value.toDouble() : double.tryParse('$value');
+double? _asDouble(Object? value) {
+  final parsed = value is num ? value.toDouble() : double.tryParse('$value');
+  return parsed != null && parsed.isFinite ? parsed : null;
+}

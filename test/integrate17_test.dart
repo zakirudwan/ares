@@ -706,12 +706,13 @@ void main() {
     expect(workflow, contains('runs-on: macos-latest'));
   });
 
-  test('skate leaf verbatim below header, no callers; tailnet absent', () {
-    // tailnet_l10n stays deleted (integrate15 legitimate fork
-    // deletion): the generated localizations already carry every
-    // tailnet_* string, so the dormant extension only duplicated
-    // them. Lib missing vs v5.5.2 is honestly 86, not 85.
-    expect(File('lib/core/l10n/tailnet_l10n.dart').existsSync(), isFalse);
+  test('skate leaf verbatim below header, no callers; tailnet dormant', () {
+    // Integrate23 restored tailnet_l10n as a hash-pinned dormant
+    // leaf (lib missing 64 -> 58; pinned in integrate23_test).
+    // The integrate15 fork deletion is superseded: the extension
+    // stays dormant with no caller, so the generated tailnet_*
+    // strings remain the only live copy.
+    expect(File('lib/core/l10n/tailnet_l10n.dart').existsSync(), isTrue);
     const expected = {
       'lib/nextgen/ui/skate_game.dart':
           '9028a900872f89f22eab69a436792070984557687e8c824e681e547d1c867bcc',
@@ -731,13 +732,24 @@ void main() {
         reason: entry.key,
       );
     }
+    // The integrate23 dormant desktop-runtime view imports the
+    // skate leaf verbatim while staying dormant: exact path ->
+    // exact basename only.
+    const allowedByPath = {
+      'lib/nextgen/ui/desktop_local_runtime_view.dart': {'skate_game.dart'},
+    };
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
       final content = entity.readAsStringSync();
-      if (basenames.any(content.contains)) offenders.add(entity.path);
+      for (final leaf in basenames) {
+        if (!allowed.contains(leaf) && content.contains(leaf)) {
+          offenders.add('${entity.path}: $leaf');
+        }
+      }
     }
     expect(offenders, isEmpty);
   });

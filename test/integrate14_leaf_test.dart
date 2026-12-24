@@ -62,28 +62,46 @@ void main() {
       'local_models_client.dart',
       'agent_browser_script.dart',
     };
-    // Integrate16 dormant installers import managed_server_release /
-    // model_booster_runner transitively while staying dormant
-    // themselves (hash-pinned in integrate16_leaf_test, no wired
-    // caller). Only these two exact paths are skipped.
-    const dormantInstallers = {
-      'lib/core/services/managed_server_installer.dart',
-      'lib/core/services/model_booster_installer.dart',
-      // Integrate18 dormant managed-server screen imports
-      // managed_server_release verbatim while staying dormant.
-      'lib/core/screens/managed_server_installer_screen.dart',
+    // Dormant-on-dormant importers, exact path -> exact basenames
+    // only (integrate23 tightened the old whole-path skip): the
+    // integrate16 dormant installers, the integrate18 dormant
+    // managed-server screen, and the integrate23 dormant leaves
+    // import these leaves verbatim while staying dormant
+    // themselves (hash-pinned in their batch tests, no wired
+    // caller). An exempt path naming any other leaf still
+    // offends.
+    const allowedByPath = {
+      'lib/core/services/managed_server_installer.dart': {
+        'managed_server_release.dart',
+      },
+      'lib/core/services/model_booster_installer.dart': {
+        'model_booster_runner.dart',
+      },
+      'lib/core/screens/managed_server_installer_screen.dart': {
+        'managed_server_release.dart',
+      },
+      'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
+          {'local_models_client.dart'},
+      'lib/nextgen/ui/model_booster_install_page.dart': {
+        'model_booster_runner.dart',
+      },
+      'lib/nextgen/ui/desktop_local_runtime_view.dart': {
+        'local_models_client.dart',
+      },
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (leaves.contains(entity.path.split('/').last)) continue;
-      if (dormantInstallers.contains(entity.path)) continue;
+      final allowed = allowedByPath[entity.path] ?? const <String>{};
       // Whole-content scan (same strength as the media validator
       // scan): indented, comment-prefixed, or line-split imports
       // cannot evade a per-line import/export check.
       final content = entity.readAsStringSync();
-      if (leaves.any(content.contains)) {
-        offenders.add(entity.path);
+      for (final leaf in leaves) {
+        if (!allowed.contains(leaf) && content.contains(leaf)) {
+          offenders.add('${entity.path}: $leaf');
+        }
       }
     }
     expect(offenders, isEmpty);

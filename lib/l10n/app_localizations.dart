@@ -29351,6 +29351,1908 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Save'**
   String get ng_h1ba_annotate_save_note;
+
+  /// No description provided for @maint_queue_badge_cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue cancelled'**
+  String get maint_queue_badge_cancelled;
+
+  /// No description provided for @maint_queue_badge_expired.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue expired'**
+  String get maint_queue_badge_expired;
+
+  /// No description provided for @maint_queue_badge_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Queued update failed'**
+  String get maint_queue_badge_failed;
+
+  /// No description provided for @maint_queue_badge_running.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating now'**
+  String get maint_queue_badge_running;
+
+  /// No description provided for @maint_queue_badge_waiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for idle'**
+  String get maint_queue_badge_waiting;
+
+  /// No description provided for @maint_queue_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Ares will check every 5 minutes and install the update once nothing is running (your gateway will restart briefly). If the update fails its check, it rolls back automatically. The queue expires after 7 days and removes itself afterwards.'**
+  String get maint_queue_confirm_body;
+
+  /// No description provided for @maint_queue_confirm_cancel_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the scheduled update job from your server? Nothing has been stopped or changed.'**
+  String get maint_queue_confirm_cancel_body;
+
+  /// No description provided for @maint_queue_confirm_cancel_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel queued update?'**
+  String get maint_queue_confirm_cancel_title;
+
+  /// No description provided for @maint_queue_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Run update when idle?'**
+  String get maint_queue_confirm_title;
+
+  /// No description provided for @maint_queue_cta_cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel queued update'**
+  String get maint_queue_cta_cancel;
+
+  /// No description provided for @maint_queue_cta_run_when_idle.
+  ///
+  /// In en, this message translates to:
+  /// **'Run when idle'**
+  String get maint_queue_cta_run_when_idle;
+
+  /// No description provided for @maint_queue_details_state.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue state'**
+  String get maint_queue_details_state;
+
+  /// No description provided for @maint_queue_expires.
+  ///
+  /// In en, this message translates to:
+  /// **'Expires: {time}'**
+  String maint_queue_expires(String time);
+
+  /// No description provided for @maint_queue_last_checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Last checked: {time}'**
+  String maint_queue_last_checked(String time);
+
+  /// No description provided for @maint_queue_outcome_cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'The queued update was cancelled and its scheduled job was removed. Nothing was changed.'**
+  String get maint_queue_outcome_cancelled;
+
+  /// No description provided for @maint_queue_outcome_done.
+  ///
+  /// In en, this message translates to:
+  /// **'The queued update finished automatically and removed its scheduled job.'**
+  String get maint_queue_outcome_done;
+
+  /// No description provided for @maint_queue_outcome_expired.
+  ///
+  /// In en, this message translates to:
+  /// **'The queued update expired after 7 days without finding an idle window and removed its scheduled job. Nothing was changed.'**
+  String get maint_queue_outcome_expired;
+
+  /// No description provided for @maint_queue_outcome_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'The queued update stopped and removed its scheduled job. {reason}'**
+  String maint_queue_outcome_failed(String reason);
+
+  /// No description provided for @maint_queue_running_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server is idle and installing the update now. Check status again in a moment.'**
+  String get maint_queue_running_body;
+
+  /// No description provided for @maint_queue_voice_checkbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Also pause my idle Voice service when updating, then restart it afterwards'**
+  String get maint_queue_voice_checkbox;
+
+  /// No description provided for @maint_queue_waiting_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server is checking every 5 minutes and will install the update automatically once nothing is running, then remove this job.'**
+  String get maint_queue_waiting_body;
+
+  /// No description provided for @maint_queue_waiting_reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting because: {reason}'**
+  String maint_queue_waiting_reason(String reason);
+
+  /// No description provided for @maint_queue_waiting_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the server to be idle'**
+  String get maint_queue_waiting_title;
+
+  /// No description provided for @maintenance_core_verified_awaiting_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Core updated and verified. Voice is still paused; restore it explicitly to finish.'**
+  String get maintenance_core_verified_awaiting_voice;
+
+  /// No description provided for @maintenance_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Server maintenance over SSH'**
+  String get maintenance_title;
+
+  /// No description provided for @maintenance_ux_badge_awaiting_verify.
+  ///
+  /// In en, this message translates to:
+  /// **'Awaiting verification'**
+  String get maintenance_ux_badge_awaiting_verify;
+
+  /// No description provided for @maintenance_ux_badge_blocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not ready'**
+  String get maintenance_ux_badge_blocked;
+
+  /// No description provided for @maintenance_ux_badge_busy.
+  ///
+  /// In en, this message translates to:
+  /// **'Server busy'**
+  String get maintenance_ux_badge_busy;
+
+  /// No description provided for @maintenance_ux_badge_cancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Update cancelled'**
+  String get maintenance_ux_badge_cancelled;
+
+  /// No description provided for @maintenance_ux_badge_checking.
+  ///
+  /// In en, this message translates to:
+  /// **'In progress'**
+  String get maintenance_ux_badge_checking;
+
+  /// No description provided for @maintenance_ux_badge_not_checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not checked yet'**
+  String get maintenance_ux_badge_not_checked;
+
+  /// No description provided for @maintenance_ux_badge_prepared.
+  ///
+  /// In en, this message translates to:
+  /// **'Files prepared'**
+  String get maintenance_ux_badge_prepared;
+
+  /// No description provided for @maintenance_ux_badge_ready_to_prepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to prepare'**
+  String get maintenance_ux_badge_ready_to_prepare;
+
+  /// No description provided for @maintenance_ux_badge_restart_required.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart required'**
+  String get maintenance_ux_badge_restart_required;
+
+  /// No description provided for @maintenance_ux_badge_rolled_back.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous version restored'**
+  String get maintenance_ux_badge_rolled_back;
+
+  /// No description provided for @maintenance_ux_badge_uncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'Status check needed'**
+  String get maintenance_ux_badge_uncertain;
+
+  /// No description provided for @maintenance_ux_badge_updated.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated'**
+  String get maintenance_ux_badge_updated;
+
+  /// No description provided for @maintenance_ux_badge_voice_paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice paused'**
+  String get maintenance_ux_badge_voice_paused;
+
+  /// No description provided for @maintenance_ux_benefit.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates the Hermes software on your server so group chats can hand tasks to agents and get a report back when each one is done, and so you can upload files up to 256 MiB (files over 25 MiB need this update).'**
+  String get maintenance_ux_benefit;
+
+  /// No description provided for @maintenance_ux_confirm_activate.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart your server with the updated files and verify group task completion? Settings, models, and rooms stay unchanged.'**
+  String get maintenance_ux_confirm_activate;
+
+  /// No description provided for @maintenance_ux_confirm_apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporarily stop your server and dashboard to install the verified update files? Settings, models, and rooms are preserved. Restart requires a separate confirmation.'**
+  String get maintenance_ux_confirm_apply;
+
+  /// No description provided for @maintenance_ux_confirm_cancel_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel this update without changing Core files and restart your Voice service?'**
+  String get maintenance_ux_confirm_cancel_voice;
+
+  /// No description provided for @maintenance_ux_confirm_inspect.
+  ///
+  /// In en, this message translates to:
+  /// **'Run a read-only check on this server? Nothing will be stopped and no files will be changed.'**
+  String get maintenance_ux_confirm_inspect;
+
+  /// No description provided for @maintenance_ux_confirm_receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'Read the server\'s saved update receipt? This is read-only and will not stop or change anything.'**
+  String get maintenance_ux_confirm_receipt;
+
+  /// No description provided for @maintenance_ux_confirm_reconcile_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the pending Voice step without repeating it? Nothing will be stopped or started.'**
+  String get maintenance_ux_confirm_reconcile_voice;
+
+  /// No description provided for @maintenance_ux_confirm_renew.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify the completed update on the server and clear this finished record? Nothing will be stopped or restarted.'**
+  String get maintenance_ux_confirm_renew;
+
+  /// No description provided for @maintenance_ux_confirm_restart_old.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart your server with the restored previous version? The new update will not be active.'**
+  String get maintenance_ux_confirm_restart_old;
+
+  /// No description provided for @maintenance_ux_confirm_restore_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Start your standalone Voice service again and verify it is running?'**
+  String get maintenance_ux_confirm_restore_voice;
+
+  /// No description provided for @maintenance_ux_confirm_rollback.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore the previous verified Core files and keep the server offline? Restarting requires a separate confirmation.'**
+  String get maintenance_ux_confirm_rollback;
+
+  /// No description provided for @maintenance_ux_confirm_stage.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare verified update backups on this server? Your server stays online and Core files will not change.'**
+  String get maintenance_ux_confirm_stage;
+
+  /// No description provided for @maintenance_ux_confirm_stage_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause the idle Voice service and prepare verified update backups? Core files will not change at this step.'**
+  String get maintenance_ux_confirm_stage_voice;
+
+  /// No description provided for @maintenance_ux_confirm_target.
+  ///
+  /// In en, this message translates to:
+  /// **'Target: {target}'**
+  String maintenance_ux_confirm_target(String target);
+
+  /// No description provided for @maintenance_ux_copy_diagnostic.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy diagnostic report'**
+  String get maintenance_ux_copy_diagnostic;
+
+  /// No description provided for @maintenance_ux_cta_cancel_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel update & restore Voice'**
+  String get maintenance_ux_cta_cancel_voice;
+
+  /// No description provided for @maintenance_ux_cta_check.
+  ///
+  /// In en, this message translates to:
+  /// **'Check server'**
+  String get maintenance_ux_cta_check;
+
+  /// No description provided for @maintenance_ux_cta_check_again.
+  ///
+  /// In en, this message translates to:
+  /// **'Check server again'**
+  String get maintenance_ux_cta_check_again;
+
+  /// No description provided for @maintenance_ux_cta_check_status.
+  ///
+  /// In en, this message translates to:
+  /// **'Check update status'**
+  String get maintenance_ux_cta_check_status;
+
+  /// No description provided for @maintenance_ux_cta_finish.
+  ///
+  /// In en, this message translates to:
+  /// **'Verify & allow future updates'**
+  String get maintenance_ux_cta_finish;
+
+  /// No description provided for @maintenance_ux_cta_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop server & install'**
+  String get maintenance_ux_cta_install;
+
+  /// No description provided for @maintenance_ux_cta_prepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare update'**
+  String get maintenance_ux_cta_prepare;
+
+  /// No description provided for @maintenance_ux_cta_prepare_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause Voice & prepare'**
+  String get maintenance_ux_cta_prepare_voice;
+
+  /// No description provided for @maintenance_ux_cta_recheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Recheck server'**
+  String get maintenance_ux_cta_recheck;
+
+  /// No description provided for @maintenance_ux_cta_reconcile_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Check pending Voice status'**
+  String get maintenance_ux_cta_reconcile_voice;
+
+  /// No description provided for @maintenance_ux_cta_restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart & verify server'**
+  String get maintenance_ux_cta_restart;
+
+  /// No description provided for @maintenance_ux_cta_restart_old.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart previous server'**
+  String get maintenance_ux_cta_restart_old;
+
+  /// No description provided for @maintenance_ux_cta_restore_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Voice service'**
+  String get maintenance_ux_cta_restore_voice;
+
+  /// No description provided for @maintenance_ux_cta_rollback.
+  ///
+  /// In en, this message translates to:
+  /// **'Roll back to previous files'**
+  String get maintenance_ux_cta_rollback;
+
+  /// No description provided for @maintenance_ux_details_action_id.
+  ///
+  /// In en, this message translates to:
+  /// **'Action ID'**
+  String get maintenance_ux_details_action_id;
+
+  /// No description provided for @maintenance_ux_details_raw_code.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostic code'**
+  String get maintenance_ux_details_raw_code;
+
+  /// No description provided for @maintenance_ux_details_raw_state.
+  ///
+  /// In en, this message translates to:
+  /// **'Raw state'**
+  String get maintenance_ux_details_raw_state;
+
+  /// No description provided for @maintenance_ux_details_recovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Recovery actions'**
+  String get maintenance_ux_details_recovery;
+
+  /// No description provided for @maintenance_ux_details_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Technical details & recovery'**
+  String get maintenance_ux_details_title;
+
+  /// No description provided for @maintenance_ux_details_version.
+  ///
+  /// In en, this message translates to:
+  /// **'Update version'**
+  String get maintenance_ux_details_version;
+
+  /// No description provided for @maintenance_ux_diagnostic_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostic report copied (no passwords included).'**
+  String get maintenance_ux_diagnostic_copied;
+
+  /// No description provided for @maintenance_ux_err_auth_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your SSH username and password and try again. No changes were made to your server.'**
+  String get maintenance_ux_err_auth_body;
+
+  /// No description provided for @maintenance_ux_err_auth_title.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH sign-in failed'**
+  String get maintenance_ux_err_auth_title;
+
+  /// No description provided for @maintenance_ux_err_blocked_body.
+  ///
+  /// In en, this message translates to:
+  /// **'An unfinished update is already recorded. Check update status instead of repeating a step.'**
+  String get maintenance_ux_err_blocked_body;
+
+  /// No description provided for @maintenance_ux_err_blocked_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Action blocked to protect your server'**
+  String get maintenance_ux_err_blocked_title;
+
+  /// No description provided for @maintenance_ux_err_connection_body_readonly.
+  ///
+  /// In en, this message translates to:
+  /// **'Check that your server is online and reachable on the network, then try again. No changes were made to your server.'**
+  String get maintenance_ux_err_connection_body_readonly;
+
+  /// No description provided for @maintenance_ux_err_connection_body_uncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection dropped after this update step was sent. Do not assume the server is unchanged — check update status first.'**
+  String get maintenance_ux_err_connection_body_uncertain;
+
+  /// No description provided for @maintenance_ux_err_connection_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach server'**
+  String get maintenance_ux_err_connection_title;
+
+  /// No description provided for @maintenance_ux_err_diff_release_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check update status first to finish or verify the earlier update record before starting a new one.'**
+  String get maintenance_ux_err_diff_release_body;
+
+  /// No description provided for @maintenance_ux_err_diff_release_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous update from another version is pending'**
+  String get maintenance_ux_err_diff_release_title;
+
+  /// No description provided for @maintenance_ux_err_host_key_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server\'s SSH host key did not match the pinned fingerprint you entered. Verify the fingerprint before trying again. No changes were made to your server.'**
+  String get maintenance_ux_err_host_key_body;
+
+  /// No description provided for @maintenance_ux_err_host_key_changed_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This server\'s SSH key is different from the one you approved before. That can happen after reinstalling the server, but it can also mean someone is intercepting the connection. Ares stopped before signing in. If you expected the change, enter the new fingerprint in the SSH dialog.'**
+  String get maintenance_ux_err_host_key_changed_body;
+
+  /// No description provided for @maintenance_ux_err_host_key_gateway_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server at this address is not the machine your gateway runs on: its SSH key does not match the keys your gateway reports. Ares stopped before signing in. If you reach the server through another address or a container, enter its fingerprint in the SSH dialog.'**
+  String get maintenance_ux_err_host_key_gateway_body;
+
+  /// No description provided for @maintenance_ux_err_host_key_title.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH host key fingerprint did not match'**
+  String get maintenance_ux_err_host_key_title;
+
+  /// No description provided for @maintenance_ux_err_invalid_ssh_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the host, port and username. A fingerprint is optional; if you enter one it must be SHA256: followed by 43 characters. No changes were made to your server.'**
+  String get maintenance_ux_err_invalid_ssh_body;
+
+  /// No description provided for @maintenance_ux_err_invalid_ssh_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid SSH details'**
+  String get maintenance_ux_err_invalid_ssh_title;
+
+  /// No description provided for @maintenance_ux_err_malformed_body_readonly.
+  ///
+  /// In en, this message translates to:
+  /// **'The server returned an unreadable or mismatched receipt. No changes were made to your server.'**
+  String get maintenance_ux_err_malformed_body_readonly;
+
+  /// No description provided for @maintenance_ux_err_malformed_body_uncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'The server returned an unreadable receipt after the step was sent. Check update status before continuing.'**
+  String get maintenance_ux_err_malformed_body_uncertain;
+
+  /// No description provided for @maintenance_ux_err_malformed_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Server response could not be verified'**
+  String get maintenance_ux_err_malformed_title;
+
+  /// No description provided for @maintenance_ux_err_missing_password_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your SSH password to connect. Passwords are never saved. No changes were made to your server.'**
+  String get maintenance_ux_err_missing_password_body;
+
+  /// No description provided for @maintenance_ux_err_missing_password_title.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH password required'**
+  String get maintenance_ux_err_missing_password_title;
+
+  /// No description provided for @maintenance_ux_err_stale_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Return to Server plugins and reopen this screen for your current server.'**
+  String get maintenance_ux_err_stale_body;
+
+  /// No description provided for @maintenance_ux_err_stale_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Active server connection changed'**
+  String get maintenance_ux_err_stale_title;
+
+  /// No description provided for @maintenance_ux_err_target_changed_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the same SSH host, port, user, and fingerprint that started this update, or recheck first.'**
+  String get maintenance_ux_err_target_changed_body;
+
+  /// No description provided for @maintenance_ux_err_target_changed_title.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH target or saved record changed'**
+  String get maintenance_ux_err_target_changed_title;
+
+  /// No description provided for @maintenance_ux_err_timeout_body_readonly.
+  ///
+  /// In en, this message translates to:
+  /// **'The check timed out before finishing. Verify network connectivity and try again. No changes were made.'**
+  String get maintenance_ux_err_timeout_body_readonly;
+
+  /// No description provided for @maintenance_ux_err_timeout_body_uncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'The request timed out after being sent. Check update status before taking another action.'**
+  String get maintenance_ux_err_timeout_body_uncertain;
+
+  /// No description provided for @maintenance_ux_err_timeout_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Server did not respond in time'**
+  String get maintenance_ux_err_timeout_title;
+
+  /// No description provided for @maintenance_ux_err_unknown_body_readonly.
+  ///
+  /// In en, this message translates to:
+  /// **'The check could not be completed. No changes were made to your server. You can copy a safe diagnostic report below.'**
+  String get maintenance_ux_err_unknown_body_readonly;
+
+  /// No description provided for @maintenance_ux_err_unknown_body_uncertain.
+  ///
+  /// In en, this message translates to:
+  /// **'The step ended before confirmation was received. Check update status before continuing.'**
+  String get maintenance_ux_err_unknown_body_uncertain;
+
+  /// No description provided for @maintenance_ux_err_unknown_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong'**
+  String get maintenance_ux_err_unknown_title;
+
+  /// No description provided for @maintenance_ux_err_unverified_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server process could not be confirmed over the authenticated connection. Check update status after the server finishes starting.'**
+  String get maintenance_ux_err_unverified_body;
+
+  /// No description provided for @maintenance_ux_err_unverified_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify running server'**
+  String get maintenance_ux_err_unverified_title;
+
+  /// No description provided for @maintenance_ux_err_voice_not_restored_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore your paused Voice service before finishing this update record.'**
+  String get maintenance_ux_err_voice_not_restored_body;
+
+  /// No description provided for @maintenance_ux_err_voice_not_restored_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice service must be restored first'**
+  String get maintenance_ux_err_voice_not_restored_title;
+
+  /// No description provided for @maintenance_ux_err_wrong_host_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This connection requires the exact host {host}. Enter {host} in the SSH dialog. No changes were made to your server.'**
+  String maintenance_ux_err_wrong_host_body(String host);
+
+  /// No description provided for @maintenance_ux_err_wrong_host_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrong server host entered'**
+  String get maintenance_ux_err_wrong_host_title;
+
+  /// No description provided for @maintenance_ux_how_it_works.
+  ///
+  /// In en, this message translates to:
+  /// **'How it works: Ares signs in to your server over SSH and runs each step only after you approve it. Checking changes nothing. Your settings, models, chats and rooms are kept, and you can restore the previous version if anything goes wrong.'**
+  String get maintenance_ux_how_it_works;
+
+  /// No description provided for @maintenance_ux_last_checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Last observed at {time}'**
+  String maintenance_ux_last_checked(String time);
+
+  /// No description provided for @maintenance_ux_not_checked_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your server to begin. Checking is read-only — nothing will be stopped or changed.'**
+  String get maintenance_ux_not_checked_hint;
+
+  /// No description provided for @maintenance_ux_phase_connecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting over SSH...'**
+  String get maintenance_ux_phase_connecting;
+
+  /// No description provided for @maintenance_ux_phase_preparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing verified update check...'**
+  String get maintenance_ux_phase_preparing;
+
+  /// No description provided for @maintenance_ux_phase_sending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sending request to server...'**
+  String get maintenance_ux_phase_sending;
+
+  /// No description provided for @maintenance_ux_phase_verifying.
+  ///
+  /// In en, this message translates to:
+  /// **'Verifying authenticated server runtime...'**
+  String get maintenance_ux_phase_verifying;
+
+  /// No description provided for @maintenance_ux_phase_waiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for server result...'**
+  String get maintenance_ux_phase_waiting;
+
+  /// No description provided for @maintenance_ux_progress_step.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {step} of {total}'**
+  String maintenance_ux_progress_step(int step, int total);
+
+  /// No description provided for @maintenance_ux_reason_baseline.
+  ///
+  /// In en, this message translates to:
+  /// **'The server\'s current files do not match the expected baseline version.'**
+  String get maintenance_ux_reason_baseline;
+
+  /// No description provided for @maintenance_ux_reason_busy.
+  ///
+  /// In en, this message translates to:
+  /// **'Chats or tasks are still running on your server or Voice service.'**
+  String get maintenance_ux_reason_busy;
+
+  /// No description provided for @maintenance_ux_reason_generic.
+  ///
+  /// In en, this message translates to:
+  /// **'The server refused this step to keep your setup safe.'**
+  String get maintenance_ux_reason_generic;
+
+  /// No description provided for @maintenance_ux_reason_lifecycle.
+  ///
+  /// In en, this message translates to:
+  /// **'The server did not confirm stopping or starting cleanly.'**
+  String get maintenance_ux_reason_lifecycle;
+
+  /// No description provided for @maintenance_ux_reason_other_gateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Another gateway process is running on this server.'**
+  String get maintenance_ux_reason_other_gateway;
+
+  /// Server update: why a queued update is still waiting. Hermes on the server is restarting (or between processes); the update starts once it is back and idle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes is restarting on your server. The update waits until it is back and nothing is running.'**
+  String get maintenance_ux_reason_restarting;
+
+  /// No description provided for @maintenance_ux_reason_unsupported_env.
+  ///
+  /// In en, this message translates to:
+  /// **'This server\'s installation or service manager is not supported for automatic updates.'**
+  String get maintenance_ux_reason_unsupported_env;
+
+  /// No description provided for @maintenance_ux_reason_voice_unavail.
+  ///
+  /// In en, this message translates to:
+  /// **'The standalone Voice service could not be controlled automatically.'**
+  String get maintenance_ux_reason_voice_unavail;
+
+  /// No description provided for @maintenance_ux_saved_record_banner.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved from an earlier session — recheck needed for current server status.'**
+  String get maintenance_ux_saved_record_banner;
+
+  /// No description provided for @maintenance_ux_ssh_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to {host} with the username and password you use for SSH on that machine. Ares uses the password once and never saves it.'**
+  String maintenance_ux_ssh_body(String host);
+
+  /// No description provided for @maintenance_ux_ssh_host_helper.
+  ///
+  /// In en, this message translates to:
+  /// **'Must match this server host: {host}'**
+  String maintenance_ux_ssh_host_helper(String host);
+
+  /// No description provided for @maintenance_ux_state_activated_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server restarted, but the updated group task feature has not been confirmed yet. Check update status — do not restart again.'**
+  String get maintenance_ux_state_activated_body;
+
+  /// No description provided for @maintenance_ux_state_applied_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Update files are installed and your server is currently offline. Approve restart to bring your server back online and verify group task completion.'**
+  String get maintenance_ux_state_applied_body;
+
+  /// No description provided for @maintenance_ux_state_busy_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes is busy: chats or tasks are running on your server, including chats open in this app. Wait until they finish, then check again. Nothing was stopped or changed.'**
+  String get maintenance_ux_state_busy_body;
+
+  /// No description provided for @maintenance_ux_state_cancelled_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The update was cancelled before Core files changed. Your previous server and Voice service are running.'**
+  String get maintenance_ux_state_cancelled_body;
+
+  /// No description provided for @maintenance_ux_state_core_verified_voice_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server update is verified, but Voice is still paused. Restore Voice to finish the update.'**
+  String get maintenance_ux_state_core_verified_voice_body;
+
+  /// No description provided for @maintenance_ux_state_pending_local_body.
+  ///
+  /// In en, this message translates to:
+  /// **'An earlier update record was found on this device. This is a saved local record, not a live server check — recheck update status before taking another step.'**
+  String get maintenance_ux_state_pending_local_body;
+
+  /// No description provided for @maintenance_ux_state_ready_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server is updated and verified. Group task links and completion are ready to use.'**
+  String get maintenance_ux_state_ready_body;
+
+  /// No description provided for @maintenance_ux_state_ready_prepare_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Server check passed. Your server is ready to prepare the update. Preparing downloads and verifies backups without stopping your server or changing Core files.'**
+  String get maintenance_ux_state_ready_prepare_body;
+
+  /// No description provided for @maintenance_ux_state_ready_prepare_voice_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Server check passed. Your standalone Voice service is idle and can be paused safely while updating. Preparing does not change Core files.'**
+  String get maintenance_ux_state_ready_prepare_voice_body;
+
+  /// No description provided for @maintenance_ux_state_ready_voice_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Voice service has also been restored and verified running.'**
+  String get maintenance_ux_state_ready_voice_note;
+
+  /// No description provided for @maintenance_ux_state_refused_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The server refused this step to protect your installation. Check the reason below before continuing.'**
+  String get maintenance_ux_state_refused_body;
+
+  /// No description provided for @maintenance_ux_state_rolled_back_running_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server is running the restored previous version. The new update is not installed.'**
+  String get maintenance_ux_state_rolled_back_running_body;
+
+  /// No description provided for @maintenance_ux_state_rolled_back_stopped_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The previous server files were restored and verified. Your server is currently offline and has not been updated. Restart the previous server when ready.'**
+  String get maintenance_ux_state_rolled_back_stopped_body;
+
+  /// No description provided for @maintenance_ux_state_staged_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Update files are prepared. Your server is unchanged and still running the previous version. Installing will briefly stop your server and apply the new files; restarting requires a separate approval.'**
+  String get maintenance_ux_state_staged_body;
+
+  /// No description provided for @maintenance_ux_state_staged_voice_note.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice service is paused for this update. You can install now, or cancel and restore Voice without changing Core.'**
+  String get maintenance_ux_state_staged_voice_note;
+
+  /// No description provided for @maintenance_ux_state_unknown_body.
+  ///
+  /// In en, this message translates to:
+  /// **'The last update step could not be confirmed. Do not repeat it. Check the saved receipt on your server to see its actual state.'**
+  String get maintenance_ux_state_unknown_body;
+
+  /// No description provided for @maintenance_ux_state_unsupported_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This server setup is not ready for an automatic update right now. No services were stopped and no files were changed.'**
+  String get maintenance_ux_state_unsupported_body;
+
+  /// No description provided for @maintenance_ux_state_voice_stopped_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Voice was paused, but preparing the update was refused before any Core files changed. Core is unchanged — restore Voice now.'**
+  String get maintenance_ux_state_voice_stopped_body;
+
+  /// No description provided for @maintenance_ux_step_check.
+  ///
+  /// In en, this message translates to:
+  /// **'Check'**
+  String get maintenance_ux_step_check;
+
+  /// No description provided for @maintenance_ux_step_check_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'looks at your server without changing anything, and makes sure no chats or tasks are running.'**
+  String get maintenance_ux_step_check_desc;
+
+  /// No description provided for @maintenance_ux_step_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get maintenance_ux_step_install;
+
+  /// No description provided for @maintenance_ux_step_install_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'stops your server for a moment and puts the new files in place.'**
+  String get maintenance_ux_step_install_desc;
+
+  /// No description provided for @maintenance_ux_step_prepare.
+  ///
+  /// In en, this message translates to:
+  /// **'Prepare'**
+  String get maintenance_ux_step_prepare;
+
+  /// No description provided for @maintenance_ux_step_prepare_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'downloads the update and backs up your current files. Your server keeps running.'**
+  String get maintenance_ux_step_prepare_desc;
+
+  /// No description provided for @maintenance_ux_step_restart.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart & verify'**
+  String get maintenance_ux_step_restart;
+
+  /// No description provided for @maintenance_ux_step_restart_desc.
+  ///
+  /// In en, this message translates to:
+  /// **'starts your server again and checks that the update works.'**
+  String get maintenance_ux_step_restart_desc;
+
+  /// No description provided for @maintenance_ux_step_restore_voice.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Voice'**
+  String get maintenance_ux_step_restore_voice;
+
+  /// No description provided for @maintenance_ux_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Update your server'**
+  String get maintenance_ux_title;
+
+  /// No description provided for @maintenance_ux_trust_accept.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust and continue'**
+  String get maintenance_ux_trust_accept;
+
+  /// No description provided for @maintenance_ux_trust_body.
+  ///
+  /// In en, this message translates to:
+  /// **'This is the first time Ares has connected to {host} over SSH, and your gateway could not confirm which machine it is. This is the server\'s SSH key fingerprint:'**
+  String maintenance_ux_trust_body(String host);
+
+  /// No description provided for @maintenance_ux_trust_note.
+  ///
+  /// In en, this message translates to:
+  /// **'To check it, run ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub on the server. Ares remembers your answer and stops if this server\'s key ever changes.'**
+  String get maintenance_ux_trust_note;
+
+  /// No description provided for @maintenance_ux_trust_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust this server?'**
+  String get maintenance_ux_trust_title;
+
+  /// No description provided for @maintenance_voice_consent_checkbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporarily pause the verified Voice service before staging and restore it after verified completion or cancel'**
+  String get maintenance_voice_consent_checkbox;
+
+  /// No description provided for @maintenance_voice_paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Verified Voice service is paused for this maintenance action. Restore it after verified Core activation, rollback, or cancel.'**
+  String get maintenance_voice_paused;
+
+  /// No description provided for @ng_boosterhost_activate.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch on'**
+  String get ng_boosterhost_activate;
+
+  /// No description provided for @ng_boosterhost_activate_body.
+  ///
+  /// In en, this message translates to:
+  /// **'From now on the server changes its own default model while an allowance is about to reset, and changes it back afterwards. You can pause it on the Models page.'**
+  String get ng_boosterhost_activate_body;
+
+  /// No description provided for @ng_boosterhost_activate_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch the booster on?'**
+  String get ng_boosterhost_activate_title;
+
+  /// No description provided for @ng_boosterhost_card_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses subscription allowances that are about to reset. Install, update or switch it on over SSH.'**
+  String get ng_boosterhost_card_body;
+
+  /// No description provided for @ng_boosterhost_check.
+  ///
+  /// In en, this message translates to:
+  /// **'Check server'**
+  String get ng_boosterhost_check;
+
+  /// No description provided for @ng_boosterhost_done.
+  ///
+  /// In en, this message translates to:
+  /// **'Done.'**
+  String get ng_boosterhost_done;
+
+  /// No description provided for @ng_boosterhost_err_busy.
+  ///
+  /// In en, this message translates to:
+  /// **'Another booster change is running on the server. Try again in a moment.'**
+  String get ng_boosterhost_err_busy;
+
+  /// No description provided for @ng_boosterhost_err_connect.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t connect over SSH. Check the host, port, username, password and fingerprint.'**
+  String get ng_boosterhost_err_connect;
+
+  /// No description provided for @ng_boosterhost_err_details.
+  ///
+  /// In en, this message translates to:
+  /// **'Those SSH details aren\'t valid. Check the host, username and fingerprint (SHA256:…).'**
+  String get ng_boosterhost_err_details;
+
+  /// No description provided for @ng_boosterhost_err_enable.
+  ///
+  /// In en, this message translates to:
+  /// **'The plugin was copied, but Hermes couldn\'t enable it.'**
+  String get ng_boosterhost_err_enable;
+
+  /// No description provided for @ng_boosterhost_err_hermes.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes wasn\'t found in this account\'s home folder on the server.'**
+  String get ng_boosterhost_err_hermes;
+
+  /// No description provided for @ng_boosterhost_err_host_key.
+  ///
+  /// In en, this message translates to:
+  /// **'The server\'s host key doesn\'t match. Nothing was sent.'**
+  String get ng_boosterhost_err_host_key;
+
+  /// No description provided for @ng_boosterhost_err_import.
+  ///
+  /// In en, this message translates to:
+  /// **'The plugin couldn\'t start with this server\'s Hermes Python. Nothing was changed.'**
+  String get ng_boosterhost_err_import;
+
+  /// No description provided for @ng_boosterhost_err_not_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'The booster isn\'t installed on this server.'**
+  String get ng_boosterhost_err_not_installed;
+
+  /// No description provided for @ng_boosterhost_err_other.
+  ///
+  /// In en, this message translates to:
+  /// **'The server couldn\'t finish this ({code}).'**
+  String ng_boosterhost_err_other(String code);
+
+  /// No description provided for @ng_boosterhost_err_receipt.
+  ///
+  /// In en, this message translates to:
+  /// **'The server\'s reply didn\'t match this request, so nothing is assumed. Check the server again.'**
+  String get ng_boosterhost_err_receipt;
+
+  /// No description provided for @ng_boosterhost_err_settings.
+  ///
+  /// In en, this message translates to:
+  /// **'The booster\'s settings on the server aren\'t valid.'**
+  String get ng_boosterhost_err_settings;
+
+  /// No description provided for @ng_boosterhost_err_unreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The server didn\'t answer on that address and port.'**
+  String get ng_boosterhost_err_unreachable;
+
+  /// No description provided for @ng_boosterhost_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get ng_boosterhost_install;
+
+  /// No description provided for @ng_boosterhost_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed: {version}'**
+  String ng_boosterhost_installed(String version);
+
+  /// No description provided for @ng_boosterhost_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'Installs the quota booster on this gateway\'s server over SSH, the same way Server maintenance updates the group-chat Core. It runs every 5 minutes, starts in observe mode, and only changes the default model after you switch it on. The allowances it watches are set in its settings file on the server.'**
+  String get ng_boosterhost_intro;
+
+  /// No description provided for @ng_boosterhost_main_model.
+  ///
+  /// In en, this message translates to:
+  /// **'Default model: {model}'**
+  String ng_boosterhost_main_model(String model);
+
+  /// No description provided for @ng_boosterhost_mode.
+  ///
+  /// In en, this message translates to:
+  /// **'Mode: {mode}'**
+  String ng_boosterhost_mode(String mode);
+
+  /// No description provided for @ng_boosterhost_mode_active.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ng_boosterhost_mode_active;
+
+  /// No description provided for @ng_boosterhost_no_rules.
+  ///
+  /// In en, this message translates to:
+  /// **'Add rules to ~/.hermes/plugin-data/model-booster/settings.json on the server to choose which allowances it watches.'**
+  String get ng_boosterhost_no_rules;
+
+  /// No description provided for @ng_boosterhost_not_checked.
+  ///
+  /// In en, this message translates to:
+  /// **'Not checked yet. Check connects over SSH and changes nothing.'**
+  String get ng_boosterhost_not_checked;
+
+  /// No description provided for @ng_boosterhost_not_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not installed'**
+  String get ng_boosterhost_not_installed;
+
+  /// No description provided for @ng_boosterhost_open.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up'**
+  String get ng_boosterhost_open;
+
+  /// No description provided for @ng_boosterhost_remove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get ng_boosterhost_remove;
+
+  /// No description provided for @ng_boosterhost_remove_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Any active boost is undone first, so the default model goes back to what it was. Its settings and change log stay on the server.'**
+  String get ng_boosterhost_remove_body;
+
+  /// No description provided for @ng_boosterhost_remove_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the quota booster?'**
+  String get ng_boosterhost_remove_title;
+
+  /// No description provided for @ng_boosterhost_rules.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No allowances watched} one{Watching 1 allowance} other{Watching {count} allowances}}'**
+  String ng_boosterhost_rules(int count);
+
+  /// No description provided for @ng_boosterhost_sched_loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'runs every 5 minutes'**
+  String get ng_boosterhost_sched_loaded;
+
+  /// No description provided for @ng_boosterhost_sched_missing.
+  ///
+  /// In en, this message translates to:
+  /// **'not set up'**
+  String get ng_boosterhost_sched_missing;
+
+  /// No description provided for @ng_boosterhost_sched_stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'installed but not running'**
+  String get ng_boosterhost_sched_stopped;
+
+  /// No description provided for @ng_boosterhost_sched_unsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'this server has neither launchd nor systemd'**
+  String get ng_boosterhost_sched_unsupported;
+
+  /// No description provided for @ng_boosterhost_schedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule: {state}'**
+  String ng_boosterhost_schedule(String state);
+
+  /// No description provided for @ng_boosterhost_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Quota booster'**
+  String get ng_boosterhost_title;
+
+  /// No description provided for @ng_boosterhost_unmanaged.
+  ///
+  /// In en, this message translates to:
+  /// **'A copy that Ares didn\'t install is there. Installing replaces it and keeps the old copy on the server.'**
+  String get ng_boosterhost_unmanaged;
+
+  /// No description provided for @ng_boosterhost_update.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get ng_boosterhost_update;
+
+  /// No description provided for @ng_boosterhost_update_available.
+  ///
+  /// In en, this message translates to:
+  /// **'An update is available ({version}).'**
+  String ng_boosterhost_update_available(String version);
+
+  /// No description provided for @ng_boosterhost_working.
+  ///
+  /// In en, this message translates to:
+  /// **'Working on the server…'**
+  String get ng_boosterhost_working;
+
+  /// No description provided for @ng_core_handoff_supported.
+  ///
+  /// In en, this message translates to:
+  /// **'This connected server supports group task completion handoff.'**
+  String get ng_core_handoff_supported;
+
+  /// No description provided for @ng_core_handoff_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Group task completion'**
+  String get ng_core_handoff_title;
+
+  /// No description provided for @ng_core_handoff_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify this server’s Core capability. No update has been attempted.'**
+  String get ng_core_handoff_unknown;
+
+  /// No description provided for @ng_core_handoff_update.
+  ///
+  /// In en, this message translates to:
+  /// **'Core support is missing. Use SSH maintenance below to check whether this existing server can be safely updated. Plugins cannot add this Core feature.'**
+  String get ng_core_handoff_update;
+
+  /// No description provided for @ng_desktop_local_account_label.
+  ///
+  /// In en, this message translates to:
+  /// **'This computer (Local Hermes)'**
+  String get ng_desktop_local_account_label;
+
+  /// No description provided for @ng_desktop_local_action_activate.
+  ///
+  /// In en, this message translates to:
+  /// **'Activate'**
+  String get ng_desktop_local_action_activate;
+
+  /// No description provided for @ng_desktop_local_action_delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get ng_desktop_local_action_delete;
+
+  /// No description provided for @ng_desktop_local_action_download.
+  ///
+  /// In en, this message translates to:
+  /// **'Download'**
+  String get ng_desktop_local_action_download;
+
+  /// No description provided for @ng_desktop_local_action_eject.
+  ///
+  /// In en, this message translates to:
+  /// **'Unload'**
+  String get ng_desktop_local_action_eject;
+
+  /// No description provided for @ng_desktop_local_badge_computer.
+  ///
+  /// In en, this message translates to:
+  /// **'This computer'**
+  String get ng_desktop_local_badge_computer;
+
+  /// No description provided for @ng_desktop_local_cancel_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get ng_desktop_local_cancel_install;
+
+  /// No description provided for @ng_desktop_local_catalog_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'No catalog models available.'**
+  String get ng_desktop_local_catalog_empty;
+
+  /// No description provided for @ng_desktop_local_catalog_engine_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 more model appears} other{{count} more models appear}} once the latest Hermes and its model engine are installed.'**
+  String ng_desktop_local_catalog_engine_hint(int count);
+
+  /// No description provided for @ng_desktop_local_catalog_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Model catalog'**
+  String get ng_desktop_local_catalog_section;
+
+  /// No description provided for @ng_desktop_local_checking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking local Hermes installation…'**
+  String get ng_desktop_local_checking;
+
+  /// No description provided for @ng_desktop_local_custom_models_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded & imported models'**
+  String get ng_desktop_local_custom_models_section;
+
+  /// No description provided for @ng_desktop_local_delete_confirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {model} from this computer?'**
+  String ng_desktop_local_delete_confirm(String model);
+
+  /// No description provided for @ng_desktop_local_engine_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install engine'**
+  String get ng_desktop_local_engine_install;
+
+  /// No description provided for @ng_desktop_local_engine_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Local model engine ready ({backend})'**
+  String ng_desktop_local_engine_installed(String backend);
+
+  /// No description provided for @ng_desktop_local_engine_not_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Local model engine not installed yet'**
+  String get ng_desktop_local_engine_not_installed;
+
+  /// No description provided for @ng_desktop_local_error_crashed.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes stopped unexpectedly (exit code {code}).'**
+  String ng_desktop_local_error_crashed(String code);
+
+  /// No description provided for @ng_desktop_local_error_exited.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes exited during startup (exit code {code}).'**
+  String ng_desktop_local_error_exited(String code);
+
+  /// No description provided for @ng_desktop_local_error_health_timeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes took too long to become ready.'**
+  String get ng_desktop_local_error_health_timeout;
+
+  /// No description provided for @ng_desktop_local_error_not_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes is not installed on this computer yet.'**
+  String get ng_desktop_local_error_not_installed;
+
+  /// No description provided for @ng_desktop_local_error_spawn_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not start Hermes on this computer.'**
+  String get ng_desktop_local_error_spawn_failed;
+
+  /// No description provided for @ng_desktop_local_hardware_ram.
+  ///
+  /// In en, this message translates to:
+  /// **'System RAM: {available} free of {total}'**
+  String ng_desktop_local_hardware_ram(String available, String total);
+
+  /// No description provided for @ng_desktop_local_hardware_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware & engine'**
+  String get ng_desktop_local_hardware_title;
+
+  /// No description provided for @ng_desktop_local_hardware_unified.
+  ///
+  /// In en, this message translates to:
+  /// **'Unified memory: {vram}'**
+  String ng_desktop_local_hardware_unified(String vram);
+
+  /// No description provided for @ng_desktop_local_hardware_vram.
+  ///
+  /// In en, this message translates to:
+  /// **'GPU memory: {vram}'**
+  String ng_desktop_local_hardware_vram(String vram);
+
+  /// No description provided for @ng_desktop_local_hermes_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes on this computer'**
+  String get ng_desktop_local_hermes_section;
+
+  /// No description provided for @ng_desktop_local_hf_files_title.
+  ///
+  /// In en, this message translates to:
+  /// **'GGUF files in {repo}'**
+  String ng_desktop_local_hf_files_title(String repo);
+
+  /// No description provided for @ng_desktop_local_hf_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search GGUF models (e.g. Qwen3, Llama, Gemma)…'**
+  String get ng_desktop_local_hf_hint;
+
+  /// No description provided for @ng_desktop_local_hf_no_files.
+  ///
+  /// In en, this message translates to:
+  /// **'No servable GGUF files found in this repository.'**
+  String get ng_desktop_local_hf_no_files;
+
+  /// No description provided for @ng_desktop_local_hf_no_results.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching GGUF repositories found.'**
+  String get ng_desktop_local_hf_no_results;
+
+  /// No description provided for @ng_desktop_local_hf_search.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get ng_desktop_local_hf_search;
+
+  /// No description provided for @ng_desktop_local_hf_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Search Hugging Face GGUFs'**
+  String get ng_desktop_local_hf_section;
+
+  /// No description provided for @ng_desktop_local_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Install Hermes'**
+  String get ng_desktop_local_install;
+
+  /// No description provided for @ng_desktop_local_install_failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Installation failed'**
+  String get ng_desktop_local_install_failed;
+
+  /// No description provided for @ng_desktop_local_install_failed_code.
+  ///
+  /// In en, this message translates to:
+  /// **'Installation failed (exit code {code})'**
+  String ng_desktop_local_install_failed_code(String code);
+
+  /// No description provided for @ng_desktop_local_installed_unknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get ng_desktop_local_installed_unknown;
+
+  /// No description provided for @ng_desktop_local_installed_version.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed (v{version})'**
+  String ng_desktop_local_installed_version(String version);
+
+  /// No description provided for @ng_desktop_local_installing.
+  ///
+  /// In en, this message translates to:
+  /// **'Installing Hermes…'**
+  String get ng_desktop_local_installing;
+
+  /// No description provided for @ng_desktop_local_job_paused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get ng_desktop_local_job_paused;
+
+  /// No description provided for @ng_desktop_local_log_copied.
+  ///
+  /// In en, this message translates to:
+  /// **'Log copied'**
+  String get ng_desktop_local_log_copied;
+
+  /// No description provided for @ng_desktop_local_log_empty.
+  ///
+  /// In en, this message translates to:
+  /// **'No log output yet.'**
+  String get ng_desktop_local_log_empty;
+
+  /// No description provided for @ng_desktop_local_log_install_tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Installer'**
+  String get ng_desktop_local_log_install_tab;
+
+  /// No description provided for @ng_desktop_local_log_server_tab.
+  ///
+  /// In en, this message translates to:
+  /// **'Server'**
+  String get ng_desktop_local_log_server_tab;
+
+  /// No description provided for @ng_desktop_local_log_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Local Hermes logs'**
+  String get ng_desktop_local_log_title;
+
+  /// No description provided for @ng_desktop_local_models_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Local models'**
+  String get ng_desktop_local_models_section;
+
+  /// No description provided for @ng_desktop_local_models_start_hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Local Hermes above to check hardware fit, download models, and manage the local model server.'**
+  String get ng_desktop_local_models_start_hint;
+
+  /// No description provided for @ng_desktop_local_models_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes version does not expose the local models API. Update Hermes to manage local models here.'**
+  String get ng_desktop_local_models_unavailable;
+
+  /// No description provided for @ng_desktop_local_not_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'Not installed'**
+  String get ng_desktop_local_not_installed;
+
+  /// No description provided for @ng_desktop_local_not_installed_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Download and install the latest official Hermes release into Ares’s private folder.'**
+  String get ng_desktop_local_not_installed_body;
+
+  /// No description provided for @ng_desktop_local_notice.
+  ///
+  /// In en, this message translates to:
+  /// **'Ares manages a private Hermes installation in its own folder, separate from any existing Hermes setup on this computer.'**
+  String get ng_desktop_local_notice;
+
+  /// No description provided for @ng_desktop_local_phone_chat.
+  ///
+  /// In en, this message translates to:
+  /// **'Basic chat only'**
+  String get ng_desktop_local_phone_chat;
+
+  /// No description provided for @ng_desktop_local_phone_ram.
+  ///
+  /// In en, this message translates to:
+  /// **'{ram} RAM'**
+  String ng_desktop_local_phone_ram(String ram);
+
+  /// No description provided for @ng_desktop_local_phone_section.
+  ///
+  /// In en, this message translates to:
+  /// **'Small models'**
+  String get ng_desktop_local_phone_section;
+
+  /// No description provided for @ng_desktop_local_phone_tools.
+  ///
+  /// In en, this message translates to:
+  /// **'Tools'**
+  String get ng_desktop_local_phone_tools;
+
+  /// No description provided for @ng_desktop_local_pill_active.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get ng_desktop_local_pill_active;
+
+  /// No description provided for @ng_desktop_local_pill_downloaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloaded'**
+  String get ng_desktop_local_pill_downloaded;
+
+  /// No description provided for @ng_desktop_local_pill_fits_gpu.
+  ///
+  /// In en, this message translates to:
+  /// **'Fits GPU'**
+  String get ng_desktop_local_pill_fits_gpu;
+
+  /// No description provided for @ng_desktop_local_pill_loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Loaded'**
+  String get ng_desktop_local_pill_loaded;
+
+  /// No description provided for @ng_desktop_local_pill_needs_engine.
+  ///
+  /// In en, this message translates to:
+  /// **'Engine update needed'**
+  String get ng_desktop_local_pill_needs_engine;
+
+  /// No description provided for @ng_desktop_local_pill_needs_ram.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses RAM'**
+  String get ng_desktop_local_pill_needs_ram;
+
+  /// No description provided for @ng_desktop_local_pill_recommended.
+  ///
+  /// In en, this message translates to:
+  /// **'Recommended'**
+  String get ng_desktop_local_pill_recommended;
+
+  /// No description provided for @ng_desktop_local_pill_too_big.
+  ///
+  /// In en, this message translates to:
+  /// **'Too large'**
+  String get ng_desktop_local_pill_too_big;
+
+  /// No description provided for @ng_desktop_local_pill_vision.
+  ///
+  /// In en, this message translates to:
+  /// **'Vision'**
+  String get ng_desktop_local_pill_vision;
+
+  /// No description provided for @ng_desktop_local_restart_pending.
+  ///
+  /// In en, this message translates to:
+  /// **'Hermes {version} is ready. Restart to finish updating; it takes a few seconds.'**
+  String ng_desktop_local_restart_pending(String version);
+
+  /// No description provided for @ng_desktop_local_restart_update.
+  ///
+  /// In en, this message translates to:
+  /// **'Restart to update'**
+  String get ng_desktop_local_restart_update;
+
+  /// No description provided for @ng_desktop_local_retry_install.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get ng_desktop_local_retry_install;
+
+  /// No description provided for @ng_desktop_local_running_on_port.
+  ///
+  /// In en, this message translates to:
+  /// **'Running on this computer (port {port})'**
+  String ng_desktop_local_running_on_port(String port);
+
+  /// No description provided for @ng_desktop_local_server_running.
+  ///
+  /// In en, this message translates to:
+  /// **'Model server running'**
+  String get ng_desktop_local_server_running;
+
+  /// No description provided for @ng_desktop_local_server_start.
+  ///
+  /// In en, this message translates to:
+  /// **'Start server'**
+  String get ng_desktop_local_server_start;
+
+  /// No description provided for @ng_desktop_local_server_stop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop server'**
+  String get ng_desktop_local_server_stop;
+
+  /// No description provided for @ng_desktop_local_server_stopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Model server stopped'**
+  String get ng_desktop_local_server_stopped;
+
+  /// No description provided for @ng_desktop_local_sideload_button.
+  ///
+  /// In en, this message translates to:
+  /// **'Import GGUF'**
+  String get ng_desktop_local_sideload_button;
+
+  /// No description provided for @ng_desktop_local_sideload_subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Register a .gguf file already on this computer without copying it when possible.'**
+  String get ng_desktop_local_sideload_subtitle;
+
+  /// No description provided for @ng_desktop_local_sideload_success.
+  ///
+  /// In en, this message translates to:
+  /// **'Imported {model}'**
+  String ng_desktop_local_sideload_success(String model);
+
+  /// No description provided for @ng_desktop_local_sideload_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Import a local GGUF file'**
+  String get ng_desktop_local_sideload_title;
+
+  /// No description provided for @ng_desktop_local_update.
+  ///
+  /// In en, this message translates to:
+  /// **'Update'**
+  String get ng_desktop_local_update;
+
+  /// No description provided for @ng_desktop_local_update_available.
+  ///
+  /// In en, this message translates to:
+  /// **'Update available (v{version})'**
+  String ng_desktop_local_update_available(String version);
+
+  /// No description provided for @ng_desktop_local_updating.
+  ///
+  /// In en, this message translates to:
+  /// **'Updating Hermes…'**
+  String get ng_desktop_local_updating;
+
+  /// No description provided for @ng_desktop_local_use_this_computer.
+  ///
+  /// In en, this message translates to:
+  /// **'Use this computer'**
+  String get ng_desktop_local_use_this_computer;
+
+  /// No description provided for @ng_desktop_local_view_log.
+  ///
+  /// In en, this message translates to:
+  /// **'View log'**
+  String get ng_desktop_local_view_log;
+
+  /// Shown when Download is pressed for a model that is already downloading.
+  ///
+  /// In en, this message translates to:
+  /// **'This model is already downloading'**
+  String get ng_local_already_downloading;
+
+  /// No description provided for @ng_local_downloading.
+  ///
+  /// In en, this message translates to:
+  /// **'Downloading'**
+  String get ng_local_downloading;
+
+  /// No description provided for @ng_server_plugins_also_needed.
+  ///
+  /// In en, this message translates to:
+  /// **'Also needed'**
+  String get ng_server_plugins_also_needed;
+
+  /// No description provided for @ng_server_plugins_camofox_for.
+  ///
+  /// In en, this message translates to:
+  /// **'The browser Hermes drives, which Host browser shows.'**
+  String get ng_server_plugins_camofox_for;
+
+  /// No description provided for @ng_server_plugins_camofox_note.
+  ///
+  /// In en, this message translates to:
+  /// **'A Camofox browser server, with CAMOFOX_URL set on the Hermes server.'**
+  String get ng_server_plugins_camofox_note;
+
+  /// No description provided for @ng_server_plugins_confirm_body.
+  ///
+  /// In en, this message translates to:
+  /// **'Ares will ask this Hermes server to download {name} from {source} and switch it on.'**
+  String ng_server_plugins_confirm_body(String name, String source);
+
+  /// No description provided for @ng_server_plugins_confirm_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Install {name}?'**
+  String ng_server_plugins_confirm_title(String name);
+
+  /// No description provided for @ng_server_plugins_connector_for.
+  ///
+  /// In en, this message translates to:
+  /// **'Pairs this device for push notifications.'**
+  String get ng_server_plugins_connector_for;
+
+  /// No description provided for @ng_server_plugins_connector_note.
+  ///
+  /// In en, this message translates to:
+  /// **'A push relay the connector can reach, such as the Ares push relay.'**
+  String get ng_server_plugins_connector_note;
+
+  /// No description provided for @ng_server_plugins_enable.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch on'**
+  String get ng_server_plugins_enable;
+
+  /// No description provided for @ng_server_plugins_host_browser_for.
+  ///
+  /// In en, this message translates to:
+  /// **'Host browser: shows the browser Hermes uses on its own computer.'**
+  String get ng_server_plugins_host_browser_for;
+
+  /// No description provided for @ng_server_plugins_installed.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is installed.'**
+  String ng_server_plugins_installed(String name);
+
+  /// No description provided for @ng_server_plugins_intro.
+  ///
+  /// In en, this message translates to:
+  /// **'These plugins run on your Hermes server. Ares asks Hermes to download one and switch it on; nothing is installed until you confirm.'**
+  String get ng_server_plugins_intro;
+
+  /// No description provided for @ng_server_plugins_mobile_push_for.
+  ///
+  /// In en, this message translates to:
+  /// **'Background notifications over UnifiedPush.'**
+  String get ng_server_plugins_mobile_push_for;
+
+  /// No description provided for @ng_server_plugins_mobile_push_note.
+  ///
+  /// In en, this message translates to:
+  /// **'A signing key and settings on the server. See the push setup guide.'**
+  String get ng_server_plugins_mobile_push_note;
+
+  /// No description provided for @ng_server_plugins_phone_for.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone use when the chat runs on this server instead of on the phone.'**
+  String get ng_server_plugins_phone_for;
+
+  /// No description provided for @ng_server_plugins_phone_note.
+  ///
+  /// In en, this message translates to:
+  /// **'A Hermes with client tool support. Older servers need the patch in the phone use guide.'**
+  String get ng_server_plugins_phone_note;
+
+  /// No description provided for @ng_server_plugins_relay_for.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivers the connector\'s notifications to Ares.'**
+  String get ng_server_plugins_relay_for;
+
+  /// No description provided for @ng_server_plugins_relay_note.
+  ///
+  /// In en, this message translates to:
+  /// **'The relay service itself, started on the server with install.sh from the Ares repository.'**
+  String get ng_server_plugins_relay_note;
+
+  /// No description provided for @ng_server_plugins_restart_note.
+  ///
+  /// In en, this message translates to:
+  /// **'If a plugin does not work after installing, restart the gateway from Host. A restart interrupts running chats.'**
+  String get ng_server_plugins_restart_note;
+
+  /// No description provided for @ng_server_plugins_state_missing.
+  ///
+  /// In en, this message translates to:
+  /// **'Not installed'**
+  String get ng_server_plugins_state_missing;
+
+  /// No description provided for @ng_server_plugins_state_off.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed, switched off'**
+  String get ng_server_plugins_state_off;
+
+  /// No description provided for @ng_server_plugins_state_on.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get ng_server_plugins_state_on;
+
+  /// No description provided for @ng_server_plugins_title.
+  ///
+  /// In en, this message translates to:
+  /// **'Server plugins'**
+  String get ng_server_plugins_title;
+
+  /// No description provided for @ng_server_plugins_unavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This Hermes cannot list or install plugins from Ares.'**
+  String get ng_server_plugins_unavailable;
+
+  /// SSH terminal dialog: helper under the optional fingerprint field explaining it can be left blank. Keep Ares and gateway product terms.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave blank: Ares confirms the server with your gateway, or asks you once.'**
+  String get rel_ops_term_ssh_fingerprint_auto_helper;
+
+  /// SSH terminal dialog: label for the optional host key fingerprint field. Keep SSH/SHA256 protocol notation unchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Host key fingerprint (optional)'**
+  String get rel_ops_term_ssh_fingerprint_optional;
 }
 
 class _AppLocalizationsDelegate

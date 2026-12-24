@@ -6,7 +6,9 @@
 import 'package:flutter/material.dart';
 import '../core/services/allowed_private_hosts.dart';
 import '../core/services/notification_approval_authority.dart';
+import '../core/render/latex_math_preference.dart';
 import '../core/services/prompt_cache_ui_preference.dart';
+import '../core/services/read_aloud_preference.dart';
 import '../core/services/server_profile_switcher.dart';
 import '../core/services/theme_preference.dart';
 import '../core/services/turn_notification_service.dart'
@@ -18,6 +20,7 @@ import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
 import '../core/services/verbose_mode_preference.dart';
 import 'data/kanban_block_notice_setting.dart';
 import 'data/session_links.dart';
+import 'data/sidebar_shortcuts.dart';
 import 'icon_scale.dart';
 import 'data/sidebar_attention_first_setting.dart';
 
@@ -329,6 +332,14 @@ abstract final class NextGenPreferences {
     PromptCacheUiPreferenceStore.loadFromPrefs(prefs);
     NgSessionLinksPreference.loadFromPrefs(prefs);
     AllowedPrivateHostsPreference.loadFromPrefs(prefs);
+    // Integrate23 wiring hydration: these three stores were
+    // already read by live UI (markdown maths, read-aloud
+    // settings, sidebar shortcut tiles) but never hydrated, so a
+    // stored choice silently reverted to the default on restart.
+    // Defaults are unchanged (maths/read-aloud ON, default tiles).
+    LatexMathPreference.loadFromPrefs(prefs);
+    ReadAloudPreferenceStore.loadFromPrefs(prefs);
+    loadSidebarShortcuts(prefs);
   }
 
   static String? currentConnectionId(SharedPreferences prefs) =>
