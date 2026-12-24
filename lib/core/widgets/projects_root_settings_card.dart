@@ -421,12 +421,15 @@ class _ProjectsRootSettingsCardState extends State<ProjectsRootSettingsCard> {
     );
     if (bodyCode == 0) {
       children.add(
-        const Align(
+        Align(
           alignment: Alignment.centerLeft,
           child: SizedBox(
             width: 18,
             height: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              semanticsLabel: l10n.loading,
+            ),
           ),
         ),
       );

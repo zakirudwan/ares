@@ -213,7 +213,11 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
               LinearProgressIndicator(
                 semanticsLabel: context.sharedL10n.loading,
               ),
-            if (_quotaFailed) Text(l10n.provider_quota_failed),
+            if (_quotaFailed)
+              Semantics(
+                liveRegion: true,
+                child: Text(l10n.provider_quota_failed),
+              ),
             if (!_quotaLoading && _quota == null && !_quotaFailed)
               Text(l10n.provider_quota_unavailable),
             if (_quota case final quota?) ...[
@@ -261,7 +265,10 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
               ),
             ),
           if (_failed) ...[
-            Text(l10n.provider_usage_failed),
+            Semantics(
+              liveRegion: true,
+              child: Text(l10n.provider_usage_failed),
+            ),
             if (!_quotaFailed)
               TextButton(
                 onPressed: busy ? null : _load,

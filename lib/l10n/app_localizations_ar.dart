@@ -17913,4 +17913,1187 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get ng_h1ba_annotate_save_note => 'حفظ';
+
+  @override
+  String get maint_queue_badge_cancelled => 'تم إلغاء القائمة';
+
+  @override
+  String get maint_queue_badge_expired => 'انتهت صلاحية القائمة';
+
+  @override
+  String get maint_queue_badge_failed => 'فشل التحديث المجدول';
+
+  @override
+  String get maint_queue_badge_running => 'جارٍ التحديث الآن';
+
+  @override
+  String get maint_queue_badge_waiting => 'بانتظار الخمول';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'سيتحقق Ares كل 5 دقائق ويثبت التحديث بمجرد عدم وجود أي عمل قيد التشغيل (سيُعاد تشغيل البوابة لفترة وجيزة). إذا فشل فحص التحديث، فسيتم التراجع تلقائياً. تنتهي صلاحية قائمة الانتظار بعد 7 أيام وتزيل نفسها بعد ذلك.';
+
+  @override
+  String get maint_queue_confirm_cancel_body =>
+      'هل تريد إزالة مهمة التحديث المجدولة من الخادم؟ لم يتم إيقاف أو تغيير أي شيء.';
+
+  @override
+  String get maint_queue_confirm_cancel_title => 'إلغاء التحديث المجدول؟';
+
+  @override
+  String get maint_queue_confirm_title => 'تشغيل التحديث عند الخمول؟';
+
+  @override
+  String get maint_queue_cta_cancel => 'إلغاء التحديث المجدول';
+
+  @override
+  String get maint_queue_cta_run_when_idle => 'تشغيل عند الخمول';
+
+  @override
+  String get maint_queue_details_state => 'حالة القائمة';
+
+  @override
+  String maint_queue_expires(String time) {
+    return 'تنتهي الصلاحية: $time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return 'آخر فحص: $time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled =>
+      'تم إلغاء التحديث المجدول وإزالة مهمته المجدولة. لم يتغير شيء.';
+
+  @override
+  String get maint_queue_outcome_done =>
+      'اكتمل التحديث المجدول تلقائياً وأزال مهمته المجدولة.';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      'انتهت صلاحية التحديث المجدول بعد 7 أيام دون العثور على وقت خمول وأزال مهمته المجدولة. لم يتغير شيء.';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return 'توقف التحديث المجدول وأزال مهمته المجدولة. $reason';
+  }
+
+  @override
+  String get maint_queue_running_body =>
+      'الخادم خامل ويثبت التحديث الآن. تحقق من الحالة مجدداً بعد لحظة.';
+
+  @override
+  String get maint_queue_voice_checkbox =>
+      'إيقاف خدمة Voice الخاملة مؤقتاً أثناء التحديث، ثم إعادة تشغيلها بعد ذلك';
+
+  @override
+  String get maint_queue_waiting_body =>
+      'يتحقق الخادم كل 5 دقائق وسيثبت التحديث تلقائياً بمجرد عدم وجود أي مهام قيد التشغيل، ثم يزيل هذه المهمة.';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return 'سبب الانتظار: $reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title => 'بانتظار أن يصبح الخادم خاملاً';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'تم تحديث Core والتحقق منه. لا يزال Voice متوقفًا مؤقتًا؛ استعده صراحةً للإكمال.';
+
+  @override
+  String get maintenance_title => 'صيانة الخادم عبر SSH';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => 'بانتظار التحقق';
+
+  @override
+  String get maintenance_ux_badge_blocked => 'غير جاهز';
+
+  @override
+  String get maintenance_ux_badge_busy => 'الخادم مشغول';
+
+  @override
+  String get maintenance_ux_badge_cancelled => 'تم إلغاء التحديث';
+
+  @override
+  String get maintenance_ux_badge_checking => 'جارٍ التنفيذ';
+
+  @override
+  String get maintenance_ux_badge_not_checked => 'لم يتم الفحص بعد';
+
+  @override
+  String get maintenance_ux_badge_prepared => 'تم تحضير الملفات';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => 'جاهز للتحضير';
+
+  @override
+  String get maintenance_ux_badge_restart_required => 'يلزم إعادة التشغيل';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => 'تمت استعادة الإصدار السابق';
+
+  @override
+  String get maintenance_ux_badge_uncertain => 'يلزم فحص الحالة';
+
+  @override
+  String get maintenance_ux_badge_updated => 'تم التحديث';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'الصوت متوقف مؤقتًا';
+
+  @override
+  String get maintenance_ux_benefit =>
+      'يحدّث برنامج Hermes على خادمك حتى تتمكن الدردشات الجماعية من إسناد المهام إلى الوكلاء وتلقي تقرير عند انتهاء كل مهمة، وحتى تتمكن من رفع ملفات حتى 256 MiB (الملفات الأكبر من 25 MiB تحتاج إلى هذا التحديث).';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      'إعادة تشغيل الخادم بالملفات المحدثة والتحقق من إكمال المهام الجماعية؟ تبقى الإعدادات والنماذج والغرف كما هي.';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      'إيقاف الخادم ولوحة التحكم مؤقتًا لتثبيت ملفات التحديث؟ تبقى الإعدادات والنماذج والغرف محفوظة. إعادة التشغيل تتطلب موافقة منفصلة.';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      'إلغاء التحديث دون تغيير ملفات النواة وإعادة تشغيل خدمة الصوت؟';
+
+  @override
+  String get maintenance_ux_confirm_inspect =>
+      'إجراء فحص للقراءة فقط على هذا الخادم؟ لن يتوقف أي شيء ولن تتغير الملفات.';
+
+  @override
+  String get maintenance_ux_confirm_receipt =>
+      'قراءة إيصال التحديث المحفوظ على الخادم؟ هذه العملية للقراءة فقط ولن توقف أو تغيّر أي شيء.';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      'فحص خطوة الصوت المعلّقة دون تكرارها؟ لن يتم إيقاف أو تشغيل أي خدمة.';
+
+  @override
+  String get maintenance_ux_confirm_renew =>
+      'التحقق من التحديث المكتمل ومسح هذا السجل المنتهي؟ لن يتوقف أو يُعاد تشغيل أي شيء.';
+
+  @override
+  String get maintenance_ux_confirm_restart_old =>
+      'إعادة تشغيل الخادم بالإصدار السابق المستعاد؟ لن يكون التحديث الجديد نشطًا.';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice =>
+      'إعادة تشغيل خدمة الصوت المستقلة والتحقق من عملها؟';
+
+  @override
+  String get maintenance_ux_confirm_rollback =>
+      'استعادة ملفات النواة السابقة وإبقاء الخادم متوقفًا؟ إعادة التشغيل تتطلب موافقة منفصلة.';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      'تحضير نسخ التحديث الاحتياطية على هذا الخادم؟ يبقى الخادم متصلًا ولا تتغير ملفات النواة.';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      'إيقاف خدمة الصوت الخاملة مؤقتًا وتحضير ملفات التحديث؟ لن تتغير ملفات النواة في هذه الخطوة.';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return 'الهدف: $target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic => 'نسخ تقرير التشخيص';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => 'إلغاء التحديث واستعادة الصوت';
+
+  @override
+  String get maintenance_ux_cta_check => 'فحص الخادم';
+
+  @override
+  String get maintenance_ux_cta_check_again => 'إعادة فحص الخادم';
+
+  @override
+  String get maintenance_ux_cta_check_status => 'فحص حالة التحديث';
+
+  @override
+  String get maintenance_ux_cta_finish => 'التحقق والسماح بتحديثات لاحقة';
+
+  @override
+  String get maintenance_ux_cta_install => 'إيقاف الخادم والتثبيت';
+
+  @override
+  String get maintenance_ux_cta_prepare => 'تحضير التحديث';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => 'إيقاف الصوت مؤقتًا والتحضير';
+
+  @override
+  String get maintenance_ux_cta_recheck => 'إعادة فحص الخادم';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice => 'فحص حالة الصوت المعلّقة';
+
+  @override
+  String get maintenance_ux_cta_restart => 'إعادة التشغيل والتحقق';
+
+  @override
+  String get maintenance_ux_cta_restart_old => 'تشغيل الخادم السابق';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => 'استعادة خدمة الصوت';
+
+  @override
+  String get maintenance_ux_cta_rollback => 'العودة إلى الملفات السابقة';
+
+  @override
+  String get maintenance_ux_details_action_id => 'معرّف الإجراء';
+
+  @override
+  String get maintenance_ux_details_raw_code => 'رمز التشخيص';
+
+  @override
+  String get maintenance_ux_details_raw_state => 'الحالة الخام';
+
+  @override
+  String get maintenance_ux_details_recovery => 'إجراءات الاسترداد';
+
+  @override
+  String get maintenance_ux_details_title => 'التفاصيل التقنية والاسترداد';
+
+  @override
+  String get maintenance_ux_details_version => 'إصدار التحديث';
+
+  @override
+  String get maintenance_ux_diagnostic_copied =>
+      'تم نسخ تقرير التشخيص (بدون أي كلمات مرور).';
+
+  @override
+  String get maintenance_ux_err_auth_body =>
+      'تحقق من اسم المستخدم وكلمة مرور SSH وحاول مجددًا. لم يتم تغيير شيء.';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'فشل تسجيل الدخول عبر SSH';
+
+  @override
+  String get maintenance_ux_err_blocked_body =>
+      'يوجد تحديث غير مكتمل مسجل بالفعل. افحص حالة التحديث بدلًا من تكرار الخطوة.';
+
+  @override
+  String get maintenance_ux_err_blocked_title => 'تم حظر الإجراء لحماية خادمك';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      'تأكد من أن الخادم متصل بالشبكة ثم حاول مجددًا. لم يتم إجراء أي تغييرات.';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      'انقطع الاتصال بعد إرسال هذه الخطوة. لا تفترض أن الخادم لم يتغير — افحص حالة التحديث أولًا.';
+
+  @override
+  String get maintenance_ux_err_connection_title => 'تعذر الوصول إلى الخادم';
+
+  @override
+  String get maintenance_ux_err_diff_release_body =>
+      'افحص حالة التحديث أولًا لإتمام السجل السابق قبل بدء تحديث جديد.';
+
+  @override
+  String get maintenance_ux_err_diff_release_title =>
+      'يوجد تحديث معلق من إصدار آخر';
+
+  @override
+  String get maintenance_ux_err_host_key_body =>
+      'لم تطابق بصمة مفتاح الخادم البصمة التي أدخلتها. تحقق منها قبل المحاولة مجددًا. لم يتم تغيير شيء.';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      'مفتاح SSH لهذا الخادم مختلف عن المفتاح الذي وافقت عليه سابقًا. قد يحدث هذا بعد إعادة تثبيت الخادم، لكنه قد يعني أيضًا أن أحدًا يعترض الاتصال. توقف Ares قبل تسجيل الدخول. إذا كنت تتوقع هذا التغيير، فأدخل البصمة الجديدة في نافذة SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      'الخادم على هذا العنوان ليس الجهاز الذي تعمل عليه بوابتك: مفتاح SSH الخاص به لا يطابق المفاتيح التي تبلّغ عنها البوابة. توقف Ares قبل تسجيل الدخول. إذا كنت تصل إلى الخادم عبر عنوان آخر أو حاوية، فأدخل بصمته في نافذة SSH.';
+
+  @override
+  String get maintenance_ux_err_host_key_title =>
+      'بصمة مفتاح مضيف SSH غير مطابقة';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      'تحقّق من المضيف والمنفذ واسم المستخدم. البصمة اختيارية؛ وإن أدخلتها فيجب أن تكون SHA256: متبوعة بـ 43 حرفًا. لم يتم إجراء أي تغيير على خادمك.';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'بيانات SSH غير صالحة';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      'أعاد الخادم إيصالًا غير مقروء أو غير مطابق. لم يتم تغيير شيء.';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      'أعاد الخادم إيصالًا غير مقروء بعد إرسال الخطوة. افحص حالة التحديث قبل المتابعة.';
+
+  @override
+  String get maintenance_ux_err_malformed_title =>
+      'تعذر التحقق من استجابة الخادم';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      'أدخل كلمة مرور SSH للاتصال. لا يتم حفظ كلمات المرور أبدًا. لم يتم تغيير شيء.';
+
+  @override
+  String get maintenance_ux_err_missing_password_title =>
+      'كلمة مرور SSH مطلوبة';
+
+  @override
+  String get maintenance_ux_err_stale_body =>
+      'عد إلى إضافات الخادم وأعد فتح هذه الشاشة لخادمك الحالي.';
+
+  @override
+  String get maintenance_ux_err_stale_title => 'تغيّر اتصال الخادم النشط';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      'استخدم نفس مضيف ومنفذ ومستخدم وبصمة SSH التي بدأت هذا التحديث، أو أعد الفحص أولًا.';
+
+  @override
+  String get maintenance_ux_err_target_changed_title =>
+      'تغيّر هدف SSH أو السجل المحفوظ';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      'انتهت مهلة الفحص قبل الاكتمال. تحقق من الشبكة وحاول مجددًا. لم يتم تغيير شيء.';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      'انتهت مهلة الطلب بعد إرساله. افحص حالة التحديث قبل أي إجراء آخر.';
+
+  @override
+  String get maintenance_ux_err_timeout_title =>
+      'لم يستجب الخادم في الوقت المحدد';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      'تعذر إكمال الفحص. لم يتم تغيير شيء على خادمك. يمكنك نسخ تقرير تشخيص آمن أدناه.';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      'انتهت الخطوة قبل تلقي التأكيد. افحص حالة التحديث قبل المتابعة.';
+
+  @override
+  String get maintenance_ux_err_unknown_title => 'حدث خطأ ما';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      'تعذر تأكيد عملية الخادم عبر الاتصال الموثق. افحص حالة التحديث بعد اكتمال التشغيل.';
+
+  @override
+  String get maintenance_ux_err_unverified_title =>
+      'تعذر التحقق من الخادم العامل';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      'استعد خدمة الصوت المتوقفة مؤقتًا قبل إنهاء هذا السجل.';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title =>
+      'يجب استعادة خدمة الصوت أولًا';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return 'يتطلب هذا الاتصال المضيف $host بالضبط. أدخل $host في نافذة SSH. لم يتم إجراء أي تغييرات على خادمك.';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title => 'تم إدخال مضيف خادم خاطئ';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      'طريقة العمل: يسجّل Ares الدخول إلى خادمك عبر SSH ولا ينفّذ أي خطوة إلا بعد موافقتك. الفحص لا يغيّر شيئًا. تبقى إعداداتك ونماذجك ودردشاتك وغرفك كما هي، ويمكنك استعادة الإصدار السابق إذا حدث خطأ.';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return 'آخر فحص في $time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      'افحص خادمك للبدء. الفحص للقراءة فقط — لن يتوقف أي شيء ولن تتغير أي ملفات.';
+
+  @override
+  String get maintenance_ux_phase_connecting => 'جارٍ الاتصال عبر SSH...';
+
+  @override
+  String get maintenance_ux_phase_preparing => 'جارٍ تجهيز فحص التحديث...';
+
+  @override
+  String get maintenance_ux_phase_sending => 'جارٍ إرسال الطلب إلى الخادم...';
+
+  @override
+  String get maintenance_ux_phase_verifying => 'جارٍ التحقق من تشغيل الخادم...';
+
+  @override
+  String get maintenance_ux_phase_waiting => 'بانتظار نتيجة الخادم...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return 'الخطوة $step من $total';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline =>
+      'ملفات الخادم الحالية لا تطابق الإصدار الأساسي المتوقع.';
+
+  @override
+  String get maintenance_ux_reason_busy =>
+      'لا تزال هناك دردشات أو مهام قيد التشغيل على خادمك أو خدمة Voice.';
+
+  @override
+  String get maintenance_ux_reason_generic =>
+      'رفض الخادم هذه الخطوة للحفاظ على أمان إعدادك.';
+
+  @override
+  String get maintenance_ux_reason_lifecycle =>
+      'لم يؤكد الخادم الإيقاف أو التشغيل بشكل سليم.';
+
+  @override
+  String get maintenance_ux_reason_other_gateway =>
+      'تعمل عملية بوابة أخرى على هذا الخادم.';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      'يُعاد تشغيل Hermes على خادمك. ينتظر التحديث حتى يعود ولا يكون هناك شيء قيد التشغيل.';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env =>
+      'تثبيت هذا الخادم أو مدير الخدمة غير مدعوم للتحديث التلقائي.';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail =>
+      'تعذر التحكم في خدمة الصوت المستقلة تلقائيًا.';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      'محفوظ من جلسة سابقة — يلزم إعادة الفحص لمعرفة حالة الخادم الحالية.';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return 'سجّل الدخول إلى $host باسم المستخدم وكلمة المرور اللذين تستخدمهما لـ SSH على ذلك الجهاز. يستخدم Ares كلمة المرور مرة واحدة ولا يحفظها أبدًا.';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return 'يجب أن يطابق مضيف الخادم: $host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      'تمت إعادة تشغيل الخادم لكن لم يتم تأكيد الميزة بعد. افحص حالة التحديث ولا تُعد التشغيل مجددًا.';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      'تم تثبيت ملفات التحديث والخادم غير متصل حاليًا. وافق على إعادة التشغيل لتشغيله والتحقق من الميزة.';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'Hermes مشغول: توجد دردشات أو مهام قيد التشغيل على خادمك، بما في ذلك الدردشات المفتوحة في هذا التطبيق. انتظر حتى تنتهي ثم تحقّق مرة أخرى. لم يتم إيقاف أو تغيير أي شيء.';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      'تم إلغاء التحديث قبل تغيير ملفات النواة. الخادم السابق وخدمة الصوت يعملان.';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      'تم التحقق من تحديث الخادم، لكن خدمة الصوت ما زالت متوقفة مؤقتًا. استعد الصوت لإتمام التحديث.';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      'تم العثور على سجل تحديث سابق على هذا الجهاز. هذا سجل محلي وليس فحصًا حيًا — افحص حالة التحديث قبل أي خطوة أخرى.';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      'تم تحديث خادمك والتحقق منه بنجاح. روابط المهام الجماعية جاهزة للاستخدام.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      'نجح فحص الخادم. خادمك جاهز لتحضير التحديث دون إيقاف الخادم أو تعديل ملفات النواة.';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      'نجح فحص الخادم. خدمة الصوت خاملة ويمكن إيقافها مؤقتًا بأمان أثناء التحديث دون تعديل ملفات النواة الآن.';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note =>
+      'تمت استعادة خدمة الصوت والتأكد من تشغيلها.';
+
+  @override
+  String get maintenance_ux_state_refused_body =>
+      'رفض الخادم هذه الخطوة لحماية التثبيت. راجع السبب أدناه قبل المتابعة.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      'خادمك يعمل بالإصدار السابق المستعاد. التحديث الجديد غير مثبّت.';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      'تمت استعادة الملفات السابقة والتحقق منها. الخادم متوقف حاليًا ولم يتم تحديثه. أعد تشغيل الخادم السابق عند الجاهزية.';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      'تم تحضير ملفات التحديث. خادمك لم يتغير وما زال يعمل بالإصدار السابق. التثبيت سيوقف الخادم مؤقتًا ويتطلب إعادة التشغيل موافقة منفصلة.';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'خدمة الصوت متوقفة مؤقتًا لهذا التحديث. يمكنك التثبيت الآن أو الإلغاء واستعادة الصوت دون تغيير النواة.';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      'تعذر تأكيد الخطوة الأخيرة. لا تكررها. افحص الإيصال المحفوظ على الخادم لمعرفة حالته الفعلية.';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      'إعداد الخادم غير جاهز للتحديث التلقائي الآن. لم يتوقف أي شيء ولم تتغير الملفات.';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'تم إيقاف الصوت مؤقتًا، لكن تم رفض التحضير قبل تغيير أي ملف نواة. استعد الصوت الآن.';
+
+  @override
+  String get maintenance_ux_step_check => 'الفحص';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      'يفحص خادمك دون تغيير أي شيء، ويتأكد من عدم وجود دردشات أو مهام قيد التشغيل.';
+
+  @override
+  String get maintenance_ux_step_install => 'التثبيت';
+
+  @override
+  String get maintenance_ux_step_install_desc =>
+      'يوقف خادمك لحظة ويضع الملفات الجديدة مكانها.';
+
+  @override
+  String get maintenance_ux_step_prepare => 'التحضير';
+
+  @override
+  String get maintenance_ux_step_prepare_desc =>
+      'ينزّل التحديث وينسخ ملفاتك الحالية احتياطيًا. يستمر خادمك في العمل.';
+
+  @override
+  String get maintenance_ux_step_restart => 'إعادة التشغيل والتحقق';
+
+  @override
+  String get maintenance_ux_step_restart_desc =>
+      'يشغّل خادمك من جديد ويتحقق من أن التحديث يعمل.';
+
+  @override
+  String get maintenance_ux_step_restore_voice => 'استعادة الصوت';
+
+  @override
+  String get maintenance_ux_title => 'تحديث الخادم';
+
+  @override
+  String get maintenance_ux_trust_accept => 'الوثوق والمتابعة';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return 'هذه أول مرة يتصل فيها Ares بـ $host عبر SSH، ولم تتمكن البوابة من تأكيد هوية هذا الجهاز. هذه بصمة مفتاح SSH للخادم:';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      'للتحقق منها، شغّل ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub على الخادم. يتذكّر Ares إجابتك ويتوقف إذا تغيّر مفتاح هذا الخادم يومًا.';
+
+  @override
+  String get maintenance_ux_trust_title => 'هل تثق بهذا الخادم؟';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      'إيقاف خدمة Voice المُتحقق منها مؤقتاً قبل التحضير واستعادتها بعد الإكمال المُتحقق منه أو الإلغاء';
+
+  @override
+  String get maintenance_voice_paused =>
+      'خدمة Voice المُتحقق منها متوقفة مؤقتاً لإجراء الصيانة هذا. استعدها بعد تفعيل Core أو التراجع أو الإلغاء.';
+
+  @override
+  String get ng_boosterhost_activate => 'تشغيل';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      'من الآن يغيّر الخادم نموذجه الافتراضي بنفسه عندما تقترب إعادة ضبط حصة، ثم يعيده بعد ذلك. يمكنك إيقافه مؤقتًا من صفحة النماذج.';
+
+  @override
+  String get ng_boosterhost_activate_title => 'تشغيل المعزّز؟';
+
+  @override
+  String get ng_boosterhost_card_body =>
+      'يستخدم أولًا حصص الاشتراك التي ستُعاد قريبًا. ثبّته أو حدّثه أو شغّله عبر SSH.';
+
+  @override
+  String get ng_boosterhost_check => 'فحص الخادم';
+
+  @override
+  String get ng_boosterhost_done => 'تم.';
+
+  @override
+  String get ng_boosterhost_err_busy =>
+      'يجري تغيير آخر للمعزّز على الخادم. حاول مرة أخرى بعد قليل.';
+
+  @override
+  String get ng_boosterhost_err_connect =>
+      'تعذّر الاتصال عبر SSH. تحقّق من المضيف والمنفذ واسم المستخدم وكلمة المرور والبصمة.';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      'بيانات SSH هذه غير صالحة. تحقّق من المضيف واسم المستخدم والبصمة (SHA256:…).';
+
+  @override
+  String get ng_boosterhost_err_enable =>
+      'نُسخت الإضافة، لكن Hermes لم يتمكن من تفعيلها.';
+
+  @override
+  String get ng_boosterhost_err_hermes =>
+      'لم يُعثر على Hermes في المجلد الرئيسي لهذا الحساب على الخادم.';
+
+  @override
+  String get ng_boosterhost_err_host_key =>
+      'مفتاح مضيف الخادم غير مطابق. لم يُرسل شيء.';
+
+  @override
+  String get ng_boosterhost_err_import =>
+      'تعذّر تشغيل الإضافة باستخدام Python الخاص بـ Hermes على هذا الخادم. لم يتغيّر شيء.';
+
+  @override
+  String get ng_boosterhost_err_not_installed =>
+      'المعزّز غير مثبّت على هذا الخادم.';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return 'تعذّر على الخادم إكمال ذلك ($code).';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt =>
+      'ردّ الخادم لا يطابق هذا الطلب، لذا لا يُفترض شيء. افحص الخادم مرة أخرى.';
+
+  @override
+  String get ng_boosterhost_err_settings =>
+      'إعدادات المعزّز على الخادم غير صالحة.';
+
+  @override
+  String get ng_boosterhost_err_unreachable =>
+      'لم يستجب الخادم على هذا العنوان والمنفذ.';
+
+  @override
+  String get ng_boosterhost_install => 'تثبيت';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return 'مثبّت: $version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      'يثبّت معزّز الحصة على خادم هذه البوابة عبر SSH، بالطريقة نفسها التي تحدّث بها صيانة الخادم Core الدردشة الجماعية. يعمل كل 5 دقائق ويبدأ في وضع المراقبة فقط، ولا يغيّر النموذج الافتراضي إلا بعد تشغيله. تُحدَّد الحصص التي يراقبها في ملف إعداداته على الخادم.';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return 'النموذج الافتراضي: $model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return 'الوضع: $mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => 'نشط';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      'أضف قواعد في ‎~/.hermes/plugin-data/model-booster/settings.json على الخادم لاختيار الحصص المراقبة.';
+
+  @override
+  String get ng_boosterhost_not_checked =>
+      'لم يُفحص بعد. «فحص الخادم» يتصل عبر SSH ولا يغيّر شيئًا.';
+
+  @override
+  String get ng_boosterhost_not_installed => 'غير مثبّت';
+
+  @override
+  String get ng_boosterhost_open => 'إعداد';
+
+  @override
+  String get ng_boosterhost_remove => 'إزالة';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      'يُلغى أي تعزيز نشط أولًا، فيعود النموذج الافتراضي إلى ما كان عليه. تبقى إعداداته وسجل تغييراته على الخادم.';
+
+  @override
+  String get ng_boosterhost_remove_title => 'إزالة معزّز الحصة؟';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'يراقب $count حصة',
+      many: 'يراقب $count حصة',
+      few: 'يراقب $count حصص',
+      two: 'يراقب حصتين',
+      one: 'يراقب حصة واحدة',
+      zero: 'لا توجد حصص مراقبة',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => 'يعمل كل 5 دقائق';
+
+  @override
+  String get ng_boosterhost_sched_missing => 'غير معدّ';
+
+  @override
+  String get ng_boosterhost_sched_stopped => 'مثبّت لكنه لا يعمل';
+
+  @override
+  String get ng_boosterhost_sched_unsupported =>
+      'لا يحتوي هذا الخادم على launchd ولا systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return 'الجدولة: $state';
+  }
+
+  @override
+  String get ng_boosterhost_title => 'معزّز الحصة';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      'توجد نسخة لم يثبّتها Ares. التثبيت يستبدلها ويحتفظ بالنسخة القديمة على الخادم.';
+
+  @override
+  String get ng_boosterhost_update => 'تحديث';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return 'يتوفر تحديث ($version).';
+  }
+
+  @override
+  String get ng_boosterhost_working => 'جارٍ العمل على الخادم…';
+
+  @override
+  String get ng_core_handoff_supported =>
+      'يدعم هذا الخادم المتصل تسليم نتائج مهام المجموعة.';
+
+  @override
+  String get ng_core_handoff_title => 'إكمال مهام المجموعة';
+
+  @override
+  String get ng_core_handoff_unknown =>
+      'تعذر التحقق من إمكانية Core في هذا الخادم. لم تتم محاولة أي تحديث.';
+
+  @override
+  String get ng_core_handoff_update =>
+      'دعم Core مفقود. استخدم صيانة SSH أدناه للتحقق من إمكانية تحديث هذا الخادم بأمان. لا تضيف الإضافات ميزة Core هذه.';
+
+  @override
+  String get ng_desktop_local_account_label => 'هذا الكمبيوتر (Hermes المحلي)';
+
+  @override
+  String get ng_desktop_local_action_activate => 'تفعيل';
+
+  @override
+  String get ng_desktop_local_action_delete => 'حذف';
+
+  @override
+  String get ng_desktop_local_action_download => 'تنزيل';
+
+  @override
+  String get ng_desktop_local_action_eject => 'إلغاء التحميل';
+
+  @override
+  String get ng_desktop_local_badge_computer => 'هذا الكمبيوتر';
+
+  @override
+  String get ng_desktop_local_cancel_install => 'إلغاء';
+
+  @override
+  String get ng_desktop_local_catalog_empty => 'لا تتوفر نماذج في الدليل.';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'سيظهر $count نموذج إضافي',
+      many: 'سيظهر $count نموذجًا إضافيًا',
+      few: 'ستظهر $count نماذج إضافية',
+      two: 'سيظهر نموذجان إضافيان',
+      one: 'سيظهر نموذج واحد إضافي',
+      zero: 'لن تظهر نماذج إضافية',
+    );
+    return '$_temp0 بعد تثبيت أحدث إصدار من Hermes ومحرك النماذج الخاص به.';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => 'دليل النماذج';
+
+  @override
+  String get ng_desktop_local_checking => 'جارٍ فحص تثبيت Hermes المحلي…';
+
+  @override
+  String get ng_desktop_local_custom_models_section =>
+      'النماذج المنزّلة والمستوردة';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return 'هل تريد حذف $model من هذا الكمبيوتر؟';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => 'تثبيت المحرّك';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return 'محرّك النماذج المحلي جاهز ($backend)';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed =>
+      'محرّك النماذج المحلي غير مثبّت بعد';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'توقف Hermes بشكل غير متوقع (رمز الخروج $code).';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'توقف Hermes أثناء بدء التشغيل (رمز الخروج $code).';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout =>
+      'استغرق Hermes وقتاً طويلاً ليصبح جاهزاً.';
+
+  @override
+  String get ng_desktop_local_error_not_installed =>
+      'لم يتم تثبيت Hermes على هذا الكمبيوتر بعد.';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed =>
+      'تعذّر بدء تشغيل Hermes على هذا الكمبيوتر.';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return 'ذاكرة النظام: $available متاحة من $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => 'العتاد والمحرّك';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return 'الذاكرة الموحّدة: $vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return 'ذاكرة الرسوميات: $vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => 'Hermes على هذا الكمبيوتر';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return 'ملفات GGUF في $repo';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint =>
+      'ابحث عن نماذج GGUF (مثل Qwen3 أو Llama أو Gemma)…';
+
+  @override
+  String get ng_desktop_local_hf_no_files =>
+      'لم يتم العثور على ملفات GGUF صالحة للتشغيل في هذا المستودع.';
+
+  @override
+  String get ng_desktop_local_hf_no_results =>
+      'لم يتم العثور على مستودعات GGUF مطابقة.';
+
+  @override
+  String get ng_desktop_local_hf_search => 'بحث';
+
+  @override
+  String get ng_desktop_local_hf_section =>
+      'البحث عن ملفات GGUF على Hugging Face';
+
+  @override
+  String get ng_desktop_local_install => 'تثبيت Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => 'فشل التثبيت';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return 'فشل التثبيت (رمز الخروج $code)';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => 'مثبّت';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return 'مثبّت (الإصدار $version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => 'جارٍ تثبيت Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => 'متوقف مؤقتاً';
+
+  @override
+  String get ng_desktop_local_log_copied => 'تم نسخ السجل';
+
+  @override
+  String get ng_desktop_local_log_empty => 'لا توجد مخرجات سجل بعد.';
+
+  @override
+  String get ng_desktop_local_log_install_tab => 'المثبّت';
+
+  @override
+  String get ng_desktop_local_log_server_tab => 'الخادم';
+
+  @override
+  String get ng_desktop_local_log_title => 'سجلات Hermes المحلي';
+
+  @override
+  String get ng_desktop_local_models_section => 'النماذج المحلية';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      'شغّل Hermes المحلي أعلاه لعرض توافق العتاد وتنزيل النماذج وإدارة خادم النماذج المحلي.';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      'لا يدعم هذا الإصدار من Hermes واجهة النماذج المحلية. حدّث Hermes لإدارة النماذج المحلية هنا.';
+
+  @override
+  String get ng_desktop_local_not_installed => 'غير مثبّت';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      'تنزيل أحدث إصدار رسمي من Hermes وتثبيته في مجلد Ares الخاص.';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'يدير Ares تثبيتاً خاصاً لـ Hermes في مجلده الخاص، منفصلاً عن أي تثبيت حالي لـ Hermes على هذا الكمبيوتر.';
+
+  @override
+  String get ng_desktop_local_phone_chat => 'محادثة أساسية فقط';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return 'ذاكرة $ram';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => 'نماذج صغيرة';
+
+  @override
+  String get ng_desktop_local_phone_tools => 'أدوات';
+
+  @override
+  String get ng_desktop_local_pill_active => 'نشط';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => 'منزّل';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => 'يناسب GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => 'محمّل';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine => 'يلزم تحديث المحرّك';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => 'يستخدم RAM';
+
+  @override
+  String get ng_desktop_local_pill_recommended => 'موصى به';
+
+  @override
+  String get ng_desktop_local_pill_too_big => 'كبير جداً';
+
+  @override
+  String get ng_desktop_local_pill_vision => 'رؤية';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'Hermes $version جاهز. أعد التشغيل لإكمال التحديث؛ يستغرق ذلك بضع ثوانٍ.';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => 'أعد التشغيل للتحديث';
+
+  @override
+  String get ng_desktop_local_retry_install => 'إعادة المحاولة';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return 'يعمل على هذا الكمبيوتر (المنفذ $port)';
+  }
+
+  @override
+  String get ng_desktop_local_server_running => 'خادم النماذج يعمل';
+
+  @override
+  String get ng_desktop_local_server_start => 'تشغيل الخادم';
+
+  @override
+  String get ng_desktop_local_server_stop => 'إيقاف الخادم';
+
+  @override
+  String get ng_desktop_local_server_stopped => 'خادم النماذج متوقف';
+
+  @override
+  String get ng_desktop_local_sideload_button => 'استيراد GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      'تسجيل ملف .gguf موجود بالفعل على هذا الكمبيوتر دون نسخه إن أمكن.';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return 'تم استيراد $model';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title => 'استيراد ملف GGUF محلي';
+
+  @override
+  String get ng_desktop_local_update => 'تحديث';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return 'يتوفر تحديث (الإصدار $version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => 'جارٍ تحديث Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => 'استخدام هذا الكمبيوتر';
+
+  @override
+  String get ng_desktop_local_view_log => 'عرض السجل';
+
+  @override
+  String get ng_local_already_downloading => 'يتم تنزيل هذا النموذج بالفعل';
+
+  @override
+  String get ng_local_downloading => 'جارٍ التنزيل';
+
+  @override
+  String get ng_server_plugins_also_needed => 'مطلوب أيضًا';
+
+  @override
+  String get ng_server_plugins_camofox_for =>
+      'المتصفح الذي يتحكم به Hermes ويعرضه متصفح المضيف.';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      'خادم متصفح Camofox مع ضبط CAMOFOX_URL على خادم Hermes.';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'سيطلب Ares من خادم Hermes هذا تنزيل $name من $source وتفعيلها.';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return 'تثبيت $name؟';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for =>
+      'يقرن هذا الجهاز لإشعارات الدفع.';
+
+  @override
+  String get ng_server_plugins_connector_note =>
+      'مرحّل إشعارات يستطيع الموصّل الوصول إليه، مثل مرحّل إشعارات Ares.';
+
+  @override
+  String get ng_server_plugins_enable => 'تفعيل';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      'متصفح المضيف: يعرض المتصفح الذي يستخدمه Hermes على حاسوبه.';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return 'تم تثبيت $name.';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      'تعمل هذه الإضافات على خادم Hermes لديك. يطلب Ares من Hermes تنزيل إحداها وتفعيلها، ولا يُثبَّت شيء قبل أن تؤكّد.';
+
+  @override
+  String get ng_server_plugins_mobile_push_for =>
+      'إشعارات في الخلفية عبر UnifiedPush.';
+
+  @override
+  String get ng_server_plugins_mobile_push_note =>
+      'مفتاح توقيع وإعدادات على الخادم. راجع دليل إعداد الإشعارات.';
+
+  @override
+  String get ng_server_plugins_phone_for =>
+      'استخدام الهاتف عندما تعمل المحادثة على هذا الخادم لا على الهاتف.';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      'Hermes يدعم أدوات العميل. الخوادم الأقدم تحتاج إلى الرقعة المذكورة في دليل استخدام الهاتف.';
+
+  @override
+  String get ng_server_plugins_relay_for => 'يوصل إشعارات الموصّل إلى Ares.';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      'خدمة المرحّل نفسها، وتُشغَّل على الخادم عبر install.sh من مستودع Ares.';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      'إذا لم تعمل إضافة بعد تثبيتها، أعد تشغيل البوابة من «المضيف». إعادة التشغيل تقطع المحادثات الجارية.';
+
+  @override
+  String get ng_server_plugins_state_missing => 'غير مثبّتة';
+
+  @override
+  String get ng_server_plugins_state_off => 'مثبّتة ومعطّلة';
+
+  @override
+  String get ng_server_plugins_state_on => 'مثبّتة';
+
+  @override
+  String get ng_server_plugins_title => 'إضافات الخادم';
+
+  @override
+  String get ng_server_plugins_unavailable =>
+      'لا يستطيع Hermes هذا عرض الإضافات أو تثبيتها من Ares.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      'اتركه فارغًا: يؤكد Ares الخادم عبر بوابتك أو يسألك مرة واحدة.';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional =>
+      'بصمة مفتاح المضيف (اختياري)';
 }

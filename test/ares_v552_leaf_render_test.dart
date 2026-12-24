@@ -643,6 +643,13 @@ void main() {
           // integrate11 dormant markdown_prose renders latex_math;
           // it has no caller itself (leaf_integrate11 pin).
           'lib/nextgen/ui/markdown_prose.dart': {'latex_math.dart'},
+          // integrate23 hydration wiring: NextGenPreferences.load
+          // hydrates the latex-maths preference the live markdown
+          // UI already reads; only that leaf may be imported from
+          // it, every other leaf still offends.
+          'lib/nextgen/nextgen_preferences.dart': {
+            'latex_math_preference.dart',
+          },
         },
       );
       expect(offenders, isEmpty);

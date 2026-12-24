@@ -17062,6 +17062,1114 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ng_h1ba_annotate_save_note => '保存';
+
+  @override
+  String get maint_queue_badge_cancelled => '队列已取消';
+
+  @override
+  String get maint_queue_badge_expired => '队列已过期';
+
+  @override
+  String get maint_queue_badge_failed => '排队更新失败';
+
+  @override
+  String get maint_queue_badge_running => '正在更新';
+
+  @override
+  String get maint_queue_badge_waiting => '等待空闲';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'Ares 将每 5 分钟检查一次，在没有任何任务运行时自动安装更新（网关会短暂重启）。若更新检查失败，系统会自动回滚。该队列将在 7 天后过期，并在完成后自动移除自身。';
+
+  @override
+  String get maint_queue_confirm_cancel_body => '从服务器上移除计划更新任务？目前未停止或更改任何内容。';
+
+  @override
+  String get maint_queue_confirm_cancel_title => '取消排队更新？';
+
+  @override
+  String get maint_queue_confirm_title => '空闲时运行更新？';
+
+  @override
+  String get maint_queue_cta_cancel => '取消排队更新';
+
+  @override
+  String get maint_queue_cta_run_when_idle => '空闲时运行';
+
+  @override
+  String get maint_queue_details_state => '队列状态';
+
+  @override
+  String maint_queue_expires(String time) {
+    return '过期时间：$time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return '上次检查：$time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled => '排队更新已取消，并移除了计划任务。未做任何更改。';
+
+  @override
+  String get maint_queue_outcome_done => '排队更新已自动完成，并移除了计划任务。';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      '排队更新在 7 天内未等到空闲窗口而过期，并移除了计划任务。未做任何更改。';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return '排队更新已停止，并移除了计划任务。$reason';
+  }
+
+  @override
+  String get maint_queue_running_body => '服务器已空闲，正在安装更新。请稍后再次检查状态。';
+
+  @override
+  String get maint_queue_voice_checkbox => '更新时也暂停空闲的 Voice 服务，完成后再重新启动';
+
+  @override
+  String get maint_queue_waiting_body =>
+      '服务器每 5 分钟检查一次，在没有任何任务运行时会自动安装更新，随后移除此任务。';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return '等待原因：$reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title => '正在等待服务器空闲';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'Core 已更新并验证。Voice 仍处于暂停状态；请明确恢复它以完成操作。';
+
+  @override
+  String get maintenance_title => '通过 SSH 维护服务器';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => '等待验证';
+
+  @override
+  String get maintenance_ux_badge_blocked => '未就绪';
+
+  @override
+  String get maintenance_ux_badge_busy => '服务器忙碌';
+
+  @override
+  String get maintenance_ux_badge_cancelled => '已取消更新';
+
+  @override
+  String get maintenance_ux_badge_checking => '进行中';
+
+  @override
+  String get maintenance_ux_badge_not_checked => '尚未检查';
+
+  @override
+  String get maintenance_ux_badge_prepared => '文件已准备';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => '可以准备';
+
+  @override
+  String get maintenance_ux_badge_restart_required => '需要重启';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => '已恢复旧版本';
+
+  @override
+  String get maintenance_ux_badge_uncertain => '需要检查状态';
+
+  @override
+  String get maintenance_ux_badge_updated => '已更新';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'Voice 已暂停';
+
+  @override
+  String get maintenance_ux_benefit =>
+      '更新服务器上的 Hermes 软件，让群聊可以把任务交给智能体并在每项任务完成时收到报告，并可上传最大 256 MiB 的文件（超过 25 MiB 的文件需要此更新）。';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      '使用更新后的文件重启服务器并验证群组任务功能？设置、模型与房间保持不变。';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      '暂时停止服务器和控制台以安装更新文件？设置、模型与房间均会保留。重启需单独确认。';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      '不修改 Core 文件，取消更新并重启 Voice 服务？';
+
+  @override
+  String get maintenance_ux_confirm_inspect => '对此服务器执行只读检查？不会停止服务或修改文件。';
+
+  @override
+  String get maintenance_ux_confirm_receipt =>
+      '读取服务器保存的更新回执？此操作为只读，不会停止或更改任何内容。';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      '在不重复操作的情况下检查待处理的 Voice 步骤？不会停止或启动任何服务。';
+
+  @override
+  String get maintenance_ux_confirm_renew => '验证已完成的更新并清除此记录？不会停止或重启任何服务。';
+
+  @override
+  String get maintenance_ux_confirm_restart_old => '使用恢复的旧版本重启服务器？新更新不会生效。';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice => '重新启动独立 Voice 服务并验证其运行？';
+
+  @override
+  String get maintenance_ux_confirm_rollback => '恢复旧版 Core 文件并保持服务器离线？重启需单独确认。';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      '在此服务器上准备已验证的更新备份？服务器保持在线，Core 文件不会变更。';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      '暂停空闲的 Voice 服务并准备更新备份？此步骤不会修改 Core 文件。';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return '目标：$target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic => '复制诊断报告';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => '取消更新并恢复 Voice';
+
+  @override
+  String get maintenance_ux_cta_check => '检查服务器';
+
+  @override
+  String get maintenance_ux_cta_check_again => '重新检查服务器';
+
+  @override
+  String get maintenance_ux_cta_check_status => '检查更新状态';
+
+  @override
+  String get maintenance_ux_cta_finish => '验证并允许后续更新';
+
+  @override
+  String get maintenance_ux_cta_install => '停止服务器并安装';
+
+  @override
+  String get maintenance_ux_cta_prepare => '准备更新';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => '暂停 Voice 并准备';
+
+  @override
+  String get maintenance_ux_cta_recheck => '重新检查';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice => '检查待处理的 Voice 状态';
+
+  @override
+  String get maintenance_ux_cta_restart => '重启并验证服务器';
+
+  @override
+  String get maintenance_ux_cta_restart_old => '重启旧版本服务器';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => '恢复 Voice 服务';
+
+  @override
+  String get maintenance_ux_cta_rollback => '回滚到旧文件';
+
+  @override
+  String get maintenance_ux_details_action_id => '操作 ID';
+
+  @override
+  String get maintenance_ux_details_raw_code => '诊断代码';
+
+  @override
+  String get maintenance_ux_details_raw_state => '原始状态';
+
+  @override
+  String get maintenance_ux_details_recovery => '恢复操作';
+
+  @override
+  String get maintenance_ux_details_title => '技术详情与恢复';
+
+  @override
+  String get maintenance_ux_details_version => '更新版本';
+
+  @override
+  String get maintenance_ux_diagnostic_copied => '已复制诊断报告（不含任何密码）。';
+
+  @override
+  String get maintenance_ux_err_auth_body => '请检查 SSH 用户名和密码后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'SSH 登录失败';
+
+  @override
+  String get maintenance_ux_err_blocked_body => '已有未完成的更新记录。请检查更新状态，不要重复执行。';
+
+  @override
+  String get maintenance_ux_err_blocked_title => '已阻止此操作以保护服务器';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      '请确认服务器在线且网络可达后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      '发送更新步骤后连接中断。切勿假定服务器未变 — 请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_connection_title => '无法连接到服务器';
+
+  @override
+  String get maintenance_ux_err_diff_release_body => '开始新更新前，请先检查更新状态以完成早期记录。';
+
+  @override
+  String get maintenance_ux_err_diff_release_title => '存在其他版本的未完成更新';
+
+  @override
+  String get maintenance_ux_err_host_key_body =>
+      '服务器密钥与输入的固定指纹不匹配。请核实后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      '此服务器的 SSH 密钥与你之前确认的不同。重装服务器后可能会这样，但也可能意味着有人在拦截连接。Ares 已在登录前停止。如果这是预期的变化，请在 SSH 对话框中输入新指纹。';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      '此地址上的服务器不是运行你网关的那台机器：它的 SSH 密钥与网关报告的密钥不符。Ares 已在登录前停止。如果你通过其他地址或容器访问服务器，请在 SSH 对话框中输入它的指纹。';
+
+  @override
+  String get maintenance_ux_err_host_key_title => 'SSH 主机密钥指纹不匹配';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      '请检查主机、端口和用户名。指纹是可选的；如果填写，必须是 SHA256: 后跟 43 个字符。服务器未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'SSH 信息无效';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      '服务器返回了无法读取或不匹配的回执。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      '步骤发送后服务器返回了无法读取的回执。继续前请检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_malformed_title => '无法验证服务器响应';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      '请输入 SSH 密码以连接。密码绝不保存。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_missing_password_title => '需要 SSH 密码';
+
+  @override
+  String get maintenance_ux_err_stale_body => '请返回“服务器插件”并为当前服务器重新打开此页面。';
+
+  @override
+  String get maintenance_ux_err_stale_title => '活动服务器连接已切换';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      '请使用发起更新时的同一 SSH 主机、端口、用户和指纹，或先重新检查。';
+
+  @override
+  String get maintenance_ux_err_target_changed_title => 'SSH 目标或保存记录已变化';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      '检查超时未完成。请检查网络后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      '请求发送后超时。继续前请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_timeout_title => '服务器响应超时';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      '无法完成检查。未对服务器做任何更改。你可以在下方复制安全的诊断报告。';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      '在收到确认前步骤已结束。继续前请检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_unknown_title => '发生错误';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      '无法通过认证连接确认服务器进程。请待启动完成后检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_unverified_title => '无法验证正在运行的服务器';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      '结束此更新记录前，请先恢复暂停的 Voice 服务。';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title => '必须先恢复 Voice 服务';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return '此连接要求准确主机 $host。请在 SSH 对话框中输入 $host。未对服务器做任何更改。';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title => '输入的服务器主机不正确';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      '工作方式：Ares 通过 SSH 登录服务器，每一步都在你确认后才执行。检查不会更改任何内容。你的设置、模型、聊天和房间都会保留，出现问题时可以恢复到之前的版本。';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return '上次检查时间：$time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      '检查你的服务器以开始。检查为只读操作，不会停止服务或更改文件。';
+
+  @override
+  String get maintenance_ux_phase_connecting => '正在通过 SSH 连接...';
+
+  @override
+  String get maintenance_ux_phase_preparing => '正在准备验证检查...';
+
+  @override
+  String get maintenance_ux_phase_sending => '正在向服务器发送请求...';
+
+  @override
+  String get maintenance_ux_phase_verifying => '正在验证已认证的服务器运行状态...';
+
+  @override
+  String get maintenance_ux_phase_waiting => '正在等待服务器结果...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return '第 $step 步，共 $total 步';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline => '服务器当前文件与预期基线版本不匹配。';
+
+  @override
+  String get maintenance_ux_reason_busy => '服务器或 Voice 服务上仍有聊天或任务在运行。';
+
+  @override
+  String get maintenance_ux_reason_generic => '为保护你的环境，服务器拒绝了此步骤。';
+
+  @override
+  String get maintenance_ux_reason_lifecycle => '服务器未能确认已正常停止或启动。';
+
+  @override
+  String get maintenance_ux_reason_other_gateway => '此服务器上正在运行另一个网关进程。';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      '服务器上的 Hermes 正在重启。更新会等到它恢复运行且没有任务在进行时再开始。';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env => '此服务器安装方式或服务管理器不支持自动更新。';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail => '无法自动控制独立 Voice 服务。';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      '来自上次会话的本地记录 — 请重新检查以确认服务器当前状态。';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return '使用你在该机器上用于 SSH 的用户名和密码登录 $host。Ares 只使用一次密码，绝不保存。';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return '必须与此服务器主机一致：$host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      '服务器已重启，但新功能尚未确认。请检查更新状态，不要重复重启。';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      '更新文件已安装，服务器当前已离线。请批准重启以恢复上线并验证群组任务功能。';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'Hermes 正忙：服务器上有聊天或任务正在运行，包括在此应用中打开的聊天。请等它们完成后再检查。没有停止或更改任何内容。';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      '更新已在修改 Core 前取消。旧版服务器与 Voice 服务均在运行。';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      '服务器更新已验证，但 Voice 仍处于暂停状态。请恢复 Voice 以完成更新。';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      '在此设备上发现早期的更新记录。这只是本地保存的记录，并非服务器实时状态 — 请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      '你的服务器已完成更新并验证通过。群组任务链接与完成功能现已可用。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      '服务器检查已通过。现在可以准备更新备份，此步骤不会停止服务器，也不会修改 Core 文件。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      '服务器检查已通过。独立 Voice 服务当前空闲，可在更新期间安全暂停。准备阶段不会修改 Core 文件。';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note => '你的 Voice 服务也已恢复并确认运行。';
+
+  @override
+  String get maintenance_ux_state_refused_body =>
+      '为保护你的安装环境，服务器拒绝了此步骤。请查看下方原因。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      '服务器正在运行已恢复的旧版本。新更新尚未安装。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      '旧版服务器文件已恢复并验证。服务器当前离线且未更新。准备好后请重启旧版本服务器。';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      '更新文件已准备就绪。服务器仍保持旧版本运行且未修改。安装会短暂停止服务器，重启需要单独确认。';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'Voice 服务已为此更新暂停。你可以立即安装，或取消并恢复 Voice（不修改 Core）。';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      '无法确认上一步结果。请勿重复操作，先检查服务器上保存的回执。';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      '当前服务器环境暂不支持自动更新。未停止任何服务，也未修改文件。';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'Voice 已暂停，但在修改 Core 之前准备被拒绝。Core 未被更改，请立即恢复 Voice。';
+
+  @override
+  String get maintenance_ux_step_check => '检查';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      '在不做任何更改的情况下检查服务器，并确认没有正在运行的聊天或任务。';
+
+  @override
+  String get maintenance_ux_step_install => '安装';
+
+  @override
+  String get maintenance_ux_step_install_desc => '短暂停止服务器并放入新文件。';
+
+  @override
+  String get maintenance_ux_step_prepare => '准备';
+
+  @override
+  String get maintenance_ux_step_prepare_desc => '下载更新并备份当前文件。服务器继续运行。';
+
+  @override
+  String get maintenance_ux_step_restart => '重启并验证';
+
+  @override
+  String get maintenance_ux_step_restart_desc => '重新启动服务器并确认更新正常工作。';
+
+  @override
+  String get maintenance_ux_step_restore_voice => '恢复 Voice';
+
+  @override
+  String get maintenance_ux_title => '更新你的服务器';
+
+  @override
+  String get maintenance_ux_trust_accept => '信任并继续';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return '这是 Ares 第一次通过 SSH 连接 $host，你的网关无法确认它是哪台机器。以下是服务器的 SSH 密钥指纹：';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      '如需核对，请在服务器上运行 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub。Ares 会记住你的选择，如果此服务器的密钥发生变化就会停止。';
+
+  @override
+  String get maintenance_ux_trust_title => '信任此服务器？';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      '在暂存前暂时暂停已验证的 Voice 服务，并在验证完成或取消后恢复';
+
+  @override
+  String get maintenance_voice_paused =>
+      '已验证的 Voice 服务已为此维护操作暂停。请在验证 Core 激活、回滚或取消后恢复。';
+
+  @override
+  String get ng_boosterhost_activate => '开启';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      '从现在起，当某个额度即将重置时，服务器会自行更改默认模型，之后再改回来。你可以在模型页面暂停它。';
+
+  @override
+  String get ng_boosterhost_activate_title => '开启加速器？';
+
+  @override
+  String get ng_boosterhost_card_body => '优先使用即将重置的订阅额度。可通过 SSH 安装、更新或开启。';
+
+  @override
+  String get ng_boosterhost_check => '检查服务器';
+
+  @override
+  String get ng_boosterhost_done => '已完成。';
+
+  @override
+  String get ng_boosterhost_err_busy => '服务器上正在进行另一项加速器更改。请稍后再试。';
+
+  @override
+  String get ng_boosterhost_err_connect => '无法通过 SSH 连接。请检查主机、端口、用户名、密码和指纹。';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      '这些 SSH 信息无效。请检查主机、用户名和指纹（SHA256:…）。';
+
+  @override
+  String get ng_boosterhost_err_enable => '插件已复制，但 Hermes 无法启用它。';
+
+  @override
+  String get ng_boosterhost_err_hermes => '在服务器上此帐户的主文件夹中找不到 Hermes。';
+
+  @override
+  String get ng_boosterhost_err_host_key => '服务器的主机密钥不匹配。未发送任何内容。';
+
+  @override
+  String get ng_boosterhost_err_import => '无法用此服务器的 Hermes Python 启动插件。未做任何更改。';
+
+  @override
+  String get ng_boosterhost_err_not_installed => '此服务器上未安装加速器。';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return '服务器无法完成此操作（$code）。';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt => '服务器的回复与此请求不符，因此不做任何假设。请重新检查服务器。';
+
+  @override
+  String get ng_boosterhost_err_settings => '服务器上的加速器设置无效。';
+
+  @override
+  String get ng_boosterhost_err_unreachable => '服务器在该地址和端口上没有响应。';
+
+  @override
+  String get ng_boosterhost_install => '安装';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return '已安装：$version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      '通过 SSH 将配额加速器安装到此网关的服务器上，方式与服务器维护更新群聊 Core 相同。它每 5 分钟运行一次，以仅观察模式启动，只有在你开启后才会更改默认模型。要监视的额度在服务器上的设置文件中配置。';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return '默认模型：$model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return '模式：$mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => '已开启';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      '在服务器的 ~/.hermes/plugin-data/model-booster/settings.json 中添加规则，以选择要监视的额度。';
+
+  @override
+  String get ng_boosterhost_not_checked => '尚未检查。“检查服务器”只会通过 SSH 连接，不会更改任何内容。';
+
+  @override
+  String get ng_boosterhost_not_installed => '未安装';
+
+  @override
+  String get ng_boosterhost_open => '设置';
+
+  @override
+  String get ng_boosterhost_remove => '移除';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      '会先撤销正在进行的加速，因此默认模型会恢复为原来的模型。设置和更改记录会保留在服务器上。';
+
+  @override
+  String get ng_boosterhost_remove_title => '移除配额加速器？';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正在监视 $count 个额度',
+      zero: '未监视任何额度',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => '每 5 分钟运行一次';
+
+  @override
+  String get ng_boosterhost_sched_missing => '未设置';
+
+  @override
+  String get ng_boosterhost_sched_stopped => '已安装但未运行';
+
+  @override
+  String get ng_boosterhost_sched_unsupported => '此服务器既没有 launchd 也没有 systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return '计划：$state';
+  }
+
+  @override
+  String get ng_boosterhost_title => '配额加速器';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      '此处有一份不是由 Ares 安装的副本。安装会替换它，并在服务器上保留旧副本。';
+
+  @override
+  String get ng_boosterhost_update => '更新';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return '有可用更新（$version）。';
+  }
+
+  @override
+  String get ng_boosterhost_working => '正在服务器上处理…';
+
+  @override
+  String get ng_core_handoff_supported => '当前连接的服务器支持群组任务完成交接。';
+
+  @override
+  String get ng_core_handoff_title => '群组任务完成';
+
+  @override
+  String get ng_core_handoff_unknown => '无法验证此服务器的 Core 功能。未尝试更新。';
+
+  @override
+  String get ng_core_handoff_update =>
+      '缺少 Core 支持。请使用下方 SSH 维护，检查能否安全更新此服务器。插件无法添加此 Core 功能。';
+
+  @override
+  String get ng_desktop_local_account_label => '此电脑（本地 Hermes）';
+
+  @override
+  String get ng_desktop_local_action_activate => '启用';
+
+  @override
+  String get ng_desktop_local_action_delete => '删除';
+
+  @override
+  String get ng_desktop_local_action_download => '下载';
+
+  @override
+  String get ng_desktop_local_action_eject => '卸载内存';
+
+  @override
+  String get ng_desktop_local_badge_computer => '此电脑';
+
+  @override
+  String get ng_desktop_local_cancel_install => '取消';
+
+  @override
+  String get ng_desktop_local_catalog_empty => '暂无可用目录模型。';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '安装最新版 Hermes 及其模型引擎后，将再显示 $count 个模型。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => '模型目录';
+
+  @override
+  String get ng_desktop_local_checking => '正在检查本地 Hermes 安装…';
+
+  @override
+  String get ng_desktop_local_custom_models_section => '已下载与导入的模型';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return '要从此电脑删除 $model 吗？';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => '安装引擎';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return '本地模型引擎已就绪（$backend）';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed => '尚未安装本地模型引擎';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'Hermes 意外停止（退出码 $code）。';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'Hermes 在启动期间退出（退出码 $code）。';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout => 'Hermes 准备就绪耗时过长。';
+
+  @override
+  String get ng_desktop_local_error_not_installed => '此电脑尚未安装 Hermes。';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed => '无法在此电脑上启动 Hermes。';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return '系统内存：可用 $available / 共 $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => '硬件与引擎';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return '统一内存：$vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return '显存：$vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => '此电脑上的 Hermes';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return '$repo 中的 GGUF 文件';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint => '搜索 GGUF 模型（如 Qwen3、Llama、Gemma）…';
+
+  @override
+  String get ng_desktop_local_hf_no_files => '此仓库中未找到可用的 GGUF 文件。';
+
+  @override
+  String get ng_desktop_local_hf_no_results => '未找到匹配的 GGUF 仓库。';
+
+  @override
+  String get ng_desktop_local_hf_search => '搜索';
+
+  @override
+  String get ng_desktop_local_hf_section => '搜索 Hugging Face GGUF';
+
+  @override
+  String get ng_desktop_local_install => '安装 Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => '安装失败';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return '安装失败（退出码 $code）';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => '已安装';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return '已安装 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => '正在安装 Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => '已暂停';
+
+  @override
+  String get ng_desktop_local_log_copied => '已复制日志';
+
+  @override
+  String get ng_desktop_local_log_empty => '暂无日志输出。';
+
+  @override
+  String get ng_desktop_local_log_install_tab => '安装程序';
+
+  @override
+  String get ng_desktop_local_log_server_tab => '服务器';
+
+  @override
+  String get ng_desktop_local_log_title => '本地 Hermes 日志';
+
+  @override
+  String get ng_desktop_local_models_section => '本地模型';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      '请先在上方启动本地 Hermes，以查看硬件适配情况、下载模型并管理本地模型服务器。';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      '此 Hermes 版本未提供本地模型 API。请更新 Hermes 以在此管理本地模型。';
+
+  @override
+  String get ng_desktop_local_not_installed => '未安装';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      '将最新官方 Hermes 版本下载并安装到 Ares 私有目录中。';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'Ares 在自己的独立文件夹中管理私有 Hermes 安装，与此电脑上已有的其他 Hermes 环境相互隔离。';
+
+  @override
+  String get ng_desktop_local_phone_chat => '仅基础聊天';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return '$ram 内存';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => '小型模型';
+
+  @override
+  String get ng_desktop_local_phone_tools => '支持工具';
+
+  @override
+  String get ng_desktop_local_pill_active => '当前启用';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => '已下载';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => '适配 GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => '已加载';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine => '需更新引擎';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => '使用内存';
+
+  @override
+  String get ng_desktop_local_pill_recommended => '推荐';
+
+  @override
+  String get ng_desktop_local_pill_too_big => '体积过大';
+
+  @override
+  String get ng_desktop_local_pill_vision => '视觉';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'Hermes $version 已就绪。重新启动即可完成更新，只需几秒钟。';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => '重新启动以更新';
+
+  @override
+  String get ng_desktop_local_retry_install => '重试';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return '正在此电脑上运行（端口 $port）';
+  }
+
+  @override
+  String get ng_desktop_local_server_running => '模型服务器运行中';
+
+  @override
+  String get ng_desktop_local_server_start => '启动服务器';
+
+  @override
+  String get ng_desktop_local_server_stop => '停止服务器';
+
+  @override
+  String get ng_desktop_local_server_stopped => '模型服务器已停止';
+
+  @override
+  String get ng_desktop_local_sideload_button => '导入 GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      '注册此电脑上已有的 .gguf 文件，尽可能不进行复制。';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return '已导入 $model';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title => '导入本地 GGUF 文件';
+
+  @override
+  String get ng_desktop_local_update => '更新';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return '有可用更新 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => '正在更新 Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => '使用此电脑';
+
+  @override
+  String get ng_desktop_local_view_log => '查看日志';
+
+  @override
+  String get ng_local_already_downloading => '此模型已在下载中';
+
+  @override
+  String get ng_local_downloading => '正在下载';
+
+  @override
+  String get ng_server_plugins_also_needed => '还需要';
+
+  @override
+  String get ng_server_plugins_camofox_for => 'Hermes 操控的浏览器，主机浏览器显示的就是它。';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      '一台 Camofox 浏览器服务器，并在 Hermes 服务器上设置 CAMOFOX_URL。';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'Ares 会请这台 Hermes 服务器从 $source 下载 $name 并启用。';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return '安装 $name？';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for => '为推送通知配对此设备。';
+
+  @override
+  String get ng_server_plugins_connector_note => '连接器可以访问的推送中继，例如 Ares 推送中继。';
+
+  @override
+  String get ng_server_plugins_enable => '启用';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      '主机浏览器：显示 Hermes 在它自己电脑上使用的浏览器。';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return '$name 已安装。';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      '这些插件运行在你的 Hermes 服务器上。Ares 会请 Hermes 下载并启用插件；在你确认之前不会安装任何内容。';
+
+  @override
+  String get ng_server_plugins_mobile_push_for => '通过 UnifiedPush 发送后台通知。';
+
+  @override
+  String get ng_server_plugins_mobile_push_note => '服务器上的签名密钥和设置。请参阅推送设置指南。';
+
+  @override
+  String get ng_server_plugins_phone_for => '聊天在此服务器而非手机上运行时的手机操作。';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      '支持客户端工具的 Hermes。较旧的服务器需要手机操作指南中的补丁。';
+
+  @override
+  String get ng_server_plugins_relay_for => '把连接器的通知送到 Ares。';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      '中继服务本身，需在服务器上用 Ares 仓库中的 install.sh 启动。';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      '如果插件安装后无法使用，请在“主机”中重启网关。重启会中断正在进行的聊天。';
+
+  @override
+  String get ng_server_plugins_state_missing => '未安装';
+
+  @override
+  String get ng_server_plugins_state_off => '已安装，未启用';
+
+  @override
+  String get ng_server_plugins_state_on => '已安装';
+
+  @override
+  String get ng_server_plugins_title => '服务器插件';
+
+  @override
+  String get ng_server_plugins_unavailable => '这台 Hermes 不支持从 Ares 列出或安装插件。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      '留空即可：Ares 会通过网关确认服务器，或询问你一次。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional => '主机密钥指纹（可选）';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hans`).
@@ -34122,6 +35230,1114 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
 
   @override
   String get ng_h1ba_annotate_save_note => '保存';
+
+  @override
+  String get maint_queue_badge_cancelled => '队列已取消';
+
+  @override
+  String get maint_queue_badge_expired => '队列已过期';
+
+  @override
+  String get maint_queue_badge_failed => '排队更新失败';
+
+  @override
+  String get maint_queue_badge_running => '正在更新';
+
+  @override
+  String get maint_queue_badge_waiting => '等待空闲';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'Ares 将每 5 分钟检查一次，在没有任何任务运行时自动安装更新（网关会短暂重启）。若更新检查失败，系统会自动回滚。该队列将在 7 天后过期，并在完成后自动移除自身。';
+
+  @override
+  String get maint_queue_confirm_cancel_body => '从服务器上移除计划更新任务？目前未停止或更改任何内容。';
+
+  @override
+  String get maint_queue_confirm_cancel_title => '取消排队更新？';
+
+  @override
+  String get maint_queue_confirm_title => '空闲时运行更新？';
+
+  @override
+  String get maint_queue_cta_cancel => '取消排队更新';
+
+  @override
+  String get maint_queue_cta_run_when_idle => '空闲时运行';
+
+  @override
+  String get maint_queue_details_state => '队列状态';
+
+  @override
+  String maint_queue_expires(String time) {
+    return '过期时间：$time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return '上次检查：$time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled => '排队更新已取消，并移除了计划任务。未做任何更改。';
+
+  @override
+  String get maint_queue_outcome_done => '排队更新已自动完成，并移除了计划任务。';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      '排队更新在 7 天内未等到空闲窗口而过期，并移除了计划任务。未做任何更改。';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return '排队更新已停止，并移除了计划任务。$reason';
+  }
+
+  @override
+  String get maint_queue_running_body => '服务器已空闲，正在安装更新。请稍后再次检查状态。';
+
+  @override
+  String get maint_queue_voice_checkbox => '更新时也暂停空闲的 Voice 服务，完成后再重新启动';
+
+  @override
+  String get maint_queue_waiting_body =>
+      '服务器每 5 分钟检查一次，在没有任何任务运行时会自动安装更新，随后移除此任务。';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return '等待原因：$reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title => '正在等待服务器空闲';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'Core 已更新并验证。Voice 仍处于暂停状态；请明确恢复它以完成操作。';
+
+  @override
+  String get maintenance_title => '通过 SSH 维护服务器';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => '等待验证';
+
+  @override
+  String get maintenance_ux_badge_blocked => '未就绪';
+
+  @override
+  String get maintenance_ux_badge_busy => '服务器忙碌';
+
+  @override
+  String get maintenance_ux_badge_cancelled => '已取消更新';
+
+  @override
+  String get maintenance_ux_badge_checking => '进行中';
+
+  @override
+  String get maintenance_ux_badge_not_checked => '尚未检查';
+
+  @override
+  String get maintenance_ux_badge_prepared => '文件已准备';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => '可以准备';
+
+  @override
+  String get maintenance_ux_badge_restart_required => '需要重启';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => '已恢复旧版本';
+
+  @override
+  String get maintenance_ux_badge_uncertain => '需要检查状态';
+
+  @override
+  String get maintenance_ux_badge_updated => '已更新';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'Voice 已暂停';
+
+  @override
+  String get maintenance_ux_benefit =>
+      '更新服务器上的 Hermes 软件，让群聊可以把任务交给智能体并在每项任务完成时收到报告，并可上传最大 256 MiB 的文件（超过 25 MiB 的文件需要此更新）。';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      '使用更新后的文件重启服务器并验证群组任务功能？设置、模型与房间保持不变。';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      '暂时停止服务器和控制台以安装更新文件？设置、模型与房间均会保留。重启需单独确认。';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      '不修改 Core 文件，取消更新并重启 Voice 服务？';
+
+  @override
+  String get maintenance_ux_confirm_inspect => '对此服务器执行只读检查？不会停止服务或修改文件。';
+
+  @override
+  String get maintenance_ux_confirm_receipt =>
+      '读取服务器保存的更新回执？此操作为只读，不会停止或更改任何内容。';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      '在不重复操作的情况下检查待处理的 Voice 步骤？不会停止或启动任何服务。';
+
+  @override
+  String get maintenance_ux_confirm_renew => '验证已完成的更新并清除此记录？不会停止或重启任何服务。';
+
+  @override
+  String get maintenance_ux_confirm_restart_old => '使用恢复的旧版本重启服务器？新更新不会生效。';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice => '重新启动独立 Voice 服务并验证其运行？';
+
+  @override
+  String get maintenance_ux_confirm_rollback => '恢复旧版 Core 文件并保持服务器离线？重启需单独确认。';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      '在此服务器上准备已验证的更新备份？服务器保持在线，Core 文件不会变更。';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      '暂停空闲的 Voice 服务并准备更新备份？此步骤不会修改 Core 文件。';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return '目标：$target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic => '复制诊断报告';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => '取消更新并恢复 Voice';
+
+  @override
+  String get maintenance_ux_cta_check => '检查服务器';
+
+  @override
+  String get maintenance_ux_cta_check_again => '重新检查服务器';
+
+  @override
+  String get maintenance_ux_cta_check_status => '检查更新状态';
+
+  @override
+  String get maintenance_ux_cta_finish => '验证并允许后续更新';
+
+  @override
+  String get maintenance_ux_cta_install => '停止服务器并安装';
+
+  @override
+  String get maintenance_ux_cta_prepare => '准备更新';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => '暂停 Voice 并准备';
+
+  @override
+  String get maintenance_ux_cta_recheck => '重新检查';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice => '检查待处理的 Voice 状态';
+
+  @override
+  String get maintenance_ux_cta_restart => '重启并验证服务器';
+
+  @override
+  String get maintenance_ux_cta_restart_old => '重启旧版本服务器';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => '恢复 Voice 服务';
+
+  @override
+  String get maintenance_ux_cta_rollback => '回滚到旧文件';
+
+  @override
+  String get maintenance_ux_details_action_id => '操作 ID';
+
+  @override
+  String get maintenance_ux_details_raw_code => '诊断代码';
+
+  @override
+  String get maintenance_ux_details_raw_state => '原始状态';
+
+  @override
+  String get maintenance_ux_details_recovery => '恢复操作';
+
+  @override
+  String get maintenance_ux_details_title => '技术详情与恢复';
+
+  @override
+  String get maintenance_ux_details_version => '更新版本';
+
+  @override
+  String get maintenance_ux_diagnostic_copied => '已复制诊断报告（不含任何密码）。';
+
+  @override
+  String get maintenance_ux_err_auth_body => '请检查 SSH 用户名和密码后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'SSH 登录失败';
+
+  @override
+  String get maintenance_ux_err_blocked_body => '已有未完成的更新记录。请检查更新状态，不要重复执行。';
+
+  @override
+  String get maintenance_ux_err_blocked_title => '已阻止此操作以保护服务器';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      '请确认服务器在线且网络可达后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      '发送更新步骤后连接中断。切勿假定服务器未变 — 请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_connection_title => '无法连接到服务器';
+
+  @override
+  String get maintenance_ux_err_diff_release_body => '开始新更新前，请先检查更新状态以完成早期记录。';
+
+  @override
+  String get maintenance_ux_err_diff_release_title => '存在其他版本的未完成更新';
+
+  @override
+  String get maintenance_ux_err_host_key_body =>
+      '服务器密钥与输入的固定指纹不匹配。请核实后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      '此服务器的 SSH 密钥与你之前确认的不同。重装服务器后可能会这样，但也可能意味着有人在拦截连接。Ares 已在登录前停止。如果这是预期的变化，请在 SSH 对话框中输入新指纹。';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      '此地址上的服务器不是运行你网关的那台机器：它的 SSH 密钥与网关报告的密钥不符。Ares 已在登录前停止。如果你通过其他地址或容器访问服务器，请在 SSH 对话框中输入它的指纹。';
+
+  @override
+  String get maintenance_ux_err_host_key_title => 'SSH 主机密钥指纹不匹配';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      '请检查主机、端口和用户名。指纹是可选的；如果填写，必须是 SHA256: 后跟 43 个字符。服务器未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'SSH 信息无效';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      '服务器返回了无法读取或不匹配的回执。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      '步骤发送后服务器返回了无法读取的回执。继续前请检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_malformed_title => '无法验证服务器响应';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      '请输入 SSH 密码以连接。密码绝不保存。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_missing_password_title => '需要 SSH 密码';
+
+  @override
+  String get maintenance_ux_err_stale_body => '请返回“服务器插件”并为当前服务器重新打开此页面。';
+
+  @override
+  String get maintenance_ux_err_stale_title => '活动服务器连接已切换';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      '请使用发起更新时的同一 SSH 主机、端口、用户和指纹，或先重新检查。';
+
+  @override
+  String get maintenance_ux_err_target_changed_title => 'SSH 目标或保存记录已变化';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      '检查超时未完成。请检查网络后重试。未做任何更改。';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      '请求发送后超时。继续前请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_timeout_title => '服务器响应超时';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      '无法完成检查。未对服务器做任何更改。你可以在下方复制安全的诊断报告。';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      '在收到确认前步骤已结束。继续前请检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_unknown_title => '发生错误';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      '无法通过认证连接确认服务器进程。请待启动完成后检查更新状态。';
+
+  @override
+  String get maintenance_ux_err_unverified_title => '无法验证正在运行的服务器';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      '结束此更新记录前，请先恢复暂停的 Voice 服务。';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title => '必须先恢复 Voice 服务';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return '此连接要求准确主机 $host。请在 SSH 对话框中输入 $host。未对服务器做任何更改。';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title => '输入的服务器主机不正确';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      '工作方式：Ares 通过 SSH 登录服务器，每一步都在你确认后才执行。检查不会更改任何内容。你的设置、模型、聊天和房间都会保留，出现问题时可以恢复到之前的版本。';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return '上次检查时间：$time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      '检查你的服务器以开始。检查为只读操作，不会停止服务或更改文件。';
+
+  @override
+  String get maintenance_ux_phase_connecting => '正在通过 SSH 连接...';
+
+  @override
+  String get maintenance_ux_phase_preparing => '正在准备验证检查...';
+
+  @override
+  String get maintenance_ux_phase_sending => '正在向服务器发送请求...';
+
+  @override
+  String get maintenance_ux_phase_verifying => '正在验证已认证的服务器运行状态...';
+
+  @override
+  String get maintenance_ux_phase_waiting => '正在等待服务器结果...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return '第 $step 步，共 $total 步';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline => '服务器当前文件与预期基线版本不匹配。';
+
+  @override
+  String get maintenance_ux_reason_busy => '服务器或 Voice 服务上仍有聊天或任务在运行。';
+
+  @override
+  String get maintenance_ux_reason_generic => '为保护你的环境，服务器拒绝了此步骤。';
+
+  @override
+  String get maintenance_ux_reason_lifecycle => '服务器未能确认已正常停止或启动。';
+
+  @override
+  String get maintenance_ux_reason_other_gateway => '此服务器上正在运行另一个网关进程。';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      '服务器上的 Hermes 正在重启。更新会等到它恢复运行且没有任务在进行时再开始。';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env => '此服务器安装方式或服务管理器不支持自动更新。';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail => '无法自动控制独立 Voice 服务。';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      '来自上次会话的本地记录 — 请重新检查以确认服务器当前状态。';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return '使用你在该机器上用于 SSH 的用户名和密码登录 $host。Ares 只使用一次密码，绝不保存。';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return '必须与此服务器主机一致：$host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      '服务器已重启，但新功能尚未确认。请检查更新状态，不要重复重启。';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      '更新文件已安装，服务器当前已离线。请批准重启以恢复上线并验证群组任务功能。';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'Hermes 正忙：服务器上有聊天或任务正在运行，包括在此应用中打开的聊天。请等它们完成后再检查。没有停止或更改任何内容。';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      '更新已在修改 Core 前取消。旧版服务器与 Voice 服务均在运行。';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      '服务器更新已验证，但 Voice 仍处于暂停状态。请恢复 Voice 以完成更新。';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      '在此设备上发现早期的更新记录。这只是本地保存的记录，并非服务器实时状态 — 请先检查更新状态。';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      '你的服务器已完成更新并验证通过。群组任务链接与完成功能现已可用。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      '服务器检查已通过。现在可以准备更新备份，此步骤不会停止服务器，也不会修改 Core 文件。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      '服务器检查已通过。独立 Voice 服务当前空闲，可在更新期间安全暂停。准备阶段不会修改 Core 文件。';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note => '你的 Voice 服务也已恢复并确认运行。';
+
+  @override
+  String get maintenance_ux_state_refused_body =>
+      '为保护你的安装环境，服务器拒绝了此步骤。请查看下方原因。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      '服务器正在运行已恢复的旧版本。新更新尚未安装。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      '旧版服务器文件已恢复并验证。服务器当前离线且未更新。准备好后请重启旧版本服务器。';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      '更新文件已准备就绪。服务器仍保持旧版本运行且未修改。安装会短暂停止服务器，重启需要单独确认。';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'Voice 服务已为此更新暂停。你可以立即安装，或取消并恢复 Voice（不修改 Core）。';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      '无法确认上一步结果。请勿重复操作，先检查服务器上保存的回执。';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      '当前服务器环境暂不支持自动更新。未停止任何服务，也未修改文件。';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'Voice 已暂停，但在修改 Core 之前准备被拒绝。Core 未被更改，请立即恢复 Voice。';
+
+  @override
+  String get maintenance_ux_step_check => '检查';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      '在不做任何更改的情况下检查服务器，并确认没有正在运行的聊天或任务。';
+
+  @override
+  String get maintenance_ux_step_install => '安装';
+
+  @override
+  String get maintenance_ux_step_install_desc => '短暂停止服务器并放入新文件。';
+
+  @override
+  String get maintenance_ux_step_prepare => '准备';
+
+  @override
+  String get maintenance_ux_step_prepare_desc => '下载更新并备份当前文件。服务器继续运行。';
+
+  @override
+  String get maintenance_ux_step_restart => '重启并验证';
+
+  @override
+  String get maintenance_ux_step_restart_desc => '重新启动服务器并确认更新正常工作。';
+
+  @override
+  String get maintenance_ux_step_restore_voice => '恢复 Voice';
+
+  @override
+  String get maintenance_ux_title => '更新你的服务器';
+
+  @override
+  String get maintenance_ux_trust_accept => '信任并继续';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return '这是 Ares 第一次通过 SSH 连接 $host，你的网关无法确认它是哪台机器。以下是服务器的 SSH 密钥指纹：';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      '如需核对，请在服务器上运行 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub。Ares 会记住你的选择，如果此服务器的密钥发生变化就会停止。';
+
+  @override
+  String get maintenance_ux_trust_title => '信任此服务器？';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      '在暂存前暂时暂停已验证的 Voice 服务，并在验证完成或取消后恢复';
+
+  @override
+  String get maintenance_voice_paused =>
+      '已验证的 Voice 服务已为此维护操作暂停。请在验证 Core 激活、回滚或取消后恢复。';
+
+  @override
+  String get ng_boosterhost_activate => '开启';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      '从现在起，当某个额度即将重置时，服务器会自行更改默认模型，之后再改回来。你可以在模型页面暂停它。';
+
+  @override
+  String get ng_boosterhost_activate_title => '开启加速器？';
+
+  @override
+  String get ng_boosterhost_card_body => '优先使用即将重置的订阅额度。可通过 SSH 安装、更新或开启。';
+
+  @override
+  String get ng_boosterhost_check => '检查服务器';
+
+  @override
+  String get ng_boosterhost_done => '已完成。';
+
+  @override
+  String get ng_boosterhost_err_busy => '服务器上正在进行另一项加速器更改。请稍后再试。';
+
+  @override
+  String get ng_boosterhost_err_connect => '无法通过 SSH 连接。请检查主机、端口、用户名、密码和指纹。';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      '这些 SSH 信息无效。请检查主机、用户名和指纹（SHA256:…）。';
+
+  @override
+  String get ng_boosterhost_err_enable => '插件已复制，但 Hermes 无法启用它。';
+
+  @override
+  String get ng_boosterhost_err_hermes => '在服务器上此帐户的主文件夹中找不到 Hermes。';
+
+  @override
+  String get ng_boosterhost_err_host_key => '服务器的主机密钥不匹配。未发送任何内容。';
+
+  @override
+  String get ng_boosterhost_err_import => '无法用此服务器的 Hermes Python 启动插件。未做任何更改。';
+
+  @override
+  String get ng_boosterhost_err_not_installed => '此服务器上未安装加速器。';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return '服务器无法完成此操作（$code）。';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt => '服务器的回复与此请求不符，因此不做任何假设。请重新检查服务器。';
+
+  @override
+  String get ng_boosterhost_err_settings => '服务器上的加速器设置无效。';
+
+  @override
+  String get ng_boosterhost_err_unreachable => '服务器在该地址和端口上没有响应。';
+
+  @override
+  String get ng_boosterhost_install => '安装';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return '已安装：$version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      '通过 SSH 将配额加速器安装到此网关的服务器上，方式与服务器维护更新群聊 Core 相同。它每 5 分钟运行一次，以仅观察模式启动，只有在你开启后才会更改默认模型。要监视的额度在服务器上的设置文件中配置。';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return '默认模型：$model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return '模式：$mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => '已开启';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      '在服务器的 ~/.hermes/plugin-data/model-booster/settings.json 中添加规则，以选择要监视的额度。';
+
+  @override
+  String get ng_boosterhost_not_checked => '尚未检查。“检查服务器”只会通过 SSH 连接，不会更改任何内容。';
+
+  @override
+  String get ng_boosterhost_not_installed => '未安装';
+
+  @override
+  String get ng_boosterhost_open => '设置';
+
+  @override
+  String get ng_boosterhost_remove => '移除';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      '会先撤销正在进行的加速，因此默认模型会恢复为原来的模型。设置和更改记录会保留在服务器上。';
+
+  @override
+  String get ng_boosterhost_remove_title => '移除配额加速器？';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正在监视 $count 个额度',
+      zero: '未监视任何额度',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => '每 5 分钟运行一次';
+
+  @override
+  String get ng_boosterhost_sched_missing => '未设置';
+
+  @override
+  String get ng_boosterhost_sched_stopped => '已安装但未运行';
+
+  @override
+  String get ng_boosterhost_sched_unsupported => '此服务器既没有 launchd 也没有 systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return '计划：$state';
+  }
+
+  @override
+  String get ng_boosterhost_title => '配额加速器';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      '此处有一份不是由 Ares 安装的副本。安装会替换它，并在服务器上保留旧副本。';
+
+  @override
+  String get ng_boosterhost_update => '更新';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return '有可用更新（$version）。';
+  }
+
+  @override
+  String get ng_boosterhost_working => '正在服务器上处理…';
+
+  @override
+  String get ng_core_handoff_supported => '当前连接的服务器支持群组任务完成交接。';
+
+  @override
+  String get ng_core_handoff_title => '群组任务完成';
+
+  @override
+  String get ng_core_handoff_unknown => '无法验证此服务器的 Core 功能。未尝试更新。';
+
+  @override
+  String get ng_core_handoff_update =>
+      '缺少 Core 支持。请使用下方 SSH 维护，检查能否安全更新此服务器。插件无法添加此 Core 功能。';
+
+  @override
+  String get ng_desktop_local_account_label => '此电脑（本地 Hermes）';
+
+  @override
+  String get ng_desktop_local_action_activate => '启用';
+
+  @override
+  String get ng_desktop_local_action_delete => '删除';
+
+  @override
+  String get ng_desktop_local_action_download => '下载';
+
+  @override
+  String get ng_desktop_local_action_eject => '卸载内存';
+
+  @override
+  String get ng_desktop_local_badge_computer => '此电脑';
+
+  @override
+  String get ng_desktop_local_cancel_install => '取消';
+
+  @override
+  String get ng_desktop_local_catalog_empty => '暂无可用目录模型。';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '安装最新版 Hermes 及其模型引擎后，将再显示 $count 个模型。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => '模型目录';
+
+  @override
+  String get ng_desktop_local_checking => '正在检查本地 Hermes 安装…';
+
+  @override
+  String get ng_desktop_local_custom_models_section => '已下载与导入的模型';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return '要从此电脑删除 $model 吗？';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => '安装引擎';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return '本地模型引擎已就绪（$backend）';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed => '尚未安装本地模型引擎';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'Hermes 意外停止（退出码 $code）。';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'Hermes 在启动期间退出（退出码 $code）。';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout => 'Hermes 准备就绪耗时过长。';
+
+  @override
+  String get ng_desktop_local_error_not_installed => '此电脑尚未安装 Hermes。';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed => '无法在此电脑上启动 Hermes。';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return '系统内存：可用 $available / 共 $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => '硬件与引擎';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return '统一内存：$vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return '显存：$vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => '此电脑上的 Hermes';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return '$repo 中的 GGUF 文件';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint => '搜索 GGUF 模型（如 Qwen3、Llama、Gemma）…';
+
+  @override
+  String get ng_desktop_local_hf_no_files => '此仓库中未找到可用的 GGUF 文件。';
+
+  @override
+  String get ng_desktop_local_hf_no_results => '未找到匹配的 GGUF 仓库。';
+
+  @override
+  String get ng_desktop_local_hf_search => '搜索';
+
+  @override
+  String get ng_desktop_local_hf_section => '搜索 Hugging Face GGUF';
+
+  @override
+  String get ng_desktop_local_install => '安装 Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => '安装失败';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return '安装失败（退出码 $code）';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => '已安装';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return '已安装 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => '正在安装 Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => '已暂停';
+
+  @override
+  String get ng_desktop_local_log_copied => '已复制日志';
+
+  @override
+  String get ng_desktop_local_log_empty => '暂无日志输出。';
+
+  @override
+  String get ng_desktop_local_log_install_tab => '安装程序';
+
+  @override
+  String get ng_desktop_local_log_server_tab => '服务器';
+
+  @override
+  String get ng_desktop_local_log_title => '本地 Hermes 日志';
+
+  @override
+  String get ng_desktop_local_models_section => '本地模型';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      '请先在上方启动本地 Hermes，以查看硬件适配情况、下载模型并管理本地模型服务器。';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      '此 Hermes 版本未提供本地模型 API。请更新 Hermes 以在此管理本地模型。';
+
+  @override
+  String get ng_desktop_local_not_installed => '未安装';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      '将最新官方 Hermes 版本下载并安装到 Ares 私有目录中。';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'Ares 在自己的独立文件夹中管理私有 Hermes 安装，与此电脑上已有的其他 Hermes 环境相互隔离。';
+
+  @override
+  String get ng_desktop_local_phone_chat => '仅基础聊天';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return '$ram 内存';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => '小型模型';
+
+  @override
+  String get ng_desktop_local_phone_tools => '支持工具';
+
+  @override
+  String get ng_desktop_local_pill_active => '当前启用';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => '已下载';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => '适配 GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => '已加载';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine => '需更新引擎';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => '使用内存';
+
+  @override
+  String get ng_desktop_local_pill_recommended => '推荐';
+
+  @override
+  String get ng_desktop_local_pill_too_big => '体积过大';
+
+  @override
+  String get ng_desktop_local_pill_vision => '视觉';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'Hermes $version 已就绪。重新启动即可完成更新，只需几秒钟。';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => '重新启动以更新';
+
+  @override
+  String get ng_desktop_local_retry_install => '重试';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return '正在此电脑上运行（端口 $port）';
+  }
+
+  @override
+  String get ng_desktop_local_server_running => '模型服务器运行中';
+
+  @override
+  String get ng_desktop_local_server_start => '启动服务器';
+
+  @override
+  String get ng_desktop_local_server_stop => '停止服务器';
+
+  @override
+  String get ng_desktop_local_server_stopped => '模型服务器已停止';
+
+  @override
+  String get ng_desktop_local_sideload_button => '导入 GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      '注册此电脑上已有的 .gguf 文件，尽可能不进行复制。';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return '已导入 $model';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title => '导入本地 GGUF 文件';
+
+  @override
+  String get ng_desktop_local_update => '更新';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return '有可用更新 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => '正在更新 Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => '使用此电脑';
+
+  @override
+  String get ng_desktop_local_view_log => '查看日志';
+
+  @override
+  String get ng_local_already_downloading => '此模型已在下载中';
+
+  @override
+  String get ng_local_downloading => '正在下载';
+
+  @override
+  String get ng_server_plugins_also_needed => '还需要';
+
+  @override
+  String get ng_server_plugins_camofox_for => 'Hermes 操控的浏览器，主机浏览器显示的就是它。';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      '一台 Camofox 浏览器服务器，并在 Hermes 服务器上设置 CAMOFOX_URL。';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'Ares 会请这台 Hermes 服务器从 $source 下载 $name 并启用。';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return '安装 $name？';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for => '为推送通知配对此设备。';
+
+  @override
+  String get ng_server_plugins_connector_note => '连接器可以访问的推送中继，例如 Ares 推送中继。';
+
+  @override
+  String get ng_server_plugins_enable => '启用';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      '主机浏览器：显示 Hermes 在它自己电脑上使用的浏览器。';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return '$name 已安装。';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      '这些插件运行在你的 Hermes 服务器上。Ares 会请 Hermes 下载并启用插件；在你确认之前不会安装任何内容。';
+
+  @override
+  String get ng_server_plugins_mobile_push_for => '通过 UnifiedPush 发送后台通知。';
+
+  @override
+  String get ng_server_plugins_mobile_push_note => '服务器上的签名密钥和设置。请参阅推送设置指南。';
+
+  @override
+  String get ng_server_plugins_phone_for => '聊天在此服务器而非手机上运行时的手机操作。';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      '支持客户端工具的 Hermes。较旧的服务器需要手机操作指南中的补丁。';
+
+  @override
+  String get ng_server_plugins_relay_for => '把连接器的通知送到 Ares。';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      '中继服务本身，需在服务器上用 Ares 仓库中的 install.sh 启动。';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      '如果插件安装后无法使用，请在“主机”中重启网关。重启会中断正在进行的聊天。';
+
+  @override
+  String get ng_server_plugins_state_missing => '未安装';
+
+  @override
+  String get ng_server_plugins_state_off => '已安装，未启用';
+
+  @override
+  String get ng_server_plugins_state_on => '已安装';
+
+  @override
+  String get ng_server_plugins_title => '服务器插件';
+
+  @override
+  String get ng_server_plugins_unavailable => '这台 Hermes 不支持从 Ares 列出或安装插件。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      '留空即可：Ares 会通过网关确认服务器，或询问你一次。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional => '主机密钥指纹（可选）';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -51194,4 +53410,1109 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_h1ba_annotate_save_note => '儲存';
+
+  @override
+  String get maint_queue_badge_cancelled => '佇列已取消';
+
+  @override
+  String get maint_queue_badge_expired => '佇列已到期';
+
+  @override
+  String get maint_queue_badge_failed => '排程更新失敗';
+
+  @override
+  String get maint_queue_badge_running => '正在更新';
+
+  @override
+  String get maint_queue_badge_waiting => '等待閒置';
+
+  @override
+  String get maint_queue_confirm_body =>
+      'Ares 會每 5 分鐘檢查一次，在沒有任何工作執行時自動安裝更新（閘道器會短暫重啟）。若更新檢查失敗，系統會自動回復。此佇列將於 7 天後到期，並在完成後自動移除自身。';
+
+  @override
+  String get maint_queue_confirm_cancel_body => '從伺服器移除排程更新工作？目前未停止或變更任何內容。';
+
+  @override
+  String get maint_queue_confirm_cancel_title => '取消排程更新？';
+
+  @override
+  String get maint_queue_confirm_title => '閒置時執行更新？';
+
+  @override
+  String get maint_queue_cta_cancel => '取消排程更新';
+
+  @override
+  String get maint_queue_cta_run_when_idle => '閒置時執行';
+
+  @override
+  String get maint_queue_details_state => '佇列狀態';
+
+  @override
+  String maint_queue_expires(String time) {
+    return '到期時間：$time';
+  }
+
+  @override
+  String maint_queue_last_checked(String time) {
+    return '上次檢查：$time';
+  }
+
+  @override
+  String get maint_queue_outcome_cancelled => '排程更新已取消，並移除了排程工作。未做任何變更。';
+
+  @override
+  String get maint_queue_outcome_done => '排程更新已自動完成，並移除了排程工作。';
+
+  @override
+  String get maint_queue_outcome_expired =>
+      '排程更新在 7 天內未等到閒置時段而到期，並移除了排程工作。未做任何變更。';
+
+  @override
+  String maint_queue_outcome_failed(String reason) {
+    return '排程更新已停止，並移除了排程工作。$reason';
+  }
+
+  @override
+  String get maint_queue_running_body => '伺服器已閒置，正在安裝更新。請稍後再檢查狀態。';
+
+  @override
+  String get maint_queue_voice_checkbox => '更新時也暫停閒置的 Voice 服務，完成後再重新啟動';
+
+  @override
+  String get maint_queue_waiting_body =>
+      '伺服器每 5 分鐘檢查一次，在沒有任何工作執行時會自動安裝更新，隨後移除此工作。';
+
+  @override
+  String maint_queue_waiting_reason(String reason) {
+    return '等待原因：$reason';
+  }
+
+  @override
+  String get maint_queue_waiting_title => '正在等待伺服器閒置';
+
+  @override
+  String get maintenance_core_verified_awaiting_voice =>
+      'Core 已更新並驗證。Voice 仍處於暫停狀態；請明確還原它以完成操作。';
+
+  @override
+  String get maintenance_title => '透過 SSH 維護伺服器';
+
+  @override
+  String get maintenance_ux_badge_awaiting_verify => '等待驗證';
+
+  @override
+  String get maintenance_ux_badge_blocked => '未就緒';
+
+  @override
+  String get maintenance_ux_badge_busy => '伺服器忙碌';
+
+  @override
+  String get maintenance_ux_badge_cancelled => '已取消更新';
+
+  @override
+  String get maintenance_ux_badge_checking => '進行中';
+
+  @override
+  String get maintenance_ux_badge_not_checked => '尚未檢查';
+
+  @override
+  String get maintenance_ux_badge_prepared => '檔案已準備';
+
+  @override
+  String get maintenance_ux_badge_ready_to_prepare => '可以準備';
+
+  @override
+  String get maintenance_ux_badge_restart_required => '需要重新啟動';
+
+  @override
+  String get maintenance_ux_badge_rolled_back => '已還原舊版本';
+
+  @override
+  String get maintenance_ux_badge_uncertain => '需要檢查狀態';
+
+  @override
+  String get maintenance_ux_badge_updated => '已更新';
+
+  @override
+  String get maintenance_ux_badge_voice_paused => 'Voice 已暫停';
+
+  @override
+  String get maintenance_ux_benefit =>
+      '更新伺服器上的 Hermes 軟體，讓群組聊天可以把任務交給代理並在每項任務完成時收到報告，並可上傳最大 256 MiB 的檔案（超過 25 MiB 的檔案需要此更新）。';
+
+  @override
+  String get maintenance_ux_confirm_activate =>
+      '使用更新檔案重啟伺服器並驗證群組任務功能？設定、模型與房間維持不變。';
+
+  @override
+  String get maintenance_ux_confirm_apply =>
+      '暫時停止伺服器與控制台以安裝更新檔案？設定、模型與房間會保留。重啟需另外確認。';
+
+  @override
+  String get maintenance_ux_confirm_cancel_voice =>
+      '不修改 Core 檔案，取消更新並重啟 Voice 服務？';
+
+  @override
+  String get maintenance_ux_confirm_inspect => '對此伺服器執行唯讀檢查？不會停止服務或修改檔案。';
+
+  @override
+  String get maintenance_ux_confirm_receipt => '讀取伺服器保存的更新回執？此為唯讀操作，不會變更任何內容。';
+
+  @override
+  String get maintenance_ux_confirm_reconcile_voice =>
+      '在不重複執行的情況下檢查待處理的 Voice 步驟？不會停止或啟動任何服務。';
+
+  @override
+  String get maintenance_ux_confirm_renew => '驗證已完成的更新並清除此紀錄？不會停止或重啟任何服務。';
+
+  @override
+  String get maintenance_ux_confirm_restart_old => '使用還原的舊版本重啟伺服器？新更新不會啟用。';
+
+  @override
+  String get maintenance_ux_confirm_restore_voice => '重新啟動獨立 Voice 服務並驗證運作？';
+
+  @override
+  String get maintenance_ux_confirm_rollback => '還原舊版 Core 檔案並維持伺服器離線？重啟需另外確認。';
+
+  @override
+  String get maintenance_ux_confirm_stage =>
+      '在此伺服器準備已驗證的更新備份？伺服器保持上線且 Core 檔案不變。';
+
+  @override
+  String get maintenance_ux_confirm_stage_voice =>
+      '暫停閒置的 Voice 服務並準備更新備份？此步驟不修改 Core 檔案。';
+
+  @override
+  String maintenance_ux_confirm_target(String target) {
+    return '目標：$target';
+  }
+
+  @override
+  String get maintenance_ux_copy_diagnostic => '複製診斷報告';
+
+  @override
+  String get maintenance_ux_cta_cancel_voice => '取消更新並還原 Voice';
+
+  @override
+  String get maintenance_ux_cta_check => '檢查伺服器';
+
+  @override
+  String get maintenance_ux_cta_check_again => '重新檢查伺服器';
+
+  @override
+  String get maintenance_ux_cta_check_status => '檢查更新狀態';
+
+  @override
+  String get maintenance_ux_cta_finish => '驗證並允許後續更新';
+
+  @override
+  String get maintenance_ux_cta_install => '停止伺服器並安裝';
+
+  @override
+  String get maintenance_ux_cta_prepare => '準備更新';
+
+  @override
+  String get maintenance_ux_cta_prepare_voice => '暫停 Voice 並準備';
+
+  @override
+  String get maintenance_ux_cta_recheck => '重新檢查';
+
+  @override
+  String get maintenance_ux_cta_reconcile_voice => '檢查待處理的 Voice 狀態';
+
+  @override
+  String get maintenance_ux_cta_restart => '重啟並驗證伺服器';
+
+  @override
+  String get maintenance_ux_cta_restart_old => '重啟舊版本伺服器';
+
+  @override
+  String get maintenance_ux_cta_restore_voice => '還原 Voice 服務';
+
+  @override
+  String get maintenance_ux_cta_rollback => '還原至舊檔案';
+
+  @override
+  String get maintenance_ux_details_action_id => '操作 ID';
+
+  @override
+  String get maintenance_ux_details_raw_code => '診斷代碼';
+
+  @override
+  String get maintenance_ux_details_raw_state => '原始狀態';
+
+  @override
+  String get maintenance_ux_details_recovery => '還原操作';
+
+  @override
+  String get maintenance_ux_details_title => '技術詳情與還原';
+
+  @override
+  String get maintenance_ux_details_version => '更新版本';
+
+  @override
+  String get maintenance_ux_diagnostic_copied => '已複製診斷報告（不含密碼）。';
+
+  @override
+  String get maintenance_ux_err_auth_body => '請檢查 SSH 使用者名稱與密碼後重試。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_auth_title => 'SSH 登入失敗';
+
+  @override
+  String get maintenance_ux_err_blocked_body => '已有未完成的更新紀錄。請檢查更新狀態而非重複執行。';
+
+  @override
+  String get maintenance_ux_err_blocked_title => '已封鎖操作以保護伺服器';
+
+  @override
+  String get maintenance_ux_err_connection_body_readonly =>
+      '請確認伺服器在線上且網路可達後重試。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_connection_body_uncertain =>
+      '送出更新步驟後連線中斷。切勿假設伺服器未變 — 請先檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_err_connection_title => '無法連線至伺服器';
+
+  @override
+  String get maintenance_ux_err_diff_release_body => '開始新更新前，請先檢查更新狀態以完成先前紀錄。';
+
+  @override
+  String get maintenance_ux_err_diff_release_title => '有其他版本的未完成更新';
+
+  @override
+  String get maintenance_ux_err_host_key_body => '伺服器金鑰與輸入的指紋不符。請核實後重試。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_host_key_changed_body =>
+      '此伺服器的 SSH 金鑰與你先前確認的不同。重新安裝伺服器後可能會這樣，但也可能表示有人在攔截連線。Ares 已在登入前停止。如果這是預期的變更，請在 SSH 對話框中輸入新指紋。';
+
+  @override
+  String get maintenance_ux_err_host_key_gateway_body =>
+      '此位址上的伺服器不是執行你閘道的那台機器：它的 SSH 金鑰與閘道回報的金鑰不符。Ares 已在登入前停止。如果你透過其他位址或容器存取伺服器，請在 SSH 對話框中輸入它的指紋。';
+
+  @override
+  String get maintenance_ux_err_host_key_title => 'SSH 主機金鑰指紋不符';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_body =>
+      '請檢查主機、連接埠和使用者名稱。指紋為選填；如果填寫，必須是 SHA256: 後接 43 個字元。伺服器未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_invalid_ssh_title => 'SSH 資訊無效';
+
+  @override
+  String get maintenance_ux_err_malformed_body_readonly =>
+      '伺服器回傳了無法讀取或不符的回執。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_malformed_body_uncertain =>
+      '步驟送出後回傳了無法讀取的回執。繼續前請檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_err_malformed_title => '無法驗證伺服器回應';
+
+  @override
+  String get maintenance_ux_err_missing_password_body =>
+      '請輸入 SSH 密碼以連線。密碼絕不儲存。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_missing_password_title => '需要 SSH 密碼';
+
+  @override
+  String get maintenance_ux_err_stale_body => '請返回「伺服器外掛」並為目前伺服器重新開啟此畫面。';
+
+  @override
+  String get maintenance_ux_err_stale_title => '活動伺服器連線已切換';
+
+  @override
+  String get maintenance_ux_err_target_changed_body =>
+      '請使用開始更新時的同一 SSH 主機、連接埠、使用者與指紋，或先重新檢查。';
+
+  @override
+  String get maintenance_ux_err_target_changed_title => 'SSH 目標或紀錄已變更';
+
+  @override
+  String get maintenance_ux_err_timeout_body_readonly =>
+      '檢查逾時未完成。請檢查網路後重試。未做任何變更。';
+
+  @override
+  String get maintenance_ux_err_timeout_body_uncertain =>
+      '請求送出後逾時。繼續前請先檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_err_timeout_title => '伺服器回應逾時';
+
+  @override
+  String get maintenance_ux_err_unknown_body_readonly =>
+      '無法完成檢查。未對伺服器做任何變更。你可在下方複製安全的診斷報告。';
+
+  @override
+  String get maintenance_ux_err_unknown_body_uncertain =>
+      '在收到確認前步驟已結束。繼續前請檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_err_unknown_title => '發生錯誤';
+
+  @override
+  String get maintenance_ux_err_unverified_body =>
+      '無法透過認證連線確認伺服器程序。請待啟動完成後檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_err_unverified_title => '無法驗證執行中的伺服器';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_body =>
+      '結束此更新紀錄前，請先還原暫停的 Voice 服務。';
+
+  @override
+  String get maintenance_ux_err_voice_not_restored_title => '必須先還原 Voice 服務';
+
+  @override
+  String maintenance_ux_err_wrong_host_body(String host) {
+    return '此連線需要確切主機 $host。請在 SSH 對話框輸入 $host。未做任何變更。';
+  }
+
+  @override
+  String get maintenance_ux_err_wrong_host_title => '輸入的伺服器主機不正確';
+
+  @override
+  String get maintenance_ux_how_it_works =>
+      '運作方式：Ares 透過 SSH 登入伺服器，每個步驟都在你確認後才執行。檢查不會變更任何內容。你的設定、模型、聊天和房間都會保留，出現問題時可以還原到先前的版本。';
+
+  @override
+  String maintenance_ux_last_checked(String time) {
+    return '上次檢查時間：$time';
+  }
+
+  @override
+  String get maintenance_ux_not_checked_hint =>
+      '檢查你的伺服器以開始。檢查為唯讀操作，不會停止服務或變更檔案。';
+
+  @override
+  String get maintenance_ux_phase_connecting => '正在透過 SSH 連線...';
+
+  @override
+  String get maintenance_ux_phase_preparing => '正在準備驗證檢查...';
+
+  @override
+  String get maintenance_ux_phase_sending => '正在傳送請求至伺服器...';
+
+  @override
+  String get maintenance_ux_phase_verifying => '正在驗證已認證的伺服器執行狀態...';
+
+  @override
+  String get maintenance_ux_phase_waiting => '正在等待伺服器結果...';
+
+  @override
+  String maintenance_ux_progress_step(int step, int total) {
+    return '第 $step 步，共 $total 步';
+  }
+
+  @override
+  String get maintenance_ux_reason_baseline => '伺服器目前檔案與預期基準版本不符。';
+
+  @override
+  String get maintenance_ux_reason_busy => '伺服器或 Voice 服務上仍有聊天或任務在執行。';
+
+  @override
+  String get maintenance_ux_reason_generic => '為保護你的設定，伺服器拒絕了此步驟。';
+
+  @override
+  String get maintenance_ux_reason_lifecycle => '伺服器未確認正常停止或啟動。';
+
+  @override
+  String get maintenance_ux_reason_other_gateway => '此伺服器上正執行另一個閘道程序。';
+
+  @override
+  String get maintenance_ux_reason_restarting =>
+      '伺服器上的 Hermes 正在重新啟動。更新會等到它恢復執行且沒有工作在進行時再開始。';
+
+  @override
+  String get maintenance_ux_reason_unsupported_env => '此伺服器安裝或服務管理員不支援自動更新。';
+
+  @override
+  String get maintenance_ux_reason_voice_unavail => '無法自動控制獨立 Voice 服務。';
+
+  @override
+  String get maintenance_ux_saved_record_banner =>
+      '來自上次工作階段的本機紀錄 — 請重新檢查以確認伺服器目前狀態。';
+
+  @override
+  String maintenance_ux_ssh_body(String host) {
+    return '使用你在該機器上用於 SSH 的使用者名稱和密碼登入 $host。Ares 只使用一次密碼，絕不儲存。';
+  }
+
+  @override
+  String maintenance_ux_ssh_host_helper(String host) {
+    return '必須符合此伺服器主機：$host';
+  }
+
+  @override
+  String get maintenance_ux_state_activated_body =>
+      '伺服器已重新啟動，但新功能尚未確認。請檢查更新狀態，切勿再次重啟。';
+
+  @override
+  String get maintenance_ux_state_applied_body =>
+      '更新檔案已安裝，伺服器目前離線。請批准重新啟動以恢復上線並驗證功能。';
+
+  @override
+  String get maintenance_ux_state_busy_body =>
+      'Hermes 忙碌中：伺服器上有聊天或任務正在執行，包括在此應用程式中開啟的聊天。請等它們完成後再檢查。沒有停止或變更任何內容。';
+
+  @override
+  String get maintenance_ux_state_cancelled_body =>
+      '更新已在修改 Core 前取消。舊版伺服器與 Voice 服務皆在執行。';
+
+  @override
+  String get maintenance_ux_state_core_verified_voice_body =>
+      '伺服器更新已驗證，但 Voice 仍處於暫停狀態。請還原 Voice 以完成更新。';
+
+  @override
+  String get maintenance_ux_state_pending_local_body =>
+      '在此裝置發現先前的更新紀錄。這是本機紀錄而非即時狀態 — 請先檢查更新狀態。';
+
+  @override
+  String get maintenance_ux_state_ready_body =>
+      '你的伺服器已更新並驗證通過。群組任務連結與完成功能現已可用。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_body =>
+      '伺服器檢查通過。現在可準備更新備份，此步驟不會停止伺服器或修改 Core 檔案。';
+
+  @override
+  String get maintenance_ux_state_ready_prepare_voice_body =>
+      '伺服器檢查通過。獨立 Voice 服務目前閒置，可在更新期間安全暫停。準備階段不會修改 Core 檔案。';
+
+  @override
+  String get maintenance_ux_state_ready_voice_note => '你的 Voice 服務也已還原並確認執行中。';
+
+  @override
+  String get maintenance_ux_state_refused_body => '為保護你的安裝，伺服器拒絕了此步驟。請檢視下方原因。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_running_body =>
+      '伺服器正在執行已還原的舊版本。新更新尚未安裝。';
+
+  @override
+  String get maintenance_ux_state_rolled_back_stopped_body =>
+      '舊版伺服器檔案已還原並驗證。伺服器目前離線且未更新。準備好後請重啟舊版本伺服器。';
+
+  @override
+  String get maintenance_ux_state_staged_body =>
+      '更新檔案已準備完成。伺服器仍維持舊版本運行。安裝會短暫停止伺服器，重啟需要另外確認。';
+
+  @override
+  String get maintenance_ux_state_staged_voice_note =>
+      'Voice 服務已為此更新暫停。你可以立即安裝，或取消並還原 Voice（不修改 Core）。';
+
+  @override
+  String get maintenance_ux_state_unknown_body =>
+      '無法確認上一步結果。請勿重複操作，先檢查伺服器保存的回執。';
+
+  @override
+  String get maintenance_ux_state_unsupported_body =>
+      '此伺服器設定目前不支援自動更新。未停止任何服務或修改檔案。';
+
+  @override
+  String get maintenance_ux_state_voice_stopped_body =>
+      'Voice 已暫停，但在修改 Core 前準備遭到拒絕。Core 未變更，請立即還原 Voice。';
+
+  @override
+  String get maintenance_ux_step_check => '檢查';
+
+  @override
+  String get maintenance_ux_step_check_desc =>
+      '在不做任何變更的情況下檢查伺服器，並確認沒有正在執行的聊天或任務。';
+
+  @override
+  String get maintenance_ux_step_install => '安裝';
+
+  @override
+  String get maintenance_ux_step_install_desc => '短暫停止伺服器並放入新檔案。';
+
+  @override
+  String get maintenance_ux_step_prepare => '準備';
+
+  @override
+  String get maintenance_ux_step_prepare_desc => '下載更新並備份目前的檔案。伺服器繼續執行。';
+
+  @override
+  String get maintenance_ux_step_restart => '重啟並驗證';
+
+  @override
+  String get maintenance_ux_step_restart_desc => '重新啟動伺服器並確認更新正常運作。';
+
+  @override
+  String get maintenance_ux_step_restore_voice => '還原 Voice';
+
+  @override
+  String get maintenance_ux_title => '更新你的伺服器';
+
+  @override
+  String get maintenance_ux_trust_accept => '信任並繼續';
+
+  @override
+  String maintenance_ux_trust_body(String host) {
+    return '這是 Ares 第一次透過 SSH 連線到 $host，你的閘道無法確認它是哪台機器。以下是伺服器的 SSH 金鑰指紋：';
+  }
+
+  @override
+  String get maintenance_ux_trust_note =>
+      '如需核對，請在伺服器上執行 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub。Ares 會記住你的選擇，如果此伺服器的金鑰改變就會停止。';
+
+  @override
+  String get maintenance_ux_trust_title => '信任此伺服器？';
+
+  @override
+  String get maintenance_voice_consent_checkbox =>
+      '在暫存前暫時暫停已驗證的 Voice 服務，並在驗證完成或取消後恢復';
+
+  @override
+  String get maintenance_voice_paused =>
+      '已驗證的 Voice 服務已為此維護操作暫停。請在驗證 Core 啟用、回復或取消後恢復。';
+
+  @override
+  String get ng_boosterhost_activate => '開啟';
+
+  @override
+  String get ng_boosterhost_activate_body =>
+      '從現在起，當某個額度即將重設時，伺服器會自行變更預設模型，之後再改回來。你可以在模型頁面暫停它。';
+
+  @override
+  String get ng_boosterhost_activate_title => '開啟加速器？';
+
+  @override
+  String get ng_boosterhost_card_body => '優先使用即將重設的訂閱額度。可透過 SSH 安裝、更新或開啟。';
+
+  @override
+  String get ng_boosterhost_check => '檢查伺服器';
+
+  @override
+  String get ng_boosterhost_done => '已完成。';
+
+  @override
+  String get ng_boosterhost_err_busy => '伺服器上正在進行另一項加速器變更。請稍後再試。';
+
+  @override
+  String get ng_boosterhost_err_connect => '無法透過 SSH 連線。請檢查主機、連接埠、使用者名稱、密碼和指紋。';
+
+  @override
+  String get ng_boosterhost_err_details =>
+      '這些 SSH 資訊無效。請檢查主機、使用者名稱和指紋（SHA256:…）。';
+
+  @override
+  String get ng_boosterhost_err_enable => '外掛已複製，但 Hermes 無法啟用它。';
+
+  @override
+  String get ng_boosterhost_err_hermes => '在伺服器上此帳戶的主資料夾中找不到 Hermes。';
+
+  @override
+  String get ng_boosterhost_err_host_key => '伺服器的主機金鑰不符。未傳送任何內容。';
+
+  @override
+  String get ng_boosterhost_err_import => '無法用此伺服器的 Hermes Python 啟動外掛。未做任何變更。';
+
+  @override
+  String get ng_boosterhost_err_not_installed => '此伺服器上未安裝加速器。';
+
+  @override
+  String ng_boosterhost_err_other(String code) {
+    return '伺服器無法完成此操作（$code）。';
+  }
+
+  @override
+  String get ng_boosterhost_err_receipt => '伺服器的回覆與此要求不符，因此不做任何假設。請重新檢查伺服器。';
+
+  @override
+  String get ng_boosterhost_err_settings => '伺服器上的加速器設定無效。';
+
+  @override
+  String get ng_boosterhost_err_unreachable => '伺服器在該位址和連接埠上沒有回應。';
+
+  @override
+  String get ng_boosterhost_install => '安裝';
+
+  @override
+  String ng_boosterhost_installed(String version) {
+    return '已安裝：$version';
+  }
+
+  @override
+  String get ng_boosterhost_intro =>
+      '透過 SSH 將配額加速器安裝到此閘道的伺服器上，方式與伺服器維護更新群組聊天 Core 相同。它每 5 分鐘執行一次，以僅觀察模式啟動，只有在你開啟後才會變更預設模型。要監視的額度在伺服器上的設定檔中設定。';
+
+  @override
+  String ng_boosterhost_main_model(String model) {
+    return '預設模型：$model';
+  }
+
+  @override
+  String ng_boosterhost_mode(String mode) {
+    return '模式：$mode';
+  }
+
+  @override
+  String get ng_boosterhost_mode_active => '已開啟';
+
+  @override
+  String get ng_boosterhost_no_rules =>
+      '在伺服器的 ~/.hermes/plugin-data/model-booster/settings.json 中新增規則，以選擇要監視的額度。';
+
+  @override
+  String get ng_boosterhost_not_checked => '尚未檢查。「檢查伺服器」只會透過 SSH 連線，不會變更任何內容。';
+
+  @override
+  String get ng_boosterhost_not_installed => '未安裝';
+
+  @override
+  String get ng_boosterhost_open => '設定';
+
+  @override
+  String get ng_boosterhost_remove => '移除';
+
+  @override
+  String get ng_boosterhost_remove_body =>
+      '會先撤銷進行中的加速，因此預設模型會恢復為原來的模型。設定和變更記錄會保留在伺服器上。';
+
+  @override
+  String get ng_boosterhost_remove_title => '移除配額加速器？';
+
+  @override
+  String ng_boosterhost_rules(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '正在監視 $count 個額度',
+      zero: '未監視任何額度',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_boosterhost_sched_loaded => '每 5 分鐘執行一次';
+
+  @override
+  String get ng_boosterhost_sched_missing => '未設定';
+
+  @override
+  String get ng_boosterhost_sched_stopped => '已安裝但未執行';
+
+  @override
+  String get ng_boosterhost_sched_unsupported => '此伺服器既沒有 launchd 也沒有 systemd';
+
+  @override
+  String ng_boosterhost_schedule(String state) {
+    return '排程：$state';
+  }
+
+  @override
+  String get ng_boosterhost_title => '配額加速器';
+
+  @override
+  String get ng_boosterhost_unmanaged =>
+      '此處有一份不是由 Ares 安裝的副本。安裝會取代它，並在伺服器上保留舊副本。';
+
+  @override
+  String get ng_boosterhost_update => '更新';
+
+  @override
+  String ng_boosterhost_update_available(String version) {
+    return '有可用更新（$version）。';
+  }
+
+  @override
+  String get ng_boosterhost_working => '正在伺服器上處理…';
+
+  @override
+  String get ng_core_handoff_supported => '目前連線的伺服器支援群組任務完成交接。';
+
+  @override
+  String get ng_core_handoff_title => '群組任務完成';
+
+  @override
+  String get ng_core_handoff_unknown => '無法驗證此伺服器的 Core 功能。未嘗試更新。';
+
+  @override
+  String get ng_core_handoff_update =>
+      '缺少 Core 支援。請使用下方 SSH 維護，檢查能否安全更新此伺服器。外掛無法新增此 Core 功能。';
+
+  @override
+  String get ng_desktop_local_account_label => '此電腦（本機 Hermes）';
+
+  @override
+  String get ng_desktop_local_action_activate => '啟用';
+
+  @override
+  String get ng_desktop_local_action_delete => '刪除';
+
+  @override
+  String get ng_desktop_local_action_download => '下載';
+
+  @override
+  String get ng_desktop_local_action_eject => '卸載';
+
+  @override
+  String get ng_desktop_local_badge_computer => '此電腦';
+
+  @override
+  String get ng_desktop_local_cancel_install => '取消';
+
+  @override
+  String get ng_desktop_local_catalog_empty => '尚無可用的目錄模型。';
+
+  @override
+  String ng_desktop_local_catalog_engine_hint(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '安裝最新版 Hermes 及其模型引擎後，將再顯示 $count 個模型。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get ng_desktop_local_catalog_section => '模型目錄';
+
+  @override
+  String get ng_desktop_local_checking => '正在檢查本機 Hermes 安裝…';
+
+  @override
+  String get ng_desktop_local_custom_models_section => '已下載與匯入的模型';
+
+  @override
+  String ng_desktop_local_delete_confirm(String model) {
+    return '要從此電腦刪除 $model 嗎？';
+  }
+
+  @override
+  String get ng_desktop_local_engine_install => '安裝引擎';
+
+  @override
+  String ng_desktop_local_engine_installed(String backend) {
+    return '本機模型引擎已就緒（$backend）';
+  }
+
+  @override
+  String get ng_desktop_local_engine_not_installed => '尚未安裝本機模型引擎';
+
+  @override
+  String ng_desktop_local_error_crashed(String code) {
+    return 'Hermes 意外停止（結束碼 $code）。';
+  }
+
+  @override
+  String ng_desktop_local_error_exited(String code) {
+    return 'Hermes 在啟動期間結束（結束碼 $code）。';
+  }
+
+  @override
+  String get ng_desktop_local_error_health_timeout => 'Hermes 準備就緒耗時過長。';
+
+  @override
+  String get ng_desktop_local_error_not_installed => '此電腦尚未安裝 Hermes。';
+
+  @override
+  String get ng_desktop_local_error_spawn_failed => '無法在此電腦上啟動 Hermes。';
+
+  @override
+  String ng_desktop_local_hardware_ram(String available, String total) {
+    return '系統記憶體：可用 $available / 共 $total';
+  }
+
+  @override
+  String get ng_desktop_local_hardware_title => '硬體與引擎';
+
+  @override
+  String ng_desktop_local_hardware_unified(String vram) {
+    return '統一記憶體：$vram';
+  }
+
+  @override
+  String ng_desktop_local_hardware_vram(String vram) {
+    return '顯示記憶體：$vram';
+  }
+
+  @override
+  String get ng_desktop_local_hermes_section => '此電腦上的 Hermes';
+
+  @override
+  String ng_desktop_local_hf_files_title(String repo) {
+    return '$repo 中的 GGUF 檔案';
+  }
+
+  @override
+  String get ng_desktop_local_hf_hint => '搜尋 GGUF 模型（如 Qwen3、Llama、Gemma）…';
+
+  @override
+  String get ng_desktop_local_hf_no_files => '此儲存庫中找不到可用的 GGUF 檔案。';
+
+  @override
+  String get ng_desktop_local_hf_no_results => '找不到符合的 GGUF 儲存庫。';
+
+  @override
+  String get ng_desktop_local_hf_search => '搜尋';
+
+  @override
+  String get ng_desktop_local_hf_section => '搜尋 Hugging Face GGUF';
+
+  @override
+  String get ng_desktop_local_install => '安裝 Hermes';
+
+  @override
+  String get ng_desktop_local_install_failed => '安裝失敗';
+
+  @override
+  String ng_desktop_local_install_failed_code(String code) {
+    return '安裝失敗（結束碼 $code）';
+  }
+
+  @override
+  String get ng_desktop_local_installed_unknown => '已安裝';
+
+  @override
+  String ng_desktop_local_installed_version(String version) {
+    return '已安裝 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_installing => '正在安裝 Hermes…';
+
+  @override
+  String get ng_desktop_local_job_paused => '已暫停';
+
+  @override
+  String get ng_desktop_local_log_copied => '已複製記錄';
+
+  @override
+  String get ng_desktop_local_log_empty => '尚無記錄輸出。';
+
+  @override
+  String get ng_desktop_local_log_install_tab => '安裝程式';
+
+  @override
+  String get ng_desktop_local_log_server_tab => '伺服器';
+
+  @override
+  String get ng_desktop_local_log_title => '本機 Hermes 記錄';
+
+  @override
+  String get ng_desktop_local_models_section => '本機模型';
+
+  @override
+  String get ng_desktop_local_models_start_hint =>
+      '請先在上方啟動本機 Hermes，以查看硬體相容性、下載模型並管理本機模型伺服器。';
+
+  @override
+  String get ng_desktop_local_models_unavailable =>
+      '此 Hermes 版本未提供本機模型 API。請更新 Hermes 以在此管理本機模型。';
+
+  @override
+  String get ng_desktop_local_not_installed => '未安裝';
+
+  @override
+  String get ng_desktop_local_not_installed_body =>
+      '下載並安裝最新官方 Hermes 版本至 Ares 私有資料夾。';
+
+  @override
+  String get ng_desktop_local_notice =>
+      'Ares 在自己的獨立資料夾中管理私有 Hermes 安裝，與此電腦上現有的其他 Hermes 環境相互隔離。';
+
+  @override
+  String get ng_desktop_local_phone_chat => '僅基本聊天';
+
+  @override
+  String ng_desktop_local_phone_ram(String ram) {
+    return '$ram 記憶體';
+  }
+
+  @override
+  String get ng_desktop_local_phone_section => '小型模型';
+
+  @override
+  String get ng_desktop_local_phone_tools => '支援工具';
+
+  @override
+  String get ng_desktop_local_pill_active => '目前啟用';
+
+  @override
+  String get ng_desktop_local_pill_downloaded => '已下載';
+
+  @override
+  String get ng_desktop_local_pill_fits_gpu => '符合 GPU';
+
+  @override
+  String get ng_desktop_local_pill_loaded => '已載入';
+
+  @override
+  String get ng_desktop_local_pill_needs_engine => '需更新引擎';
+
+  @override
+  String get ng_desktop_local_pill_needs_ram => '使用記憶體';
+
+  @override
+  String get ng_desktop_local_pill_recommended => '推薦';
+
+  @override
+  String get ng_desktop_local_pill_too_big => '體積過大';
+
+  @override
+  String get ng_desktop_local_pill_vision => '視覺';
+
+  @override
+  String ng_desktop_local_restart_pending(String version) {
+    return 'Hermes $version 已就緒。重新啟動即可完成更新，只需幾秒鐘。';
+  }
+
+  @override
+  String get ng_desktop_local_restart_update => '重新啟動以更新';
+
+  @override
+  String get ng_desktop_local_retry_install => '重試';
+
+  @override
+  String ng_desktop_local_running_on_port(String port) {
+    return '正在此電腦上執行（連接埠 $port）';
+  }
+
+  @override
+  String get ng_desktop_local_server_running => '模型伺服器執行中';
+
+  @override
+  String get ng_desktop_local_server_start => '啟動伺服器';
+
+  @override
+  String get ng_desktop_local_server_stop => '停止伺服器';
+
+  @override
+  String get ng_desktop_local_server_stopped => '模型伺服器已停止';
+
+  @override
+  String get ng_desktop_local_sideload_button => '匯入 GGUF';
+
+  @override
+  String get ng_desktop_local_sideload_subtitle =>
+      '註冊此電腦上既有的 .gguf 檔案，盡可能不進行複製。';
+
+  @override
+  String ng_desktop_local_sideload_success(String model) {
+    return '已匯入 $model';
+  }
+
+  @override
+  String get ng_desktop_local_sideload_title => '匯入本機 GGUF 檔案';
+
+  @override
+  String get ng_desktop_local_update => '更新';
+
+  @override
+  String ng_desktop_local_update_available(String version) {
+    return '有可用更新 (v$version)';
+  }
+
+  @override
+  String get ng_desktop_local_updating => '正在更新 Hermes…';
+
+  @override
+  String get ng_desktop_local_use_this_computer => '使用此電腦';
+
+  @override
+  String get ng_desktop_local_view_log => '檢視記錄';
+
+  @override
+  String get ng_local_already_downloading => '此模型已在下載中';
+
+  @override
+  String get ng_local_downloading => '正在下載';
+
+  @override
+  String get ng_server_plugins_also_needed => '還需要';
+
+  @override
+  String get ng_server_plugins_camofox_for => 'Hermes 操控的瀏覽器，主機瀏覽器顯示的就是它。';
+
+  @override
+  String get ng_server_plugins_camofox_note =>
+      '一台 Camofox 瀏覽器伺服器，並在 Hermes 伺服器上設定 CAMOFOX_URL。';
+
+  @override
+  String ng_server_plugins_confirm_body(String name, String source) {
+    return 'Ares 會請這台 Hermes 伺服器從 $source 下載 $name 並啟用。';
+  }
+
+  @override
+  String ng_server_plugins_confirm_title(String name) {
+    return '安裝 $name？';
+  }
+
+  @override
+  String get ng_server_plugins_connector_for => '為推播通知配對此裝置。';
+
+  @override
+  String get ng_server_plugins_connector_note => '連接器可以連上的推播中繼，例如 Ares 推播中繼。';
+
+  @override
+  String get ng_server_plugins_enable => '啟用';
+
+  @override
+  String get ng_server_plugins_host_browser_for =>
+      '主機瀏覽器：顯示 Hermes 在它自己電腦上使用的瀏覽器。';
+
+  @override
+  String ng_server_plugins_installed(String name) {
+    return '$name 已安裝。';
+  }
+
+  @override
+  String get ng_server_plugins_intro =>
+      '這些外掛在你的 Hermes 伺服器上執行。Ares 會請 Hermes 下載並啟用外掛；在你確認之前不會安裝任何內容。';
+
+  @override
+  String get ng_server_plugins_mobile_push_for => '透過 UnifiedPush 傳送背景通知。';
+
+  @override
+  String get ng_server_plugins_mobile_push_note => '伺服器上的簽署金鑰和設定。請參閱推播設定指南。';
+
+  @override
+  String get ng_server_plugins_phone_for => '聊天在此伺服器而非手機上執行時的手機操作。';
+
+  @override
+  String get ng_server_plugins_phone_note =>
+      '支援用戶端工具的 Hermes。較舊的伺服器需要手機操作指南中的修補檔。';
+
+  @override
+  String get ng_server_plugins_relay_for => '把連接器的通知送到 Ares。';
+
+  @override
+  String get ng_server_plugins_relay_note =>
+      '中繼服務本身，需在伺服器上用 Ares 儲存庫中的 install.sh 啟動。';
+
+  @override
+  String get ng_server_plugins_restart_note =>
+      '如果外掛安裝後無法使用，請在「主機」中重新啟動閘道。重新啟動會中斷進行中的聊天。';
+
+  @override
+  String get ng_server_plugins_state_missing => '未安裝';
+
+  @override
+  String get ng_server_plugins_state_off => '已安裝，未啟用';
+
+  @override
+  String get ng_server_plugins_state_on => '已安裝';
+
+  @override
+  String get ng_server_plugins_title => '伺服器外掛';
+
+  @override
+  String get ng_server_plugins_unavailable => '這台 Hermes 不支援從 Ares 列出或安裝外掛。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_auto_helper =>
+      '留空即可：Ares 會透過閘道確認伺服器，或詢問你一次。';
+
+  @override
+  String get rel_ops_term_ssh_fingerprint_optional => '主機金鑰指紋（選填）';
 }

@@ -170,8 +170,9 @@ class _BundleState extends State<ProfileBundleScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Text('${widget.gateway} / ${widget.admin.name}'),
-          if (busy) const LinearProgressIndicator(),
-          if (message.isNotEmpty) Text(message),
+          if (busy) LinearProgressIndicator(semanticsLabel: l.loading),
+          if (message.isNotEmpty)
+            Semantics(liveRegion: true, child: Text(message)),
           if (b == null) ...[
             TextButton(
               onPressed: busy

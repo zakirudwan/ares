@@ -1278,7 +1278,8 @@ class _SandboxPreviewCardState extends State<SandboxPreviewCard> {
                   ),
                 ),
             ],
-            if (_status case final status?) Text(_statusText(l, status)),
+            if (_status case final status?)
+              Semantics(liveRegion: true, child: Text(_statusText(l, status))),
           ],
         ),
       ),

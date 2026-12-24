@@ -326,6 +326,7 @@ Future<bool> showApiKeyUpdateDialog(
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: HermesTokens.of(ctx).onSurface,
+                      semanticsLabel: ctx.l10n.loading,
                     ),
                   )
                 : Text(ctx.l10n.save),
@@ -620,6 +621,7 @@ Future<bool> showDashboardAuthDialog(
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: HermesTokens.of(ctx).onSurface,
+                      semanticsLabel: ctx.l10n.loading,
                     ),
                   )
                 : Text(ctx.l10n.save),
@@ -1854,7 +1856,10 @@ class _LegacyConnectionEditorDialogState
                 ],
                 if (_certificateBusy) ...[
                   const SizedBox(height: 8),
-                  const LinearProgressIndicator(minHeight: 2),
+                  LinearProgressIndicator(
+                    minHeight: 2,
+                    semanticsLabel: context.l10n.loading,
+                  ),
                 ],
               ],
             ],
@@ -1875,6 +1880,7 @@ class _LegacyConnectionEditorDialogState
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
                     color: HermesTokens.of(context).onSurface,
+                    semanticsLabel: context.l10n.loading,
                   ),
                 )
               : Text(

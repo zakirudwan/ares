@@ -153,9 +153,12 @@ class AttachmentDraftTile extends StatelessWidget {
           .toInt(),
     );
     return switch (code) {
-      0 => const SizedBox.square(
+      0 => SizedBox.square(
         dimension: 22,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          semanticsLabel: context.l10n.loading,
+        ),
       ),
       1 => Icon(
         Icons.check_circle_outline,
@@ -179,9 +182,12 @@ class AttachmentDraftTile extends StatelessWidget {
       ),
       4 => const Icon(Icons.description_outlined),
       _ => switch (draft.status) {
-        AttachmentDraftStatus.uploading => const SizedBox.square(
+        AttachmentDraftStatus.uploading => SizedBox.square(
           dimension: 22,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            semanticsLabel: context.l10n.loading,
+          ),
         ),
         AttachmentDraftStatus.attached => Icon(
           Icons.check_circle_outline,

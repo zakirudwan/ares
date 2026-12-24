@@ -75,6 +75,37 @@ class GatewayApprovalRequest {
   });
 
   factory GatewayApprovalRequest.fromEventData(Map<String, dynamic> data) {
+    // Tier 9 (integrate23), classic twin of the nextgen judge:
+    // decline outright (no approval) when a present flag is not a
+    // bool, when a choice is a non-exact variant of a known choice
+    // (' Always ', 'SESSION'), or when a non-string entry only
+    // stringifies to a known choice. Each was silently read as
+    // "not denied / not offered", and an all-variant choice list
+    // fell back to the default set, widening the grant beyond
+    // what the server offered. Unknown non-variant strings still
+    // parse (forward compatibility); absent flags keep legacy
+    // defaults.
+    for (final flag in const ['smart_denied', 'allow_permanent']) {
+      if (data.containsKey(flag) && data[flag] is! bool) {
+        throw GatewayApprovalPlanError('approval flag not bool: $flag');
+      }
+    }
+    final rawChoiceEntries = data['choices'];
+    if (rawChoiceEntries is List) {
+      const knownChoices = {'once', 'session', 'always', 'deny'};
+      for (final entry in rawChoiceEntries) {
+        if (entry is String) {
+          if (!knownChoices.contains(entry) &&
+              knownChoices.contains(entry.trim().toLowerCase())) {
+            throw GatewayApprovalPlanError('approval choice variant');
+          }
+        } else if (knownChoices.contains(
+          entry.toString().trim().toLowerCase(),
+        )) {
+          throw GatewayApprovalPlanError('approval choice not a string');
+        }
+      }
+    }
     final smartDenied = data['smart_denied'] == true;
     final allowPermanent = data['allow_permanent'] != false && !smartDenied;
     final rawChoices = data['choices'];

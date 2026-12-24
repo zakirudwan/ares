@@ -11,6 +11,15 @@ import 'package:flutter/foundation.dart';
 /// carry (`MAX_HELLO_SESSIONS` in `canonical_hello.py:27`).
 const int kMaxHelloSessions = 256;
 
+/// Tier 9 (integrate23): an authority epoch / replay seq that is
+/// non-finite or beyond the exact-integer range (2^53-1) is no
+/// authority at all; degrade to 0 instead of throwing on toInt()
+/// or adopting a watermark no later frame could ever exceed.
+int _authorityInt(Object? value) =>
+    value is num && value.isFinite && value.abs() <= 9007199254740991
+    ? value.toInt()
+    : 0;
+
 /// Parsed `ClientCapabilitiesResult` returned by `client.capabilities` and
 /// embedded as `capabilities_result` in `client.hello`
 /// (`hermes-agent/tui_gateway/contracts/liveness.py:112-135`).
@@ -139,9 +148,7 @@ class RuntimeDescription {
     return RuntimeDescription(
       instanceId: raw['instance_id']?.toString() ?? '',
       profileId: raw['profile_id']?.toString() ?? '',
-      authorityEpoch: raw['authority_epoch'] is num
-          ? (raw['authority_epoch'] as num).toInt()
-          : 0,
+      authorityEpoch: _authorityInt(raw['authority_epoch']),
       capabilities: Set<String>.unmodifiable(caps),
       sessionCreateSources: Set<String>.unmodifiable(sources),
       sessionCreateParameters: Set<String>.unmodifiable(parameters),
@@ -264,7 +271,7 @@ class SessionReplaySnapshot {
       error: error,
       truncated: map['truncated'] == true,
       snapshotRequired: map['snapshot_required'] == true,
-      latestSeq: latest is num ? latest.toInt() : 0,
+      latestSeq: _authorityInt(latest),
       replayEpoch: ep,
     );
   }

@@ -283,6 +283,7 @@ class _GatewayActivityCardState extends State<GatewayActivityCard> {
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: tokens.running,
+                        semanticsLabel: context.l10n.loading,
                       ),
                     )
                   : Icon(
@@ -411,6 +412,7 @@ class _GatewayActivityRow extends StatelessWidget {
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: color,
+                        semanticsLabel: context.l10n.loading,
                       ),
                     ),
             ),

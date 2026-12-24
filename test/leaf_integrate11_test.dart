@@ -71,6 +71,15 @@ void main() {
           // dormant itself (hash-pinned in integrate22_test, no
           // wired caller). Exact path -> exact basename only.
           'lib/nextgen/ui/host_browser_page.dart': {'server_plugins.dart'},
+          // Integrate23 dormant leaves import these adopted leaves
+          // verbatim while staying dormant (hash-pinned in
+          // integrate23_test, no wired caller).
+          'lib/core/screens/server_maintenance_screen.dart': {
+            'server_maintenance_release.dart',
+          },
+          'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
+              {'hermes_install_paths.dart'},
+          'lib/nextgen/ui/server_plugins_page.dart': {'server_plugins.dart'},
         },
       );
       expect(offenders, <String>[]);

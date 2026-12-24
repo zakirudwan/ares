@@ -636,10 +636,13 @@ class BotAvatarPicker extends StatelessWidget {
         if (uploadError != null)
           Padding(
             padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              uploadError!,
-              key: const Key('bots-avatar-error'),
-              style: TextStyle(color: scheme.error),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                uploadError!,
+                key: const Key('bots-avatar-error'),
+                style: TextStyle(color: scheme.error),
+              ),
             ),
           ),
       ],
@@ -1183,7 +1186,7 @@ class _BotEditFormState extends State<BotEditForm> {
           },
           childrenPadding: const EdgeInsets.only(bottom: 8),
           children: [
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading) LinearProgressIndicator(semanticsLabel: l10n.loading),
             _inlineError(context, _loadError, 'bots-edit-advanced-error'),
             if (_loaded != null) ...[
               TextField(
@@ -1355,10 +1358,13 @@ Widget _inlineError(BuildContext context, String? message, String key) =>
     ? const SizedBox.shrink()
     : Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Text(
-          message,
-          key: Key(key),
-          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            message,
+            key: Key(key),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
         ),
       );
 

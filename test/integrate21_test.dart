@@ -86,12 +86,22 @@ void main() {
       final materialized = _count(text, 'KEYSTORE_BASE64: \${{ secrets.');
       expect(materialized, entry.value.length, reason: entry.key);
     }
-    // Write only in publish jobs (+ linux attach, pre-existing).
+    // Write only in publish jobs. Integrate23 split the linux
+    // attach out of the build job: linux is read-only while it
+    // runs repo code, publish-linux holds the write token with
+    // no checkout and no repo code.
     final release = _src('.github/workflows/release.yml');
     expect(_job(release, 'build'), isNot(contains('contents: write')));
     expect(_job(release, 'publish'), contains('contents: write'));
-    expect(_job(release, 'linux'), contains('contents: write'));
+    expect(_job(release, 'linux'), isNot(contains('contents: write')));
+    expect(_job(release, 'linux'), contains('contents: read'));
     expect(_job(release, 'linux'), contains('needs: [build, sign, publish]'));
+    final publishLinux = _job(release, 'publish-linux');
+    expect(publishLinux, contains('contents: write'));
+    expect(publishLinux, contains('needs: [linux]'));
+    expect(publishLinux, isNot(contains('actions/checkout')));
+    expect(publishLinux, isNot(contains('scripts/')));
+    expect(publishLinux, isNot(contains('flutter ')));
     final releaseApk = _src('.github/workflows/release-apk-rust.yml');
     expect(_job(releaseApk, 'build-apk'), isNot(contains('contents: write')));
     expect(_job(releaseApk, 'publish-apk'), contains('contents: write'));

@@ -502,9 +502,9 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
         const SizedBox(height: 4),
         Text(l10n.tailnet_subtitle, style: const TextStyle(fontSize: 12)),
         if (_loading)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: LinearProgressIndicator(semanticsLabel: l10n.loading),
           )
         else ...<Widget>[
           if (!supported)

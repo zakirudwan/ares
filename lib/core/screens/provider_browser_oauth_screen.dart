@@ -797,9 +797,16 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
         Text(
           context.l10n.provider_oauth_browser_instruction(widget.provider.name),
         ),
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy)
+          LinearProgressIndicator(semanticsLabel: context.l10n.loading),
         if (_message case final message?) ...[
-          Text(_notice(message), key: const ValueKey('browser-oauth-message')),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _notice(message),
+              key: const ValueKey('browser-oauth-message'),
+            ),
+          ),
           if (_pobBool(
             () => rust_pob.pobRetryVisible(
               isConnectedNotice: message == _BrowserNotice.connected,

@@ -146,7 +146,7 @@ class _NousPortalScreenState extends State<NousPortalScreen> {
             if (_failed.contains(id))
               Text(context.l10n.portal_unavailable)
             else if (data == null)
-              const LinearProgressIndicator()
+              LinearProgressIndicator(semanticsLabel: context.l10n.loading)
             else
               ...content(data),
           ],

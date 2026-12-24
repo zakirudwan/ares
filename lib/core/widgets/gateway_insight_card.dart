@@ -322,6 +322,7 @@ class GatewaySubagentCard extends StatelessWidget {
         child: CircularProgressIndicator(
           strokeWidth: 2,
           color: _statusColor(tokens, activity),
+          semanticsLabel: delegatedTaskStatus(context.l10n, activity),
         ),
       );
     }

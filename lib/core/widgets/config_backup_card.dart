@@ -605,9 +605,11 @@ class _ConfigBackupCardState extends State<ConfigBackupCard> {
             ),
             const SizedBox(height: 16),
             if (_cbcCode(() => rust_cbc.cbcBusyChildCode(busy: _busy), 1) == 0)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: LinearProgressIndicator(),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(
+                  semanticsLabel: context.l10n.loading,
+                ),
               )
             else
               Row(

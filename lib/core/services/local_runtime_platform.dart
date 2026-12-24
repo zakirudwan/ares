@@ -216,6 +216,7 @@ class LocalRuntimeCapabilities {
     this.llamaCppCommit = '',
     this.singlePinnedModelOnly = true,
     this.basicChatTextOnly = true,
+    this.desktopHost = false,
     this.model,
     this.models = const <LocalRuntimeModelSpec>[],
   });
@@ -249,6 +250,11 @@ class LocalRuntimeCapabilities {
   final String llamaCppCommit;
   final bool singlePinnedModelOnly;
   final bool basicChatTextOnly;
+
+  /// True only for the desktop host runtime (integrate23 dormant
+  /// leaf prerequisite, upstream v5.5.2 field). Default false:
+  /// phone runtimes never claim to be a desktop host.
+  final bool desktopHost;
   final LocalRuntimeModelSpec? model;
   final List<LocalRuntimeModelSpec> models;
 
@@ -297,6 +303,7 @@ class LocalRuntimeCapabilities {
       llamaCppCommit: (map['llamaCppCommit'] as String?) ?? '',
       singlePinnedModelOnly: _lrTrue(map['singlePinnedModelOnly']),
       basicChatTextOnly: _lrTrue(map['basicChatTextOnly']),
+      desktopHost: _lrFalse(map['desktopHost']),
       model:
           _lrCode(
                     () => rust_lr.lrModelShapeCode(

@@ -78,6 +78,10 @@ void main() {
         'hermes_install_paths.dart',
       },
       'lib/nextgen/ui/host_browser_page.dart': {'server_plugins.dart'},
+      // Integrate23 dormant leaves, same exact allowance shape.
+      'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
+          {'hermes_install_paths.dart'},
+      'lib/nextgen/ui/server_plugins_page.dart': {'server_plugins.dart'},
     };
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {

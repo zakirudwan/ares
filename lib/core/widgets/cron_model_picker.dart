@@ -206,15 +206,18 @@ class _CronModelPickerState extends State<CronModelPicker> {
                     .toInt(),
               ) ==
               1)
-            const LinearProgressIndicator(),
+            LinearProgressIndicator(semanticsLabel: context.l10n.loading),
           if (_cmpCode(
                 () =>
                     rust_cmp.cmpErrorCode(hasError: snapshot.hasError).toInt(),
               ) ==
               1) ...[
-            Text(
-              context.l10n.could_not_load_models_for_this_profile(
-                snapshot.error!,
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                context.l10n.could_not_load_models_for_this_profile(
+                  snapshot.error!,
+                ),
               ),
             ),
             TextButton(

@@ -297,7 +297,7 @@ class _ModelPickerSettingsScreenState extends State<ModelPickerSettingsScreen> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (_loading) const LinearProgressIndicator(),
+              if (_loading) LinearProgressIndicator(semanticsLabel: l.loading),
               if (_mpsBool(
                 () => rust_mps.mpsErrorShown(errorPresent: _error != null),
               ))

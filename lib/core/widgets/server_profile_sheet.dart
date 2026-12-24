@@ -380,6 +380,7 @@ class _ServerProfileSheetBodyState extends State<_ServerProfileSheetBody> {
                 : Icons.cloud_off,
             title: l10n.server_profile_load_failed,
             body: message,
+            liveRegion: true,
             action: FilledButton.tonal(
               key: const Key('server-profile-retry'),
               onPressed: _load,

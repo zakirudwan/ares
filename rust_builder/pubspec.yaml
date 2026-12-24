@@ -14,10 +14,10 @@ dependencies:
 
 dev_dependencies:
   ffi: 2.2.0
-  ffigen: ^20.1.1
+  ffigen: 20.1.1 # exact-pin review 2027-01-18
   flutter_test:
     sdk: flutter
-  flutter_lints: ^2.0.0
+  flutter_lints: 2.0.0 # exact-pin review 2027-01-18
 
 flutter:
   plugin:

@@ -427,9 +427,9 @@ class _FallbackModelsState extends State<FallbackModels> {
           style: Theme.of(context).textTheme.titleSmall,
         ),
         Text(l10n.fallback_notice),
-        if (plan[0] == 1) const LinearProgressIndicator(),
+        if (plan[0] == 1) LinearProgressIndicator(semanticsLabel: l10n.loading),
         if (plan[1] == 1) ...[
-          Text(l10n.fallback_unavailable),
+          Semantics(liveRegion: true, child: Text(l10n.fallback_unavailable)),
           TextButton(
             key: const ValueKey('fallback-retry'),
             onPressed:
@@ -446,9 +446,13 @@ class _FallbackModelsState extends State<FallbackModels> {
           ),
         ],
         if (plan[2] == 1) ...[
-          if (plan[3] == 1) const LinearProgressIndicator(),
+          if (plan[3] == 1)
+            LinearProgressIndicator(semanticsLabel: l10n.loading),
           if (plan[4] == 1) ...[
-            Text(l10n.fallback_discovery_unavailable),
+            Semantics(
+              liveRegion: true,
+              child: Text(l10n.fallback_discovery_unavailable),
+            ),
             TextButton(
               key: const ValueKey('fallback-discovery-retry'),
               onPressed: _editable ? _loadOptions : null,
@@ -482,8 +486,10 @@ class _FallbackModelsState extends State<FallbackModels> {
             icon: const Icon(Icons.save_outlined),
             label: Text(l10n.fallback_save),
           ),
-          if (plan[7] == 1) Text(l10n.fallback_save_failed),
-          if (plan[8] == 1) Text(l10n.fallback_saved),
+          if (plan[7] == 1)
+            Semantics(liveRegion: true, child: Text(l10n.fallback_save_failed)),
+          if (plan[8] == 1)
+            Semantics(liveRegion: true, child: Text(l10n.fallback_saved)),
           if (plan[9] == 1) ...[
             const SizedBox(height: 12),
             Text(

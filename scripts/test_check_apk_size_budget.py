@@ -1135,9 +1135,11 @@ class WiringTest(unittest.TestCase):
             "release-apk-rust.yml":
                 "9ca7e04e594e259dab0975dcb62335d2"
                 "9d514f5848a2330ce17e04477b6ee9cf",
+            # Integrate23: linux publish split (write job without
+            # checkout, linux job read-only).
             "release.yml":
-                "02f1b202ede9ae512a4e731c6c6f4a26"
-                "e1103fc94817650069ea4ffd47e7ecb8",
+                "bacc74f75bc2bc9dfa08b627743b3f817"
+                "2809e22246868d4f8b63ee95742493d",
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":

@@ -209,13 +209,16 @@ class _BotDesktopViewerPageState extends State<BotDesktopViewerPage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        _status(),
-                        key: const Key('bots-viewer-status'),
-                        style: TextStyle(
-                          color: closed
-                              ? scheme.onErrorContainer
-                              : scheme.onSecondaryContainer,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          _status(),
+                          key: const Key('bots-viewer-status'),
+                          style: TextStyle(
+                            color: closed
+                                ? scheme.onErrorContainer
+                                : scheme.onSecondaryContainer,
+                          ),
                         ),
                       ),
                     ),
@@ -228,7 +231,9 @@ class _BotDesktopViewerPageState extends State<BotDesktopViewerPage> {
                 color: scheme.surfaceContainerHighest,
                 child: Center(
                   child: image == null
-                      ? const CircularProgressIndicator()
+                      ? CircularProgressIndicator(
+                          semanticsLabel: context.sharedL10n.loading,
+                        )
                       : AspectRatio(
                           aspectRatio: image.width / image.height,
                           child: LayoutBuilder(
