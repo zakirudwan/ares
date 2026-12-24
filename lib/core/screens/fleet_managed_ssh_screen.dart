@@ -197,10 +197,13 @@ class _FleetManagedSshScreenState extends State<FleetManagedSshScreen> {
                 Text(l.fleet_managed_ssh_pending(elapsed.elapsed.inSeconds)),
               ],
               if (error case final e?)
-                Text(
-                  e is ManagedSshKeyChanged
-                      ? l.fleet_managed_ssh_changed
-                      : fleetError(e, l),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    e is ManagedSshKeyChanged
+                        ? l.fleet_managed_ssh_changed
+                        : fleetError(e, l),
+                  ),
                 ),
               for (final row in hosts)
                 Card(

@@ -1856,7 +1856,10 @@ class _LegacyConnectionEditorDialogState
                 ],
                 if (_certificateBusy) ...[
                   const SizedBox(height: 8),
-                  const LinearProgressIndicator(minHeight: 2),
+                  LinearProgressIndicator(
+                    minHeight: 2,
+                    semanticsLabel: context.l10n.loading,
+                  ),
                 ],
               ],
             ],

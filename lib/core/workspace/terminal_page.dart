@@ -918,8 +918,16 @@ class _TerminalPageState extends State<TerminalPage> {
             ),
           ),
         if (message != null)
-          Text(message!(context), maxLines: 4, overflow: TextOverflow.ellipsis),
-        if (busy) const LinearProgressIndicator(),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              message!(context),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        if (busy)
+          LinearProgressIndicator(semanticsLabel: context.sharedL10n.loading),
         if (t == null)
           Expanded(
             child: Center(

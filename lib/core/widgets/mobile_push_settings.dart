@@ -312,7 +312,7 @@ class _MobilePushSettingsState extends State<MobilePushSettings> {
                 () => rust_mpush.mpushBusyVisible(busy: busy),
               )) ...[
                 const SizedBox(height: 8),
-                const LinearProgressIndicator(),
+                LinearProgressIndicator(semanticsLabel: l10n.loading),
               ],
               if (_mpushBool(
                 () => rust_mpush.mpushAnotherWarning(another: another),

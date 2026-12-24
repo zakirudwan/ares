@@ -479,13 +479,18 @@ class _GatewayQueueScreenState extends State<GatewayQueueScreen> {
                 ].join(' · '),
               ),
               if (_gqsBool(() => rust_gqs.gqsReadingShown(reading: _reading)))
-                const LinearProgressIndicator(),
+                LinearProgressIndicator(
+                  semanticsLabel: context.sharedL10n.loading,
+                ),
               if (_gqsBool(
                 () => rust_gqs.gqsMessageShown(present: _message != null),
               ))
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_message!(context.sharedL10n)),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(_message!(context.sharedL10n)),
+                  ),
                 ),
               if (_gqsBool(
                 () => rust_gqs.gqsQueueShown(present: q != null),

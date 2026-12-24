@@ -83,6 +83,13 @@ void main() {
       'LatestHermesVersionLookup',
       'DesktopLocalRuntimePlatform',
       'DesktopLocalRuntimeView',
+      'DesktopLocalHermesService',
+      'desktopHermesHealthProbe',
+      'describeHermesServeError',
+      'fetchLatestHermesRelease',
+      'currentHermesHostOs',
+      'defaultDesktopHermesPaths',
+      'pickDesktopGgufFile',
     };
     final leafSources = expected.keys.map(_src).join('\n');
     for (final symbol in leafSymbols) {
@@ -97,7 +104,14 @@ void main() {
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       if (expected.containsKey(entity.path)) continue;
-      if (entity.path.startsWith('lib/l10n/')) continue;
+      // Only generated localizations are skipped: a hand-written
+      // file under lib/l10n/ must not smuggle a leaf export past
+      // the pin.
+      if (RegExp(
+        r'^lib/l10n/app_localizations(_[a-z]{2}(_[A-Za-z]+)?)?\.dart$',
+      ).hasMatch(entity.path)) {
+        continue;
+      }
       final content = entity.readAsStringSync();
       for (final basename in basenames) {
         if (content.contains(basename)) {
@@ -710,45 +724,78 @@ void main() {
   });
 
   test('a11y loading label + liveRegion pin count, no new ARB', () {
-    // Exact site counts: 9 loading semanticsLabels + 2 liveRegion
-    // additions, all reusing the existing `loading` string.
-    final sites = <String, int>{
-      'lib/core/widgets/attachment_draft_tile.dart': 2,
-      'lib/core/widgets/attachment_preview_dialog.dart': 1,
-      'lib/core/widgets/connection_editor_dialogs.dart': 3,
-      'lib/core/widgets/gateway_activity_card.dart': 2,
-      'lib/core/widgets/gateway_insight_card.dart': 1,
+    // Exact per-file counts [semanticsLabel, liveRegion]. Revise
+    // audit: +28 Linear +2 Circular loading labels (connection
+    // Circular x3 already landed in integrate23) and +27
+    // liveRegion, all reusing the existing `loading` string (en
+    // ARB key count 5156 pinned above: zero new ARB). Deferred 1:
+    // nous portal_unavailable liveRegion -- _section renders it
+    // once per section (portal/usage/models), so a liveRegion
+    // there would announce the identical text up to 3x; its
+    // Linear loading label is done. Accessor per site follows
+    // the enclosing build (context.l10n only where that build
+    // already resolves it, sharedL10n / shared var elsewhere).
+    const sites = <String, List<int>>{
+      'lib/core/presentation/radio.dart': [0, 2],
+      'lib/core/preview/chat_preview.dart': [1, 1],
+      'lib/core/render/rich_transcript.dart': [0, 1],
+      'lib/core/screens/assets_screen.dart': [1, 1],
+      'lib/core/screens/bot_profile_forms.dart': [1, 2],
+      'lib/core/screens/fleet_managed_ssh_screen.dart': [0, 1],
+      'lib/core/screens/fleet_ssh_screen.dart': [1, 1],
+      'lib/core/screens/fleet_updates_screen.dart': [1, 0],
+      'lib/core/screens/fleet_webapp_screen.dart': [1, 1],
+      'lib/core/screens/gateway_queue_screen.dart': [1, 1],
+      'lib/core/screens/memory_screen.dart': [2, 1],
+      'lib/core/screens/model_admin_screen.dart': [0, 2],
+      'lib/core/screens/model_picker_settings_screen.dart': [1, 0],
+      'lib/core/screens/nous_portal_screen.dart': [1, 0],
+      'lib/core/screens/profile_admin_panel.dart': [1, 1],
+      'lib/core/screens/profile_bundle_screen.dart': [1, 1],
+      'lib/core/screens/profile_transfer_screen.dart': [1, 1],
+      'lib/core/screens/provider_browser_oauth_screen.dart': [1, 1],
+      'lib/core/screens/provider_oauth_screen.dart': [2, 2],
+      'lib/core/screens/provider_usage_screen.dart': [2, 2],
+      'lib/core/screens/skills_screen.dart': [1, 1],
+      'lib/core/widgets/attachment_draft_tile.dart': [2, 0],
+      'lib/core/widgets/attachment_preview_dialog.dart': [1, 1],
+      'lib/core/widgets/auxiliary_models.dart': [1, 1],
+      'lib/core/widgets/bot_desktop_viewer.dart': [1, 1],
+      'lib/core/widgets/config_backup_card.dart': [1, 0],
+      'lib/core/widgets/connection_editor_dialogs.dart': [4, 3],
+      'lib/core/widgets/cron_model_picker.dart': [1, 1],
+      'lib/core/widgets/delegated_task_timeline.dart': [1, 0],
+      'lib/core/widgets/fallback_models.dart': [2, 4],
+      'lib/core/widgets/gateway_activity_card.dart': [2, 0],
+      'lib/core/widgets/gateway_insight_card.dart': [1, 0],
+      'lib/core/widgets/git_review_pane.dart': [1, 1],
+      'lib/core/widgets/mobile_push_settings.dart': [1, 2],
+      'lib/core/widgets/projects_root_settings_card.dart': [1, 0],
+      'lib/core/widgets/server_profile_sheet.dart': [0, 1],
+      'lib/core/widgets/session_files_view.dart': [1, 1],
+      'lib/core/widgets/tailnet_connection_card.dart': [1, 0],
+      'lib/core/workspace/parallel_workspace.dart': [1, 0],
+      'lib/core/workspace/terminal_page.dart': [1, 1],
     };
-    var total = 0;
+    var labels = 0;
+    var live = 0;
     for (final entry in sites.entries) {
       final content = _src(entry.key);
-      final labelled = _count(content, 'semanticsLabel:');
-      expect(labelled, greaterThanOrEqualTo(entry.value), reason: entry.key);
-      total += entry.value;
+      expect(
+        _count(content, 'semanticsLabel:'),
+        entry.value[0],
+        reason: '${entry.key} semanticsLabel',
+      );
+      expect(
+        _count(content, 'liveRegion: true'),
+        entry.value[1],
+        reason: '${entry.key} liveRegion',
+      );
+      labels += entry.value[0];
+      live += entry.value[1];
     }
-    expect(total, 9);
-    expect(
-      _count(
-        _src('lib/core/widgets/attachment_draft_tile.dart'),
-        'semanticsLabel: context.l10n.loading',
-      ),
-      2,
-    );
-    expect(
-      _count(
-        _src('lib/core/widgets/connection_editor_dialogs.dart'),
-        'l10n.loading',
-      ),
-      3,
-    );
-    expect(
-      _src('lib/core/widgets/server_profile_sheet.dart'),
-      contains('liveRegion: true,'),
-    );
-    expect(
-      _src('lib/core/widgets/bot_desktop_viewer.dart'),
-      contains('liveRegion: true,'),
-    );
+    expect(labels, 44);
+    expect(live, 40);
   });
 
   test('linux split, exact deps, locks byte-identical', () {

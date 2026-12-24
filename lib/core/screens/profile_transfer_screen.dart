@@ -189,8 +189,10 @@ class _ProfileTransferState extends State<ProfileTransferScreen> {
                 value: current?.phase == AgentTransferPhase.upload
                     ? current?.fraction
                     : null,
+                semanticsLabel: l.loading,
               ),
-            if (message.isNotEmpty) Text(message),
+            if (message.isNotEmpty)
+              Semantics(liveRegion: true, child: Text(message)),
             if (current == null || row == null) ...[
               TextButton(
                 onPressed: busy ? null : () => run(discover),

@@ -283,8 +283,10 @@ class _FleetSshScreenState extends State<FleetSshScreen> {
               child: Text(context.sharedL10n.rel_ops_ssh_disconnect),
             ),
           ],
-          if (busy && shell == null) const LinearProgressIndicator(),
-          if (message.isNotEmpty) Text(message),
+          if (busy && shell == null)
+            LinearProgressIndicator(semanticsLabel: context.sharedL10n.loading),
+          if (message.isNotEmpty)
+            Semantics(liveRegion: true, child: Text(message)),
           if (output.isNotEmpty) SelectableText(output),
         ],
       ],

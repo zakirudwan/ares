@@ -1182,9 +1182,10 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       children: [
         Text(context.l10n.provider_oauth_intro),
         Text(context.l10n.provider_oauth_defaults_notice),
-        if (_loading) const LinearProgressIndicator(),
+        if (_loading)
+          LinearProgressIndicator(semanticsLabel: context.l10n.loading),
         if (_unavailable case final reason?) ...[
-          Text(_notice(reason)),
+          Semantics(liveRegion: true, child: Text(_notice(reason))),
           TextButton(
             onPressed: _busy
                 ? null
@@ -1203,12 +1204,15 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
           ),
         ],
         if (_message case final message?) ...[
-          Text(
-            _cancellationUnconfirmed
-                ? context.l10n.provider_oauth_cancellation_unconfirmed(
-                    _notice(message),
-                  )
-                : _notice(message),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _cancellationUnconfirmed
+                  ? context.l10n.provider_oauth_cancellation_unconfirmed(
+                      _notice(message),
+                    )
+                  : _notice(message),
+            ),
           ),
           if (_canRetry)
             TextButton(
@@ -1217,7 +1221,8 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
               child: Text(context.l10n.provider_oauth_retry),
             ),
         ],
-        if (_busy) const LinearProgressIndicator(),
+        if (_busy)
+          LinearProgressIndicator(semanticsLabel: context.l10n.loading),
         if (_session case final session?)
           Card(
             child: Padding(

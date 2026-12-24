@@ -498,7 +498,10 @@ class _MemoryFactCardState extends State<_MemoryFactCard> {
                     failed: _failed,
                   ),
                 ))
-                  Text(context.l10n.memory_fact_detail_error),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(context.l10n.memory_fact_detail_error),
+                  ),
                 if (_mscrBool(
                   () => rust_mscr.mscrDetailLoadingVisible(
                     hasStableIdentity: widget.fact.hasStableIdentity,

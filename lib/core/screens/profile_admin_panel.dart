@@ -491,8 +491,9 @@ class _ProfileAdminPanelState extends State<ProfileAdminPanel> {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        if (busy) const LinearProgressIndicator(),
-        if (message.isNotEmpty) SelectableText(message),
+        if (busy) LinearProgressIndicator(semanticsLabel: l.loading),
+        if (message.isNotEmpty)
+          Semantics(liveRegion: true, child: SelectableText(message)),
         if (secretCode != 0 && revealed != null) ...[
           TextButton(
             onPressed: () => setState(() => showSecret = !showSecret),

@@ -376,9 +376,13 @@ class _AuxiliaryModelsState extends State<AuxiliaryModels> {
           style: Theme.of(context).textTheme.titleSmall,
         ),
         Text(context.l10n.auxiliary_notice),
-        if (plan[0]) const LinearProgressIndicator(),
+        if (plan[0])
+          LinearProgressIndicator(semanticsLabel: context.l10n.loading),
         if (plan[1]) ...[
-          Text(context.l10n.auxiliary_unavailable),
+          Semantics(
+            liveRegion: true,
+            child: Text(context.l10n.auxiliary_unavailable),
+          ),
           TextButton(
             onPressed: plan[2] ? () => _guardedAux(_load()) : null,
             child: Text(context.l10n.retry),

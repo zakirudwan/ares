@@ -486,9 +486,10 @@ class _FleetWebappScreenState extends State<FleetWebappScreen> {
               ],
             ),
         if (_fwaBool(() => rust_fwa.fwaBusyIndicatorVisible(busy: busy)))
-          const LinearProgressIndicator(),
+          LinearProgressIndicator(semanticsLabel: context.sharedL10n.loading),
         if (_fwaBool(() => rust_fwa.fwaMessageVisible(has: message != null)))
-          if (message case final msg?) Text(msg(context.sharedL10n)),
+          if (message case final msg?)
+            Semantics(liveRegion: true, child: Text(msg(context.sharedL10n))),
       ],
     ),
   );

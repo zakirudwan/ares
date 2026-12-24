@@ -707,8 +707,12 @@ class _ChatPreviewState extends State<ChatPreview> {
                 ],
               ),
             ),
-          if (_busy) const LinearProgressIndicator(),
-          if (_status != null) Text(previewNoticeText(l10n, _status!)),
+          if (_busy) LinearProgressIndicator(semanticsLabel: l10n.loading),
+          if (_status != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(previewNoticeText(l10n, _status!)),
+            ),
           if (!_busy && _target == null)
             TextButton(
               onPressed: _bind,

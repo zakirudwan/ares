@@ -992,7 +992,10 @@ class _WorkspaceState extends State<ParallelWorkspace> {
         top: foldBar,
         child: Column(
           children: [
-            if (_loading) const LinearProgressIndicator(),
+            if (_loading)
+              LinearProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
             if (show(3))
               TextButton.icon(
                 onPressed: _refresh,

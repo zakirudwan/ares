@@ -88,9 +88,12 @@ class _SkillsScreenState extends State<SkillsScreen> {
             children: [
               Icon(Icons.error_outline, size: 48, color: tokens.warning),
               const SizedBox(height: 16),
-              Text(
-                context.l10n.failed_to_load_skills,
-                style: Theme.of(context).textTheme.titleMedium,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  context.l10n.failed_to_load_skills,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
               const SizedBox(height: 8),
               Text(

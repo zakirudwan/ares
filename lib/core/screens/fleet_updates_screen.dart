@@ -126,7 +126,8 @@ class _FleetUpdatesScreenState extends State<FleetUpdatesScreen> {
                   .release_core_fleet_updates_screen_review_eligible_updates,
             ),
           ),
-        if (busy) const LinearProgressIndicator(),
+        if (busy)
+          LinearProgressIndicator(semanticsLabel: context.sharedL10n.loading),
       ],
     ),
   );

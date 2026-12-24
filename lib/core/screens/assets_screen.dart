@@ -493,7 +493,7 @@ class _AssetsScreenState extends State<AssetsScreen> {
           ),
         )) ...[
           const SizedBox(height: HermesSpacing.sm),
-          Text(l10n.assets_load_failed),
+          Semantics(liveRegion: true, child: Text(l10n.assets_load_failed)),
           if (_listFailed)
             TextButton(
               onPressed:
@@ -513,7 +513,10 @@ class _AssetsScreenState extends State<AssetsScreen> {
         ],
         const SizedBox(height: HermesSpacing.md),
         if (_loading)
-          const LinearProgressIndicator(key: Key('assets-progress')),
+          LinearProgressIndicator(
+            key: const Key('assets-progress'),
+            semanticsLabel: l10n.loading,
+          ),
       ],
     );
   }

@@ -231,7 +231,9 @@ class _BotDesktopViewerPageState extends State<BotDesktopViewerPage> {
                 color: scheme.surfaceContainerHighest,
                 child: Center(
                   child: image == null
-                      ? const CircularProgressIndicator()
+                      ? CircularProgressIndicator(
+                          semanticsLabel: context.sharedL10n.loading,
+                        )
                       : AspectRatio(
                           aspectRatio: image.width / image.height,
                           child: LayoutBuilder(

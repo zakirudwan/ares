@@ -775,7 +775,10 @@ class AresRadioSettingsBody extends StatelessWidget {
         ),
         if (radio.enabled) AresRadioBar(radio: radio),
         if (radio._saveFailed)
-          Text(context.sharedL10n.appearance_radio_save_failed),
+          Semantics(
+            liveRegion: true,
+            child: Text(context.sharedL10n.appearance_radio_save_failed),
+          ),
       ],
     ),
   );

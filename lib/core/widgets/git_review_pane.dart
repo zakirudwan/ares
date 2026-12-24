@@ -556,7 +556,10 @@ class _GitReviewPaneState extends State<GitReviewPane> {
                 ),
               ],
             ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy)
+              LinearProgressIndicator(
+                semanticsLabel: context.sharedL10n.loading,
+              ),
             if (_message != null)
               Semantics(
                 liveRegion: true,

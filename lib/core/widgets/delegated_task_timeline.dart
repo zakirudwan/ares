@@ -228,7 +228,7 @@ class _DelegatedTaskTimelineState extends State<DelegatedTaskTimeline>
               loadingOlder: controller.loadingOlder,
             ),
           ))
-            const LinearProgressIndicator(),
+            LinearProgressIndicator(semanticsLabel: context.l10n.loading),
           const Divider(height: 1),
           Expanded(
             child: ListView(
