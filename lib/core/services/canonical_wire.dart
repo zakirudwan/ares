@@ -1237,11 +1237,28 @@ class CanonicalWire {
   // `from_*` sender fields: a bot author keyed by the sender's connection,
   // and the message's `(@handle)` stamp qualified with that connection.
   static Map<String, dynamic> _botDelivery(Map<String, dynamic> params) {
+    // Tier 12 (integrate26): a present non-string sender field
+    // (null stays absent, like tier 11 identity fields) declines
+    // instead of toString-spoofing a bot author identity.
+    for (final field in const [
+      'from_profile',
+      'from_connection',
+      'from_handle',
+    ]) {
+      final value = params[field];
+      if (value != null && value is! String) {
+        throw CanonicalWireRefusal(
+          CanonicalRefusalKind.sessionOptions,
+          'bot_relay.deliver',
+          subject: field,
+        );
+      }
+    }
     // Route 0 no sender fields, 1 empty profile, 2 stamp the
     // author; sender text, trim and regex stay Dart.
     final hasFrom = params.keys.any((key) => key.startsWith('from_'));
     final profile = hasFrom
-        ? (params['from_profile']?.toString() ?? '').trim()
+        ? ((params['from_profile'] as String?) ?? '').trim()
         : '';
     final route = _caCode(
       rust_ca.caBotDeliveryRoute(
@@ -1262,8 +1279,8 @@ class CanonicalWire {
         }.contains(entry.key))
           entry.key: entry.value,
     };
-    final connection = (params['from_connection']?.toString() ?? '').trim();
-    final handle = (params['from_handle']?.toString() ?? '')
+    final connection = ((params['from_connection'] as String?) ?? '').trim();
+    final handle = ((params['from_handle'] as String?) ?? '')
         .trim()
         .replaceFirst(RegExp('^@'), '');
     if (route == 1) return rest;

@@ -511,6 +511,16 @@ class NativeSession {
 
   static NativeSession? fromJson(Object? json) {
     if (json is! Map) return null;
+    // Tier 12 (integrate26): non-finite expires_at, or a present
+    // non-string provider/user_id (null stays absent), declines
+    // the session instead of toInt() throwing or toString-
+    // spoofing the identity refresh routing trusts.
+    final expires = json['expires_at'];
+    if (expires is num && !expires.isFinite) return null;
+    for (final field in const ['provider', 'user_id']) {
+      final value = json[field];
+      if (value != null && value is! String) return null;
+    }
     final access = json['access_token'], refresh = json['refresh_token'];
     if (!_hsBool(
       () => rust_hs.hsNativeSessionValid(
@@ -542,8 +552,8 @@ class NativeSession {
         _hsExpiresRange(json).$1,
         _hsExpiresRange(json).$2,
       ),
-      provider: json['provider']?.toString(),
-      userId: json['user_id']?.toString(),
+      provider: json['provider'] as String?,
+      userId: json['user_id'] as String?,
     );
   }
 }
@@ -1197,11 +1207,13 @@ class AuthUser {
   final String? provider;
   const AuthUser({this.userId, this.email, this.displayName, this.provider});
 
+  // Tier 12: a non-string user_id/provider declines to null
+  // (label falls back) instead of toString-spoofing identity.
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
-    userId: json['user_id']?.toString(),
+    userId: json['user_id'] is String ? json['user_id'] as String : null,
     email: json['email']?.toString(),
     displayName: json['display_name']?.toString(),
-    provider: json['provider']?.toString(),
+    provider: json['provider'] is String ? json['provider'] as String : null,
   );
 
   String get label {

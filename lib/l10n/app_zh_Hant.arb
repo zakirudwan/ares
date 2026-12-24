@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "無法播放此音訊。格式或編解碼器可能不受支援，或超出了預覽大小限制。請重試，或儲存、分享原始檔案。",
+  "ng_chat_toolbar_actions": "聊天工具列",
+  "ng_chat_toolbar_actions_hint": "選擇要顯示的圖示。其他可用工具仍在選單中。",
   "ng_shell_scale_icons": "圖示隨文字大小縮放",
   "ng_shell_scale_icons_hint": "文字變大時，圖示及其點按區域也會隨之變大，最多 1.3 倍。",
   "attachment_audio_seek": "音訊位置",

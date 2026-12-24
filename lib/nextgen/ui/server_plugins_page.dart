@@ -531,10 +531,13 @@ class _NgServerPluginsPageState extends State<NgServerPluginsPage> {
           ],
           if (error != null) ...[
             const SizedBox(height: 6),
-            Text(
-              error,
-              key: ValueKey('server-plugin-error-${spec.name}'),
-              style: NgType.bodySmall.copyWith(color: c.danger),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                key: ValueKey('server-plugin-error-${spec.name}'),
+                style: NgType.bodySmall.copyWith(color: c.danger),
+              ),
             ),
           ],
           if (status.state == ServerPluginState.missing) ...[

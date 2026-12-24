@@ -813,6 +813,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen>
               hasScrollBody: false,
               child: EmptyState(
                 icon: Icons.search_off,
+                liveRegion: true,
                 title: context.l10n.no_matches,
                 message: context.l10n.no_chats_in_this_project_match(
                   _searchQuery.trim(),

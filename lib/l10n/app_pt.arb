@@ -1,5 +1,7 @@
 {
   "attachment_audio_failed": "Não foi possível reproduzir este áudio. O formato ou codec pode não ser compatível, ou o limite de tamanho da pré-visualização foi excedido. Tente novamente, guarde ou partilhe o ficheiro original.",
+  "ng_chat_toolbar_actions": "Ações da barra de chat",
+  "ng_chat_toolbar_actions_hint": "Escolha os ícones da barra. As outras ferramentas disponíveis continuam no menu.",
   "ng_shell_scale_icons": "Ajustar ícones ao tamanho do texto",
   "ng_shell_scale_icons_hint": "Texto maior também aumenta os ícones e as áreas de toque, até 1,3 vezes.",
   "attachment_audio_seek": "Posição do áudio",

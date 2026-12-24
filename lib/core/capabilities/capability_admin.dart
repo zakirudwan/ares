@@ -868,6 +868,20 @@ class CapabilityAdmin {
     return text;
   }
 
+  /// Tier 12 (integrate26): a present non-bool `enabled`
+  /// (null included, like tier 11 flags) declines instead of
+  /// reading as enabled; absent keeps the upstream default.
+  bool _rowEnabled(Map row) {
+    if (row.containsKey('enabled') && row['enabled'] is! bool) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    return _caBool(
+      () => rust_ca.caRowEnabled(isFalse: row['enabled'] == false),
+    );
+  }
+
   Future<List<SkillRecord>> skills() async {
     final decoded = await _send('GET', 'skills');
     return _rows(decoded, const ['skills']).map(_skill).toList();
@@ -876,9 +890,7 @@ class CapabilityAdmin {
   SkillRecord _skill(Map row) => SkillRecord(
     name: '${row['name'] ?? ''}',
     description: '${row['description'] ?? ''}',
-    enabled: _caBool(
-      () => rust_ca.caRowEnabled(isFalse: row['enabled'] == false),
-    ),
+    enabled: _rowEnabled(row),
     locked: row['locked'] == true,
     provenance: '${row['provenance'] ?? ''}',
   );
@@ -1249,9 +1261,7 @@ class CapabilityAdmin {
       final detail = row['url'] ?? row['command'] ?? row['description'] ?? '';
       return McpServerRecord(
         name: '${row['name'] ?? ''}',
-        enabled: _caBool(
-          () => rust_ca.caRowEnabled(isFalse: row['enabled'] == false),
-        ),
+        enabled: _rowEnabled(row),
         detail: '$detail',
       );
     }).toList();

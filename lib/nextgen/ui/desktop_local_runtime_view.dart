@@ -789,9 +789,12 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
           if (snap.phase == DesktopHermesInstallPhase.failed) ...[
             if (snap.installError != null && snap.installError!.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text(
-                snap.installError!,
-                style: NgType.bodySmall.copyWith(color: c.danger),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  snap.installError!,
+                  style: NgType.bodySmall.copyWith(color: c.danger),
+                ),
               ),
             ],
             if (snap.installTail.isNotEmpty) ...[
@@ -868,9 +871,12 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
             ],
             if (visibleError != null) ...[
               const SizedBox(height: 10),
-              Text(
-                visibleError,
-                style: NgType.bodySmall.copyWith(color: c.danger),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  visibleError,
+                  style: NgType.bodySmall.copyWith(color: c.danger),
+                ),
               ),
             ],
             const SizedBox(height: 14),
@@ -959,9 +965,12 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
       if (_modelsError != null) ...[
         NgCard(
           borderColor: c.danger,
-          child: Text(
-            _modelsError!,
-            style: NgType.bodySmall.copyWith(color: c.danger),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              _modelsError!,
+              style: NgType.bodySmall.copyWith(color: c.danger),
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -1170,7 +1179,13 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
           ],
           if (job.isError && job.error != null) ...[
             const SizedBox(height: 4),
-            Text(job.error!, style: NgType.caption.copyWith(color: c.danger)),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                job.error!,
+                style: NgType.caption.copyWith(color: c.danger),
+              ),
+            ),
           ],
           if (job.isActive) ...[
             const SizedBox(height: 8),
@@ -1534,7 +1549,13 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
           ),
           if (_hfError != null) ...[
             const SizedBox(height: 8),
-            Text(_hfError!, style: NgType.caption.copyWith(color: c.danger)),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _hfError!,
+                style: NgType.caption.copyWith(color: c.danger),
+              ),
+            ),
           ],
           if (_hasSearchedHf && _hfHits.isEmpty && _hfError == null) ...[
             const SizedBox(height: 10),
@@ -1624,7 +1645,13 @@ class _HfFilesSheetState extends State<_HfFilesSheet> {
               ),
             )
           else if (_error != null)
-            Text(_error!, style: NgType.bodySmall.copyWith(color: c.danger))
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                style: NgType.bodySmall.copyWith(color: c.danger),
+              ),
+            )
           else if (_groups.isEmpty)
             Text(
               ngL.ng_desktop_local_hf_no_files,

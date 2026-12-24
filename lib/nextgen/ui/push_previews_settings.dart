@@ -1,4 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/push_previews_settings.dart), no callers wired.
+// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/push_previews_settings.dart),
+// mounted in NextGen Settings > Notifications in integrate26
+// (consumer live; defaults unchanged).
 import 'package:flutter/material.dart';
 
 import '../../core/services/connector_push.dart';

@@ -369,7 +369,8 @@ void main() {
     expect(_count(desktop, 'CircularProgressIndicator('), 3);
     final plugins = _src('lib/nextgen/ui/server_plugins_page.dart');
     expect(_count(plugins, 'semanticsLabel: ngL.loading'), 1);
-    expect(_count(plugins, 'liveRegion: true'), 1);
+    // Integrate26 adds the per-plugin error live region.
+    expect(_count(plugins, 'liveRegion: true'), 2);
     // Live regions on async error/empty states.
     final host = _src('lib/nextgen/ui/host_browser_page.dart');
     expect(_count(host, 'liveRegion: true'), 2);

@@ -2639,10 +2639,13 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
             if (install.error case final error?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  error,
-                  key: const Key('bots-install-error'),
-                  style: TextStyle(color: scheme.error),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    key: const Key('bots-install-error'),
+                    style: TextStyle(color: scheme.error),
+                  ),
                 ),
               ),
           ],

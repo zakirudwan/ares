@@ -708,6 +708,9 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
         key: const ValueKey('host-browser-not-installed'),
         icon: Icons.extension_off_outlined,
         title: ngL.ng_host_browser_not_installed_title,
+        // Announce only when the body is an install failure,
+        // not the static not-installed explanation.
+        liveRegion: _installError != null,
         body: _installError ?? ngL.ng_host_browser_not_installed_body,
         action: Wrap(
           spacing: 8,

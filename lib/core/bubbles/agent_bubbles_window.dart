@@ -523,7 +523,6 @@ class _MiniChatPopup extends StatelessWidget {
                     key: const Key('agent-bubble-open-main'),
                     tooltip: _bubbleL10n(context).ng_bubbles_open_in_ares,
                     iconSize: 18,
-                    visualDensity: VisualDensity.compact,
                     onPressed: onOpenInMain,
                     icon: Icon(Icons.open_in_new_rounded, color: c.text2),
                   ),
@@ -531,7 +530,6 @@ class _MiniChatPopup extends StatelessWidget {
                     key: const Key('agent-bubble-collapse'),
                     tooltip: _bubbleL10n(context).ng_bubbles_collapse,
                     iconSize: 18,
-                    visualDensity: VisualDensity.compact,
                     onPressed: onCollapse,
                     icon: Icon(Icons.close_rounded, color: c.text2),
                   ),
@@ -592,11 +590,14 @@ class _MiniChatPopup extends StatelessWidget {
                   horizontal: 12,
                   vertical: 4,
                 ),
-                child: Text(
-                  agent.error!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11, color: c.danger),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    agent.error!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: c.danger),
+                  ),
                 ),
               ),
             // Composer
