@@ -30,7 +30,11 @@ void main() {
       final lines = text.split('\n');
       expect(
         lines.first,
-        startsWith('// Dormant leaf ported from Ares v5.5.2'),
+        startsWith(
+          entry.key == 'lib/nextgen/data/model_booster.dart'
+              ? '// Mounted leaf ported from Ares v5.5.2'
+              : '// Dormant leaf ported from Ares v5.5.2',
+        ),
         reason: entry.key,
       );
       // Integrate27 mounts model_booster in Models; the other

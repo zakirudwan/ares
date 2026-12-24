@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/skate_game.dart),
+// Mounted leaf ported from Ares v5.5.2 (lib/nextgen/ui/skate_game.dart),
 // mounted in NextGen More in integrate27 (ng-more-skate).
 // Wait-state game only, opened by the user's tap;
 // never a blocking or auto-playing surface.

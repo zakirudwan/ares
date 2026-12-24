@@ -159,7 +159,8 @@ List<Map<String, dynamic>> buildConversationDisplayItems({
   final items = <Map<String, dynamic>>[];
   String? prompt;
   for (final row in messages) {
-    if (!isPublicDeliveryMessage(row) ||
+    if (BackgroundReport.isModelOnlyHidden(row) ||
+        !isPublicDeliveryMessage(row) ||
         BackgroundReport.fromMessage(row) != null ||
         isToolResultMessage({...row, 'content': publicDeliveryText(row)})) {
       continue;

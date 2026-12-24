@@ -544,8 +544,8 @@ void main() {
         "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
       ],
       "lib/nextgen/data/model_booster.dart": [
-        "// WIRING GATE: dormant, no callers wired; wire only behind an",
-        "// explicit user decision with pause/resume confirmation.",
+        "// Pause/resume toggles directly on tap, no confirmation,",
+        "// exactly as upstream; never auto-started.",
         "// Verbatim below this 5-line header; do not edit the body.",
       ],
       "lib/nextgen/ui/agent_browser_annotate_strip.dart": [
@@ -574,8 +574,8 @@ void main() {
         "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
       ],
       "lib/nextgen/ui/model_booster_section.dart": [
-        "// WIRING GATE: dormant, no callers wired; wire only behind an explicit model-booster",
-        "// product decision, never auto-started.",
+        "// default-model and fallback sections, as upstream.",
+        "// Never auto-started; hidden without the gateway plugin.",
         "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
       ],
       "lib/nextgen/ui/server_plugins_page.dart": [
@@ -584,9 +584,9 @@ void main() {
         "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
       ],
       "lib/nextgen/ui/skate_game.dart": [
-        "// WIRING GATE: dormant, no callers wired; wire only as a",
-        "// wait-state game behind an explicit product decision,",
-        "// never as a blocking or auto-playing surface.",
+        "// Wait-state game only, opened by the user's tap;",
+        "// never a blocking or auto-playing surface.",
+        "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
       ],
     };
     expect(expected, hasLength(38));

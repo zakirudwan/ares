@@ -2036,7 +2036,8 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       var f = 0;
       if (displayKind == 'hidden') f |= 1;
       if (metadata is Map) f |= 2;
-      if (metadata is Map && metadata['model_only'] == true) f |= 4;
+      // Fail-closed: malformed model_only hides like true.
+      if (BackgroundReport.isModelOnlyHidden(m)) f |= 4;
       final hidden = f & 1 != 0 || f & 4 != 0;
       BackgroundReport? report;
       (String, String)? split;

@@ -640,9 +640,8 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
   }
   final transcript = <TaskTranscriptRow>[];
   for (final row in ordered) {
-    final metadata = row['display_metadata'];
     if (row['display_kind'] == 'hidden' ||
-        (metadata is Map && metadata['model_only'] == true) ||
+        BackgroundReport.isModelOnlyHidden(row) ||
         (row['role'] == 'user' &&
             row.containsKey('display_content') &&
             (row['display_content'] == null || row['display_content'] == '')) ||

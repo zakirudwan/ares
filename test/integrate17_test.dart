@@ -721,7 +721,7 @@ void main() {
       final lines = File(entry.key).readAsStringSync().split('\n');
       expect(
         lines[0],
-        '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
+        '// Mounted leaf ported from Ares v5.5.2 (${entry.key}),',
       );
       // Integrate27 mounts skate in More (ng-more-skate).
       expect(lines[1], contains('mounted in NextGen More'));

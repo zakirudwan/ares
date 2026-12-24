@@ -373,7 +373,6 @@ class _AgentBubblesSurfaceState extends State<AgentBubblesSurface> {
                     Tooltip(
                       message: _bubbleL10n(context).ng_bubbles_hide,
                       child: Semantics(
-                        container: true,
                         button: true,
                         label: _bubbleL10n(context).ng_bubbles_hide,
                         child: InkWell(

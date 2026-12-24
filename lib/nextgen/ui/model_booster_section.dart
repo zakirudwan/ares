@@ -1,4 +1,4 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/model_booster_section.dart),
+// Mounted leaf ported from Ares v5.5.2 (lib/nextgen/ui/model_booster_section.dart),
 // mounted in NextGen Models in integrate27, between the
 // default-model and fallback sections, as upstream.
 // Never auto-started; hidden without the gateway plugin.

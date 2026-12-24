@@ -50,7 +50,7 @@ void main() {
       'lib/core/services/server_maintenance_diagnostics.dart':
           '4c3f10f2d79cc1eb7a6a122f52a1faacd3709f1d70746eb878df05d19e4dbf28',
       'lib/core/bubbles/agent_bubbles_window.dart':
-          '7b2e58add96c512118336d79a8909572999c9c7ef9cce240dcbc29d60876451d',
+          'a4a117cd12026f49d03aea079b083b4ccfd31713ea6ef3a9511d7fc0e684918d',
       'lib/nextgen/ui/model_booster_section.dart':
           'd1bb75774fa35c878037f1f0b4b5548072d7ad228caff486323d033fdb709ac4',
     };
@@ -58,7 +58,9 @@ void main() {
       final lines = File(entry.key).readAsStringSync().split('\n');
       expect(
         lines[0],
-        '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
+        entry.key == 'lib/nextgen/ui/model_booster_section.dart'
+            ? '// Mounted leaf ported from Ares v5.5.2 (${entry.key}),'
+            : '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
       );
       // Integrate27 mounts the booster section in Models; the
       // other leaves keep the dormant header. (Bubbles window

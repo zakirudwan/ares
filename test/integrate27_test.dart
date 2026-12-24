@@ -22,7 +22,11 @@ import 'package:hermes_android/core/models/background_report.dart';
 import 'package:hermes_android/core/models/session.dart';
 import 'package:hermes_android/core/render/catalog_install.dart';
 import 'package:hermes_android/core/services/cloud_machines_service.dart';
+import 'package:hermes_android/core/services/delegated_task_history.dart';
 import 'package:hermes_android/core/services/remote_files_client.dart';
+import 'package:hermes_android/core/utils/chat_conversation_projection.dart';
+import 'package:hermes_android/core/utils/chat_display_items.dart';
+import 'package:hermes_android/core/utils/generated_media.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
@@ -402,6 +406,74 @@ void main() {
     );
   });
 
+  test('model_only malformed fail-closed on every surface', () {
+    Map<String, dynamic> row(Object? modelOnly, {bool withKey = true}) => {
+      'id': 1,
+      'role': 'assistant',
+      'content': 'secret carrier',
+      'completed': true,
+      'display_metadata': {if (withKey) 'model_only': modelOnly},
+    };
+    // Helper truth table.
+    expect(BackgroundReport.isModelOnlyHidden(row(true)), isTrue);
+    expect(BackgroundReport.isModelOnlyHidden(row('true')), isTrue);
+    expect(BackgroundReport.isModelOnlyHidden(row(1)), isTrue);
+    expect(BackgroundReport.isModelOnlyHidden(row(false)), isFalse);
+    expect(BackgroundReport.isModelOnlyHidden(row(null)), isFalse);
+    expect(
+      BackgroundReport.isModelOnlyHidden(row(null, withKey: false)),
+      isFalse,
+    );
+    // Surfaces: malformed row never displays or projects; the
+    // false control still does (chat_controller hidden flag is
+    // source-pinned below, same helper).
+    for (final bad in ['true', 1, true]) {
+      expect(
+        buildConversationDisplayItems(messages: [row(bad)]),
+        isEmpty,
+        reason: 'projection $bad',
+      );
+      expect(
+        buildChatDisplayItems(messages: [row(bad)]),
+        isEmpty,
+        reason: 'display items $bad',
+      );
+      expect(parseTaskTranscript([row(bad)]), isEmpty, reason: 'task $bad');
+      expect(isPublicDeliveryMessage(row(bad)), isFalse, reason: 'pub $bad');
+    }
+    expect(buildConversationDisplayItems(messages: [row(false)]), hasLength(1));
+    expect(buildChatDisplayItems(messages: [row(false)]), hasLength(1));
+    expect(parseTaskTranscript([row(false)]), hasLength(1));
+    // Explicit caller decisions, source-pinned.
+    expect(
+      _count(
+        _src('lib/nextgen/data/chat_controller.dart'),
+        'if (BackgroundReport.isModelOnlyHidden(m)) f |= 4;',
+      ),
+      1,
+    );
+    expect(
+      _count(
+        _src('lib/core/widgets/received_recovery_inspector.dart'),
+        'BackgroundReport.isModelOnlyHidden(item)',
+      ),
+      1,
+    );
+    // Headers: mounted leaf, toggle direct without confirmation.
+    final booster = _src('lib/nextgen/data/model_booster.dart');
+    expect(booster, startsWith('// Mounted leaf ported from Ares v5.5.2'));
+    expect(booster, contains('toggles directly on tap, no confirmation'));
+    expect(_count(booster, 'needs its in-section confirmation'), 0);
+    expect(
+      _src('lib/nextgen/ui/model_booster_section.dart'),
+      startsWith('// Mounted leaf ported from Ares v5.5.2'),
+    );
+    expect(
+      _src('lib/nextgen/ui/skate_game.dart'),
+      startsWith('// Mounted leaf ported from Ares v5.5.2'),
+    );
+  });
+
   test('a11y A1-A3/B exact pins', () {
     final files = _src('lib/core/screens/files_screen.dart');
     expect(_count(files, 'liveRegion: true'), 0);
@@ -547,11 +619,36 @@ void main() {
     );
     expect(node.rect.width, greaterThanOrEqualTo(48));
     expect(node.rect.height, greaterThanOrEqualTo(48));
+    // One merged node (no container:true split, like NgRow):
+    // label + button + tap action on the same >=48 node.
+    expect(
+      node,
+      matchesSemantics(
+        label: 'Hide bubbles',
+        isButton: true,
+        hasTapAction: true,
+        hasFocusAction: true,
+        isFocusable: true,
+      ),
+    );
+    expect(
+      _count(
+        _src('lib/core/bubbles/agent_bubbles_window.dart'),
+        'container: true',
+      ),
+      0,
+    );
     expect(tester.takeException(), isNull);
     handle.dispose();
   });
 
   testWidgets('C2 pantheon tone chip 48dp rect', (tester) async {
+    final handle = tester.ensureSemantics();
+    // Tall viewport so every chip node is on-screen (off-screen
+    // nodes clip to <48 and read HIDDEN).
+    tester.view.physicalSize = const Size(2400, 4200);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),
@@ -575,7 +672,29 @@ void main() {
       final size = tester.getSize(finder);
       expect(size.width, greaterThanOrEqualTo(48), reason: tone);
       expect(size.height, greaterThanOrEqualTo(48), reason: tone);
+      // Label + selected + tap on the same >=48 semantics node.
+      final node = tester.getSemantics(finder);
+      expect(node.rect.width, greaterThanOrEqualTo(48), reason: tone);
+      expect(node.rect.height, greaterThanOrEqualTo(48), reason: tone);
+      expect(
+        node,
+        matchesSemantics(
+          label: switch (tone) {
+            pantheonToneTheme => 'Your theme',
+            pantheonToneMono => 'Mono',
+            _ => tone,
+          },
+          isButton: true,
+          isSelected: tone == pantheonTones.first,
+          hasSelectedState: true,
+          hasTapAction: true,
+          hasFocusAction: true,
+          isFocusable: true,
+        ),
+        reason: tone,
+      );
     }
     expect(tester.takeException(), isNull);
+    handle.dispose();
   });
 }
