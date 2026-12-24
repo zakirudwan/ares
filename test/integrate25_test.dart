@@ -163,12 +163,7 @@ void main() {
   });
 
   test('parse tier11 F2: identity spoof + _run_event non-Map decline', () {
-    for (final field in const [
-      'run_id',
-      'request_id',
-      'server_request_id',
-      'prompt_id',
-    ]) {
+    for (final field in const ['run_id', 'request_id', 'server_request_id']) {
       for (final bad in <Object?>[
         _Spoof('x1'),
         7,
@@ -217,6 +212,26 @@ void main() {
     });
     expect(ok.runId, 'r1');
     expect(ok.requestId, 'q1');
+    // prompt_id exempt from the decline: present malformed
+    // canonical id fails closed (null, canonical, no legacy
+    // substitution) without crashing ingress.
+    for (final bad in <Object?>[
+      _Spoof('x1'),
+      7,
+      true,
+      ['x1'],
+      {'a': 1},
+    ]) {
+      final malformed = GatewayApprovalRequest.fromEventData({
+        'command': 'ls',
+        'choices': ['once', 'deny'],
+        'prompt_id': bad,
+        'request_id': 'unrelated-legacy-id',
+        'execution_generation': 7,
+      });
+      expect(malformed.requestId, isNull, reason: '$bad');
+      expect(malformed.canonicalControl, isTrue, reason: '$bad');
+    }
   });
 
   test('parse tier11 F3: clarify questions/choices shape decline', () {
@@ -629,11 +644,14 @@ void main() {
       }
     }
     expect(uses, 85);
-    // Dependabot covers the cargokit build_tool pub manifest.
+    // Dependabot excludes the cargokit build_tool on purpose:
+    // its deps are pinned exact (bundle_tool_runner has no
+    // pubspec.lock); integrate20 pin is authoritative.
     final dependabot = _src('.github/dependabot.yml');
+    expect(dependabot, isNot(contains('build_tool')));
     expect(
       _count(dependabot, 'directory: "/rust_builder/cargokit/build_tool"'),
-      1,
+      0,
     );
     expect(_count(dependabot, 'directory: "/rust_builder"'), 1);
   });

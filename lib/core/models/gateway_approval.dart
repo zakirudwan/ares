@@ -123,13 +123,11 @@ class GatewayApprovalRequest {
     // toString-spoof (or number/map) run/request identity would
     // answer under an id nobody sent; a non-Map _run_event
     // declines instead of being indexed into. Absent/null keep
-    // the legacy fallbacks below.
-    for (final field in const [
-      'run_id',
-      'request_id',
-      'server_request_id',
-      'prompt_id',
-    ]) {
+    // the legacy fallbacks below. prompt_id is exempt: a present
+    // malformed canonical id already fails closed below
+    // (requestId null, canonical, no legacy substitution, ingress
+    // does not crash; rest_run_approval contract).
+    for (final field in const ['run_id', 'request_id', 'server_request_id']) {
       if (data[field] != null && data[field] is! String) {
         throw GatewayApprovalPlanError('approval identity not string: $field');
       }

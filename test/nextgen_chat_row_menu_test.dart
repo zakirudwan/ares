@@ -134,8 +134,9 @@ Future<_Harness> _pump(
   WidgetTester tester, {
   // 900 tall since 40dc6c87: the third sidebar tile row pushes the
   // fixture rows down, and at 800 the row menu clamps upward instead of
-  // opening under the row.
-  Size size = const Size(1280, 900),
+  // opening under the row. 960 since integrate25: menu items are
+  // 48dp (was 40), so at 900 the 7-item menu clamps upward again.
+  Size size = const Size(1280, 960),
   String current = 'open',
 }) async {
   tester.view.physicalSize = size;
