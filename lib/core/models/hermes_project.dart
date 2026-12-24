@@ -62,7 +62,7 @@ class ProjectFolder {
     return ProjectFolder(
       path: path,
       label: _trimmedString(json['label']),
-      isPrimary: json['is_primary'] == true,
+      isPrimary: _flag(json['is_primary'], 'is_primary'),
       addedAt: _asInt(json['added_at']),
     );
   }
@@ -103,6 +103,12 @@ class HermesProject {
     }
     final name = _trimmedString(json['name']) ?? id;
     final rawFolders = json['folders'];
+    // Tier 10 F4: a present non-list folders / non-map entry
+    // was silently dropped, narrowing the workspace; decline.
+    if (rawFolders != null &&
+        (rawFolders is! List || rawFolders.any((folder) => folder is! Map))) {
+      throw const FormatException('Project folders must be a list of maps');
+    }
     return HermesProject(
       id: id,
       slug: _trimmedString(json['slug']) ?? id,
@@ -112,7 +118,7 @@ class HermesProject {
       color: _trimmedString(json['color']),
       boardSlug: _trimmedString(json['board_slug']),
       primaryPath: _trimmedString(json['primary_path']),
-      archived: json['archived'] == true,
+      archived: _flag(json['archived'], 'archived'),
       createdAt: _asInt(json['created_at']),
       folders: rawFolders is List
           ? rawFolders
@@ -167,6 +173,11 @@ class ProjectsSnapshot {
 
   factory ProjectsSnapshot.fromJson(Map<String, dynamic> json) {
     final rawProjects = json['projects'];
+    if (rawProjects != null &&
+        (rawProjects is! List ||
+            rawProjects.any((project) => project is! Map))) {
+      throw const FormatException('Projects must be a list of maps');
+    }
     final projects = rawProjects is List
         ? rawProjects
               .whereType<Map>()
@@ -296,7 +307,19 @@ String? _trimmedString(Object? value) {
 }
 
 int? _asInt(Object? value) {
-  if (value is int) return value;
-  if (value is num) return value.toInt();
+  // Tier 10 (integrate24) F4: a non-finite or >2^53 timestamp
+  // threw/saturated in toInt(); it is absent instead.
+  if (value is num && value.isFinite && value.abs() <= 9007199254740991) {
+    return value.toInt();
+  }
   return null;
+}
+
+/// Tier 10 F4: a present non-bool flag was silently read as
+/// false (an archived project reappearing as active, a primary
+/// folder demoted); decline like a missing id/path.
+bool _flag(Object? value, String field) {
+  if (value == null) return false;
+  if (value is bool) return value;
+  throw FormatException('A project $field flag must be a bool');
 }

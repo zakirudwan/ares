@@ -409,9 +409,15 @@ class _LiveSpeakStreamSession implements GatewaySpeakStreamSession {
     final type = frame['type'];
     if (type == 'start') {
       final rateRaw = frame['sample_rate'];
-      final rate = rateRaw is num && rateRaw > 0 ? rateRaw.toInt() : 24000;
+      // Tier 10 (integrate24) F3: a non-finite rate/channels
+      // (1e999 over JSON) threw in toInt() and killed the frame;
+      // it now falls back to the defaults before clamping.
+      final rate = rateRaw is num && rateRaw.isFinite && rateRaw > 0
+          ? rateRaw.toInt()
+          : 24000;
       final channelsRaw = frame['channels'];
-      final channels = channelsRaw is num && channelsRaw > 0
+      final channels =
+          channelsRaw is num && channelsRaw.isFinite && channelsRaw > 0
           ? channelsRaw.toInt()
           : 1;
       onStart(rate.clamp(8000, 96000), channels.clamp(1, 2));

@@ -394,7 +394,10 @@ class CanonicalWire {
                   'qid': prompt['prompt_id'],
                   'question': prompt['question'],
                   'choices': choices,
-                  'multi_select': prompt['multi_select'] == true,
+                  // Tier 10 F2: preserve the raw value so the
+                  // judge declines a present non-bool instead of
+                  // this shaping silently reading it as false.
+                  'multi_select': prompt['multi_select'],
                 },
               ],
       };

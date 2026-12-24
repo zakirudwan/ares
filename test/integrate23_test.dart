@@ -741,7 +741,7 @@ void main() {
       'lib/core/render/rich_transcript.dart': [0, 1],
       'lib/core/screens/assets_screen.dart': [1, 1],
       'lib/core/screens/bot_profile_forms.dart': [1, 2],
-      'lib/core/screens/fleet_managed_ssh_screen.dart': [0, 1],
+      'lib/core/screens/fleet_managed_ssh_screen.dart': [1, 1],
       'lib/core/screens/fleet_ssh_screen.dart': [1, 1],
       'lib/core/screens/fleet_updates_screen.dart': [1, 0],
       'lib/core/screens/fleet_webapp_screen.dart': [1, 1],
@@ -794,7 +794,7 @@ void main() {
       labels += entry.value[0];
       live += entry.value[1];
     }
-    expect(labels, 44);
+    expect(labels, 45);
     expect(live, 40);
   });
 

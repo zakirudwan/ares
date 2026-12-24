@@ -16,6 +16,11 @@ T _insightPlan<T>(T Function() call) {
   }
 }
 
+int? _insightSafeInt(Object? value) =>
+    value is num && value.isFinite && value.abs() <= 9007199254740991
+    ? value.toInt()
+    : null;
+
 enum GatewayReasoningEventMode { append, replace }
 
 class GatewayReasoningUpdate {
@@ -186,9 +191,13 @@ class GatewayNotification {
         GatewayNotice.safeLine((data['key'] ?? data['id'])?.toString(), 120) ??
         'latest';
     final raw = data['ttl_ms'];
+    // Tier 10 (integrate24) F3: a non-finite or >2^53 ttl_ms
+    // threw in toInt() before the decline branch could run
+    // (1e999 over JSON); it now declines to no ttl.
     final wantTtl = switch (raw) {
-      int value when value > 0 => value,
-      num value when value > 0 => value.toInt(),
+      int value when value > 0 && value <= 9007199254740991 => value,
+      num value when value > 0 && value.isFinite && value <= 9007199254740991 =>
+        value.toInt(),
       _ => null,
     };
     final plan = _insightPlan(
@@ -456,8 +465,10 @@ class GatewaySubagentActivity {
       previewKind: eventType,
       model: GatewayNotice.safeLine(data['model']?.toString(), 120),
       detail: detail,
-      taskIndex: (data['task_index'] as num?)?.toInt(),
-      taskCount: (data['task_count'] as num?)?.toInt(),
+      // Tier 10 F3: non-num/non-finite/>2^53 indices are absent,
+      // never a cast/toInt throw on a display-only counter.
+      taskIndex: _insightSafeInt(data['task_index']),
+      taskCount: _insightSafeInt(data['task_count']),
       phase: GatewaySubagentPhase.values[eventPlan[1]],
     );
   }

@@ -200,6 +200,12 @@ jobs:
 
       # Rust-only decision modules have no Dart fallback; unit tests load
       # the native core via test/flutter_test_config.dart.
+      - name: Set up Rust (pinned)
+        uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+
+      - name: Verify pinned Rust
+        run: rustc --version | grep -F 'rustc 1.100.1 '
+
       - name: Cache Rust build
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:

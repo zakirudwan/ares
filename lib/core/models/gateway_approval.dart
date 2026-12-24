@@ -85,6 +85,23 @@ class GatewayApprovalRequest {
     // what the server offered. Unknown non-variant strings still
     // parse (forward compatibility); absent flags keep legacy
     // defaults.
+    // Tier 10 (integrate24) F1: a present non-string kind/access/
+    // prompt field only stringifies to a grant the user then
+    // judges under the wrong card (a spoofed 'access' rendered
+    // as a plain command); decline like the nextgen judge.
+    for (final field in const [
+      'kind',
+      'access',
+      'command',
+      'description',
+      'reason',
+      'path',
+      'host',
+    ]) {
+      if (data[field] != null && data[field] is! String) {
+        throw GatewayApprovalPlanError('approval field not string: $field');
+      }
+    }
     for (final flag in const ['smart_denied', 'allow_permanent']) {
       if (data.containsKey(flag) && data[flag] is! bool) {
         throw GatewayApprovalPlanError('approval flag not bool: $flag');

@@ -17,6 +17,22 @@ T _gcPlan<T>(T Function() call) {
 
 bool _gcNonAscii(String value) => value.codeUnits.any((unit) => unit >= 128);
 
+/// Tier 10 (integrate24) F1/F2, classic twin of the nextgen
+/// judge: a present non-string qid/question only stringifies
+/// into a prompt nobody sent, and a present non-bool
+/// multi_select was silently read as single-select, changing
+/// how many answers the user may pick. Decline both.
+void _gcDeclineSpoof(Map<dynamic, dynamic> data) {
+  for (final field in const ['qid', 'question']) {
+    if (data[field] != null && data[field] is! String) {
+      throw GatewayClarifyPlanError('clarify field not string: $field');
+    }
+  }
+  if (data['multi_select'] != null && data['multi_select'] is! bool) {
+    throw GatewayClarifyPlanError('clarify multi_select not bool');
+  }
+}
+
 bool _gcLoneSurrogate(String value) {
   final units = value.codeUnits;
   for (var i = 0; i < units.length; i++) {
@@ -78,6 +94,14 @@ class GatewayClarifyRequest {
   /// `prompt_id`, legacy `clarify` events carry `request_id` (an `id` fallback
   /// covers session-authority replay payloads).
   static String canonicalRequestId(Map<String, dynamic> data) {
+    // Tier 10 (integrate24) F1: a present non-string identity
+    // only stringifies into a request id nobody sent; decline
+    // instead of answering under a spoofed identity.
+    for (final field in const ['prompt_id', 'request_id', 'id']) {
+      if (data[field] != null && data[field] is! String) {
+        throw GatewayClarifyPlanError('clarify identity not string: $field');
+      }
+    }
     final prompt = data['prompt_id']?.toString() ?? '';
     final request = data['request_id']?.toString() ?? '';
     final id = data['id']?.toString() ?? '';
@@ -117,6 +141,9 @@ class GatewayClarifyRequest {
       final requests = <GatewayClarifyRequest>[];
       for (final rawQuestion in rawQuestions) {
         if (rawQuestion is! Map) continue;
+        // Tier 10 F1/F2: spoofed qid/question and a present
+        // non-bool multi_select decline (see flat shape below).
+        _gcDeclineSpoof(rawQuestion);
         final qid = rawQuestion['qid']?.toString().trim() ?? '';
         if (qid.isEmpty) continue;
         final choices = _normalizeChoices(rawQuestion['choices']);
@@ -140,6 +167,7 @@ class GatewayClarifyRequest {
 
   /// Parses the legacy flat single-question payload.
   static GatewayClarifyRequest? fromEventData(Map<String, dynamic> data) {
+    _gcDeclineSpoof(data);
     final requestId = canonicalRequestId(data);
     if (requestId.isEmpty) return null;
 

@@ -494,6 +494,12 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               ),
             ),
             SettingsItem(
+              id: 'ng.chat.typesetMaths',
+              category: SettingsCategory.chat,
+              title: (l) => l.ng_render_typeset_maths,
+              builder: (_) => NgTypesetMathsSetting(prefs: scope.prefs),
+            ),
+            SettingsItem(
               id: 'ng.chat.sessionLinks',
               category: SettingsCategory.chat,
               title: (l) => l.ng_render_session_links,

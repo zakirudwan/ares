@@ -43,8 +43,16 @@ void runWorkspacePopoutChild(List<String> args) {
   var activityStopped = false;
   PopoutCueFollower? cue;
   runApp(
-    const MaterialApp(
-      home: Scaffold(body: Center(child: CircularProgressIndicator())),
+    MaterialApp(
+      home: Scaffold(
+        body: Center(
+          child: Builder(
+            builder: (context) => CircularProgressIndicator(
+              semanticsLabel: context.sharedL10n.loading,
+            ),
+          ),
+        ),
+      ),
     ),
   );
   unawaited(

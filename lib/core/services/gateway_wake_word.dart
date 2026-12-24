@@ -60,6 +60,13 @@ class WakeClientInputDevice {
   int get hashCode => Object.hash(id, label);
 }
 
+/// Tier 10 F3: a wire number is usable only finite and within
+/// the exact-integer range; anything else is absent.
+int? _gwSafeInt(Object? value) =>
+    value is num && value.isFinite && value.abs() <= 9007199254740991
+    ? value.toInt()
+    : null;
+
 /// PortAudio input-device diagnostics reported by `wake.status`.
 @immutable
 class WakeServerInputDevice {
@@ -92,8 +99,22 @@ class WakeServerInputDevice {
       selector: json['selector'],
       name: json['name']?.toString(),
       error: json['error']?.toString(),
-      maxInputChannels: plan[0] == 1 ? (channels as num).toInt() : null,
-      defaultSampleRate: plan[1] == 1 ? (rate as num).toDouble() : null,
+      // Tier 10 (integrate24) F3: non-finite diagnostics are
+      // absent, never a toInt() throw / infinite sample rate.
+      maxInputChannels:
+          plan[0] == 1 &&
+              channels is num &&
+              channels.isFinite &&
+              channels.abs() <= 9007199254740991
+          ? channels.toInt()
+          : null,
+      defaultSampleRate:
+          plan[1] == 1 &&
+              rate is num &&
+              rate.isFinite &&
+              rate.abs() <= 9007199254740991
+          ? rate.toDouble()
+          : null,
       hostApi: json['hostapi']?.toString(),
     );
   }
@@ -1680,8 +1701,8 @@ class GatewayWakeWordController extends ChangeNotifier {
     final listening = status['listening'] == true;
     final silent = status['audio_silent'] == true;
     final phrase = status['phrase']?.toString().trim() ?? '';
-    final sampleRate = (status['sample_rate'] as num?)?.toInt() ?? 16000;
-    final frameLength = (status['frame_length'] as num?)?.toInt() ?? 1280;
+    final sampleRate = _gwSafeInt(status['sample_rate']) ?? 16000;
+    final frameLength = _gwSafeInt(status['frame_length']) ?? 1280;
     final rawDevice = status['input_device'];
     final device = rawDevice is Map<String, dynamic>
         ? WakeServerInputDevice.fromJson(rawDevice)
@@ -1743,10 +1764,9 @@ class GatewayWakeWordController extends ChangeNotifier {
     final started = result['started'] == true;
     final phrase = result['phrase']?.toString().trim() ?? '';
     final capture = result['capture']?.toString() ?? _state.capture;
-    final sampleRate =
-        (result['sample_rate'] as num?)?.toInt() ?? _state.sampleRate;
+    final sampleRate = _gwSafeInt(result['sample_rate']) ?? _state.sampleRate;
     final frameLength =
-        (result['frame_length'] as num?)?.toInt() ?? _state.frameLength;
+        _gwSafeInt(result['frame_length']) ?? _state.frameLength;
 
     if (started) {
       final plan = _cwPlan(
