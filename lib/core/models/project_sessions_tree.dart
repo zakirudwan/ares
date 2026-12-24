@@ -329,7 +329,8 @@ int? _asInt(Object? value) {
     if (value.isFinite && value.abs() <= _treeLimit) {
       throw ProjectSessionsTreePlanError('asInt decline w/o trigger');
     }
-    return value.toInt();
+    // Non-finite has no int form: absent, not a throw.
+    return value.isFinite ? value.toInt() : null;
   }
   if (plan.length != 2 || plan[0] != 1 || plan[1] != value.truncateToDouble()) {
     throw ProjectSessionsTreePlanError('asInt plan mismatch');

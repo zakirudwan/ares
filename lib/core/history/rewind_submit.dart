@@ -6,6 +6,7 @@
 library;
 
 import '../../src/rust/api/failure_rewind.dart' as rust_rewind;
+import '../models/background_report.dart';
 import 'canonical_rewind.dart' show CanonicalRewindPlanError;
 
 class RewindSubmitPlanError implements Exception {
@@ -225,9 +226,18 @@ class RewindHistory {
       if (rid == null) continue;
       if (maxRowId == null || rid > maxRowId) maxRowId = rid;
       if (entry['role'] != 'user') continue;
+      // Tier 14: a hidden display row (display_kind hidden /
+      // malformed, model_only carrier) is never a truncate
+      // target nor a later turn.
+      if (BackgroundReport.isHiddenDisplayRow(entry)) continue;
       final kind = entry['display_kind'];
       if (kind != null && kind != '') continue;
-      final rawText = entry['text'] ?? entry['content'];
+      // A present display projection is the only text, and
+      // only as a String; otherwise text??content, only as a
+      // String. The private carrier never matches a turn.
+      final rawText = entry.containsKey('display_content')
+          ? entry['display_content']
+          : (entry['text'] ?? entry['content']);
       if (rawText != null && rawText is! String) continue;
       users.add((rowId: rid, text: (rawText as String? ?? '').trim()));
     }

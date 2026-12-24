@@ -442,9 +442,11 @@ int? _asInt(Object? value) {
   if (!(plan.length == 1 && plan.first == -1)) {
     throw ProjectsTreeOverviewPlanError('overview asInt plan invalid: $plan');
   }
-  // Decline: non-finite/huge, Dart conversion decides plain.
+  // Decline: non-finite/huge. Huge finite keeps the plain
+  // conversion; non-finite has no int form and reads as
+  // absent (callers fall back to 0) instead of throwing.
   if (value is int) return value;
-  if (value is num) return value.toInt();
+  if (value is num && value.isFinite) return value.toInt();
   return null;
 }
 

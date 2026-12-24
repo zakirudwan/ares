@@ -345,7 +345,10 @@ class _ProviderUsageScreenState extends State<ProviderUsageScreen> {
                   window.remainingPercent!.toStringAsFixed(1),
                 ),
               ),
-              LinearProgressIndicator(value: used / 100),
+              // B2: percent text above is the twin; bar excluded.
+              ExcludeSemantics(
+                child: LinearProgressIndicator(value: used / 100),
+              ),
             ] else
               Text(l10n.provider_quota_unavailable),
             if (window.resetsAt case final reset?)

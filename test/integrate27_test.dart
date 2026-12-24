@@ -461,7 +461,7 @@ void main() {
     expect(
       _count(
         _src('lib/core/widgets/received_recovery_inspector.dart'),
-        'BackgroundReport.isModelOnlyHidden(item)',
+        'BackgroundReport.isHiddenDisplayRow(item)', // integrate28 tier14,
       ),
       1,
     );
@@ -647,21 +647,21 @@ void main() {
     expect(
       _count(
         _src('lib/core/services/session_history.dart'),
-        'if (BackgroundReport.isModelOnlyHidden(row)) continue;',
+        'if (BackgroundReport.isHiddenDisplayRow(row)) continue;',
       ),
       2,
     );
     expect(
       _count(
         _src('lib/core/render/artifact_library.dart'),
-        'if (BackgroundReport.isModelOnlyHidden(message)) continue;',
+        'if (BackgroundReport.isHiddenDisplayRow(message)) continue;',
       ),
       1,
     );
     expect(
       _count(
         _src('lib/core/services/chat_kanban_dock.dart'),
-        'if (BackgroundReport.isModelOnlyHidden(row)) {',
+        'if (BackgroundReport.isHiddenDisplayRow(row)) {',
       ),
       1,
     );
@@ -927,7 +927,10 @@ void main() {
     final history = _src('lib/core/services/session_history.dart');
     expect(_count(history, "row['display_content'] is String"), 1);
     expect(
-      _count(history, 'if (BackgroundReport.isModelOnlyHidden(row)) continue;'),
+      _count(
+        history,
+        'if (BackgroundReport.isHiddenDisplayRow(row)) continue;',
+      ),
       2,
     );
     final kanban = _src('lib/core/services/chat_kanban_dock.dart');

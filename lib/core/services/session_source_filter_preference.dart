@@ -1,5 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2; no caller yet. MIT, Sam Russell and
-// contributors (see upstream LICENSE).
+// Mounted leaf ported from Ares v5.5.2, mounted in integrate28
+// (Settings > Session Sources + sessions sidebar consumer).
+// MIT, Sam Russell and contributors (see upstream LICENSE).
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

@@ -108,6 +108,7 @@ import '../../core/services/voice_composer_adapter.dart';
 import '../data/chat_controller.dart';
 import '../data/nextgen_gateway.dart';
 import '../data/read_aloud.dart';
+import 'read_aloud_segment_caption.dart';
 import '../data/silent_reply.dart';
 import '../data/slash_catalog.dart';
 import '../data/session_links.dart';
@@ -6092,6 +6093,13 @@ class _AssistantBlockState extends State<_AssistantBlock> {
                   ],
                 ),
               ),
+            // Integrate28: segment caption under the reply while
+            // it is read aloud in segments, before the reaction
+            // row, as upstream; shrinks when not reading.
+            NgReadAloudSegmentCaption(
+              readAloud: widget.readAloud,
+              itemKey: item.key,
+            ),
             if (!silent) MessageReaction(messageId: item.key),
           ],
         ),

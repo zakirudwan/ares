@@ -1422,7 +1422,9 @@ final class RoomDriverStatus {
     final rawCounts = raw['counts'];
     if (rawCounts is Map) {
       for (final entry in rawCounts.entries) {
-        if (entry.key is String && entry.value is num) {
+        if (entry.key is String &&
+            entry.value is num &&
+            (entry.value as num).isFinite) {
           counts[entry.key as String] = (entry.value as num).toInt();
         }
       }

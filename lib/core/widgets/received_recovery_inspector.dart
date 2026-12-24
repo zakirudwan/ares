@@ -102,7 +102,7 @@ class _ReceivedRecoveryInspectorState extends State<ReceivedRecoveryInspector> {
     // Fail-closed even if a malformed model_only row reaches the
     // inspector directly: never render it or its header.
     if (item is Map<String, dynamic> &&
-        BackgroundReport.isModelOnlyHidden(item)) {
+        BackgroundReport.isHiddenDisplayRow(item)) {
       return const SizedBox.shrink();
     }
     final identity = chatDisplayItemIdentity(item);

@@ -1021,8 +1021,8 @@ List<IndexedArtifact> indexArtifactsFromMessages({
     // Fail-closed: model_only (true or malformed) rows never index,
     // whatever the role; a public display projection, when present,
     // is the only text inspected, never the private carrier.
-    if (BackgroundReport.isModelOnlyHidden(message)) continue;
-    final role = message['role']?.toString() ?? '';
+    if (BackgroundReport.isHiddenDisplayRow(message)) continue;
+    final role = message['role'] is String ? message['role'] as String : '';
     // A present projection is the only text, and only as a String:
     // a non-String projection is empty, never stringified (its
     // structure could carry the private carrier) and never falls
@@ -1053,10 +1053,8 @@ List<IndexedArtifact> indexArtifactsFromMessages({
       continue;
     }
     if (roleCode != 1) continue;
-    final name = (message['tool_name'] ?? message['name'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
+    final rawName = message['tool_name'] ?? message['name'];
+    final name = (rawName is String ? rawName : '').trim().toLowerCase();
     final producer = _alBool(
       () => rust_al.alProducerGate(
         producerMatch: _producerTool.hasMatch(name),

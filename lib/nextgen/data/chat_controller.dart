@@ -1765,7 +1765,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
   }
 
   static DateTime? _time(Object? ts) {
-    if (ts is num && ts > 0) {
+    if (ts is num && ts.isFinite && ts > 0) {
       return DateTime.fromMillisecondsSinceEpoch((ts * 1000).round());
     }
     return null;
@@ -2042,7 +2042,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     final splits = <(String, String)?>[];
     for (final m in messages) {
       final role = m['role']?.toString();
-      final displayKind = m['display_kind']?.toString();
+      // Tier 14: only a String kind is a kind; a present
+      // non-String non-null kind fails closed as hidden (f|=1)
+      // instead of stringifying into a visible label.
+      final displayKind = m['display_kind'] is String
+          ? m['display_kind'] as String
+          : null;
       // A present display projection (null/non-String
       // included) is the only text; the private carrier in
       // `content` is never a fallback.
@@ -2051,7 +2056,10 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
       );
       final metadata = m['display_metadata'];
       var f = 0;
-      if (displayKind == 'hidden') f |= 1;
+      if (displayKind == 'hidden' ||
+          (m['display_kind'] != null && m['display_kind'] is! String)) {
+        f |= 1;
+      }
       if (metadata is Map) f |= 2;
       // Fail-closed: malformed model_only hides like true.
       if (BackgroundReport.isModelOnlyHidden(m)) f |= 4;
@@ -2088,7 +2096,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             if (text.trim().isNotEmpty) f |= 512;
             if (m['tool_calls'] is List) f |= 1024;
           } else if (role == 'tool') {
-            if (m['tool_call_id']?.toString() != null) f |= 4096;
+            if (m['tool_call_id'] is String) f |= 4096;
           }
         }
       }
@@ -2230,9 +2238,14 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             for (final call in calls) {
               if (call is! Map) continue;
               final fn = call['function'];
-              final id = call['id']?.toString() ?? _key('t');
-              final name =
-                  (fn is Map ? fn['name'] : call['name'])?.toString() ?? 'tool';
+              // Join identity only as String: a malformed id
+              // gets a fresh local key (never joins a result),
+              // a malformed name reads as the generic tool.
+              final id = call['id'] is String
+                  ? call['id'] as String
+                  : _key('t');
+              final rawName = fn is Map ? fn['name'] : call['name'];
+              final name = rawName is String ? rawName : 'tool';
               final args = fn is Map ? fn['arguments'] : call['arguments'];
               final tool = NgTool(
                 id: id,
@@ -2254,7 +2267,9 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             }
           }
         case 8:
-          final id = m['tool_call_id']?.toString();
+          final id = m['tool_call_id'] is String
+              ? m['tool_call_id'] as String
+              : null;
           final tool = id == null ? null : toolsById[id];
           if (tool != null) {
             tool.output = ngCapStored(text);

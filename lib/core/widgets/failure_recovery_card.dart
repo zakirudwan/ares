@@ -289,6 +289,9 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
       setState(() => _firesAt = null);
     }
 
+    // A5 (integrate28): retryAt lives on its own live node;
+    // the button label is just Cancel, so the time is not
+    // announced twice in one node.
     return Semantics(
       container: true,
       liveRegion: true,
@@ -297,7 +300,7 @@ class _FailureRecoveryCardState extends State<FailureRecoveryCard> {
         container: true,
         button: true,
         enabled: true,
-        label: '${l10n.cancel} · $retryAt',
+        label: l10n.cancel,
         onTap: cancel,
         child: ExcludeSemantics(
           child: TextButton(

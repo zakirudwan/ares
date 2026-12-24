@@ -215,7 +215,7 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   // for the same call cannot resurrect it either.
   final hiddenCalls = <String>{};
   int roleCodeOf(Map<dynamic, dynamic> row) {
-    final role = row['role']?.toString();
+    final role = row['role'] is String ? row['role'] as String : null;
     return _ckCode(
       () => rust_ck
           .ckHistoryRole(
@@ -229,18 +229,22 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   }
 
   for (final row in materialized) {
-    if (BackgroundReport.isModelOnlyHidden(row)) {
-      final role = row['role']?.toString();
+    if (BackgroundReport.isHiddenDisplayRow(row)) {
+      final role = row['role'] is String ? row['role'] as String : null;
       if (role == 'assistant' || role == 'agent') {
         final list = row['tool_calls'];
         if (list is List) {
           for (final call in list) {
-            final id = call is Map ? call['id']?.toString() : null;
+            final id = call is Map && call['id'] is String
+                ? call['id'] as String
+                : null;
             if (id != null) hiddenCalls.add(id);
           }
         }
       }
-      final toolCallId = row['tool_call_id']?.toString();
+      final toolCallId = row['tool_call_id'] is String
+          ? row['tool_call_id'] as String
+          : null;
       if (toolCallId != null) hiddenCalls.add(toolCallId);
       continue;
     }
@@ -250,8 +254,9 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
     for (final call in list) {
       if (call is! Map) continue;
       final fn = call['function'];
-      final name = (fn is Map ? fn['name'] : call['name'])?.toString();
-      final id = call['id']?.toString();
+      final rawName = fn is Map ? fn['name'] : call['name'];
+      final name = rawName is String ? rawName : null;
+      final id = call['id'] is String ? call['id'] as String : null;
       final kindCode = name == null
           ? 0
           : chatKanbanToolKind(name) == 'create'
@@ -277,12 +282,14 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   final seeds = <ChatKanbanSeed>[];
   for (final row in materialized) {
     if (roleCodeOf(row) != 2) continue;
-    if (BackgroundReport.isModelOnlyHidden(row)) continue;
-    if (hiddenCalls.contains(row['tool_call_id']?.toString())) continue;
-    final call = calls[row['tool_call_id']?.toString()];
-    final name =
-        call?.name ??
-        (row['name'] ?? row['tool_name'] ?? row['toolCallName'])?.toString();
+    if (BackgroundReport.isHiddenDisplayRow(row)) continue;
+    final resultId = row['tool_call_id'] is String
+        ? row['tool_call_id'] as String
+        : null;
+    if (hiddenCalls.contains(resultId)) continue;
+    final call = resultId == null ? null : calls[resultId];
+    final rawRowName = row['name'] ?? row['tool_name'] ?? row['toolCallName'];
+    final name = call?.name ?? (rawRowName is String ? rawRowName : null);
     if (name == null) continue;
     seeds.addAll(
       chatKanbanSeedsFromToolCall(

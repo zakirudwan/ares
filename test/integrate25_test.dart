@@ -446,7 +446,7 @@ void main() {
       "lib/core/screens/server_maintenance_screen.dart": [
         "// WIRING GATE: dormant, no callers wired; server maintenance screen; wire only behind an explicit maintenance product decision with SSH host-key confirmation.",
         "// Dormant-on-dormant imports stay verbatim; nothing calls this yet.",
-        "// Body below is verbatim v5.5.2; do not edit without re-pinning.",
+        "// Body diverged from v5.5.2 in integrate28 (a11y A1/A2, dead elapsed timer removed); re-pin hash on edit.",
       ],
       "lib/core/services/browser_view_dashboard_transport.dart": [
         "// WIRING GATE: dormant, no callers wired; wire only behind an explicit host browser",

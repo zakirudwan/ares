@@ -60,7 +60,9 @@ bool _lrFalse(Object? value) =>
     _lrBool(() => rust_lr.lrDefaultFalse(code: _lrTri(value)));
 
 int _lrNum(Object? raw, int defaultValue) {
-  final value = (raw as num?)?.toInt();
+  // Malformed (non-num) or non-finite reads as absent and
+  // takes the default, instead of a cast/toInt throw.
+  final value = raw is num && raw.isFinite ? raw.toInt() : null;
   return _lrValue(
     () => rust_lr.lrNumOrDefault(
       present: value != null,

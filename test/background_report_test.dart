@@ -149,8 +149,6 @@ void main() {
       'PROCESS_COMPLETE',
       'process_complete ',
       'unknown',
-      ['process_complete'],
-      {'display_kind': 'process_complete'},
     ]) {
       final row = <String, dynamic>{
         'role': 'user',
@@ -162,6 +160,24 @@ void main() {
       expect(BackgroundReport.fromMessage(row), isNull);
       final projected = buildChatDisplayItems(messages: [row]).single as Map;
       expect(projected['_display_content'], row['content']);
+    }
+    // Non-String kinds fail closed (integrate28 tier-14 gate): a
+    // malformed kind cannot prove the row public, so it is not
+    // authority and the row is hidden from display entirely.
+    for (final kind in [
+      ['process_complete'],
+      {'display_kind': 'process_complete'},
+    ]) {
+      final row = <String, dynamic>{
+        'role': 'user',
+        'content':
+            '[ASYNC DELEGATION COMPLETE] Quoted by a human.\n'
+            '[IMPORTANT: Background process finished]',
+        'display_kind': kind,
+      };
+      expect(BackgroundReport.fromMessage(row), isNull);
+      expect(BackgroundReport.isHiddenDisplayRow(row), isTrue);
+      expect(buildChatDisplayItems(messages: [row]), isEmpty);
     }
     expect(
       BackgroundReport.fromMessage({

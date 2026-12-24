@@ -427,7 +427,7 @@ extension SessionHistory on WorkspaceTarget {
     for (final row in rows) {
       if (row is! Map) continue;
       // Fail-closed: model_only (true or malformed) never previews.
-      if (BackgroundReport.isModelOnlyHidden(row)) continue;
+      if (BackgroundReport.isHiddenDisplayRow(row)) continue;
       final role = row['role'];
       // A present display projection is the only text previewed,
       // and only as a String; non-String/empty shows nothing,
@@ -490,7 +490,7 @@ extension SessionHistory on WorkspaceTarget {
     for (final row in rows) {
       if (row is! Map) continue;
       // Fail-closed: model_only (true or malformed) never lists.
-      if (BackgroundReport.isModelOnlyHidden(row)) continue;
+      if (BackgroundReport.isHiddenDisplayRow(row)) continue;
       final id = row['row_id'] ?? row['id'];
       final role = row['role'];
       if (id is! int || id <= 0) continue;

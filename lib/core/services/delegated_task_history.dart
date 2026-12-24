@@ -591,7 +591,9 @@ List<TaskToolCall> _calls(Object? raw) {
       if (call['function'] is Map)
         TaskToolCall(
           id: call['id'] is String ? call['id'] as String : null,
-          name: (call['function'] as Map)['name'] as String? ?? 'tool',
+          name: (call['function'] as Map)['name'] is String
+              ? (call['function'] as Map)['name'] as String
+              : 'tool',
           arguments: (call['function'] as Map)['arguments'] == null
               ? null
               : _pretty((call['function'] as Map)['arguments']),
@@ -636,8 +638,7 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
   for (final row in ordered) {
     // Hidden rows contribute no tool names either: a visible tool
     // row must not inherit a hidden call's name.
-    if (row['display_kind'] == 'hidden' ||
-        BackgroundReport.isModelOnlyHidden(row)) {
+    if (BackgroundReport.isHiddenDisplayRow(row)) {
       continue;
     }
     for (final call in _calls(row['tool_calls'])) {
@@ -646,8 +647,7 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
   }
   final transcript = <TaskTranscriptRow>[];
   for (final row in ordered) {
-    if (row['display_kind'] == 'hidden' ||
-        BackgroundReport.isModelOnlyHidden(row) ||
+    if (BackgroundReport.isHiddenDisplayRow(row) ||
         (row['role'] == 'user' &&
             row.containsKey('display_content') &&
             (row['display_content'] == null || row['display_content'] == '')) ||
@@ -731,7 +731,7 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
   final hiddenCallIds = <String>{};
   for (final row in rows) {
     final calls = decodeTaskJson(row['tool_calls']);
-    if (BackgroundReport.isModelOnlyHidden(row)) {
+    if (BackgroundReport.isHiddenDisplayRow(row)) {
       if (calls is List) {
         for (final call in calls.whereType<Map>()) {
           if (call['id'] is String) hiddenCallIds.add(call['id'] as String);
@@ -756,7 +756,7 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
   final recovered = <GatewaySubagentActivity>[];
   for (final row in rows) {
     if (row['role'] != 'tool') continue;
-    if (BackgroundReport.isModelOnlyHidden(row)) continue;
+    if (BackgroundReport.isHiddenDisplayRow(row)) continue;
     final callId = row['tool_call_id'];
     if (callId is! String ||
         hiddenCallIds.contains(callId) ||

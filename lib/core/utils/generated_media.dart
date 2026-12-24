@@ -196,7 +196,6 @@ String _deliveryTextContent(Object? content) {
 /// Real compacted rows remain eligible; synthetic context carriers do not.
 bool isPublicDeliveryMessage(Map<String, dynamic> message) {
   if (const {
-    'hidden',
     'compaction',
     'compaction_summary',
     'compression_summary',
@@ -206,7 +205,7 @@ bool isPublicDeliveryMessage(Map<String, dynamic> message) {
   }
   // Fail-closed: malformed model_only is not public delivery.
   // This shared gate covers chat_display_items and Assets.
-  if (BackgroundReport.isModelOnlyHidden(message)) return false;
+  if (BackgroundReport.isHiddenDisplayRow(message)) return false;
   if (message.containsKey('display_content')) return true;
   if (message['_compressed_summary'] == true ||
       message['_compressed_summary'] == 1) {

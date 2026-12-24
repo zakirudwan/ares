@@ -918,6 +918,35 @@ class CapabilityAdmin {
     return _identity(row, fallbackKey);
   }
 
+  /// Tier 14 nullable identity (active_provider, grant
+  /// revision): absent/null stays null, a String is kept
+  /// verbatim, anything else declines unreadable — a spoofed
+  /// toString must not become a provider name or the revision
+  /// a grant write is fenced on (declining here means
+  /// connectors.policy.set is never sent with it).
+  String? _identityNullable(Map row, String key) {
+    final value = row[key];
+    if (value == null) return null;
+    if (value is! String) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    return value;
+  }
+
+  /// Tier 14 grant tool identity: only a non-empty String is a
+  /// tool name; malformed/empty declines instead of being
+  /// stringified or silently dropped from the grant.
+  String _grantToolName(Object? value) {
+    if (value is! String || value.isEmpty) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    return value;
+  }
+
   Future<List<SkillRecord>> skills() async {
     final decoded = await _send('GET', 'skills');
     return _rows(decoded, const ['skills']).map(_skill).toList();
@@ -1043,8 +1072,9 @@ class CapabilityAdmin {
       timeout: const Duration(seconds: 45),
     );
     _requireOk(decoded, CapabilityFailure.theSkillWasNotInstalled);
-    final action = decoded is Map
-        ? (decoded['name'] ?? decoded['action'])?.toString()
+    final action =
+        decoded is Map && (decoded['name'] != null || decoded['action'] != null)
+        ? _identityFallback(decoded, 'name', 'action')
         : null;
     return HubInstallResult(
       installed: _installConfirmed(decoded),
@@ -1392,7 +1422,7 @@ class CapabilityAdmin {
       return ToolsetSetup(
         name: _identity(row, 'name'),
         providers: const [],
-        activeProvider: row['active_provider']?.toString(),
+        activeProvider: _identityNullable(row, 'active_provider'),
       );
     }).toList();
   }
@@ -1417,7 +1447,7 @@ class CapabilityAdmin {
           ToolProviderRecord(
             name: _identity(row, 'name'),
             status: '${row['status'] ?? ''}',
-            active: row['is_active'] == true,
+            active: _flag(row, 'is_active'),
             setupKey:
                 _caBool(
                   () => rust_ca.caSetupPresent(
@@ -1434,7 +1464,7 @@ class CapabilityAdmin {
     return ToolsetSetup(
       name: decoded['name'] == null ? toolset : _identity(decoded, 'name'),
       providers: providers,
-      activeProvider: decoded['active_provider']?.toString(),
+      activeProvider: _identityNullable(decoded, 'active_provider'),
     );
   }
 
@@ -1479,7 +1509,7 @@ class CapabilityAdmin {
             name: _identity(row, 'name'),
             label: '${row['label'] ?? row['name'] ?? ''}',
             status: '${row['status'] ?? ''}',
-            active: row['active'] == true,
+            active: _flag(row, 'active'),
             detail: '${row['detail'] ?? ''}',
           ),
     ];
@@ -1571,12 +1601,14 @@ class CapabilityAdmin {
         : const [];
     final listed = tools['tools'] is List ? tools['tools'] as List : const [];
     return ConnectorToolGrant(
-      revision: member?['revision']?.toString(),
+      revision: member == null ? null : _identityNullable(member, 'revision'),
       tools: [
         for (final tool in listed)
-          tool is Map ? '${tool['name'] ?? tool['slug'] ?? ''}' : '$tool',
-      ].where((name) => name.isNotEmpty).toList(),
-      disabled: [for (final name in disabled) '$name'],
+          // Fallback name??slug, but a present non-String
+          // primary declines instead of falling back.
+          _grantToolName(tool is Map ? (tool['name'] ?? tool['slug']) : tool),
+      ],
+      disabled: [for (final name in disabled) _grantToolName(name)],
     );
   }
 
