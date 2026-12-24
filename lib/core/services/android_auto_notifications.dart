@@ -78,6 +78,11 @@ abstract final class AndroidAutoNotifications {
   /// Applies the switch immediately, persists it, and on Android builds with
   /// the extensions creates the channel (on) or withdraws posted car
   /// conversations (off). The channel itself is left in place when off.
+  /// Scope of the off path: the native `cancelAll` handler calls
+  /// `HermesAutoNotifications.invalidate(c)` with no id filter, so it
+  /// revokes EVERY posted car conversation (all connections) and bumps
+  /// the auto epoch -- it is not scoped to one connection or session.
+  /// That breadth is intended here: the switch is global.
   static Future<void> setEnabled(
     bool enabled, [
     SharedPreferences? prefs,
@@ -95,22 +100,30 @@ abstract final class AndroidAutoNotifications {
     } else {
       try {
         await _channel.invokeMethod<void>('cancelAll');
-      } catch (_) {
+      } on MissingPluginException {
         // No native owner: nothing was posted through it.
+      } catch (_) {
+        // Withdrawal is best-effort; the switch already applied.
       }
     }
   }
 
   /// Creates the conversation channel eagerly, so it exists before the first
   /// reply (and a missing channel on a device means "never enabled").
+  /// The native owner currently has no `ensureChannel` handler, so the
+  /// platform answers notImplemented and Dart raises
+  /// [MissingPluginException]; that is expected, never fatal -- posting
+  /// creates the channel as well.
   static Future<void> ensureChannel() async {
     if (!active) return;
     try {
       await _channel.invokeMethod<void>('ensureChannel', {
         'channelLabel': TurnNotificationService.turnChannel.name,
       });
+    } on MissingPluginException {
+      // No native ensureChannel handler (see above); posting creates it.
     } catch (_) {
-      // Posting creates it as well; never fail startup over this.
+      // Never fail startup or the settings switch over this.
     }
   }
 

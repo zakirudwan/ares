@@ -13,6 +13,8 @@ import '../../core/screens/settings_screen.dart';
 import '../../core/settings/settings_browser.dart';
 import '../../core/services/notification_prefs.dart';
 import '../../core/widgets/completion_sound_settings.dart';
+import '../../core/services/android_auto_notifications.dart';
+import '../../core/widgets/read_aloud_settings_card.dart';
 import '../../core/utils/platform_capabilities.dart';
 import '../../core/services/turn_notification_service.dart';
 import '../../core/services/hermes_sign_in.dart';
@@ -45,6 +47,7 @@ import 'kanban_block_notice_settings.dart';
 import 'verbose_mode_settings.dart';
 import 'reply_bubbles_setting.dart';
 import 'sidebar_attention_first_settings.dart';
+import 'android_auto_settings.dart';
 
 final class _SpPlanError extends StateError {
   _SpPlanError(super.message);
@@ -518,6 +521,26 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               // The NextGen notification panel lost its mount when settings
               // moved into scoped categories (only Classic registered one).
               builder: (_) => const NgNotificationSettings(),
+            ),
+            // Integrate25: Android Auto switch, only on builds
+            // carrying the extensions (available); default ON.
+            if (AndroidAutoNotifications.available)
+              SettingsItem(
+                id: 'ng.notifications.androidAuto',
+                category: SettingsCategory.notifications,
+                title: (l) => l.ng_auto_notifications_title,
+                builder: (_) => AndroidAutoNotificationsSettingsCard(
+                  preferences: scope.prefs,
+                ),
+              ),
+            // Integrate25: read-aloud card, one mount in
+            // Settings > Voice. Its segment-caption consumer is
+            // still dormant; the switches only store the choice.
+            SettingsItem(
+              id: 'ng.voice.readAloud',
+              category: SettingsCategory.voice,
+              title: (l) => l.ng_voice_stream_segments_title,
+              builder: (_) => const ReadAloudSettingsCard(),
             ),
             if (_spCodeSet(
                       () => rust_sp.spItemMask(

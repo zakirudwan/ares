@@ -14,6 +14,15 @@ const ngToolOutputPreviewChars = 2048;
 /// Maximum prompt entries requested per `/timeline` page (`sessions.py:1063`).
 const ngTimelinePageLimit = 500;
 
+/// Tier 11 (integrate25) F4: non-finite / unsafe-magnitude wire
+/// numbers decline (fallback/null) instead of toInt() saturating
+/// into a row id or cursor nobody sent.
+int? _stSafeInt(Object? value) => value is int
+    ? value
+    : (value is num && value.isFinite && value.abs() <= 9007199254740991
+          ? value.toInt()
+          : null);
+
 /// Maximum rows requested per `/messages/around` page (`sessions.py:1088`).
 const ngMessagesAroundLimit = 120;
 
@@ -30,15 +39,12 @@ class SessionTimelineEntry {
   });
 
   factory SessionTimelineEntry.fromJson(Map<String, dynamic> json) {
-    final rawRowId = json['row_id'];
-    final rowId = rawRowId is int
-        ? rawRowId
-        : (rawRowId is num ? rawRowId.toInt() : 0);
+    final rowId = _stSafeInt(json['row_id']) ?? 0;
     final rawTs = json['timestamp'];
     return SessionTimelineEntry(
       rowId: rowId,
       preview: json['preview']?.toString() ?? '',
-      timestamp: rawTs is num ? rawTs.toDouble() : null,
+      timestamp: rawTs is num && rawTs.isFinite ? rawTs.toDouble() : null,
     );
   }
 }
@@ -78,8 +84,7 @@ class SessionTimelinePage {
     final pagination = json['pagination'] is Map
         ? Map<String, dynamic>.from(json['pagination'] as Map)
         : const <String, dynamic>{};
-    int asInt(Object? value, int fallback) =>
-        value is int ? value : (value is num ? value.toInt() : fallback);
+    int asInt(Object? value, int fallback) => _stSafeInt(value) ?? fallback;
     final rawNext = pagination['next_cursor'];
     return SessionTimelinePage(
       sessionId: json['session_id']?.toString() ?? '',
@@ -90,9 +95,7 @@ class SessionTimelinePage {
       returned: asInt(pagination['returned'], entries.length),
       total: asInt(pagination['total'], entries.length),
       hasMore: pagination['has_more'] == true,
-      nextCursor: rawNext is int
-          ? rawNext
-          : (rawNext is num ? rawNext.toInt() : null),
+      nextCursor: _stSafeInt(rawNext),
     );
   }
 }
@@ -135,8 +138,7 @@ class SessionMessagesAroundPage {
     final pagination = json['pagination'] is Map
         ? Map<String, dynamic>.from(json['pagination'] as Map)
         : const <String, dynamic>{};
-    int asInt(Object? value, int fallback) =>
-        value is int ? value : (value is num ? value.toInt() : fallback);
+    int asInt(Object? value, int fallback) => _stSafeInt(value) ?? fallback;
     return SessionMessagesAroundPage(
       sessionId: json['session_id']?.toString() ?? '',
       profile: json['profile']?.toString(),

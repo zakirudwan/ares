@@ -364,9 +364,9 @@ class _NgServerPluginsPageState extends State<NgServerPluginsPage> {
       body: SafeArea(
         top: false,
         child: statuses == null
-            ? const Center(
-                key: ValueKey('server-plugins-loading'),
-                child: CircularProgressIndicator(),
+            ? Center(
+                key: const ValueKey('server-plugins-loading'),
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
               )
             : ListView(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
@@ -381,6 +381,7 @@ class _NgServerPluginsPageState extends State<NgServerPluginsPage> {
                       icon: Icons.extension_off_outlined,
                       title: ngL.ng_server_plugins_title,
                       body: ngL.ng_server_plugins_unavailable,
+                      liveRegion: true,
                       action: FilledButton.tonal(
                         onPressed: !_current
                             ? null

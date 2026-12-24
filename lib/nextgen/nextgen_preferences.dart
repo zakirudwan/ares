@@ -5,6 +5,7 @@
 // migration.
 import 'package:flutter/material.dart';
 import '../core/services/allowed_private_hosts.dart';
+import '../core/services/android_auto_notifications.dart';
 import '../core/services/notification_approval_authority.dart';
 import '../core/render/latex_math_preference.dart';
 import '../core/services/prompt_cache_ui_preference.dart';
@@ -340,6 +341,14 @@ abstract final class NextGenPreferences {
     LatexMathPreference.loadFromPrefs(prefs);
     ReadAloudPreferenceStore.loadFromPrefs(prefs);
     loadSidebarShortcuts(prefs);
+    // Integrate25 wiring: Android Auto switch hydrates only on
+    // builds carrying the extensions (available); default ON
+    // exactly as upstream, other builds keep today's behaviour.
+    // The reply-route consumer is still dormant (no lib caller),
+    // so this only restores the stored switch, nothing more.
+    if (AndroidAutoNotifications.available) {
+      AndroidAutoNotifications.loadFromPrefs(prefs);
+    }
   }
 
   static String? currentConnectionId(SharedPreferences prefs) =>

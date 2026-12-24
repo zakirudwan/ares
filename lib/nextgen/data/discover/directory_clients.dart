@@ -458,7 +458,11 @@ String? _firstString(List<Object?> candidates) {
 
 int? _asInt(Object? raw) {
   if (raw is int) return raw;
-  if (raw is num) return raw.toInt();
+  // Tier 11 (integrate25) F4: non-finite / unsafe-magnitude
+  // numbers decline to null instead of toInt() saturating.
+  if (raw is num) {
+    return raw.isFinite && raw.abs() <= 9007199254740991 ? raw.toInt() : null;
+  }
   if (raw is String) return int.tryParse(raw.trim());
   return null;
 }

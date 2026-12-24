@@ -102,12 +102,45 @@ class GatewayApprovalRequest {
         throw GatewayApprovalPlanError('approval field not string: $field');
       }
     }
-    for (final flag in const ['smart_denied', 'allow_permanent']) {
+    // Tier 11 (integrate25) F1: allow_session joins the flag
+    // decline (present non-bool, null included, like its twins),
+    // and a present non-List choices declines instead of falling
+    // back to the default set and widening the grant.
+    for (final flag in const [
+      'smart_denied',
+      'allow_permanent',
+      'allow_session',
+    ]) {
       if (data.containsKey(flag) && data[flag] is! bool) {
         throw GatewayApprovalPlanError('approval flag not bool: $flag');
       }
     }
     final rawChoiceEntries = data['choices'];
+    if (rawChoiceEntries != null && rawChoiceEntries is! List) {
+      throw GatewayApprovalPlanError('approval choices not a list');
+    }
+    // Tier 11 F2: identity fields must be exact strings. A
+    // toString-spoof (or number/map) run/request identity would
+    // answer under an id nobody sent; a non-Map _run_event
+    // declines instead of being indexed into. Absent/null keep
+    // the legacy fallbacks below. prompt_id is exempt: a present
+    // malformed canonical id already fails closed below
+    // (requestId null, canonical, no legacy substitution, ingress
+    // does not crash; rest_run_approval contract).
+    for (final field in const ['run_id', 'request_id', 'server_request_id']) {
+      if (data[field] != null && data[field] is! String) {
+        throw GatewayApprovalPlanError('approval identity not string: $field');
+      }
+    }
+    final runEvent = data['_run_event'];
+    if (runEvent != null && runEvent is! Map) {
+      throw GatewayApprovalPlanError('approval _run_event not a map');
+    }
+    if (runEvent is Map &&
+        runEvent['run_id'] != null &&
+        runEvent['run_id'] is! String) {
+      throw GatewayApprovalPlanError('approval _run_event run_id not string');
+    }
     if (rawChoiceEntries is List) {
       const knownChoices = {'once', 'session', 'always', 'deny'};
       for (final entry in rawChoiceEntries) {
@@ -169,7 +202,11 @@ class GatewayApprovalRequest {
       throw GatewayApprovalPlanError('approval choices plan mismatch');
     }
     final choices = [
-      for (final code in codes) GatewayApprovalChoice.values[code],
+      for (final code in codes)
+        if (!(data['allow_session'] == false &&
+            GatewayApprovalChoice.values[code] ==
+                GatewayApprovalChoice.session))
+          GatewayApprovalChoice.values[code],
     ];
     final kindCode = _gaPlan(
       () => rust_approval.approvalKindCode(

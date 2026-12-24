@@ -88,7 +88,9 @@ updates:
       interval: weekly
       time: "06:00"
     open-pull-requests-limit: 10
-  # Rust builder plugin + cargokit build tool (path deps, own manifests)
+  # Rust builder plugin (path dep, own manifest). The cargokit
+  # build tool is excluded on purpose: its deps are pinned exact
+  # because the bundle runner has no pubspec.lock.
   - package-ecosystem: "pub"
     directory: "/rust_builder"
     labels:

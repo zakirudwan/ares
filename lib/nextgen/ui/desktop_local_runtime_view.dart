@@ -614,14 +614,17 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
             ),
           )
         else if (_modelsLoading && _modelsStatus == null)
-          const NgCard(
+          NgCard(
             child: Center(
               child: Padding(
-                padding: EdgeInsets.all(12),
+                padding: const EdgeInsets.all(12),
                 child: SizedBox(
                   width: 22,
                   height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    semanticsLabel: ngL.loading,
+                  ),
                 ),
               ),
             ),
@@ -1517,10 +1520,13 @@ class _DesktopLocalRuntimeViewState extends State<DesktopLocalRuntimeView> {
                 key: const ValueKey('ng-desktop-hf-search-btn'),
                 onPressed: _searchingHf ? null : _searchHf,
                 child: _searchingHf
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          semanticsLabel: ngL.loading,
+                        ),
                       )
                     : Text(ngL.ng_desktop_local_hf_search),
               ),
@@ -1611,10 +1617,10 @@ class _HfFilesSheetState extends State<_HfFilesSheet> {
           ),
           const SizedBox(height: 12),
           if (_loading)
-            const Center(
+            Center(
               child: Padding(
-                padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(),
+                padding: const EdgeInsets.all(20),
+                child: CircularProgressIndicator(semanticsLabel: ngL.loading),
               ),
             )
           else if (_error != null)
