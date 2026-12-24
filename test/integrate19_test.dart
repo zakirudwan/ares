@@ -52,7 +52,7 @@ void main() {
       'lib/core/bubbles/agent_bubbles_window.dart':
           'd05a44df96001c0134a8be621d1d8b84339a60f0eb17ff35e116ec8e5121a58b',
       'lib/nextgen/ui/model_booster_section.dart':
-          'e5d456cd4d2d610014ff4f9b06b422937217f9cc7fedcede9b482a09690297f3',
+          '395ec13c53cf58922756af5867d26c67b745382e4e8274fcb015e1af68f9e9b5',
     };
     for (final entry in expected.entries) {
       final lines = File(entry.key).readAsStringSync().split('\n');

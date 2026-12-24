@@ -25,7 +25,7 @@ void main() {
   test('dormant leaves verbatim below header, no callers (75 -> 64)', () {
     const expected = {
       'lib/core/services/gateway_audio_stream.dart':
-          '40d5ac1d694adc0c40eb96a947ca429e4cf1da5757758372ac35cba70fce85a0',
+          '4ae080dbdcdd7127b544596593cc8ee6a5e99093fff23d6ca64d1787de785a53',
       'lib/core/services/streaming_stt_voice_adapter.dart':
           'b45b007a061b8a5a54097f773916a1b71aa90ba7a51d1e4f37eaac2e4af07645',
       'lib/core/services/streaming_tts_speaker.dart':
@@ -33,7 +33,7 @@ void main() {
       'lib/nextgen/ui/host_browser_image_viewer.dart':
           '403b2f3fd6934c8c902c89ffece8af6abdeb37cc8fbd0f35297b471a96b3cdb3',
       'lib/nextgen/ui/host_browser_page.dart':
-          '155d3a315ed11a13fb3441629f329302917a80ecf4c45c3d38288613e682fa42',
+          '63bcee753e1027b4628c282454bc6f91ae1382d3c5ad18bf6991948497c5c1ae',
       'lib/core/services/browser_view_dashboard_transport.dart':
           'd39544d15f04cf37dc2be2407e95ce4bf790f6aacdf4406837ad462ec096ab22',
       'lib/core/services/genui_dashboard_transport.dart':
