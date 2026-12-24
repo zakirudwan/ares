@@ -14,7 +14,6 @@ import '../core/services/theme_preference.dart';
 import '../core/services/turn_notification_service.dart'
     show WindowsToastTarget;
 import '../core/theme/hermes_theme.dart';
-import '../core/widgets/desktop_shortcuts.dart' show loadEnterKeyPreference;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../src/rust/api/nextgen_preferences.dart' as rust_nextgen_preferences;
@@ -341,11 +340,6 @@ abstract final class NextGenPreferences {
     LatexMathPreference.loadFromPrefs(prefs);
     ReadAloudPreferenceStore.loadFromPrefs(prefs);
     loadSidebarShortcuts(prefs);
-    // Integrate24 wiring hydration: the desktop composer reads
-    // enterInsertsNewline live, but nothing loaded the stored
-    // choice, so it reverted to plain-Enter-sends on restart.
-    // Default unchanged (false).
-    loadEnterKeyPreference(prefs);
   }
 
   static String? currentConnectionId(SharedPreferences prefs) =>

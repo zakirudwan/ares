@@ -211,7 +211,6 @@ class GatewayHtmlPreviewPane extends StatelessWidget {
                   minHeight: 2,
                   color: c.accent,
                   backgroundColor: c.stroke,
-                  semanticsLabel: l.loading,
                 ),
               Expanded(child: _buildBody(context, c, l)),
             ],

@@ -36,14 +36,32 @@ void main() {
     final settings = _src('lib/nextgen/ui/settings_page.dart');
     expect(settings, contains("id: 'ng.chat.typesetMaths'"));
     expect(_count(settings, 'NgTypesetMathsSetting(prefs: scope.prefs)'), 1);
+    // Enter-key hydration lives in main._initialize, right after
+    // NextGenPreferences.load: nextgen_preferences must stay free
+    // of the desktop widget layer (no desktop_shortcuts import,
+    // no loadEnterKeyPreference call there).
+    final ngPrefs = _src('lib/nextgen/nextgen_preferences.dart');
+    expect(ngPrefs, isNot(contains('desktop_shortcuts')));
+    expect(ngPrefs, isNot(contains('loadEnterKeyPreference')));
+    final mainSrc = _src('lib/main.dart');
+    expect(_count(mainSrc, 'loadEnterKeyPreference(prefs);'), 1);
+    expect(
+      mainSrc.indexOf('NextGenPreferences.load(prefs);'),
+      lessThan(mainSrc.indexOf('loadEnterKeyPreference(prefs);')),
+    );
+    // Behaviour: NextGenPreferences.load alone does not hydrate
+    // enter; loadEnterKeyPreference (the main call) does, and the
+    // default stays false.
     SharedPreferences.setMockInitialValues({enterInsertsNewlinePrefKey: true});
     final prefs = await SharedPreferences.getInstance();
     enterInsertsNewline.value = false;
     NextGenPreferences.load(prefs);
+    expect(enterInsertsNewline.value, isFalse);
+    loadEnterKeyPreference(prefs);
     expect(enterInsertsNewline.value, isTrue);
     SharedPreferences.setMockInitialValues({});
     final empty = await SharedPreferences.getInstance();
-    NextGenPreferences.load(empty);
+    loadEnterKeyPreference(empty);
     expect(enterInsertsNewline.value, isFalse);
   });
 
@@ -278,22 +296,37 @@ void main() {
 
   test('a11y plain loading labels + 48dp maintenance', () {
     // Selected standalone plain indicators (no labelled sibling,
-    // not inside a labelled button/row): exact label counts.
-    const sites = <String, int>{
-      'lib/core/screens/fleet_managed_ssh_screen.dart': 1,
-      'lib/nextgen/ui/gateway_html_preview_pane.dart': 1,
-      'lib/nextgen/ui/host_browser_page.dart': 3,
-      'lib/nextgen/ui/model_booster_section.dart': 1,
-      'lib/core/workspace/popout_bootstrap.dart': 1,
+    // not inside a labelled button/row): EXACT per-file counts
+    // [semanticsLabel, liveRegion], never >=, so a duplicate or
+    // dropped label turns this red. gateway_html_preview_pane:
+    // the Linear bar carries NO semanticsLabel -- the specific
+    // liveRegion (attachment_loading) below it wins, a generic
+    // second announcement would double-speak.
+    const sites = <String, List<int>>{
+      'lib/core/screens/fleet_managed_ssh_screen.dart': [1, 1],
+      'lib/nextgen/ui/gateway_html_preview_pane.dart': [0, 2],
+      'lib/nextgen/ui/host_browser_page.dart': [3, 0],
+      'lib/nextgen/ui/model_booster_section.dart': [1, 0],
+      'lib/core/workspace/popout_bootstrap.dart': [1, 0],
     };
     for (final entry in sites.entries) {
+      final src = _src(entry.key);
       expect(
-        _count(_src(entry.key), 'semanticsLabel:'),
-        greaterThanOrEqualTo(entry.value),
-        reason: entry.key,
+        _count(src, 'semanticsLabel:'),
+        entry.value[0],
+        reason: '${entry.key} semanticsLabel',
       );
-      expect(_src(entry.key), contains('.loading'), reason: entry.key);
+      expect(
+        _count(src, 'liveRegion:'),
+        entry.value[1],
+        reason: '${entry.key} liveRegion',
+      );
+      expect(src, contains('loading'), reason: entry.key);
     }
+    expect(
+      _src('lib/nextgen/ui/gateway_html_preview_pane.dart'),
+      contains('label: l.attachment_loading'),
+    );
     final host = _src('lib/core/screens/host_operations_screen.dart');
     expect(host, contains('minimumSize: WidgetStatePropertyAll(Size(0, 48))'));
     expect(_count(host, 'style: _maintenanceButtonStyle'), 10);
