@@ -334,7 +334,8 @@ void main() {
   test('a11y tier1: error liveRegions present', () {
     const liveRegions = {
       'lib/core/widgets/resume_session_picker.dart': 1,
-      'lib/core/screens/bots_screen.dart': 4,
+      // Integrate26 added the install-error live region here.
+      'lib/core/screens/bots_screen.dart': 5,
       'lib/core/screens/schedule_desk_screen.dart': 2,
       'lib/core/screens/memory_graph_screen.dart': 1,
     };

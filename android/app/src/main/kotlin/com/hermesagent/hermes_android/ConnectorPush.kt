@@ -135,7 +135,10 @@ object ConnectorPush {
         // Ares on screen already shows replies and requests in-app.
         if (inForeground()) return
 
-        val opened = openPreview(context, envelope, installId)
+        val policy = previewPolicy(notificationPrefs(context))
+        // Previews off: never open the sealed preview at all; the
+        // notice below stays activity-only, with no title/body text.
+        val opened = if (policy.show) openPreview(context, envelope, installId) else null
         val title = opened?.optString("title")?.takeIf { it.isNotBlank() } ?: "Hermes Agent"
         val subtitle = opened?.optString("subtitle")?.takeIf { it.isNotBlank() }
         val body = opened?.optString("body")?.takeIf { it.isNotBlank() } ?: "New activity. Open Ares to view."
@@ -152,7 +155,8 @@ object ConnectorPush {
         meta?.optString("profile")?.takeIf { it.isNotBlank() }?.let { tap.put("profile", it) }
         meta?.optString("request_id")?.takeIf { it.isNotBlank() }?.let { tap.put("requestId", it) }
 
-        post(context, kind, title, subtitle, body, thread ?: sessionId ?: eventId, tap.toString())
+        post(context, kind, title, subtitle, body, thread ?: sessionId ?: eventId, tap.toString(),
+            lockScreen = opened != null && policy.lockScreen)
         p.edit().putInt("shown", p.getInt("shown", 0) + 1).apply()
     }
 
@@ -179,10 +183,23 @@ object ConnectorPush {
         JSONObject(String(cipher.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8))
     }.getOrNull()
 
+    /** Device switches from Settings > Notifications (docs/push-previews.md). */
+    internal data class PreviewPolicy(val show: Boolean, val lockScreen: Boolean)
+
+    /** Previews are on unless switched off; the lock-screen opt-in is off unless enabled and needs both. */
+    internal fun previewPolicy(raw: String?): PreviewPolicy {
+        val prefs = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return PreviewPolicy(true, false)
+        val show = prefs.optBoolean("pushPreviews", true)
+        return PreviewPolicy(show, show && prefs.optBoolean("pushPreviewsLockScreen", false))
+    }
+
+    private fun notificationPrefs(context: Context): String? =
+        context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .getString("flutter.hermes_notification_prefs", null)
+
     private fun kindAllowed(context: Context, kind: String): Boolean {
         // Same switches as Ares's own notification settings (shared_preferences legacy store).
-        val raw = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-            .getString("flutter.hermes_notification_prefs", null) ?: return true
+        val raw = notificationPrefs(context) ?: return true
         val prefs = runCatching { JSONObject(raw) }.getOrNull() ?: return true
         if (!prefs.optBoolean("enabled", true)) return false
         val kinds = prefs.optJSONObject("kinds") ?: return true
@@ -204,8 +221,8 @@ object ConnectorPush {
         return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
-    private fun post(context: Context, kind: String, title: String, subtitle: String?, body: String,
-                     thread: String, tapPayload: String) {
+    internal fun post(context: Context, kind: String, title: String, subtitle: String?, body: String,
+                      thread: String, tapPayload: String, lockScreen: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val urgent = kind in ATTENTION
         val channel = if (urgent) CH_ATTENTION else CH_REPLIES
@@ -233,8 +250,10 @@ object ConnectorPush {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .apply { subtitle?.let { setSubText(it) } }
             .setCategory(if (urgent) Notification.CATEGORY_MESSAGE else Notification.CATEGORY_STATUS)
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(public)
+            // PUBLIC only with the explicit lock-screen opt-in; otherwise the lock
+            // screen gets the redacted public version.
+            .setVisibility(if (lockScreen) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
+            .apply { if (!lockScreen) setPublicVersion(public) }
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()

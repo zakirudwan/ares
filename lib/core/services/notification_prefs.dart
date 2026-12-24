@@ -60,10 +60,10 @@ class NotificationPrefs {
   /// front (Desktop's "Mute interface sounds"). Notifications keep theirs.
   final bool muteAppSounds;
 
-  /// Opt-in message previews for server push (upstream v5.5.2,
-  /// docs/push-previews.md). Dormant in this fork: the settings
-  /// leaf is ported but no dispatcher reads these yet, so the
-  /// upstream defaults change no delivered notification.
+  /// Server push may show the start of a reply (docs/push-previews.md).
+  /// On by default. Off: notifications say only that there is new
+  /// activity, and the native connector receiver does not open the
+  /// sealed preview at all.
   final bool pushPreviews;
 
   /// Lets [pushPreviews] text show on the lock screen; see

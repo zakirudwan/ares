@@ -520,4 +520,84 @@ void main() {
     // Leaf honest: no free_models seam adopted this batch.
     expect(Directory('lib/core/free_models').existsSync(), isFalse);
   });
+
+  test('revise: native preview gate + cancelVisible exact', () {
+    final kt = _src(
+      'android/app/src/main/kotlin/com/hermesagent/hermes_android/'
+      'ConnectorPush.kt',
+    );
+    // Prefs read once from the Dart store, defaults matching Dart
+    // (previews true, lock screen false).
+    expect(_count(kt, 'previewPolicy(notificationPrefs(context))'), 1);
+    expect(
+      _count(kt, 'getString("flutter.hermes_notification_prefs", null)'),
+      1,
+    );
+    expect(_count(kt, '"FlutterSharedPreferences"'), 1);
+    expect(_count(kt, 'optBoolean("pushPreviews", true)'), 1);
+    expect(_count(kt, 'optBoolean("pushPreviewsLockScreen", false)'), 1);
+    expect(
+      _count(kt, 'return PreviewPolicy(show, show && prefs.optBoolean('),
+      1,
+    );
+    // Previews off never opens the sealed preview: the single call
+    // site is gated, the only other occurrence is the definition.
+    expect(
+      _count(
+        kt,
+        'val opened = if (policy.show) '
+        'openPreview(context, envelope, installId) else null',
+      ),
+      1,
+    );
+    expect(_count(kt, 'openPreview('), 2);
+    // Lock screen public only with an opened preview + opt-in;
+    // otherwise private with the redacted public version.
+    expect(_count(kt, 'lockScreen = opened != null && policy.lockScreen'), 1);
+    expect(
+      _count(
+        kt,
+        '.setVisibility(if (lockScreen) Notification.VISIBILITY_PUBLIC '
+        'else Notification.VISIBILITY_PRIVATE)',
+      ),
+      1,
+    );
+    expect(
+      _count(kt, '.apply { if (!lockScreen) setPublicVersion(public) }'),
+      1,
+    );
+    // cancelVisible: Dart invoke and the MainActivity handler that
+    // takes visible connector notifications down, exactly once each.
+    final dart = _src('lib/core/services/connector_push.dart');
+    expect(_count(dart, "invokeMethod('cancelVisible')"), 1);
+    final main = _src(
+      'android/app/src/main/kotlin/com/hermesagent/hermes_android/'
+      'MainActivity.kt',
+    );
+    expect(
+      _count(
+        main,
+        '"cancelVisible" -> { ConnectorPush.cancelAll(this); '
+        'result.success(null) }',
+      ),
+      1,
+    );
+    // Docs tell the truth about the defaults, no stale dormant claim.
+    final settings = _src('lib/nextgen/ui/push_previews_settings.dart');
+    expect(_count(settings, 'default on; the lock-screen switch is opt-in'), 1);
+    expect(settings, isNot(contains('Both\n/// switches default off')));
+    final prefs = _src('lib/core/services/notification_prefs.dart');
+    expect(prefs, isNot(contains('Dormant in this fork')));
+    expect(_count(prefs, 'does not open the'), 1);
+    // Native gate behaviour is pinned by its own Robolectric test.
+    final native = _src(
+      'android/app/src/test/kotlin/com/hermesagent/hermes_android/'
+      'ConnectorPushPreviewTest.kt',
+    );
+    expect(_count(native, 'fun previewPolicyDefaultsMatchDart()'), 1);
+    expect(
+      _count(native, 'fun cancelAllTakesDownOnlyConnectorNotifications()'),
+      1,
+    );
+  });
 }
