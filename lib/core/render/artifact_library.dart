@@ -1023,12 +1023,14 @@ List<IndexedArtifact> indexArtifactsFromMessages({
     // is the only text inspected, never the private carrier.
     if (BackgroundReport.isModelOnlyHidden(message)) continue;
     final role = message['role']?.toString() ?? '';
-    final text =
-        (message.containsKey('display_content')
-                ? message['display_content']
-                : message['content'])
-            ?.toString() ??
-        '';
+    // A present projection is the only text, and only as a String:
+    // a non-String projection is empty, never stringified (its
+    // structure could carry the private carrier) and never falls
+    // back to `content`.
+    final projection = message['display_content'];
+    final text = message.containsKey('display_content')
+        ? (projection is String ? projection : '')
+        : message['content']?.toString() ?? '';
     final timestamp = _timestampOf(message);
     final roleCode = _alCode(
       () => rust_al.alRoleCode(

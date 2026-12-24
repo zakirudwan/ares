@@ -634,6 +634,12 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
     ..sort((a, b) => taskRowId(a)!.compareTo(taskRowId(b)!));
   final names = <String, String>{};
   for (final row in ordered) {
+    // Hidden rows contribute no tool names either: a visible tool
+    // row must not inherit a hidden call's name.
+    if (row['display_kind'] == 'hidden' ||
+        BackgroundReport.isModelOnlyHidden(row)) {
+      continue;
+    }
     for (final call in _calls(row['tool_calls'])) {
       if (call.id != null) names[call.id!] = call.name;
     }
@@ -712,8 +718,23 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
   List<Map<String, dynamic>> rows,
 ) {
   final delegates = <String, Map>{};
+  // Call ids from model_only (true or malformed) rows, collected
+  // in this first pass so row order cannot resurrect a hidden
+  // delegation through the name fallback below.
+  final hiddenCallIds = <String>{};
   for (final row in rows) {
     final calls = decodeTaskJson(row['tool_calls']);
+    if (BackgroundReport.isModelOnlyHidden(row)) {
+      if (calls is List) {
+        for (final call in calls.whereType<Map>()) {
+          if (call['id'] is String) hiddenCallIds.add(call['id'] as String);
+        }
+      }
+      if (row['tool_call_id'] is String) {
+        hiddenCallIds.add(row['tool_call_id'] as String);
+      }
+      continue;
+    }
     if (calls is! List) continue;
     for (final call in calls.whereType<Map>()) {
       final function = call['function'];
@@ -728,8 +749,10 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
   final recovered = <GatewaySubagentActivity>[];
   for (final row in rows) {
     if (row['role'] != 'tool') continue;
+    if (BackgroundReport.isModelOnlyHidden(row)) continue;
     final callId = row['tool_call_id'];
     if (callId is! String ||
+        hiddenCallIds.contains(callId) ||
         (!delegates.containsKey(callId) &&
             row['name'] != 'delegate_task' &&
             row['tool_name'] != 'delegate_task')) {

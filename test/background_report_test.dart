@@ -175,11 +175,22 @@ void main() {
   test(
     'malformed or nested metadata is ignored, never coerced or recursed',
     () {
+      // Present non-null non-Map metadata fails closed (fix3): no
+      // legitimate row carries that shape, so it cannot prove the
+      // row public. Null and Map shapes keep the old contract.
+      for (final metadata in ['serialized JSON is not an object', [], 42]) {
+        expect(
+          BackgroundReport.fromMessage({
+            'display_kind': 'process_complete',
+            'content': 'failed timeout prose is not status authority',
+            'display_metadata': metadata,
+          }),
+          isNull,
+          reason: '$metadata',
+        );
+      }
       for (final metadata in [
         null,
-        'serialized JSON is not an object',
-        [],
-        42,
         {
           'display_text': {'text': 'not a summary'},
           'failed_count': '1',

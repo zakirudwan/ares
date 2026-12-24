@@ -664,6 +664,276 @@ void main() {
     );
   });
 
+  test('model_only fix3: recover/kanban order, metadata shape, projection', () {
+    Map<String, dynamic> meta(Object? modelOnly) => {
+      'display_metadata': {'model_only': modelOnly},
+    };
+    // Metadata shape truth table: absent/null/Map-false visible;
+    // present non-null non-Map hidden (no legitimate row shape).
+    expect(BackgroundReport.isModelOnlyHidden({'role': 'user'}), isFalse);
+    expect(
+      BackgroundReport.isModelOnlyHidden({'display_metadata': null}),
+      isFalse,
+    );
+    expect(
+      BackgroundReport.isModelOnlyHidden({
+        'display_metadata': {'model_only': false},
+      }),
+      isFalse,
+    );
+    for (final bad in ['x', [], 42, true]) {
+      expect(
+        BackgroundReport.isModelOnlyHidden({'display_metadata': bad}),
+        isTrue,
+        reason: 'metadata $bad',
+      );
+      expect(
+        buildChatDisplayItems(
+          messages: [
+            {
+              'id': 1,
+              'role': 'assistant',
+              'content': 'secret carrier',
+              'completed': true,
+              'display_metadata': bad,
+            },
+          ],
+        ),
+        isEmpty,
+        reason: 'surface metadata $bad',
+      );
+    }
+    expect(
+      buildChatDisplayItems(
+        messages: [
+          {
+            'id': 1,
+            'role': 'assistant',
+            'content': 'public',
+            'completed': true,
+            'display_metadata': null,
+          },
+        ],
+      ),
+      hasLength(1),
+    );
+
+    // recoverDelegatedTasks: hidden call, hidden result, reversed
+    // rows, and non-Map metadata all recover nothing; the false
+    // and null-metadata controls still recover.
+    List<Map<String, dynamic>> delegateRows(
+      Map<String, dynamic> callMeta,
+      Map<String, dynamic> resultMeta,
+    ) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'tool_calls': [
+          {
+            'id': 'd1',
+            'function': {
+              'name': 'delegate_task',
+              'arguments': '{"goal":"Secret goal"}',
+            },
+          },
+        ],
+        ...callMeta,
+      },
+      {
+        'id': 2,
+        'role': 'tool',
+        'tool_call_id': 'd1',
+        'name': 'delegate_task',
+        'content': jsonEncode({
+          'results': [
+            {'goal': 'Secret goal', 'status': 'completed'},
+          ],
+        }),
+        ...resultMeta,
+      },
+    ];
+    for (final bad in ['true', 1, true]) {
+      expect(
+        recoverDelegatedTasks(delegateRows(meta(bad), meta(false))),
+        isEmpty,
+        reason: 'recover call $bad',
+      );
+      expect(
+        recoverDelegatedTasks(delegateRows(meta(false), meta(bad))),
+        isEmpty,
+        reason: 'recover result $bad',
+      );
+      expect(
+        recoverDelegatedTasks(
+          delegateRows(meta(bad), meta(false)).reversed.toList(),
+        ),
+        isEmpty,
+        reason: 'recover reversed $bad',
+      );
+    }
+    expect(
+      recoverDelegatedTasks(
+        delegateRows({'display_metadata': 'x'}, meta(false)),
+      ),
+      isEmpty,
+      reason: 'recover non-Map metadata',
+    );
+    expect(
+      recoverDelegatedTasks(delegateRows(meta(false), meta(false))),
+      hasLength(1),
+    );
+    expect(
+      recoverDelegatedTasks(
+        delegateRows({'display_metadata': null}, {'display_metadata': null}),
+      ),
+      hasLength(1),
+    );
+    expect(
+      recoverDelegatedTasks(
+        delegateRows(meta(false), meta(false)).reversed.toList(),
+      ),
+      hasLength(1),
+    );
+    // A duplicate visible result cannot resurrect a hidden one.
+    final dupRecover = delegateRows(meta(false), meta(true));
+    expect(
+      recoverDelegatedTasks([
+        ...dupRecover,
+        {...dupRecover[1], 'id': 3, ...meta(false)},
+      ]),
+      isEmpty,
+      reason: 'recover duplicate after hidden result',
+    );
+
+    // parseTaskTranscript names: a hidden call lends no name to a
+    // visible tool row; the false control still names it.
+    List<Map<String, dynamic>> nameRows(Object? modelOnly) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'content': '',
+        'tool_calls': [
+          {
+            'id': 'c1',
+            'function': {'name': 'secret_tool', 'arguments': '{}'},
+          },
+        ],
+        ...meta(modelOnly),
+      },
+      {'id': 2, 'role': 'tool', 'tool_call_id': 'c1', 'content': '{}'},
+    ];
+    expect(parseTaskTranscript(nameRows('true')).single.toolName, 'tool');
+    expect(parseTaskTranscript(nameRows(true)).single.toolName, 'tool');
+    expect(parseTaskTranscript(nameRows(false)).last.toolName, 'secret_tool');
+
+    // Kanban two passes: reversed rows still join (title from the
+    // call args), and a hidden row in either position, reversed
+    // or not, kills the card.
+    List<Map<String, dynamic>> kanbanRows(Object? call, Object? result) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'content': '',
+        'tool_calls': [
+          {
+            'id': 'c1',
+            'type': 'function',
+            'function': {
+              'name': 'kanban_create',
+              'arguments': '{"title":"Secret card","assignee":"builder"}',
+            },
+          },
+        ],
+        ...meta(call),
+      },
+      {
+        'id': 2,
+        'role': 'tool',
+        'tool_call_id': 'c1',
+        'name': 'kanban_create',
+        'content': '{"ok": true, "task_id": "t_secret", "status": "ready"}',
+        ...meta(result),
+      },
+    ];
+    final reversed = chatKanbanSeedsFromHistoryRows(
+      kanbanRows(false, false).reversed,
+    );
+    expect(reversed.map((seed) => seed.taskId), ['t_secret']);
+    expect(reversed.single.title, 'Secret card');
+    for (final bad in ['true', 1, true]) {
+      expect(
+        chatKanbanSeedsFromHistoryRows(kanbanRows(bad, false).reversed),
+        isEmpty,
+        reason: 'kanban reversed call $bad',
+      );
+      expect(
+        chatKanbanSeedsFromHistoryRows(kanbanRows(false, bad).reversed),
+        isEmpty,
+        reason: 'kanban reversed result $bad',
+      );
+    }
+
+    final dupKanban = kanbanRows(false, true);
+    expect(
+      chatKanbanSeedsFromHistoryRows([
+        ...dupKanban,
+        {...dupKanban[1], 'id': 3, ...meta(false)},
+      ]),
+      isEmpty,
+      reason: 'kanban duplicate after hidden result',
+    );
+
+    // Artifact index: a non-String projection is empty, never
+    // stringified and never falls back to the carrier; the String
+    // projection control still indexes.
+    List<IndexedArtifact> index(Map<String, dynamic> row) =>
+        indexArtifactsFromMessages(
+          sessionId: 's',
+          sessionTitle: 't',
+          messages: [row],
+        );
+    for (final bad in [
+      ['https://secret.example/x.pdf'],
+      {'url': 'https://secret.example/x.pdf'},
+      42,
+    ]) {
+      expect(
+        index({
+          'role': 'assistant',
+          'content': 'See https://secret.example/x.pdf',
+          'display_content': bad,
+          'timestamp': 1,
+        }),
+        isEmpty,
+        reason: 'artifact projection $bad',
+      );
+    }
+    expect(
+      index({
+        'role': 'assistant',
+        'content': 'See https://secret.example/x.pdf',
+        'display_content': 'See https://public.example/y.pdf',
+        'timestamp': 1,
+      }).map((item) => item.value),
+      ['https://public.example/y.pdf'],
+    );
+
+    // Session history: display_content is the only text on both
+    // RPC surfaces, non-String empty (source-pinned; the surfaces
+    // themselves need a live RPC owner).
+    final history = _src('lib/core/services/session_history.dart');
+    expect(_count(history, "row['display_content'] is String"), 1);
+    expect(
+      _count(history, 'if (BackgroundReport.isModelOnlyHidden(row)) continue;'),
+      2,
+    );
+    final kanban = _src('lib/core/services/chat_kanban_dock.dart');
+    expect(_count(kanban, 'for (final row in materialized)'), 2);
+    expect(_count(kanban, 'hiddenCalls.add(toolCallId)'), 1);
+    final delegated = _src('lib/core/services/delegated_task_history.dart');
+    expect(_count(delegated, 'hiddenCallIds.contains(callId)'), 1);
+  });
+
   test('a11y A1-A3/B exact pins', () {
     final files = _src('lib/core/screens/files_screen.dart');
     expect(_count(files, 'liveRegion: true'), 0);

@@ -201,30 +201,22 @@ List<ChatKanbanSeed> chatKanbanSeedsFromToolCall({
 
 /// The cards the Kanban tool calls in stored history [rows] made or linked:
 /// each assistant row's `tool_calls` joined to the tool row that answers it.
+/// Two passes, so row order cannot matter: calls and hidden call ids
+/// are collected first, tool rows are answered second (in row order).
 List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   Iterable<Map<dynamic, dynamic>> rows,
 ) {
+  final materialized = rows.toList();
   final calls = <String, ({String name, Object? args})>{};
-  // Call ids from model_only (true or malformed) assistant rows: a
-  // visible tool row must not resurrect their card through the
-  // name fallback below. Hidden tool rows are skipped outright.
+  // Call ids from model_only (true or malformed) rows: a visible
+  // tool row must not resurrect their card through the name
+  // fallback below. Hidden tool rows are skipped outright, and
+  // their call id is recorded too, so a duplicate visible result
+  // for the same call cannot resurrect it either.
   final hiddenCalls = <String>{};
-  final seeds = <ChatKanbanSeed>[];
-  for (final row in rows) {
+  int roleCodeOf(Map<dynamic, dynamic> row) {
     final role = row['role']?.toString();
-    if (BackgroundReport.isModelOnlyHidden(row)) {
-      if (role == 'assistant' || role == 'agent') {
-        final list = row['tool_calls'];
-        if (list is List) {
-          for (final call in list) {
-            final id = call is Map ? call['id']?.toString() : null;
-            if (id != null) hiddenCalls.add(id);
-          }
-        }
-      }
-      continue;
-    }
-    final roleCode = _ckCode(
+    return _ckCode(
       () => rust_ck
           .ckHistoryRole(
             isAssistant: role == 'assistant',
@@ -234,50 +226,71 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
           .toInt(),
       2,
     );
-    if (roleCode == 1) {
-      final list = row['tool_calls'];
-      if (list is! List) continue;
-      for (final call in list) {
-        if (call is! Map) continue;
-        final fn = call['function'];
-        final name = (fn is Map ? fn['name'] : call['name'])?.toString();
-        final id = call['id']?.toString();
-        final kindCode = name == null
-            ? 0
-            : chatKanbanToolKind(name) == 'create'
-            ? 1
-            : chatKanbanToolKind(name) == 'link'
-            ? 2
-            : 0;
-        if (_ckBool(
-          () => rust_ck.ckHistoryCallSkip(
-            hasName: name != null,
-            hasId: id != null,
-            kind: kindCode,
-          ),
-        )) {
-          continue;
+  }
+
+  for (final row in materialized) {
+    if (BackgroundReport.isModelOnlyHidden(row)) {
+      final role = row['role']?.toString();
+      if (role == 'assistant' || role == 'agent') {
+        final list = row['tool_calls'];
+        if (list is List) {
+          for (final call in list) {
+            final id = call is Map ? call['id']?.toString() : null;
+            if (id != null) hiddenCalls.add(id);
+          }
         }
-        calls[id!] = (
-          name: name!,
-          args: fn is Map ? fn['arguments'] : call['arguments'],
-        );
       }
-    } else if (roleCode == 2) {
-      if (hiddenCalls.contains(row['tool_call_id']?.toString())) continue;
-      final call = calls[row['tool_call_id']?.toString()];
-      final name =
-          call?.name ??
-          (row['name'] ?? row['tool_name'] ?? row['toolCallName'])?.toString();
-      if (name == null) continue;
-      seeds.addAll(
-        chatKanbanSeedsFromToolCall(
-          name: name,
-          args: call?.args,
-          result: row['content'],
+      final toolCallId = row['tool_call_id']?.toString();
+      if (toolCallId != null) hiddenCalls.add(toolCallId);
+      continue;
+    }
+    if (roleCodeOf(row) != 1) continue;
+    final list = row['tool_calls'];
+    if (list is! List) continue;
+    for (final call in list) {
+      if (call is! Map) continue;
+      final fn = call['function'];
+      final name = (fn is Map ? fn['name'] : call['name'])?.toString();
+      final id = call['id']?.toString();
+      final kindCode = name == null
+          ? 0
+          : chatKanbanToolKind(name) == 'create'
+          ? 1
+          : chatKanbanToolKind(name) == 'link'
+          ? 2
+          : 0;
+      if (_ckBool(
+        () => rust_ck.ckHistoryCallSkip(
+          hasName: name != null,
+          hasId: id != null,
+          kind: kindCode,
         ),
+      )) {
+        continue;
+      }
+      calls[id!] = (
+        name: name!,
+        args: fn is Map ? fn['arguments'] : call['arguments'],
       );
     }
+  }
+  final seeds = <ChatKanbanSeed>[];
+  for (final row in materialized) {
+    if (roleCodeOf(row) != 2) continue;
+    if (BackgroundReport.isModelOnlyHidden(row)) continue;
+    if (hiddenCalls.contains(row['tool_call_id']?.toString())) continue;
+    final call = calls[row['tool_call_id']?.toString()];
+    final name =
+        call?.name ??
+        (row['name'] ?? row['tool_name'] ?? row['toolCallName'])?.toString();
+    if (name == null) continue;
+    seeds.addAll(
+      chatKanbanSeedsFromToolCall(
+        name: name,
+        args: call?.args,
+        result: row['content'],
+      ),
+    );
   }
   return seeds;
 }
