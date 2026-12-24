@@ -41,6 +41,11 @@ class RemoteDirectory {
   const RemoteDirectory({required this.path, this.branch});
 }
 
+/// Tier 13 (integrate27) cast fallback: non-string fields
+/// take the absent default instead of throwing a TypeError.
+String _remoteStr(Object? value, [String fallback = '']) =>
+    value is String ? value : fallback;
+
 class RemoteFileEntry {
   final String name;
   final String path;
@@ -54,8 +59,8 @@ class RemoteFileEntry {
 
   factory RemoteFileEntry.fromJson(Map<String, dynamic> json) =>
       RemoteFileEntry(
-        name: json['name'] as String? ?? '',
-        path: json['path'] as String? ?? '',
+        name: _remoteStr(json['name']),
+        path: _remoteStr(json['path']),
         isDirectory: json['isDirectory'] == true,
       );
 }
@@ -81,11 +86,15 @@ class RemoteTextPreview {
 
   factory RemoteTextPreview.fromJson(Map<String, dynamic> json) =>
       RemoteTextPreview(
-        path: json['path'] as String? ?? '',
-        text: json['text'] as String? ?? '',
-        language: json['language'] as String? ?? 'text',
-        mimeType: json['mimeType'] as String? ?? 'text/plain',
-        byteSize: (json['byteSize'] as num?)?.toInt() ?? 0,
+        path: _remoteStr(json['path']),
+        text: _remoteStr(json['text']),
+        language: _remoteStr(json['language'], 'text'),
+        mimeType: _remoteStr(json['mimeType'], 'text/plain'),
+        // Non-finite / non-num byteSize falls back to 0
+        // instead of throwing on cast or toInt().
+        byteSize: json['byteSize'] is num && (json['byteSize'] as num).isFinite
+            ? (json['byteSize'] as num).toInt()
+            : 0,
         binary: json['binary'] == true,
         truncated: json['truncated'] == true,
       );
@@ -173,8 +182,8 @@ class RemoteFilesClient
       queryParameters: _scopedQuery(const {}),
     );
     return RemoteDirectory(
-      path: data['cwd'] as String? ?? '/',
-      branch: data['branch'] as String?,
+      path: _remoteStr(data['cwd'], '/'),
+      branch: data['branch'] is String ? data['branch'] as String : null,
     );
   }
 
@@ -184,14 +193,17 @@ class RemoteFilesClient
       'fs/list',
       queryParameters: _scopedQuery({'path': path}),
     );
-    final error = data['error'] as String?;
+    final error = data['error'] is String ? data['error'] as String : null;
     if (error != null && error.isNotEmpty) {
       throw Exception('Could not read directory: $error');
     }
-    final entries = (data['entries'] as List<dynamic>? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(RemoteFileEntry.fromJson)
-        .toList();
+    final entries =
+        (data['entries'] is List
+                ? data['entries'] as List<dynamic>
+                : const <dynamic>[])
+            .whereType<Map<String, dynamic>>()
+            .map(RemoteFileEntry.fromJson)
+            .toList();
     entries.sort(
       (left, right) => left.isDirectory == right.isDirectory
           ? left.name.toLowerCase().compareTo(right.name.toLowerCase())

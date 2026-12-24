@@ -33,8 +33,14 @@ void main() {
         startsWith('// Dormant leaf ported from Ares v5.5.2'),
         reason: entry.key,
       );
-      expect(lines[1], '// no callers wired.', reason: entry.key);
-      expect(lines[2], startsWith('// WIRING GATE'), reason: entry.key);
+      // Integrate27 mounts model_booster in Models; the other
+      // leaves stay dormant with no callers.
+      if (entry.key == 'lib/nextgen/data/model_booster.dart') {
+        expect(lines[1], contains('mounted in NextGen Models'));
+      } else {
+        expect(lines[1], '// no callers wired.', reason: entry.key);
+        expect(lines[2], startsWith('// WIRING GATE'), reason: entry.key);
+      }
       final body = lines.skip(5).join('\n');
       expect(
         sha256.convert(utf8.encode(body)).toString(),
@@ -66,6 +72,9 @@ void main() {
         'agent_bubbles_platform.dart',
       },
       'lib/nextgen/ui/model_booster_section.dart': {'model_booster.dart'},
+      // Integrate27 mount: models_page imports the booster
+      // controller + section; only that leaf may be imported.
+      'lib/nextgen/ui/models_page.dart': {'model_booster.dart'},
       'lib/core/services/streaming_tts_speaker.dart': {
         'in_memory_audio_player.dart',
       },

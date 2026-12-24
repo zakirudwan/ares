@@ -676,6 +676,9 @@ class _AssetsScreenState extends State<AssetsScreen> {
                 padding: const EdgeInsets.symmetric(vertical: HermesSpacing.lg),
                 child: EmptyState(
                   icon: Icons.image_outlined,
+                  // Announce only the filter no-matches result,
+                  // not the initial empty state (WCAG 4.1.3).
+                  liveRegion: _assets.isNotEmpty,
                   title:
                       _astInt(
                             () => rust_ast.astEmptyTitleCode(

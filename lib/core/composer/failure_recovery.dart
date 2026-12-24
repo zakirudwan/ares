@@ -181,6 +181,11 @@ class FailureSurface {
   /// error string and do not invent a code from its wording.
   static FailureSurface? parse(Object? raw) {
     if (raw is! Map) return null;
+    // Tier 13: present non-bool retryable (null included)
+    // declines; absent keeps the old retryable default.
+    if (raw.containsKey('retryable') && raw['retryable'] is! bool) {
+      return null;
+    }
     final layer = raw['layer'];
     if (layer is! String || !_layerKnown(layer)) return null;
     final code = raw['code'];

@@ -316,7 +316,14 @@ class CommandPaletteState extends State<CommandPalette> {
   }) {
     final list =
         _cpalCode(() => rust_cpal.cpalListCode(count: _filtered.length), 1) == 0
-        ? Center(child: Text(context.sharedL10n.palette_no_matches))
+        ? Center(
+            // Announce no-matches only once the user has
+            // typed a filter, not on an empty action set.
+            child: Semantics(
+              liveRegion: _controller.text.trim().isNotEmpty,
+              child: Text(context.sharedL10n.palette_no_matches),
+            ),
+          )
         : ListView.builder(
             key: const Key('app-command-palette-list'),
             controller: _scroll,

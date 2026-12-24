@@ -373,9 +373,10 @@ class CloudAccountMachinesSnapshot {
       state: validStates.contains(rawState) ? rawState : 'idle',
       error: _str(json['error']),
       errorCode: _str(json['errorCode']),
+      // Tier 13: listedAt only when finite, else null.
       listedAt: rawListedAt is int
           ? rawListedAt
-          : rawListedAt is num
+          : rawListedAt is num && rawListedAt.isFinite
           ? rawListedAt.toInt()
           : null,
     );

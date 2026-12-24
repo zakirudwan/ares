@@ -1,7 +1,7 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/model_booster_section.dart),
-// no callers wired.
-// WIRING GATE: dormant, no callers wired; wire only behind an explicit model-booster
-// product decision, never auto-started.
+// mounted in NextGen Models in integrate27, between the
+// default-model and fallback sections, as upstream.
+// Never auto-started; hidden without the gateway plugin.
 // Body below is verbatim v5.5.2; do not edit without re-pinning.
 // The Models page's "Quota booster" section: what the gateway's booster is
 // doing now, which allowances it watches, its recent changes, and pause or
@@ -244,12 +244,15 @@ class _RuleRow extends StatelessWidget {
           Text(detail, style: NgType.caption.copyWith(color: c.text3)),
           if (rule.remainingPercent case final left?) ...[
             const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: LinearProgressIndicator(
-                value: left / 100,
-                minHeight: 3,
-                backgroundColor: c.stroke,
+            // Decorative twin of the percent detail text above.
+            ExcludeSemantics(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: left / 100,
+                  minHeight: 3,
+                  backgroundColor: c.stroke,
+                ),
               ),
             ),
           ],

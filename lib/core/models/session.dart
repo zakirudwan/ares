@@ -357,6 +357,14 @@ class Session {
     }
 
     double asDouble(Object? value, [double fallback = 0]) {
+      // Tier 13 (integrate27): non-finite numbers (or strings
+      // parsing to them) fall back instead of poisoning
+      // started/last-active/ended with infinity/NaN.
+      if (value is num && !value.isFinite) return fallback;
+      if (value is String) {
+        final parsed = double.tryParse(value);
+        if (parsed != null && !parsed.isFinite) return fallback;
+      }
       if (fallback != 0) {
         // Rust plan has no fallback slot; plain Dart is primary here.
         if (value is num) return value.toDouble();
@@ -381,9 +389,10 @@ class Session {
 
     final input = amount(json['input_tokens']),
         output = amount(json['output_tokens']);
-    final total =
+    final summed =
         amount(json['total_tokens']) ??
         (input != null && output != null ? input + output : null);
+    final total = summed != null && summed.isFinite ? summed : null;
     final endedAt = json['ended_at'];
     final startedAt = asDouble(json['started_at']);
     final lastActive = asDouble(json['last_active'], startedAt);
@@ -397,11 +406,16 @@ class Session {
     // placeholder (Projects RPC rows) pass [ignoreIsActive] and always take
     // the recency path.
     final isActiveJson = json['is_active'];
+    // Tier 13 cast fallback: non-string identity/display
+    // fields take the absent default instead of throwing a
+    // TypeError that takes down the whole session list.
+    String str(Object? value, String fallback) =>
+        value is String ? value : fallback;
     return Session(
-      id: json['id'] ?? '',
-      title: json['title'] ?? 'Untitled',
-      model: json['model'] ?? 'Default',
-      source: json['source'] ?? '',
+      id: str(json['id'], ''),
+      title: str(json['title'], 'Untitled'),
+      model: str(json['model'], 'Default'),
+      source: str(json['source'], ''),
       messageCount: asInt(json['message_count']),
       totalTokens: total?.toInt(),
       costUsd: amount(
@@ -417,8 +431,8 @@ class Session {
         endedAt,
         lastActive,
       ),
-      preview: AndroidPromptContext.sessionPreview(json['preview'] ?? ''),
-      hasContentPreview: (json['preview'] as String? ?? '').trim().isNotEmpty,
+      preview: AndroidPromptContext.sessionPreview(str(json['preview'], '')),
+      hasContentPreview: str(json['preview'], '').trim().isNotEmpty,
       startedAt: startedAt,
       endedAt: endedAt == null ? null : asDouble(endedAt),
       lastActive: lastActive,
@@ -430,7 +444,8 @@ class Session {
       archived: json['archived'] == true,
       isLocalDraft: false,
       unread: json['unread'] == true || json['unread'] == 1,
-      lastReadAt: json['last_read_at'] is num
+      lastReadAt:
+          json['last_read_at'] is num && (json['last_read_at'] as num).isFinite
           ? (json['last_read_at'] as num).toDouble()
           : null,
     );

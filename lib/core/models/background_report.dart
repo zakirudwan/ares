@@ -58,6 +58,12 @@ class BackgroundReport {
   static BackgroundReport? fromMessage(Map<String, dynamic> message) {
     final metadata = message['display_metadata'];
     final fields = metadata is Map ? metadata : const {};
+    // Tier 13: a present non-bool non-null model_only is a
+    // malformed privacy flag; fail closed (hide) instead of
+    // reading it as not-model-only. Absent/null keep old.
+    // has_issues handling below is untouched (pinned).
+    final modelOnly = fields['model_only'];
+    if (modelOnly != null && modelOnly is! bool) return null;
     final hidden = _reportBool(
       _reportPlan(
         () => rust_report.reportHiddenCode(

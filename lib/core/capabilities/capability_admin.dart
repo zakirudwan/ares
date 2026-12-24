@@ -882,17 +882,43 @@ class CapabilityAdmin {
     );
   }
 
+  /// Tier 13 (integrate27): a present non-bool flag (null
+  /// included, like tier 12 `enabled`) declines unreadable
+  /// instead of reading as false/absent; absent keeps the old
+  /// default. Covers ok/consent/scan/metrics/vault/locked.
+  bool _flag(Map row, String key) {
+    if (row.containsKey(key) && row[key] is! bool) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    return row[key] == true;
+  }
+
+  /// Tier 13 identity: a present non-string identity (a spoofed
+  /// toString must not become a name/key/id) declines; absent
+  /// and null keep the old empty default.
+  String _identity(Map row, String key) {
+    final value = row[key];
+    if (value != null && value is! String) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    return value is String ? value : '';
+  }
+
   Future<List<SkillRecord>> skills() async {
     final decoded = await _send('GET', 'skills');
     return _rows(decoded, const ['skills']).map(_skill).toList();
   }
 
   SkillRecord _skill(Map row) => SkillRecord(
-    name: '${row['name'] ?? ''}',
+    name: _identity(row, 'name'),
     description: '${row['description'] ?? ''}',
     enabled: _rowEnabled(row),
-    locked: row['locked'] == true,
-    provenance: '${row['provenance'] ?? ''}',
+    locked: _flag(row, 'locked'),
+    provenance: _identity(row, 'provenance'),
   );
 
   Future<String> skillContent(String name) async {
@@ -936,6 +962,7 @@ class CapabilityAdmin {
   Future<String> learningContent(String name) async {
     final skill = _name(name, CapabilityFailure.chooseASkill);
     final decoded = await _send('GET', 'learning/node', query: {'id': skill});
+    if (decoded is Map) _flag(decoded, 'ok');
     if (_caBool(
       () => rust_ca.caContentRefused(
         isMap: decoded is Map,
@@ -1055,8 +1082,8 @@ class CapabilityAdmin {
 
   SkillScan _scan(Object? decoded) {
     final map = decoded is Map ? decoded : const {};
-    final verdict = '${map['verdict'] ?? ''}'.toLowerCase();
-    final policy = '${map['policy'] ?? ''}'.toLowerCase();
+    final verdict = _identity(map, 'verdict').toLowerCase();
+    final policy = _identity(map, 'policy').toLowerCase();
     final findings = <String>[
       for (final row
           in map['findings'] is List ? map['findings'] as List : const [])
@@ -1114,6 +1141,10 @@ class CapabilityAdmin {
   }
 
   void _requireOk(Object? decoded, CapabilityFailure fallback) {
+    // Tier 13: present non-bool `ok` is not success.
+    if (decoded is Map && decoded.containsKey('ok') && decoded['ok'] is! bool) {
+      throw CapabilityException.reason(fallback);
+    }
     if (_caBool(
           () => rust_ca.caRequireRefused(
             isMap: decoded is Map,
@@ -1133,8 +1164,8 @@ class CapabilityAdmin {
     final decoded = await _call('plugins.manage', {'action': 'list'});
     return _rows(decoded, const ['plugins']).map((row) {
       return PluginRecord(
-        name: '${row['name'] ?? ''}',
-        key: '${row['key'] ?? ''}',
+        name: _identity(row, 'name'),
+        key: _identity(row, 'key'),
         description: '${row['description'] ?? ''}',
         status: '${row['status'] ?? ''}',
         hasDesktopHalf: row['has_desktop_half'] == true,
@@ -1240,16 +1271,19 @@ class CapabilityAdmin {
               : const [])
         finding is Map ? '${finding['pattern_id'] ?? finding}' : '$finding',
     ];
+    final consent = _flag(decoded, 'consent_required');
+    final scanBlocked = _flag(decoded, 'scan_blocked');
+    _flag(decoded, 'ok');
     return PluginMutation(
       ok: _caBool(
         () => rust_ca.caMutationOk(
           okFalse: decoded['ok'] == false,
-          consentRequired: decoded['consent_required'] == true,
-          scanBlocked: decoded['scan_blocked'] == true,
+          consentRequired: consent,
+          scanBlocked: scanBlocked,
         ),
       ),
-      consentRequired: decoded['consent_required'] == true,
-      scanBlocked: decoded['scan_blocked'] == true,
+      consentRequired: consent,
+      scanBlocked: scanBlocked,
       lines: lines,
       message: decoded['error']?.toString(),
     );
@@ -1260,7 +1294,7 @@ class CapabilityAdmin {
     return _rows(decoded, const ['servers']).map((row) {
       final detail = row['url'] ?? row['command'] ?? row['description'] ?? '';
       return McpServerRecord(
-        name: '${row['name'] ?? ''}',
+        name: _identity(row, 'name'),
         enabled: _rowEnabled(row),
         detail: '$detail',
       );
@@ -1276,7 +1310,7 @@ class CapabilityAdmin {
     );
     final map = decoded is Map ? decoded : const {};
     return McpProbe(
-      ok: map['ok'] == true,
+      ok: _flag(map, 'ok'),
       tools: [
         for (final tool
             in map['tools'] is List ? map['tools'] as List : const [])
@@ -1579,19 +1613,19 @@ class CapabilityAdmin {
                 : const [])
           if (row is Map)
             VaultSource(
-              name: '${row['name'] ?? ''}',
+              name: _identity(row, 'name'),
               label: '${row['display_name'] ?? row['name'] ?? ''}',
-              enabled: row['enabled'] == true,
-              installed: row['installed'] == true,
-              needsUnlock: row['needs_unlock'] == true,
-              unlocked: row['unlocked'] == true,
+              enabled: _flag(row, 'enabled'),
+              installed: _flag(row, 'installed'),
+              needsUnlock: _flag(row, 'needs_unlock'),
+              unlocked: _flag(row, 'unlocked'),
             ),
       ],
     );
   }
 
   VaultItem _vaultItem(Map row) {
-    final backend = '${row['backend'] ?? ''}'.trim();
+    final backend = _identity(row, 'backend').trim();
     final local = _caBool(
       () => rust_ca.caVaultLocal(
         empty: backend.isEmpty,
@@ -1601,15 +1635,15 @@ class CapabilityAdmin {
       ),
     );
     return VaultItem(
-      id: '${row['id'] ?? ''}',
-      kind: '${row['kind'] ?? ''}',
+      id: _identity(row, 'id'),
+      kind: _identity(row, 'kind'),
       label: '${row['label'] ?? ''}',
       origin: '${row['origin'] ?? ''}',
       backend: backend,
       removable: _caBool(
         () => rust_ca.caVaultRemovable(
           local: local,
-          idPresent: '${row['id'] ?? ''}'.trim().isNotEmpty,
+          idPresent: _identity(row, 'id').trim().isNotEmpty,
         ),
       ),
     );
@@ -1787,18 +1821,16 @@ class CapabilityAdmin {
     );
   }
 
-  SharedMetricsConsent _metrics(Map<String, dynamic> decoded) =>
-      SharedMetricsConsent(
-        enabled: decoded['enabled'] == true,
-        send: _caBool(
-          () => rust_ca.caMetricsSend(
-            enabled: decoded['enabled'] == true,
-            send: decoded['send'] == true,
-          ),
-        ),
-        decided: decoded['decided'] == true,
-        reask: decoded['reask'] == true,
-      );
+  SharedMetricsConsent _metrics(Map<String, dynamic> decoded) {
+    final enabled = _flag(decoded, 'enabled');
+    final send = _flag(decoded, 'send');
+    return SharedMetricsConsent(
+      enabled: enabled,
+      send: _caBool(() => rust_ca.caMetricsSend(enabled: enabled, send: send)),
+      decided: _flag(decoded, 'decided'),
+      reask: _flag(decoded, 'reask'),
+    );
+  }
 }
 
 List<Map> _rows(Object? decoded, List<String> keys) {
