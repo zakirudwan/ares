@@ -288,7 +288,12 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
       chatKanbanSeedsFromToolCall(
         name: name,
         args: call?.args,
-        result: row['content'],
+        // A present display projection is the only result
+        // source, and only as a String; null/non-String seeds
+        // nothing, never the private carrier in `content`.
+        result: row.containsKey('display_content')
+            ? (row['display_content'] is String ? row['display_content'] : null)
+            : row['content'],
       ),
     );
   }

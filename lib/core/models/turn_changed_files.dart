@@ -126,7 +126,12 @@ List<TurnChangedFile> changedFilesInLatestTurn(
       continue;
     }
     final id = message['tool_call_id'] ?? message['toolCallId'];
-    final content = message['content'];
+    // A present display projection is the only result
+    // source, and only as a String; null/non-String is
+    // skipped, never the private carrier in `content`.
+    final content = message.containsKey('display_content')
+        ? message['display_content']
+        : message['content'];
     if (id is String && content is String) results[id] = content;
   }
   final parts =

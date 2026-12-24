@@ -1752,6 +1752,18 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     return '';
   }
 
+  /// A present display projection is the only reasoning shown:
+  /// null/non-String is empty, never the raw `reasoning`
+  /// carrier and never stringified. Absent keeps the old
+  /// raw-reasoning contract.
+  static String _projectedReasoning(Map<String, dynamic> m) {
+    if (m.containsKey('display_reasoning')) {
+      final projected = m['display_reasoning'];
+      return projected is String ? projected : '';
+    }
+    return m['reasoning']?.toString() ?? '';
+  }
+
   static DateTime? _time(Object? ts) {
     if (ts is num && ts > 0) {
       return DateTime.fromMillisecondsSinceEpoch((ts * 1000).round());
@@ -2031,7 +2043,12 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
     for (final m in messages) {
       final role = m['role']?.toString();
       final displayKind = m['display_kind']?.toString();
-      final text = _plain(m['display_content'] ?? m['content']);
+      // A present display projection (null/non-String
+      // included) is the only text; the private carrier in
+      // `content` is never a fallback.
+      final text = _plain(
+        m.containsKey('display_content') ? m['display_content'] : m['content'],
+      );
       final metadata = m['display_metadata'];
       var f = 0;
       if (displayKind == 'hidden') f |= 1;
@@ -2066,8 +2083,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             final rawId = m['id'];
             if (rawId is int && rawId > 0) f |= 2048;
           } else if (role == 'assistant') {
-            final reasoning =
-                (m['display_reasoning'] ?? m['reasoning'])?.toString() ?? '';
+            final reasoning = _projectedReasoning(m);
             if (reasoning.trim().isNotEmpty) f |= 256;
             if (text.trim().isNotEmpty) f |= 512;
             if (m['tool_calls'] is List) f |= 1024;
@@ -2199,8 +2215,7 @@ class NgChatController extends ChangeNotifier implements NgTrackedChat {
             items.add(r);
             return r;
           }();
-          final reasoning =
-              (m['display_reasoning'] ?? m['reasoning'])?.toString() ?? '';
+          final reasoning = _projectedReasoning(m);
           if (mask & 1 != 0) {
             reply.reasoning = reply.reasoning.isEmpty
                 ? reasoning

@@ -683,7 +683,14 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
         role: row['role'] == 'agent' ? 'assistant' : row['role'] as String,
         backgroundReport: BackgroundReport.fromMessage(row),
         text: row['role'] == 'tool'
-            ? (row['content'] == null ? '' : _pretty(row['content']))
+            // A present display projection is the only tool
+            // text, and only as a String; null/non-String is
+            // empty, never the private carrier in `content`.
+            ? (row.containsKey('display_content')
+                  ? (row['display_content'] is String
+                        ? row['display_content'] as String
+                        : '')
+                  : (row['content'] == null ? '' : _pretty(row['content'])))
             : [
                 ..._projectedText(row['display_commentary']),
                 _prose(
@@ -758,7 +765,14 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
             row['tool_name'] != 'delegate_task')) {
       continue;
     }
-    final result = decodeTaskJson(row['content']);
+    // A present display projection is the only result
+    // source, and only as a String; null/non-String recovers
+    // nothing, never the private carrier in `content`.
+    final result = row.containsKey('display_content')
+        ? (row['display_content'] is String
+              ? decodeTaskJson(row['display_content'])
+              : null)
+        : decodeTaskJson(row['content']);
     final args = delegates[callId];
     if (_isControlAcknowledgement(args) || _isControlAcknowledgement(result)) {
       continue;

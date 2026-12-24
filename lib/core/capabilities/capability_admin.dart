@@ -908,6 +908,16 @@ class CapabilityAdmin {
     return value is String ? value : '';
   }
 
+  /// Identity with a legacy fallback key: a present
+  /// non-string primary declines instead of falling back
+  /// (a spoofed toString must not become an action target),
+  /// and a non-string fallback declines too; absent/null on
+  /// both keep the old empty default.
+  String _identityFallback(Map row, String key, String fallbackKey) {
+    if (row[key] != null) return _identity(row, key);
+    return _identity(row, fallbackKey);
+  }
+
   Future<List<SkillRecord>> skills() async {
     final decoded = await _send('GET', 'skills');
     return _rows(decoded, const ['skills']).map(_skill).toList();
@@ -1380,7 +1390,7 @@ class CapabilityAdmin {
     final decoded = await _send('GET', 'tools/toolsets');
     return _rows(decoded, const ['toolsets']).map((row) {
       return ToolsetSetup(
-        name: '${row['name'] ?? ''}',
+        name: _identity(row, 'name'),
         providers: const [],
         activeProvider: row['active_provider']?.toString(),
       );
@@ -1405,7 +1415,7 @@ class CapabilityAdmin {
               : const [])
         if (row is Map)
           ToolProviderRecord(
-            name: '${row['name'] ?? ''}',
+            name: _identity(row, 'name'),
             status: '${row['status'] ?? ''}',
             active: row['is_active'] == true,
             setupKey:
@@ -1422,7 +1432,7 @@ class CapabilityAdmin {
           ),
     ];
     return ToolsetSetup(
-      name: '${decoded['name'] ?? toolset}',
+      name: decoded['name'] == null ? toolset : _identity(decoded, 'name'),
       providers: providers,
       activeProvider: decoded['active_provider']?.toString(),
     );
@@ -1466,7 +1476,7 @@ class CapabilityAdmin {
       for (final row in rows)
         if (row is Map)
           TerminalBackendRecord(
-            name: '${row['name'] ?? ''}',
+            name: _identity(row, 'name'),
             label: '${row['label'] ?? row['name'] ?? ''}',
             status: '${row['status'] ?? ''}',
             active: row['active'] == true,
@@ -1503,9 +1513,9 @@ class CapabilityAdmin {
       for (final row in rows)
         if (row is Map)
           ConnectorAccount(
-            connectionId: '${row['connection_id'] ?? row['id'] ?? ''}',
-            connector: '${row['connector'] ?? row['slug'] ?? ''}',
-            alias: '${row['alias'] ?? row['name'] ?? ''}',
+            connectionId: _identityFallback(row, 'connection_id', 'id'),
+            connector: _identityFallback(row, 'connector', 'slug'),
+            alias: _identityFallback(row, 'alias', 'name'),
           ),
     ];
   }

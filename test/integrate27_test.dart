@@ -30,7 +30,10 @@ import 'package:hermes_android/core/services/remote_files_client.dart';
 import 'package:hermes_android/core/utils/chat_conversation_projection.dart';
 import 'package:hermes_android/core/utils/chat_display_items.dart';
 import 'package:hermes_android/core/utils/generated_media.dart';
+import 'package:hermes_android/core/models/connection.dart';
 import 'package:hermes_android/l10n/app_localizations.dart';
+import 'package:hermes_android/nextgen/data/chat_controller.dart';
+import 'package:hermes_android/nextgen/data/nextgen_gateway.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
 import 'package:hermes_android/nextgen/theme/nextgen_theme.dart';
 
@@ -932,6 +935,404 @@ void main() {
     expect(_count(kanban, 'hiddenCalls.add(toolCallId)'), 1);
     final delegated = _src('lib/core/services/delegated_task_history.dart');
     expect(_count(delegated, 'hiddenCallIds.contains(callId)'), 1);
+  });
+
+  test('fix4 projection null/non-String never falls back to carrier', () {
+    final gateway = NextGenGateway(
+      SavedConnection(
+        id: 'c1',
+        label: 'Home',
+        host: '10.0.0.5',
+        port: 9119,
+        apiKey: '',
+        desktopGatewayUrl: 'http://10.0.0.5:9119',
+        singleLogin: true,
+        signInMethod: 'none',
+      ),
+    );
+    final chat = NgChatController(gateway, sessionId: 'stored');
+    addTearDown(() {
+      chat.dispose();
+      gateway.dispose();
+    });
+    String shown() => [
+      for (final item in chat.items)
+        switch (item) {
+          NgUserItem() => item.text,
+          NgAssistantItem() => '${item.text}\n${item.reasoning}',
+          NgNoticeItem() => item.text,
+          NgSystemItem() => item.body,
+          _ => '',
+        },
+    ].join('\n');
+    // A present projection (null or non-String) is the only
+    // text; the private carrier in `content` never shows.
+    for (final projection in [null, 42, true]) {
+      chat.debugApplyHistory([
+        {
+          'role': 'user',
+          'content': 'secret carrier',
+          'display_content': projection,
+        },
+      ]);
+      expect(shown(), isNot(contains('secret carrier')), reason: '$projection');
+      expect(shown(), isNot(contains('42')), reason: '$projection');
+      chat.debugApplyHistory([
+        {
+          'role': 'assistant',
+          'content': 'secret carrier',
+          'display_content': projection,
+          'reasoning': 'secret reasoning',
+          'display_reasoning': null,
+        },
+      ]);
+      expect(shown(), isNot(contains('secret')), reason: '$projection');
+    }
+    // Non-String display_reasoning is empty, never the raw
+    // reasoning and never stringified.
+    chat.debugApplyHistory([
+      {
+        'role': 'assistant',
+        'content': 'public answer',
+        'reasoning': 'secret reasoning',
+        'display_reasoning': 42,
+      },
+    ]);
+    expect(shown(), contains('public answer'));
+    expect(shown(), isNot(contains('secret reasoning')));
+    expect(shown(), isNot(contains('42')));
+    // String and structured-list projections still replace the
+    // carrier; absent projections keep the old contract.
+    chat.debugApplyHistory([
+      {
+        'role': 'assistant',
+        'content': 'secret carrier',
+        'display_content': 'public answer',
+        'reasoning': 'secret reasoning',
+        'display_reasoning': 'public reasoning',
+      },
+    ]);
+    expect(shown(), contains('public answer'));
+    expect(shown(), contains('public reasoning'));
+    expect(shown(), isNot(contains('secret')));
+    chat.debugApplyHistory([
+      {
+        'role': 'assistant',
+        'content': 'secret carrier',
+        'display_content': [
+          {'text': 'Welcome'},
+        ],
+      },
+    ]);
+    expect(shown(), contains('Welcome'));
+    expect(shown(), isNot(contains('secret carrier')));
+    chat.debugApplyHistory([
+      {'role': 'user', 'content': 'hello'},
+      {'role': 'assistant', 'content': 'answer', 'reasoning': 'thinking'},
+    ]);
+    expect(shown(), contains('hello'));
+    expect(shown(), contains('answer'));
+    expect(shown(), contains('thinking'));
+  });
+
+  test('fix4 tool surfaces read projection only, never carrier', () {
+    // Delegated transcript tool row: present projection is the
+    // only text, non-String is empty.
+    Map<String, dynamic> toolRow(Map<String, dynamic> extra) => {
+      'id': 2,
+      'role': 'tool',
+      'tool_call_id': 'c1',
+      'content': 'secret carrier',
+      ...extra,
+    };
+    for (final projection in [
+      null,
+      42,
+      ['secret carrier'],
+      {'task_id': 't_secret'},
+    ]) {
+      expect(
+        parseTaskTranscript([
+          toolRow({'display_content': projection}),
+        ]).single.text,
+        '',
+        reason: 'transcript $projection',
+      );
+    }
+    expect(parseTaskTranscript([toolRow({})]).single.text, 'secret carrier');
+    expect(
+      parseTaskTranscript([
+        toolRow({'display_content': 'public result'}),
+      ]).single.text,
+      'public result',
+    );
+
+    // recoverDelegatedTasks: carrier results stay buried under
+    // a present null/non-String projection.
+    List<Map<String, dynamic>> delegateRows(Map<String, dynamic> extra) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'tool_calls': [
+          {
+            'id': 'd1',
+            'function': {
+              'name': 'delegate_task',
+              'arguments': '{"goal":"Secret goal"}',
+            },
+          },
+        ],
+      },
+      {
+        'id': 2,
+        'role': 'tool',
+        'tool_call_id': 'd1',
+        'name': 'delegate_task',
+        'content': jsonEncode({
+          'results': [
+            {'goal': 'Secret goal', 'status': 'completed'},
+          ],
+        }),
+        ...extra,
+      },
+    ];
+    for (final projection in [
+      null,
+      42,
+      {
+        'results': [
+          {'goal': 'Secret goal', 'status': 'completed'},
+        ],
+      },
+    ]) {
+      expect(
+        recoverDelegatedTasks(delegateRows({'display_content': projection})),
+        isEmpty,
+        reason: 'recover $projection',
+      );
+    }
+    expect(recoverDelegatedTasks(delegateRows({})), hasLength(1));
+    expect(
+      recoverDelegatedTasks(
+        delegateRows({
+          'display_content': jsonEncode({
+            'results': [
+              {'goal': 'Public goal', 'status': 'completed'},
+            ],
+          }),
+        }),
+      ),
+      hasLength(1),
+    );
+
+    // Kanban seeds: carrier task_id stays buried likewise.
+    List<Map<String, dynamic>> kanbanRows(Map<String, dynamic> extra) => [
+      {
+        'id': 1,
+        'role': 'assistant',
+        'content': '',
+        'tool_calls': [
+          {
+            'id': 'c1',
+            'type': 'function',
+            'function': {
+              'name': 'kanban_create',
+              'arguments': '{"title":"Card","assignee":"builder"}',
+            },
+          },
+        ],
+      },
+      {
+        'id': 2,
+        'role': 'tool',
+        'tool_call_id': 'c1',
+        'name': 'kanban_create',
+        'content': '{"ok": true, "task_id": "t_secret", "status": "ready"}',
+        ...extra,
+      },
+    ];
+    for (final projection in [
+      null,
+      42,
+      {'task_id': 't_secret'},
+    ]) {
+      expect(
+        chatKanbanSeedsFromHistoryRows(
+          kanbanRows({'display_content': projection}),
+        ),
+        isEmpty,
+        reason: 'kanban $projection',
+      );
+    }
+    expect(
+      chatKanbanSeedsFromHistoryRows(kanbanRows({})).map((s) => s.taskId),
+      ['t_secret'],
+    );
+    expect(
+      chatKanbanSeedsFromHistoryRows(
+        kanbanRows({'display_content': '{"ok": true, "task_id": "t_public"}'}),
+      ).map((s) => s.taskId),
+      ['t_public'],
+    );
+
+    // Changed-files: carrier diff/path stays buried likewise.
+    List<Map<String, dynamic>> changedRows(Map<String, dynamic> extra) => [
+      {'role': 'user', 'content': 'edit the notes'},
+      {
+        'role': 'assistant',
+        'tool_calls': [
+          {
+            'id': 'ok',
+            'function': {
+              'name': 'patch',
+              'arguments': jsonEncode({'path': 'notes.txt'}),
+            },
+          },
+        ],
+      },
+      {
+        'role': 'tool',
+        'tool_call_id': 'ok',
+        'content': jsonEncode({'diff': '+one\n'}),
+        ...extra,
+      },
+    ];
+    for (final projection in [
+      null,
+      42,
+      {'diff': '+one\n'},
+    ]) {
+      expect(
+        changedFilesInLatestTurn(changedRows({'display_content': projection})),
+        isEmpty,
+        reason: 'changed $projection',
+      );
+    }
+    expect(changedFilesInLatestTurn(changedRows({})).map((f) => f.path), [
+      'notes.txt',
+    ]);
+    expect(
+      changedFilesInLatestTurn(
+        changedRows({
+          'display_content': jsonEncode({'diff': '+one\n'}),
+        }),
+      ).map((f) => f.path),
+      ['notes.txt'],
+    );
+  });
+
+  test('fix4 capability identity never stringifies for actions', () async {
+    CapabilityAdmin admin({
+      String responseBody = '{}',
+      Map<String, dynamic> rpcResult = const {},
+    }) => CapabilityAdmin(
+      profile: 'work',
+      rest: (method, path, {query, body, timeout}) async =>
+          CapabilityResponse(200, responseBody),
+      rpc: (method, params) async => rpcResult,
+    );
+    // Toolsets: the name feeds toolsetSetup/select actions.
+    await expectLater(
+      admin(responseBody: '{"toolsets":[{"name":7}]}').toolsets(),
+      throwsA(isA<CapabilityException>()),
+    );
+    expect(
+      (await admin(
+        responseBody: '{"toolsets":[{"name":"web"}]}',
+      ).toolsets()).single.name,
+      'web',
+    );
+    expect(
+      (await admin(responseBody: '{"toolsets":[{}]}').toolsets()).single.name,
+      '',
+    );
+    // Toolset setup: provider name and decoded name alike;
+    // absent decoded name keeps the requested-toolset fallback.
+    await expectLater(
+      admin(responseBody: '{"providers":[{"name":7}]}').toolsetSetup('web'),
+      throwsA(isA<CapabilityException>()),
+    );
+    await expectLater(
+      admin(responseBody: '{"name":7,"providers":[]}').toolsetSetup('web'),
+      throwsA(isA<CapabilityException>()),
+    );
+    final setup = await admin(
+      responseBody: '{"providers":[{"name":"exa"}]}',
+    ).toolsetSetup('web');
+    expect(setup.name, 'web');
+    expect(setup.providers.single.name, 'exa');
+    expect(
+      (await admin(
+        responseBody: '{"name":"search","providers":[]}',
+      ).toolsetSetup('web')).name,
+      'search',
+    );
+    // Terminal backends: the name feeds selectTerminalBackend.
+    await expectLater(
+      admin(responseBody: '{"backends":[{"name":7}]}').terminalBackends(),
+      throwsA(isA<CapabilityException>()),
+    );
+    expect(
+      (await admin(
+        responseBody: '{"backends":[{"name":"local"}]}',
+      ).terminalBackends()).single.name,
+      'local',
+    );
+    expect(
+      (await admin(
+        responseBody: '{"backends":[{}]}',
+      ).terminalBackends()).single.name,
+      '',
+    );
+    // Connector accounts: connection_id feeds
+    // removeConnectorAccount; a non-string primary declines
+    // instead of falling back, and a non-string fallback id
+    // declines too. Connector/alias fallbacks likewise.
+    for (final row in [
+      {'connection_id': 7, 'id': 'a1'},
+      {'id': 7},
+      {'connection_id': 'c1', 'connector': 7},
+      {'connection_id': 'c1', 'slug': 7},
+      {'connection_id': 'c1', 'alias': 7},
+      {'connection_id': 'c1', 'name': 7},
+    ]) {
+      await expectLater(
+        admin(
+          rpcResult: {
+            'accounts': [row],
+          },
+        ).connectorAccounts(),
+        throwsA(isA<CapabilityException>()),
+        reason: '$row',
+      );
+    }
+    final account = (await admin(
+      rpcResult: {
+        'accounts': [
+          {
+            'connection_id': null,
+            'id': 'a1',
+            'connector': null,
+            'slug': 'gh',
+            'alias': null,
+            'name': 'me',
+          },
+        ],
+      },
+    ).connectorAccounts()).single;
+    expect(account.connectionId, 'a1');
+    expect(account.connector, 'gh');
+    expect(account.alias, 'me');
+    final direct = (await admin(
+      rpcResult: {
+        'accounts': [
+          {'connection_id': 'c1', 'connector': 'gh', 'alias': 'me'},
+        ],
+      },
+    ).connectorAccounts()).single;
+    expect(direct.connectionId, 'c1');
+    expect(direct.connector, 'gh');
+    expect(direct.alias, 'me');
   });
 
   test('a11y A1-A3/B exact pins', () {
