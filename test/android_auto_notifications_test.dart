@@ -147,6 +147,19 @@ void main() {
       },
     );
 
+    test('missing native handler (MissingPlugin) never fails ensureChannel '
+        'or the switch', () async {
+      // No mock handler: the platform answers notImplemented,
+      // exactly like the native owner without ensureChannel.
+      messenger.setMockMethodCallHandler(channel, null);
+      final prefs = await SharedPreferences.getInstance();
+      await AndroidAutoNotifications.ensureChannel();
+      await AndroidAutoNotifications.setEnabled(true, prefs);
+      expect(prefs.getBool(AndroidAutoNotifications.storageKey), isTrue);
+      await AndroidAutoNotifications.setEnabled(false, prefs);
+      expect(prefs.getBool(AndroidAutoNotifications.storageKey), isFalse);
+      expect(AndroidAutoNotifications.active, isFalse);
+    });
 
     test('switched off: no eager channel', () async {
       androidAutoNotificationsEnabled.value = false;

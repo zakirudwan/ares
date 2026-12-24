@@ -48,7 +48,6 @@ import 'verbose_mode_settings.dart';
 import 'reply_bubbles_setting.dart';
 import 'sidebar_attention_first_settings.dart';
 import 'android_auto_settings.dart';
-import 'sidebar_shortcuts_ui.dart';
 
 final class _SpPlanError extends StateError {
   _SpPlanError(super.message);
@@ -514,19 +513,6 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               category: SettingsCategory.chat,
               title: (l) => l.ng_allowed_private_hosts,
               builder: (_) => NgAllowedPrivateHostsSetting(prefs: scope.prefs),
-            ),
-            SettingsItem(
-              id: 'ng.chat.sidebarShortcuts',
-              category: SettingsCategory.chat,
-              title: (l) => l.ng_sidebar_shortcuts_title,
-              // Integrate25 mount: setting row only. The sidebar
-              // tile consumer is still dormant, so picking tiles
-              // stores the choice; it does not yet change the
-              // sidebar (never claim the feature works).
-              builder: (_) => NgSidebarShortcutsSetting(
-                prefs: scope.prefs,
-                parkedAutomotive: isParkedAutomotive,
-              ),
             ),
             SettingsItem(
               id: 'ng.notifications',

@@ -1,6 +1,6 @@
 // Integrate25: wiring AndroidAuto (hydration+mount gated
-// available, default ON) + SidebarShortcuts setting mount +
-// ReadAloudSettingsCard one mount Settings>Voice (consumers
+// available, default ON) + ReadAloudSettingsCard one mount
+// Settings>Voice (consumers
 // dormant, stored choice only), parse tier11 F1-F4, a11y 14
 // sites (loading 4, liveRegion 4, 48dp 6, no new ARB), survivor
 // lines[2..4] exact pin for all 38 hash-pinned dormant leaves,
@@ -9,7 +9,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/agent_browser/agent_browser_annotate_models.dart';
 import 'package:hermes_android/core/models/gateway_approval.dart';
 import 'package:hermes_android/core/models/gateway_clarify.dart';
 import 'package:hermes_android/core/models/project_json_helpers.dart';
@@ -17,6 +19,7 @@ import 'package:hermes_android/core/models/session_timeline.dart';
 import 'package:hermes_android/core/services/android_auto_notifications.dart';
 import 'package:hermes_android/core/services/cloud_machines_service.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
+import 'package:hermes_android/nextgen/ui/agent_browser_annotate_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String _src(String path) => File(path).readAsStringSync();
@@ -31,10 +34,37 @@ class _Spoof {
 }
 
 void main() {
-  test('wiring: android auto gated, sidebar + read aloud mounted', () async {
+  test('wiring: android auto gated, read aloud mounted, sidebar not', () async {
     final settings = _src('lib/nextgen/ui/settings_page.dart');
-    expect(_count(settings, "id: 'ng.chat.sidebarShortcuts'"), 1);
-    expect(_count(settings, 'NgSidebarShortcutsSetting('), 1);
+    // Revise: SidebarShortcuts mount revoked -- its WIRING GATE
+    // forbids wiring the setting row until every destination is
+    // handled per-destination; no mount, no import, no allowance.
+    expect(_count(settings, "id: 'ng.chat.sidebarShortcuts'"), 0);
+    expect(_count(settings, 'NgSidebarShortcutsSetting('), 0);
+    expect(_count(settings, 'sidebar_shortcuts_ui.dart'), 0);
+    final leaf11 = _src('test/leaf_integrate11_test.dart');
+    expect(
+      _count(leaf11, "'lib/nextgen/ui/settings_page.dart': {"),
+      0,
+      reason: 'sidebar allowance revoked with the mount',
+    );
+    // cancelAll scope pin: native handler invalidates with no id
+    // filter (every car conversation, all connections), and the
+    // Dart doc says so; the switch is global, breadth intended.
+    final plugin = _src(
+      'android/app/src/main/kotlin/com/hermesagent/hermes_android/'
+      'AutoMessagingPlugin.kt',
+    );
+    expect(
+      _count(
+        plugin,
+        '"cancelAll" -> { HermesAutoNotifications.invalidate(c); null }',
+      ),
+      1,
+    );
+    final auto = _src('lib/core/services/android_auto_notifications.dart');
+    expect(auto, contains('revokes EVERY posted car conversation'));
+    expect(_count(auto, 'on MissingPluginException'), 2);
     expect(_count(settings, "id: 'ng.notifications.androidAuto'"), 1);
     expect(_count(settings, 'AndroidAutoNotificationsSettingsCard('), 1);
     expect(settings, contains('if (AndroidAutoNotifications.available)'));
@@ -42,7 +72,7 @@ void main() {
     expect(_count(settings, 'const ReadAloudSettingsCard()'), 1);
     // One mount each across lib (definition files excluded).
     for (final symbol in const {
-      'NgSidebarShortcutsSetting(': 2,
+      'NgSidebarShortcutsSetting(': 1,
       'AndroidAutoNotificationsSettingsCard(': 2,
       'ReadAloudSettingsCard()': 1,
     }.entries) {
@@ -302,6 +332,11 @@ void main() {
         );
       }
       expect(CloudMachineAccount.fromJson({'id': 'a'}).canConnect, isFalse);
+      // Constructor default is fail-closed too (revise pin).
+      expect(
+        const CloudMachineAccount(id: 'a', userId: 'u').canConnect,
+        isFalse,
+      );
       expect(
         CloudMachineAccount.fromJson({
           'id': 'a',
@@ -332,6 +367,9 @@ void main() {
     expect(_count(annotate, 'minHeight: 48'), 1);
     expect(annotate, isNot(contains('Size(0, 32)')));
     expect(annotate, isNot(contains('Size(0, 38)')));
+    // Revise: compact density shrinks targets below 48dp even
+    // with minimumSize set; all three sites removed.
+    expect(_count(annotate, 'visualDensity'), 0);
     final maintenance = _src('lib/core/screens/server_maintenance_screen.dart');
     expect(maintenance, isNot(contains('Size(0, 40)')));
     expect(_count(maintenance, 'minimumSize: const Size(0, 48)'), 2);
@@ -598,5 +636,54 @@ void main() {
       1,
     );
     expect(_count(dependabot, 'directory: "/rust_builder"'), 1);
+  });
+
+  testWidgets('annotate targets render >=48dp (no compact density)', (
+    tester,
+  ) async {
+    const pin = AnnotatePin(
+      id: 'p1',
+      number: 1,
+      kind: AnnotatePinKind.area,
+      rect: AnnotateRect(x: 0, y: 0, width: 10, height: 10),
+      pageUrl: 'https://example.invalid/',
+      pageTitle: 'fixture',
+      note: 'note',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              AgentBrowserAnnotateBanner(
+                pinCount: 1,
+                atCap: false,
+                supportsScreenshot: true,
+                onDone: () {},
+              ),
+              AgentBrowserAnnotateStrip(
+                pins: const [pin],
+                busy: false,
+                onTapPin: (_) {},
+                onRemovePin: (_) {},
+                onAddToChat: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final key in const [
+      'agent-browser-annotate-done',
+      'agent-browser-annotate-add-to-chat',
+      'agent-browser-pin-remove-1',
+    ]) {
+      final size = tester.getSize(find.byKey(ValueKey(key)));
+      expect(size.height, greaterThanOrEqualTo(48), reason: key);
+      if (key == 'agent-browser-pin-remove-1') {
+        expect(size.width, greaterThanOrEqualTo(48), reason: key);
+      }
+    }
   });
 }

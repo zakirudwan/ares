@@ -45,7 +45,7 @@ void main() {
       'lib/nextgen/data/discover/plugin_catalog_client.dart':
           '6743ec28e848b63c708a833b20e56ddd65d6fc0914f8a5e0746bff5468e5f6a7',
       'lib/nextgen/ui/agent_browser_annotate_strip.dart':
-          '8332f20f6a1cd1010164ef36d4edc55cc99399ae9ef56fc30c3caf73103226c2',
+          '76be03daa82ad95e2609ef279905a998b837e7a3aaf4525162e14b16d94302f9',
     };
     expect(expected, hasLength(11));
     for (final entry in expected.entries) {
