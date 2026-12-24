@@ -265,7 +265,7 @@ void main() {
   });
 
   testWidgets('failure card: scheduled retry is a live region and Cancel '
-      'names the retry time', (tester) async {
+      'is plain (retry time on its own live node)', (tester) async {
     final handle = tester.ensureSemantics();
     const nowMs = 1767225600000;
     const resetsAt = nowMs ~/ 1000 + 3600;
@@ -295,12 +295,17 @@ void main() {
 
     final live = _nodeExact(tester, retryAt);
     expect(live.flagsCollection.isLiveRegion, isTrue);
-    final cancel = _nodeExact(tester, 'Cancel · $retryAt');
+    // Integrate28 A5: retryAt lives on its own live node above;
+    // the button label is just Cancel, so the time is not
+    // announced twice in one node.
+    expect(_nodesExact(tester, 'Cancel · $retryAt'), isEmpty);
+    final cancel = _nodeExact(tester, 'Cancel');
     expect(cancel.flagsCollection.isButton, isTrue);
     expect(cancel.rect.height, greaterThanOrEqualTo(48));
     _semanticsTap(tester, cancel);
     await tester.pump();
-    expect(_nodesExact(tester, 'Cancel · $retryAt'), isEmpty);
+    expect(_nodesExact(tester, 'Cancel'), isEmpty);
+    expect(_nodesExact(tester, retryAt), hasLength(1));
     handle.dispose();
   });
 
