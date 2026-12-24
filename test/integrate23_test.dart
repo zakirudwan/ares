@@ -43,8 +43,9 @@ void main() {
     const expected = {
       'lib/core/l10n/tailnet_l10n.dart':
           '8b29949879efffac8e05062a5f07c167689b52f23c829450c357c3b6fe76a431',
+      // integrate28 A1/A2 a11y divergence; hash refreshed exact.
       'lib/core/screens/server_maintenance_screen.dart':
-          '4cee0af018c90090b3ee09e3c05b756828767661d06bff0da595b780e88836a2',
+          'f87a08ef4772110781989e47379dab73b520f4c528aa962574339bd8767c30a7',
       'lib/nextgen/ui/model_booster_install_page.dart':
           'e7ab9508e6ff5836ed7028174422a63e580a3682564971455142b01751d9a92f',
       'lib/nextgen/ui/server_plugins_page.dart':

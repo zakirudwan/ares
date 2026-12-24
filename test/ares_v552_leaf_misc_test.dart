@@ -901,20 +901,43 @@ void main() {
           },
           // integrate25 mount: read-aloud card in Settings >
           // Voice; integrate26 mount: push previews in Settings
-          // > Notifications. Only those leaves may be imported
-          // from settings_page, every other leaf still offends.
+          // > Notifications; integrate28 mount: session-source
+          // filter in Settings > Chat. Only those leaves may be
+          // imported from settings_page, every other leaf still
+          // offends.
           'lib/nextgen/ui/settings_page.dart': {
             'read_aloud_settings_card.dart',
             'push_previews_settings.dart',
+            'session_source_filter_preference.dart',
           },
+          // integrate28 consumer: the sessions sidebar reads the
+          // excluded sources live; only that leaf may be
+          // imported from it.
+          'lib/nextgen/ui/sessions_sidebar.dart': {
+            'session_source_filter_preference.dart',
+          },
+          // integrate28 mount: read-aloud segment caption in
+          // _AssistantBlock; only that leaf may be imported
+          // from chat_view.
+          'lib/nextgen/ui/chat_view.dart': {'read_aloud_segment_caption.dart'},
         },
       );
       expect(offenders, <String>[]);
+      // integrate28 mounted leaves carry the mounted header;
+      // every other adopted leaf is still dormant.
+      const mounted = {
+        'lib/core/services/session_source_filter_preference.dart',
+        'lib/nextgen/ui/read_aloud_segment_caption.dart',
+      };
       for (final path in adopted) {
         expect(File(path).existsSync(), isTrue, reason: path);
         expect(
           File(path).readAsLinesSync().first,
-          startsWith('// Dormant leaf ported from Ares v5.5.2'),
+          startsWith(
+            mounted.contains(path)
+                ? '// Mounted leaf ported from Ares v5.5.2'
+                : '// Dormant leaf ported from Ares v5.5.2',
+          ),
           reason: path,
         );
       }

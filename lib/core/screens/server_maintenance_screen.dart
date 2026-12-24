@@ -1736,11 +1736,6 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
     );
   }
 
-  static String _elapsedLabel(int seconds) {
-    final s = seconds < 0 ? 0 : seconds;
-    return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
-  }
-
   Widget _buildBusyCard(AppLocalizations l, NgColors c) {
     final progress = _progress;
     final opTitle = progress != null
@@ -1748,26 +1743,43 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
         : l.maintenance_ux_badge_checking;
     final phase = progress?.phase ?? MaintenancePhase.preparing;
     final phaseText = _phaseLabel(l, phase);
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        key: const Key('maintenance-busy-card'),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: c.accentSoft,
-          borderRadius: BorderRadius.circular(NgRadii.lg),
-          border: Border.all(color: c.accent.withValues(alpha: 0.35)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(opTitle, style: NgType.label.copyWith(color: c.text)),
-            const SizedBox(height: 6),
-            Text(phaseText, style: NgType.bodySmall.copyWith(color: c.text2)),
-            const SizedBox(height: 10),
-            // The same starfield bar as the context meter: filled to the
-            // phase reached, with the elapsed time at its end.
-            ContextUsageBar(
+    // A1 (integrate28): the live region is only the static
+    // operation+phase node; the bar (elapsed time ticking every
+    // second) is excluded so it cannot re-announce per second.
+    return Container(
+      key: const Key('maintenance-busy-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.accentSoft,
+        borderRadius: BorderRadius.circular(NgRadii.lg),
+        border: Border.all(color: c.accent.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            container: true,
+            liveRegion: true,
+            label: '$opTitle. $phaseText',
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(opTitle, style: NgType.label.copyWith(color: c.text)),
+                  const SizedBox(height: 6),
+                  Text(
+                    phaseText,
+                    style: NgType.bodySmall.copyWith(color: c.text2),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // The same starfield bar as the context meter: filled to the
+          // phase reached, with the elapsed time at its end.
+          ExcludeSemantics(
+            child: ContextUsageBar(
               key: const Key('maintenance-progress-bar'),
               value: (phase.index + 1) / MaintenancePhase.values.length,
               color: c.accent,
@@ -1776,10 +1788,10 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
                 phase.index + 1,
                 MaintenancePhase.values.length,
               ),
-              percent: _elapsedLabel(_elapsedSeconds),
+              percent: null,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1794,53 +1806,67 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
     final fg = isUncertain ? c.warning : c.danger;
     final bg = isUncertain ? c.warningSoft : c.dangerSoft;
 
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        key: const Key('maintenance-error-card'),
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(NgRadii.lg),
-          border: Border.all(color: fg.withValues(alpha: 0.4)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  isUncertain
-                      ? Icons.warning_amber_rounded
-                      : Icons.error_outline_rounded,
-                  size: 18,
-                  color: fg,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(title, style: NgType.label.copyWith(color: fg)),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(body, style: NgType.bodySmall.copyWith(color: c.text)),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                key: const Key('maintenance-copy-diagnostic'),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  tapTargetSize: MaterialTapTargetSize.padded,
-                ),
-                onPressed: () => unawaited(_copyDiagnosticReport(l)),
-                icon: const Icon(Icons.copy_rounded, size: 15),
-                label: Text(l.maintenance_ux_copy_diagnostic),
+    // A2 (integrate28): live region only on the narrative
+    // (title+body); the diagnostic button stays outside it.
+    return Container(
+      key: const Key('maintenance-error-card'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(NgRadii.lg),
+        border: Border.all(color: fg.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            container: true,
+            liveRegion: true,
+            label: '$title. $body',
+            child: ExcludeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        isUncertain
+                            ? Icons.warning_amber_rounded
+                            : Icons.error_outline_rounded,
+                        size: 18,
+                        color: fg,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: NgType.label.copyWith(color: fg),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(body, style: NgType.bodySmall.copyWith(color: c.text)),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('maintenance-copy-diagnostic'),
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => unawaited(_copyDiagnosticReport(l)),
+              icon: const Icon(Icons.copy_rounded, size: 15),
+              label: Text(l.maintenance_ux_copy_diagnostic),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1868,77 +1894,83 @@ class _ServerMaintenanceScreenState extends State<ServerMaintenanceScreen> {
         : c.stroke;
 
     final narrative = _buildStateNarrative(l, c);
-    return Semantics(
-      liveRegion: true,
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(NgRadii.lg),
-          border: Border.all(color: cardBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ...narrative,
-            if (_voiceEligible) ...[
-              const SizedBox(height: 10),
-              Material(
-                color: c.surface2,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  side: BorderSide(color: c.stroke),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: CheckboxListTile(
-                  key: const Key('maintenance-voice-consent'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  value: voiceConsent,
-                  onChanged: available
-                      ? (value) {
-                          if (!widget.isCurrent()) return;
-                          setState(() => voiceConsent = value == true);
-                        }
-                      : null,
-                  title: Text(
-                    l.maintenance_voice_consent_checkbox,
-                    style: NgType.bodySmall.copyWith(color: c.text),
-                  ),
-                ),
+    // A2 (integrate28): live region only on the narrative;
+    // the consent checkbox and action buttons stay outside it
+    // so toggling/pressing is not re-announced as status.
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(NgRadii.lg),
+        border: Border.all(color: cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: narrative,
+            ),
+          ),
+          if (_voiceEligible) ...[
+            const SizedBox(height: 10),
+            Material(
+              color: c.surface2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: c.stroke),
               ),
-            ],
-            if (narrative.isNotEmpty || _voiceEligible)
-              const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: primary.key,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 48),
+              clipBehavior: Clip.antiAlias,
+              child: CheckboxListTile(
+                key: const Key('maintenance-voice-consent'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 2,
                 ),
-                onPressed: available ? () => run(primary.operation) : null,
-                child: Text(primary.label),
+                value: voiceConsent,
+                onChanged: available
+                    ? (value) {
+                        if (!widget.isCurrent()) return;
+                        setState(() => voiceConsent = value == true);
+                      }
+                    : null,
+                title: Text(
+                  l.maintenance_voice_consent_checkbox,
+                  style: NgType.bodySmall.copyWith(color: c.text),
+                ),
               ),
             ),
-            if (secondary != null) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  key: secondary.key,
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 48),
-                  ),
-                  onPressed: available ? () => run(secondary.operation) : null,
-                  child: Text(secondary.label),
-                ),
-              ),
-            ],
           ],
-        ),
+          if (narrative.isNotEmpty || _voiceEligible)
+            const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              key: primary.key,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(double.infinity, 48),
+              ),
+              onPressed: available ? () => run(primary.operation) : null,
+              child: Text(primary.label),
+            ),
+          ),
+          if (secondary != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                key: secondary.key,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+                onPressed: available ? () => run(secondary.operation) : null,
+                child: Text(secondary.label),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

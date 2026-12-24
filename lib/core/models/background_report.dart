@@ -73,6 +73,19 @@ class BackgroundReport {
     return modelOnly == true || (modelOnly != null && modelOnly is! bool);
   }
 
+  /// Tier 14 (integrate28) display-row gate: [isModelOnlyHidden]
+  /// plus `display_kind` itself — exactly `'hidden'`, or present
+  /// non-null non-String (a malformed kind cannot prove the row
+  /// public, so it fails closed like malformed `model_only`).
+  /// Other kinds (`compaction`, summaries, `steer`, absent/null)
+  /// keep their old contract on each surface; this helper does
+  /// not widen [isModelOnlyHidden] itself.
+  static bool isHiddenDisplayRow(Map<dynamic, dynamic> message) {
+    final kind = message['display_kind'];
+    if (kind == 'hidden' || (kind != null && kind is! String)) return true;
+    return isModelOnlyHidden(message);
+  }
+
   static BackgroundReport? fromMessage(Map<String, dynamic> message) {
     final metadata = message['display_metadata'];
     final fields = metadata is Map ? metadata : const {};

@@ -113,7 +113,7 @@ List<TurnChangedFile> changedFilesInLatestTurn(
     // A model_only (true or malformed) row is not a visible turn
     // boundary, call, or result on this display surface.
     if (messages[i]['role'] == 'user' &&
-        !BackgroundReport.isModelOnlyHidden(messages[i])) {
+        !BackgroundReport.isHiddenDisplayRow(messages[i])) {
       start = i;
       break;
     }
@@ -122,7 +122,7 @@ List<TurnChangedFile> changedFilesInLatestTurn(
   final results = <String, String>{};
   for (final message in messages.skip(start + 1)) {
     if (message['role'] != 'tool' ||
-        BackgroundReport.isModelOnlyHidden(message)) {
+        BackgroundReport.isHiddenDisplayRow(message)) {
       continue;
     }
     final id = message['tool_call_id'] ?? message['toolCallId'];
@@ -140,7 +140,7 @@ List<TurnChangedFile> changedFilesInLatestTurn(
       >[];
   for (final message in messages.skip(start + 1)) {
     if (message['role'] != 'assistant' ||
-        BackgroundReport.isModelOnlyHidden(message)) {
+        BackgroundReport.isHiddenDisplayRow(message)) {
       continue;
     }
     final calls = message['tool_calls'];
@@ -150,11 +150,10 @@ List<TurnChangedFile> changedFilesInLatestTurn(
     for (final call in calls) {
       if (call is! Map) continue;
       final function = call['function'];
-      final name = function is Map
-          ? function['name']?.toString()
-          : call['name']?.toString();
+      final rawName = function is Map ? function['name'] : call['name'];
+      final name = rawName is String ? rawName : null;
       final args = function is Map ? function['arguments'] : call['arguments'];
-      final id = call['id']?.toString();
+      final id = call['id'] is String ? call['id'] as String : null;
       final output = id == null ? null : results[id];
       final parsed = output == null ? null : _decode(output);
       final failed =

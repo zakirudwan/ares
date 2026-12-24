@@ -1,4 +1,6 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/ui/read_aloud_segment_caption.dart), no callers wired.
+// Mounted leaf ported from Ares v5.5.2 (lib/nextgen/ui/read_aloud_segment_caption.dart),
+// mounted in _AssistantBlock (chat_view) in integrate28, before
+// MessageReaction, as upstream.
 // The part of a reply being read aloud, shown under the reply while a
 // provider-direct read plays it in segments (#550). Settings > Voice
 // "Highlight the sentence being read" turns it off.
@@ -43,10 +45,14 @@ class NgReadAloudSegmentCaption extends StatelessWidget {
           '${readAloud.segmentIndex + 1}',
           '${readAloud.segmentCount}',
         );
+        // A11y divergence from upstream (integrate28): no
+        // liveRegion — it re-announced every segment (spam,
+        // WCAG 4.1.3); one container node carries the progress
+        // label, readable on focus, and the rich text below is
+        // excluded so the segment is not read twice.
         return Semantics(
           key: captionKey,
           container: true,
-          liveRegion: true,
           label: progress,
           child: Container(
             width: double.infinity,
@@ -56,21 +62,23 @@ class NgReadAloudSegmentCaption extends StatelessWidget {
               color: c.accent.withValues(alpha: 0.08),
               borderRadius: BorderRadius.circular(NgRadii.sm),
             ),
-            child: Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: '$progress  ',
-                    style: NgType.caption.copyWith(color: c.accentText),
-                  ),
-                  TextSpan(
-                    text: plainSegmentText(segment),
-                    style: NgType.body.copyWith(
-                      color: c.text,
-                      backgroundColor: c.accent.withValues(alpha: 0.18),
+            child: ExcludeSemantics(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '$progress  ',
+                      style: NgType.caption.copyWith(color: c.accentText),
                     ),
-                  ),
-                ],
+                    TextSpan(
+                      text: plainSegmentText(segment),
+                      style: NgType.body.copyWith(
+                        color: c.text,
+                        backgroundColor: c.accent.withValues(alpha: 0.18),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

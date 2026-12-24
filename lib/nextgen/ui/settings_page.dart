@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/parked_automotive.dart';
 import '../../core/models/connection.dart';
@@ -12,6 +13,7 @@ import '../../core/screens/model_picker_settings_screen.dart';
 import '../../core/screens/settings_screen.dart';
 import '../../core/settings/settings_browser.dart';
 import '../../core/services/notification_prefs.dart';
+import '../../core/services/session_source_filter_preference.dart';
 import '../../core/widgets/completion_sound_settings.dart';
 import '../../core/services/android_auto_notifications.dart';
 import '../../core/widgets/read_aloud_settings_card.dart';
@@ -506,6 +508,29 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
               category: SettingsCategory.chat,
               title: (l) => l.ng_render_typeset_maths,
               builder: (_) => NgTypesetMathsSetting(prefs: scope.prefs),
+            ),
+            SettingsItem(
+              id: 'ng.chat.sessionSources',
+              category: SettingsCategory.chat,
+              title: (l) => l.session_sources,
+              terms: (l) =>
+                  '${l.session_sources} ${l.telegram_messages} '
+                  '${l.whatsapp_messages} ${l.discord_chats} '
+                  '${l.slack_chats} ${l.signal_messages} '
+                  '${l.command_line_chats} ${l.scheduled_tasks}',
+              builder: (_) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  NgSectionLabel(ngL.session_sources),
+                  _SessionSourcesFilter(
+                    preferences: scope.prefs,
+                    connectionId: connectionProfileScopeKey(
+                      conn.id,
+                      conn.gatewayProfile,
+                    ),
+                  ),
+                ],
+              ),
             ),
             SettingsItem(
               id: 'ng.chat.sessionLinks',
@@ -1717,6 +1742,117 @@ class NgRecentNotificationsSheet extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Session-source filter (integrate28 wiring of the dormant
+/// session_source_filter_preference leaf, upstream v5.5.2
+/// settings_page): one checkbox per known source, all ON by
+/// default (excluded set empty); unchecking excludes that
+/// source from the sessions sidebar for this connection+profile.
+/// Unknown sources are always shown. A11y divergence from
+/// upstream: `dense: true` is dropped so every checkbox row
+/// keeps a >=48dp target (WCAG 2.5.8).
+class _SessionSourcesFilter extends StatefulWidget {
+  const _SessionSourcesFilter({
+    required this.preferences,
+    required this.connectionId,
+  });
+
+  final SharedPreferences preferences;
+  final String connectionId;
+
+  @override
+  State<_SessionSourcesFilter> createState() => _SessionSourcesFilterState();
+}
+
+class _SessionSourcesFilterState extends State<_SessionSourcesFilter> {
+  Map<String, String> get _knownSources => {
+    'acp': ngL.autonomous_agents,
+    'api_server': ngL.external_api_clients,
+    'cli': ngL.command_line_chats,
+    'cron': ngL.scheduled_tasks,
+    'desktop': ngL.desktop_app,
+    'discord': ngL.discord_chats,
+    'gateway': ngL.gateway_api_access,
+    'mobile': ngL.phone_or_tablet,
+    'signal': ngL.signal_messages,
+    'slack': ngL.slack_chats,
+    'telegram': ngL.telegram_messages,
+    'tool': ngL.developer_tool_calls,
+    'tui': ngL.terminal_sessions,
+    'whatsapp': ngL.whatsapp_messages,
+  };
+
+  late Set<String> _excluded;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    sessionSourceFilterChanges.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SessionSourcesFilter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.connectionId != widget.connectionId ||
+        !identical(oldWidget.preferences, widget.preferences)) {
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    sessionSourceFilterChanges.removeListener(_sync);
+    super.dispose();
+  }
+
+  void _load() {
+    _excluded = readExcludedSessionSources(
+      widget.preferences,
+      widget.connectionId,
+    ).toSet();
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    setState(_load);
+  }
+
+  Future<void> _toggle(String source, bool enabled) async {
+    setState(() {
+      if (enabled) {
+        _excluded.remove(source);
+      } else {
+        _excluded.add(source);
+      }
+    });
+    await saveExcludedSessionSources(
+      widget.preferences,
+      widget.connectionId,
+      _excluded,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = _knownSources.entries.toList()
+      ..sort((a, b) => a.value.compareTo(b.value));
+    return Card(
+      key: const ValueKey('ng-settings-session-sources'),
+      child: Column(
+        children: [
+          for (final entry in entries)
+            CheckboxListTile(
+              key: ValueKey('ng-session-source-${entry.key}'),
+              title: Text(entry.value),
+              value: !_excluded.contains(entry.key),
+              onChanged: (checked) => _toggle(entry.key, checked ?? true),
+            ),
+        ],
       ),
     );
   }

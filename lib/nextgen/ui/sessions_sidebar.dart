@@ -12,6 +12,7 @@ import '../../core/models/session.dart';
 import '../../core/models/session_search_hit.dart';
 import '../../core/services/session_search_projection.dart';
 import '../../core/services/session_search_preferences.dart';
+import '../../core/services/session_source_filter_preference.dart';
 import '../../core/widgets/session_search_mode_menu.dart';
 import '../../core/services/session_search_client.dart';
 import '../../core/services/composer_draft_store.dart';
@@ -107,8 +108,34 @@ enum NgDestination {
 class NgSessionsModel extends ChangeNotifier {
   NgSessionsModel(NgScope scope) : _scope = scope {
     _bindSearchAccess();
+    _loadExcludedSources();
+    sessionSourceFilterChanges.addListener(_onSourceFilterChanged);
     _listen();
   }
+
+  /// Session sources the user excluded in Settings >
+  /// Session Sources for this connection+profile (integrate28
+  /// wiring); empty = every source shown, the upstream default.
+  Set<String> _excludedSources = const <String>{};
+
+  String get _sourceScopeKey =>
+      connectionProfileScopeKey(_scope.connection.id, _scope.gateway.profile);
+
+  void _loadExcludedSources() {
+    _excludedSources = readExcludedSessionSources(
+      _scope.prefs,
+      _sourceScopeKey,
+    );
+  }
+
+  void _onSourceFilterChanged() {
+    final next = readExcludedSessionSources(_scope.prefs, _sourceScopeKey);
+    if (setEquals(next, _excludedSources)) return;
+    _excludedSources = next;
+    notifyListeners();
+  }
+
+  bool isSourceExcluded(String source) => _excludedSources.contains(source);
 
   late SessionSearchAccess searchAccess;
   SessionSearchAccess _newSearchAccess(NgScope value) => SessionSearchAccess(
@@ -151,6 +178,7 @@ class NgSessionsModel extends ChangeNotifier {
     );
     if (plan & 1 != 0) {
       _scope = value;
+      _loadExcludedSources();
       return;
     }
     if (plan & 2 == 0) return;
@@ -161,6 +189,7 @@ class NgSessionsModel extends ChangeNotifier {
     _generation++;
     final oldAccess = searchAccess;
     _scope = value;
+    _loadExcludedSources();
     searchAccess = nextAccess;
     oldAccess.dispose();
     _seen = null;
@@ -206,16 +235,18 @@ class NgSessionsModel extends ChangeNotifier {
 
   /// Search retains its existing source scope. Normal chat presentation and
   /// filling share one policy, including badges and attention summaries.
-  bool includesChat(Session session) => _ssBool(
-    () => rust_ss.ssIncludesChat(
-      isCron: isCronSession(session),
-      queryNonempty: query.isNotEmpty,
-      isInternal: isInternalListingSession(
-        session,
-        showSubagents: _showSubagents,
-      ),
-    ),
-  );
+  bool includesChat(Session session) =>
+      (query.isNotEmpty || !_excludedSources.contains(session.source)) &&
+      _ssBool(
+        () => rust_ss.ssIncludesChat(
+          isCron: isCronSession(session),
+          queryNonempty: query.isNotEmpty,
+          isInternal: isInternalListingSession(
+            session,
+            showSubagents: _showSubagents,
+          ),
+        ),
+      );
 
   void browseCrons(bool value) {
     final plan = _ss2Plan(
@@ -978,6 +1009,7 @@ class NgSessionsModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    sessionSourceFilterChanges.removeListener(_onSourceFilterChanged);
     // Fence: full cleanup mask on throw, then rethrow.
     var plan = 127;
     Object? planError;
@@ -1538,7 +1570,13 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                   )
                   .toList(),
             NgSidebarFilter.crons =>
-              all.where((s) => isCronSession(s)).toList(),
+              all
+                  .where(
+                    (s) =>
+                        isCronSession(s) &&
+                        !widget.model.isSourceExcluded(s.source),
+                  )
+                  .toList(),
           });
           final pinned = _filter == NgSidebarFilter.all
               ? filtered.where((s) => s.pinned).toList()
@@ -1695,7 +1733,13 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                                   ngL.cron_conversations_empty,
                               };
                               return Semantics(
-                                liveRegion: true,
+                                // A3: announce only when a query or
+                                // a non-default filter produced the
+                                // empty state; the initial empty
+                                // list stays quiet.
+                                liveRegion:
+                                    widget.model.query.isNotEmpty ||
+                                    _filter != NgSidebarFilter.all,
                                 label: emptyText,
                                 child: ExcludeSemantics(
                                   child: Text(

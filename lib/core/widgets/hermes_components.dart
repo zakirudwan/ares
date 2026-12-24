@@ -594,6 +594,8 @@ class _LoadingSkeletonState extends State<LoadingSkeleton>
     final tokens = HermesTokens.of(context);
 
     return Semantics(
+      // B1 (integrate28): loading status announces itself.
+      liveRegion: true,
       label: context.l10n.loading,
       container:
           _hcmpExact(() => rust_hcmp.hcmpSkeletonSemanticsContainerCode(), 1) ==

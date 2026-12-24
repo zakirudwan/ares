@@ -295,21 +295,24 @@ class _NgInsightsPageState extends State<NgInsightsPage> {
                               ],
                             ),
                             const SizedBox(height: 4),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
-                              child: LinearProgressIndicator(
-                                minHeight: 5,
-                                value:
-                                    _ngiInt(
-                                          () => rust_ngi.ngiRankValueCode(
-                                            topZero: top == 0,
-                                          ),
-                                        ) ==
-                                        0
-                                    ? 0
-                                    : _n(r[valueKey]) / top,
-                                backgroundColor: c.well,
-                                color: c.accent,
+                            // B3: count text above is the twin.
+                            ExcludeSemantics(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(3),
+                                child: LinearProgressIndicator(
+                                  minHeight: 5,
+                                  value:
+                                      _ngiInt(
+                                            () => rust_ngi.ngiRankValueCode(
+                                              topZero: top == 0,
+                                            ),
+                                          ) ==
+                                          0
+                                      ? 0
+                                      : _n(r[valueKey]) / top,
+                                  backgroundColor: c.well,
+                                  color: c.accent,
+                                ),
                               ),
                             ),
                           ],

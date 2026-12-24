@@ -5,6 +5,7 @@
 library;
 
 import '../../src/rust/api/regenerate.dart' as rust_regenerate;
+import '../models/background_report.dart';
 
 /// Rust-only plan failure: native throw or malformed plan. Fail-loud;
 /// Dart keeps only documented declines.
@@ -107,7 +108,14 @@ Future<RegenerateTarget?> resolveRegenerateTarget({
   final flags = [
     for (final row in messages)
       (row is Map && row['role'] == 'user' ? 1 : 0) |
-          (row is Map && row['display_kind'] != null ? 2 : 0) |
+          // Tier 14: a hidden display row (display_kind hidden /
+          // malformed, model_only carrier) is never the truncate
+          // target, exactly like any other display_kind row.
+          (row is Map &&
+                  (row['display_kind'] != null ||
+                      BackgroundReport.isHiddenDisplayRow(row))
+              ? 2
+              : 0) |
           (row is Map && row['row_id'] is int ? 4 : 0),
   ];
   final picked = _regenPlan(
@@ -135,7 +143,13 @@ Future<RegenerateTarget?> resolveRegenerateTarget({
   }
   final newest = messages[picked[0]] as Map<dynamic, dynamic>;
   final ordinal = picked[1];
-  final body = (newest['text'] ?? newest['content'])?.toString().trim() ?? '';
+  // A present display projection is the only text, and only as
+  // a String; otherwise text??content, only as a String. A
+  // malformed projection/carrier never stringifies into a match.
+  final rawBody = newest.containsKey('display_content')
+      ? newest['display_content']
+      : (newest['text'] ?? newest['content']);
+  final body = rawBody is String ? rawBody.trim() : '';
   if (body != wanted) return null;
   return (rowId: newest['row_id'] as int, ordinal: ordinal);
 }
