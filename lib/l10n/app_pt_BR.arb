@@ -8438,5 +8438,7 @@
   "ng_server_plugins_title": "Plugins do servidor",
   "ng_server_plugins_unavailable": "Este Hermes não consegue listar nem instalar plugins pelo Ares.",
   "rel_ops_term_ssh_fingerprint_auto_helper": "Deixe em branco: o Ares confirma o servidor com seu gateway ou pergunta uma vez.",
-  "rel_ops_term_ssh_fingerprint_optional": "Impressão digital da chave do host (opcional)"
+  "@rel_ops_term_ssh_fingerprint_auto_helper": {"description": "SSH terminal dialog: helper under the optional fingerprint field explaining it can be left blank. Keep Ares and gateway product terms."},
+  "rel_ops_term_ssh_fingerprint_optional": "Impressão digital da chave do host (opcional)",
+  "@rel_ops_term_ssh_fingerprint_optional": {"description": "SSH terminal dialog: label for the optional host key fingerprint field. Keep SSH/SHA256 protocol notation unchanged."}
 }

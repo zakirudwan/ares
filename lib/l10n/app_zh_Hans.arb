@@ -8438,5 +8438,7 @@
   "ng_server_plugins_title": "服务器插件",
   "ng_server_plugins_unavailable": "这台 Hermes 不支持从 Ares 列出或安装插件。",
   "rel_ops_term_ssh_fingerprint_auto_helper": "留空即可：Ares 会通过网关确认服务器，或询问你一次。",
-  "rel_ops_term_ssh_fingerprint_optional": "主机密钥指纹（可选）"
+  "@rel_ops_term_ssh_fingerprint_auto_helper": {"description": "SSH terminal dialog: helper under the optional fingerprint field explaining it can be left blank. Keep Ares and gateway product terms."},
+  "rel_ops_term_ssh_fingerprint_optional": "主机密钥指纹（可选）",
+  "@rel_ops_term_ssh_fingerprint_optional": {"description": "SSH terminal dialog: label for the optional host key fingerprint field. Keep SSH/SHA256 protocol notation unchanged."}
 }

@@ -8438,5 +8438,7 @@
   "ng_server_plugins_title": "サーバープラグイン",
   "ng_server_plugins_unavailable": "この Hermes では、Ares からプラグインの一覧表示やインストールができません。",
   "rel_ops_term_ssh_fingerprint_auto_helper": "空欄のままで構いません。Ares がゲートウェイでサーバーを確認するか、一度だけ確認を求めます。",
-  "rel_ops_term_ssh_fingerprint_optional": "ホスト鍵のフィンガープリント（任意）"
+  "@rel_ops_term_ssh_fingerprint_auto_helper": {"description": "SSH terminal dialog: helper under the optional fingerprint field explaining it can be left blank. Keep Ares and gateway product terms."},
+  "rel_ops_term_ssh_fingerprint_optional": "ホスト鍵のフィンガープリント（任意）",
+  "@rel_ops_term_ssh_fingerprint_optional": {"description": "SSH terminal dialog: label for the optional host key fingerprint field. Keep SSH/SHA256 protocol notation unchanged."}
 }

@@ -885,6 +885,20 @@ void main() {
           'lib/nextgen/ui/sidebar_shortcuts_ui.dart': {
             'sidebar_shortcuts.dart',
           },
+          // integrate23 hydration wiring: NextGenPreferences.load
+          // hydrates the read-aloud + sidebar-shortcut stores the
+          // live UI already reads; only those two leaves may be
+          // imported from it, every other leaf still offends.
+          'lib/nextgen/nextgen_preferences.dart': {
+            'read_aloud_preference.dart',
+            'sidebar_shortcuts.dart',
+          },
+          // integrate23 dormant server_plugins_page leaf reads the
+          // gateway runtime check; it has no caller itself
+          // (integrate23 pin).
+          'lib/nextgen/ui/server_plugins_page.dart': {
+            'gateway_runtime_check.dart',
+          },
         },
       );
       expect(offenders, <String>[]);
