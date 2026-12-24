@@ -840,7 +840,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/workflows/pr-quality.yml")
                 .read_bytes()).hexdigest(),
-            "a120fe4786b0a8aa4e9792f236ecf11f6c7af6318d0763304873d19617597b4e")
+            "18b2534be5c1dbbb4e13f3f7f4efec909cdd2523ee3d6895079cf07e12c3b03d")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
@@ -1127,8 +1127,8 @@ class WiringTest(unittest.TestCase):
                 "26554404b98ff1778e96ec51a30563bd"
                 "835bc282b73e332dc76f898bd71e2772",
             "native-server.yml":
-                "a1b9ba16139ec43a3b7e02bcbfa7c39e"
-                "45847fa97f4cb372c77c3c4587efe6cb",
+                "3744d5df45b09fae03d7ef976900a9f8"
+                "2e97fd58490b6316b9cc376ad6a13330",
             # Integrate19: top-level read-only, write at job level.
             # Integrate21: signing job isolation (build/sign/publish,
             # automotive split, linux needs sign skipped).
@@ -1137,13 +1137,15 @@ class WiringTest(unittest.TestCase):
                 "9d514f5848a2330ce17e04477b6ee9cf",
             # Integrate23: linux publish split (write job without
             # checkout, linux job read-only).
+            # Integrate24: rust toolchain 1.100.1 pins (pr-quality,
+            # native-server, release build/linux/automotive).
             "release.yml":
-                "bacc74f75bc2bc9dfa08b627743b3f817"
-                "2809e22246868d4f8b63ee95742493d",
+                "74f72fa6d62a019a6813ce7c35a9e778"
+                "c2ec0ceeef852c6120f80743af64bc9b",
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":
-                "a120fe4786b0a8aa4e9792f236ecf11f6c7af6318d0763304873d19617597b4e",
+                "18b2534be5c1dbbb4e13f3f7f4efec909cdd2523ee3d6895079cf07e12c3b03d",
         }.items():
             self.assertEqual(
                 hashlib.sha256(

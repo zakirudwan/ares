@@ -1,6 +1,6 @@
 // Ported from Ares v5.5.2. MIT, Sam Russell and contributors (see
 // upstream LICENSE). The session-links switch is wired into NextGen
-// settings; the typeset-maths switch still has no caller.
+// settings (typeset maths mounted in integrate24).
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 

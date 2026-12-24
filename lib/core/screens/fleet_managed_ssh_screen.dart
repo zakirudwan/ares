@@ -193,7 +193,7 @@ class _FleetManagedSshScreenState extends State<FleetManagedSshScreen> {
                 child: Text(l.fleet_managed_ssh_read),
               ),
               if (busy) ...[
-                const LinearProgressIndicator(),
+                LinearProgressIndicator(semanticsLabel: l.loading),
                 Text(l.fleet_managed_ssh_pending(elapsed.elapsed.inSeconds)),
               ],
               if (error case final e?)

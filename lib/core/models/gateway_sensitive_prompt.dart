@@ -43,6 +43,14 @@ class GatewaySensitivePromptRequest {
     required Map<String, dynamic> data,
     AppLocalizations? l10n,
   }) {
+    // Tier 10 (integrate24) F1: a present non-string identity/
+    // env var/prompt only stringifies into a secret prompt
+    // nobody sent; decline instead of asking under a spoof.
+    for (final field in const ['request_id', 'env_var', 'prompt']) {
+      if (data[field] != null && data[field] is! String) {
+        throw SensitivePromptPlanError('sensitive field not string: $field');
+      }
+    }
     final requestIdRaw = data['request_id']?.toString() ?? '';
     final envVarRaw = data['env_var']?.toString() ?? '';
     final promptRaw = data['prompt']?.toString() ?? '';

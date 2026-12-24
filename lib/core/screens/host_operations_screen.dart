@@ -33,6 +33,13 @@ int _hosInt(int Function() c, int max) {
 
 /// Remote-host logs, health, maintenance, Curator and update. This is not the
 /// Ares client update check and it does not operate this device.
+/// Maintenance actions keep a >=48dp touch target (WCAG 2.5.5);
+/// the Material default button height is ~40dp.
+const _maintenanceButtonStyle = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll(Size(0, 48)),
+  tapTargetSize: MaterialTapTargetSize.padded,
+);
+
 class HostOperationsScreen extends StatefulWidget {
   const HostOperationsScreen({
     super.key,
@@ -481,6 +488,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             spacing: 8,
             children: [
               FilledButton(
+                style: _maintenanceButtonStyle,
                 key: const Key('host-restart'),
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
@@ -488,6 +496,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                 child: Text(l.rel_ops_host_restart),
               ),
               FilledButton(
+                style: _maintenanceButtonStyle,
                 key: const Key('host-update'),
                 onPressed:
                     _hosBool(
@@ -501,12 +510,14 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                 child: Text(l.rel_ops_host_update),
               ),
               OutlinedButton(
+                style: _maintenanceButtonStyle,
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
                     : () => _maintenance('doctor'),
                 child: Text(l.rel_ops_host_doctor),
               ),
               OutlinedButton(
+                style: _maintenanceButtonStyle,
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
                     : () => _maintenance('security-audit'),
@@ -535,6 +546,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
               ) ==
               1)
             OutlinedButton(
+              style: _maintenanceButtonStyle,
               key: const Key('host-update-recheck'),
               onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                   ? null
@@ -668,6 +680,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                   : _pauseCurator,
             ),
           OutlinedButton(
+            style: _maintenanceButtonStyle,
             onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                 ? null
                 : () => _maintenance('curator-run'),
@@ -679,6 +692,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             spacing: 8,
             children: [
               OutlinedButton(
+                style: _maintenanceButtonStyle,
                 key: const Key('host-reset-memory'),
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
@@ -686,12 +700,14 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                 child: Text(l.rel_ops_host_reset_memory),
               ),
               OutlinedButton(
+                style: _maintenanceButtonStyle,
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
                     : () => _reset('user'),
                 child: Text(l.rel_ops_host_reset_user),
               ),
               OutlinedButton(
+                style: _maintenanceButtonStyle,
                 onPressed: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
                     ? null
                     : () => _reset('all'),
@@ -718,6 +734,7 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
             ),
           ),
           FilledButton(
+            style: _maintenanceButtonStyle,
             key: const Key('host-share'),
             onPressed:
                 _hosBool(

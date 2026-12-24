@@ -194,6 +194,13 @@ class _StartupAppState extends State<StartupApp> {
           prefs,
         ).catchError((Object _) {});
         NextGenPreferences.load(prefs);
+        // Integrate24 wiring hydration: the desktop composer reads
+        // enterInsertsNewline live, but nothing loaded the stored
+        // choice, so it reverted to plain-Enter-sends on restart.
+        // Hydrated here in main (which already imports
+        // desktop_shortcuts) so nextgen_preferences stays free of
+        // the desktop widget layer. Default unchanged (false).
+        loadEnterKeyPreference(prefs);
 
         if (defaultTargetPlatform == TargetPlatform.windows) {
           try {

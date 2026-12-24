@@ -342,12 +342,15 @@ class _LoadingCard extends StatelessWidget {
   const _LoadingCard();
 
   @override
-  Widget build(BuildContext context) => const NgCard(
+  Widget build(BuildContext context) => NgCard(
     child: Center(
       child: SizedBox(
         width: 22,
         height: 22,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          semanticsLabel: ngL.loading,
+        ),
       ),
     ),
   );

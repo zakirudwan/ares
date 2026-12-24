@@ -674,9 +674,9 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
       );
     }
     if (status == null) {
-      return const Center(
-        key: ValueKey('host-browser-loading'),
-        child: CircularProgressIndicator(),
+      return Center(
+        key: const ValueKey('host-browser-loading'),
+        child: CircularProgressIndicator(semanticsLabel: ngL.loading),
       );
     }
     if (!status.installed && _installed) {
@@ -754,9 +754,9 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
     final tab = _tab;
     if (tab == null) {
       if (!_tabsRead) {
-        return const Center(
-          key: ValueKey('host-browser-loading'),
-          child: CircularProgressIndicator(),
+        return Center(
+          key: const ValueKey('host-browser-loading'),
+          child: CircularProgressIndicator(semanticsLabel: ngL.loading),
         );
       }
       return NgEmpty(
@@ -903,7 +903,11 @@ class _NgHostBrowserPageState extends State<NgHostBrowserPage>
           child: SizedBox(
             width: 22,
             height: 22,
-            child: CircularProgressIndicator(strokeWidth: 2, color: c.accent),
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: c.accent,
+              semanticsLabel: ngL.loading,
+            ),
           ),
         ),
       );
