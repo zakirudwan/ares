@@ -372,19 +372,29 @@ class _AgentBubblesSurfaceState extends State<AgentBubblesSurface> {
                     ],
                     Tooltip(
                       message: _bubbleL10n(context).ng_bubbles_hide,
-                      child: InkWell(
-                        key: const Key('agent-bubble-dismiss'),
-                        customBorder: const CircleBorder(),
-                        onTap: widget.onDismiss,
-                        child: Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: c.surface2,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: c.stroke),
+                      child: Semantics(
+                        button: true,
+                        label: _bubbleL10n(context).ng_bubbles_hide,
+                        child: InkWell(
+                          key: const Key('agent-bubble-dismiss'),
+                          customBorder: const CircleBorder(),
+                          onTap: widget.onDismiss,
+                          child: ExcludeSemantics(
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: c.surface2,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: c.stroke),
+                              ),
+                              child: Icon(
+                                Icons.close,
+                                size: 16,
+                                color: c.text2,
+                              ),
+                            ),
                           ),
-                          child: Icon(Icons.close, size: 16, color: c.text2),
                         ),
                       ),
                     ),

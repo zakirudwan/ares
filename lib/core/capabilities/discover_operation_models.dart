@@ -72,7 +72,8 @@ class DiscoverOperation {
         (stage) => stage.name == value['stage'],
         orElse: () => DiscoverOperationStage.outcomeUnknown,
       ),
-      updatedAtMs: rawUpdated is num
+      // Tier 13: non-finite updatedAtMs -> 0, never toInt() throw.
+      updatedAtMs: rawUpdated is num && rawUpdated.isFinite
           ? rawUpdated.toInt().clamp(0, 4102444800000)
           : 0,
       source: str('source', 512),

@@ -650,7 +650,12 @@ class _ProviderModelsScreenState extends State<_ProviderModelsScreen> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text(l.no_matches, textAlign: TextAlign.center),
+                      // Announce no-matches only as a filter
+                      // result, not an initially empty list.
+                      child: Semantics(
+                        liveRegion: _query.trim().isNotEmpty,
+                        child: Text(l.no_matches, textAlign: TextAlign.center),
+                      ),
                     ),
                   )
                 else

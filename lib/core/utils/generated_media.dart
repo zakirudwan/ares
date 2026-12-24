@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../src/rust/api/generated_media.dart' as rust_media;
+import '../models/background_report.dart';
 import 'media_tags.dart';
 
 /// Rust-only plan failure: native throw or mismatched plan. Fail-loud;
@@ -203,8 +204,9 @@ bool isPublicDeliveryMessage(Map<String, dynamic> message) {
   }.contains(message['display_kind'])) {
     return false;
   }
-  final metadata = message['display_metadata'];
-  if (metadata is Map && metadata['model_only'] == true) return false;
+  // Fail-closed: malformed model_only is not public delivery.
+  // This shared gate covers chat_display_items and Assets.
+  if (BackgroundReport.isModelOnlyHidden(message)) return false;
   if (message.containsKey('display_content')) return true;
   if (message['_compressed_summary'] == true ||
       message['_compressed_summary'] == 1) {

@@ -257,15 +257,14 @@ class _NgInboxPageState extends State<NgInboxPage> {
                 ),
               ),
             ),
-            // Announce filter results / no-match as a status message
-            // (WCAG 4.1.3) without merging the list nodes below.
-            if (_query.trim().isNotEmpty)
+            // Announce only the static no-matches status
+            // (WCAG 4.1.3): a label listing result names
+            // changes per keystroke and re-announces spam.
+            if (_query.trim().isNotEmpty && visible.isEmpty)
               Semantics(
                 key: const ValueKey('ng-inbox-search-status'),
                 liveRegion: true,
-                label: visible.isEmpty
-                    ? ngL.palette_no_matches
-                    : visible.map((item) => item.jobName).join(' · '),
+                label: ngL.palette_no_matches,
                 child: const SizedBox.shrink(),
               ),
             Expanded(

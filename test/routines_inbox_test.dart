@@ -493,13 +493,12 @@ void main() {
           'daily',
         );
         await tester.pump(const Duration(milliseconds: 50));
+        // Integrate27: with results visible there is no live
+        // region (a result-names label re-announces per
+        // keystroke); only the static no-matches status below
+        // is announced.
         final status = find.byKey(const ValueKey('ng-inbox-search-status'));
-        expect(status, findsOneWidget);
-        expect(tester.getSemantics(status).label, contains('Daily Brief'));
-        expect(
-          tester.getSemantics(status).flagsCollection.isLiveRegion,
-          isTrue,
-        );
+        expect(status, findsNothing);
         final clear = find.byKey(const ValueKey('ng-inbox-clear-search'));
         final clearSize = tester.getSize(clear);
         expect(clearSize.width, greaterThanOrEqualTo(48));

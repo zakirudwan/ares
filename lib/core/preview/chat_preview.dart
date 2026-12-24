@@ -707,7 +707,8 @@ class _ChatPreviewState extends State<ChatPreview> {
                 ],
               ),
             ),
-          if (_busy) LinearProgressIndicator(semanticsLabel: l10n.loading),
+          // Decorative twin of the status live region below.
+          if (_busy) const ExcludeSemantics(child: LinearProgressIndicator()),
           if (_status != null)
             Semantics(
               liveRegion: true,

@@ -50,18 +50,27 @@ void main() {
       'lib/core/services/server_maintenance_diagnostics.dart':
           '4c3f10f2d79cc1eb7a6a122f52a1faacd3709f1d70746eb878df05d19e4dbf28',
       'lib/core/bubbles/agent_bubbles_window.dart':
-          '9b3a8c741b189ad29b17a7aa1f593515dda1fca014d40d15787b3bd0757d6728',
+          'a4a117cd12026f49d03aea079b083b4ccfd31713ea6ef3a9511d7fc0e684918d',
       'lib/nextgen/ui/model_booster_section.dart':
-          '395ec13c53cf58922756af5867d26c67b745382e4e8274fcb015e1af68f9e9b5',
+          'd1bb75774fa35c878037f1f0b4b5548072d7ad228caff486323d033fdb709ac4',
     };
     for (final entry in expected.entries) {
       final lines = File(entry.key).readAsStringSync().split('\n');
       expect(
         lines[0],
-        '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
+        entry.key == 'lib/nextgen/ui/model_booster_section.dart'
+            ? '// Mounted leaf ported from Ares v5.5.2 (${entry.key}),'
+            : '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
       );
-      expect(lines[1], '// no callers wired.');
-      expect(lines[2], startsWith('// WIRING GATE: dormant'));
+      // Integrate27 mounts the booster section in Models; the
+      // other leaves keep the dormant header. (Bubbles window
+      // header is its own; body hash below is the pin.)
+      if (entry.key == 'lib/nextgen/ui/model_booster_section.dart') {
+        expect(lines[1], contains('mounted in NextGen Models'));
+      } else {
+        expect(lines[1], '// no callers wired.');
+        expect(lines[2], startsWith('// WIRING GATE: dormant'));
+      }
       expect(
         sha256.convert(utf8.encode(lines.skip(5).join('\n'))).toString(),
         entry.value,
@@ -78,6 +87,9 @@ void main() {
         'server_maintenance.dart',
         'server_maintenance_diagnostics.dart',
       },
+      // Integrate27 mount: only the booster section leaf may
+      // be imported from models_page.
+      'lib/nextgen/ui/models_page.dart': {'model_booster_section.dart'},
     };
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
     final offenders = <String>[];

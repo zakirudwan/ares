@@ -207,6 +207,24 @@ class CatalogRow {
     }
     final scan = raw['scan'];
     final approved = raw['approved'];
+    // Tier 13 (integrate27): present non-bool resolved /
+    // approved force / approved enable / env required / env
+    // secret declines the whole row instead of reading as the
+    // absent default (a spoofed "true" must not resolve or
+    // approve a row, a spoofed secret flag must not unmask).
+    bool badFlag(Map map, String key) =>
+        map.containsKey(key) && map[key] is! bool;
+    if (badFlag(raw, 'resolved') ||
+        (approved is Map &&
+            (badFlag(approved, 'force') || badFlag(approved, 'enable'))) ||
+        (raw['required_env'] is List &&
+            (raw['required_env'] as List).any(
+              (field) =>
+                  field is Map &&
+                  (badFlag(field, 'required') || badFlag(field, 'secret')),
+            ))) {
+      return null;
+    }
     return CatalogRow(
       name: name!,
       kind: kind as String,
@@ -372,6 +390,11 @@ class CatalogOperation {
     // nothing instead of throwing on toInt() or adopting a seq
     // no later frame could ever exceed.
     if (seq is! num || !seq.isFinite || seq.abs() > 9007199254740991) {
+      return null;
+    }
+    // Tier 13: present non-bool `settled` declines the frame;
+    // absent keeps the settled_at inference below.
+    if (payload.containsKey('settled') && payload['settled'] is! bool) {
       return null;
     }
     final rows = [for (final target in targets) ?CatalogRow.parse(target)];
@@ -901,10 +924,12 @@ class _CatalogInstallCardState extends State<CatalogInstallCard> {
           ),
           if (installing) ...[
             const SizedBox(height: 4),
-            LinearProgressIndicator(
-              key: Key('catalog-progress-${row.name}'),
-              minHeight: 2,
-              semanticsLabel: l.catalog_installing,
+            // Decorative twin of the state text above.
+            ExcludeSemantics(
+              child: LinearProgressIndicator(
+                key: Key('catalog-progress-${row.name}'),
+                minHeight: 2,
+              ),
             ),
             if (phase != null)
               Text(phase, key: Key('catalog-phase-${row.name}'), style: small),

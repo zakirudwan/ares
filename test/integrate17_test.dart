@@ -706,7 +706,7 @@ void main() {
     expect(workflow, contains('runs-on: macos-latest'));
   });
 
-  test('skate leaf verbatim below header, no callers; tailnet dormant', () {
+  test('skate leaf verbatim below header, More mount; tailnet dormant', () {
     // Integrate23 restored tailnet_l10n as a hash-pinned dormant
     // leaf (lib missing 64 -> 58; pinned in integrate23_test).
     // The integrate15 fork deletion is superseded: the extension
@@ -721,10 +721,10 @@ void main() {
       final lines = File(entry.key).readAsStringSync().split('\n');
       expect(
         lines[0],
-        '// Dormant leaf ported from Ares v5.5.2 (${entry.key}),',
+        '// Mounted leaf ported from Ares v5.5.2 (${entry.key}),',
       );
-      expect(lines[1], '// no callers wired.');
-      expect(lines[2], startsWith('// WIRING GATE: dormant'));
+      // Integrate27 mounts skate in More (ng-more-skate).
+      expect(lines[1], contains('mounted in NextGen More'));
       final body = lines.skip(5).join('\n');
       expect(
         sha256.convert(utf8.encode(body)).toString(),
@@ -737,6 +737,8 @@ void main() {
     // exact basename only.
     const allowedByPath = {
       'lib/nextgen/ui/desktop_local_runtime_view.dart': {'skate_game.dart'},
+      // Integrate27 mount: only skate may be imported here.
+      'lib/nextgen/ui/more_page.dart': {'skate_game.dart'},
     };
     final basenames = expected.keys.map((p) => p.split('/').last).toSet();
     final offenders = <String>[];

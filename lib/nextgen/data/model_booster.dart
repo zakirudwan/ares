@@ -1,7 +1,7 @@
-// Dormant leaf ported from Ares v5.5.2 (lib/nextgen/data/model_booster.dart),
-// no callers wired.
-// WIRING GATE: dormant, no callers wired; wire only behind an
-// explicit user decision with pause/resume confirmation.
+// Mounted leaf ported from Ares v5.5.2 (lib/nextgen/data/model_booster.dart),
+// mounted in NextGen Models in integrate27 (booster section).
+// Pause/resume toggles directly on tap, no confirmation,
+// exactly as upstream; never auto-started.
 // Verbatim below this 5-line header; do not edit the body.
 // Quota booster: read-only status of the gateway's `model-booster` plugin,
 // plus pause and resume.

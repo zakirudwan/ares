@@ -1,7 +1,7 @@
 // Dormant leaf ported from Ares v5.5.2 (lib/core/bots/pantheon_picker.dart), no callers wired.
-// WIRING GATE (a11y, pre-wiring): do not wire until (a) the tone chip's
-// 34dp height (18dp dot + 8dp vertical padding x2) reaches a 48dp tap
-// target, and (b) the "suggested" tag is announced to screen readers
+// WIRING GATE (a11y, pre-wiring): (a) tone chip 48dp tap target
+// done in integrate27; do not wire until (b) the "suggested" tag
+// is announced to screen readers
 // (today it is visual-only inside ExcludeSemantics and the tile label
 // is the god name alone, so SR users never hear which god is suggested).
 // God/tone tiles already carry button+selected semantics; dormant
@@ -341,6 +341,10 @@ class _ToneChip extends StatelessWidget {
         onTap: onTap,
         child: ExcludeSemantics(
           child: Container(
+            // 48dp minimum tap target (WCAG 2.5.8 / platform
+            // guidance); the dot itself stays 18dp.
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            alignment: Alignment.center,
             padding: EdgeInsets.symmetric(
               horizontal: label == null ? 8 : 12,
               vertical: 8,

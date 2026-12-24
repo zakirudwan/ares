@@ -160,6 +160,67 @@ void main() {
     expect(preview.messages.last.text, 'Authorization: Bearer [redacted]');
   });
 
+  test('fix3 display_content is the only history/preview text', () async {
+    final backend = FakeHistoryBackend()
+      ..previewRows = [
+        {'role': 'user', 'content': 'carrier', 'display_content': 'public'},
+        {'role': 'assistant', 'content': 'carrier', 'display_content': 42},
+        {
+          'role': 'assistant',
+          'content': 'carrier',
+          'display_content': ['carrier'],
+        },
+        {'role': 'assistant', 'content': 'carrier', 'display_content': null},
+        {'role': 'assistant', 'content': 'carrier', 'display_content': ''},
+        {
+          'role': 'assistant',
+          'content': 'shown',
+          'display_metadata': {'model_only': false},
+        },
+        {'role': 'assistant', 'content': 'also shown'},
+      ]
+      ..historyRows = [
+        {
+          'row_id': 1,
+          'role': 'user',
+          'text': 'carrier',
+          'display_content': 'public',
+        },
+        {
+          'row_id': 2,
+          'role': 'assistant',
+          'text': 'carrier',
+          'display_content': 42,
+        },
+        {
+          'row_id': 3,
+          'role': 'assistant',
+          'content': 'carrier',
+          'display_content': null,
+        },
+        {
+          'row_id': 4,
+          'role': 'assistant',
+          'text': 'shown',
+          'display_metadata': {'model_only': false},
+        },
+        {'row_id': 5, 'role': 'assistant', 'text': 'also shown'},
+      ];
+    addTearDown(backend.close);
+    final target = await _bind(backend);
+    final preview = await target.previewForeign(
+      FakeHistoryBackend.claudeHandle,
+    );
+    expect(preview.messages.map((m) => m.text), [
+      'public',
+      'shown',
+      'also shown',
+    ]);
+    final rows = await target.transcript();
+    expect(rows.map((row) => row.rowId), [1, 4, 5]);
+    expect(rows.map((row) => row.text), ['public', 'shown', 'also shown']);
+  });
+
   testWidgets('R5 checkpoint restore: disabled until the diff has loaded, '
       'the default sends no `all`, and the opt-in sends all:true with a '
       'confirm that says the user\'s edits are reverted', (tester) async {

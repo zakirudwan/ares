@@ -426,9 +426,18 @@ extension SessionHistory on WorkspaceTarget {
     final messages = <ForeignTurn>[];
     for (final row in rows) {
       if (row is! Map) continue;
+      // Fail-closed: model_only (true or malformed) never previews.
+      if (BackgroundReport.isModelOnlyHidden(row)) continue;
       final role = row['role'];
-      final content = row['content'];
-      if ((role != 'user' && role != 'assistant') || content is! String) {
+      // A present display projection is the only text previewed,
+      // and only as a String; non-String/empty shows nothing,
+      // never the private carrier in `content`.
+      final content = row.containsKey('display_content')
+          ? row['display_content']
+          : row['content'];
+      if ((role != 'user' && role != 'assistant') ||
+          content is! String ||
+          (row.containsKey('display_content') && content.isEmpty)) {
         continue;
       }
       messages.add(ForeignTurn(role: role, text: redactSecrets(content)));
@@ -480,11 +489,22 @@ extension SessionHistory on WorkspaceTarget {
     final messages = <HistoryMessage>[];
     for (final row in rows) {
       if (row is! Map) continue;
+      // Fail-closed: model_only (true or malformed) never lists.
+      if (BackgroundReport.isModelOnlyHidden(row)) continue;
       final id = row['row_id'] ?? row['id'];
       final role = row['role'];
       if (id is! int || id <= 0) continue;
       if (role != 'user' && role != 'assistant') continue;
-      final text = redactSecrets(_historyText(row['text'] ?? row['content']));
+      // A present display projection is the only text listed, and
+      // only as a String; non-String is empty (skipped below),
+      // never the private carrier in `text`/`content`.
+      final text = redactSecrets(
+        row.containsKey('display_content')
+            ? (row['display_content'] is String
+                  ? row['display_content'] as String
+                  : '')
+            : _historyText(row['text'] ?? row['content']),
+      );
       if (text.isEmpty) continue;
       messages.add(HistoryMessage(rowId: id, role: role, text: text));
     }

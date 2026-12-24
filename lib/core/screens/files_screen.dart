@@ -770,9 +770,11 @@ class _FilesScreenState extends State<FilesScreen> {
           ),
           if (_downloading && _downloadReceived != null) ...[
             const SizedBox(height: HermesSpacing.md),
+            // No liveRegion: the percent label changes per
+            // chunk and would re-announce constantly (WCAG
+            // 4.1.3 status, not spam); readable on focus.
             Semantics(
               container: true,
-              liveRegion: true,
               label: _downloadTotal != null && _downloadTotal! > 0
                   ? context.l10n.attachment_downloading_percent(
                       (_downloadReceived! * 100 ~/ _downloadTotal!).clamp(

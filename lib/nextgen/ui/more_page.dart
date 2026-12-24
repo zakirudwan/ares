@@ -45,6 +45,7 @@ import 'parallel_workspace_page.dart';
 import 'projects_page.dart';
 import 'scheduled_page.dart';
 import 'session_housekeeping_page.dart';
+import 'skate_game.dart';
 import 'sessions_sidebar.dart';
 import 'widgets.dart';
 import '../nextgen_l10n.dart';
@@ -530,6 +531,25 @@ class NgMorePage extends StatelessWidget {
                   onTap: () => unawaited(
                     _openDashboard(context, scope.gateway.dashboard.baseUrl),
                   ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          // Upstream Ares v5.5.2: an unlabelled final section
+          // holding only the skate entry. openSkateFromMenu
+          // pops this menu first, so the game hovers over the
+          // screen the menu was opened from.
+          NgCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Column(
+              children: [
+                NgRow(
+                  key: const ValueKey('ng-more-skate'),
+                  icon: Icons.skateboarding,
+                  title: ngL.ng_skate,
+                  subtitle: ngL.ng_skate_subtitle,
+                  onTap: () => unawaited(openSkateFromMenu(context)),
                 ),
               ],
             ),

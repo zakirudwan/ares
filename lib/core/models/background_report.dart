@@ -55,9 +55,30 @@ class BackgroundReport {
   final String? summary;
   final bool hasIssues;
 
+  /// Fail-closed privacy gate for every display surface: a row is
+  /// hidden when `model_only` is true OR present non-bool non-null
+  /// (malformed, e.g. the string 'true'), and likewise when
+  /// `display_metadata` itself is present non-null non-Map: no
+  /// legitimate row carries that shape (fixtures/producers only
+  /// ever send null or a Map), so it cannot prove the row public.
+  /// Absent/null metadata and absent/null/false `model_only` keep
+  /// the old visible contract. Surfaces must skip such rows
+  /// entirely, not merely decline to classify them as reports.
+  static bool isModelOnlyHidden(Map<dynamic, dynamic> message) {
+    if (!message.containsKey('display_metadata')) return false;
+    final metadata = message['display_metadata'];
+    if (metadata == null) return false;
+    if (metadata is! Map) return true;
+    final modelOnly = metadata['model_only'];
+    return modelOnly == true || (modelOnly != null && modelOnly is! bool);
+  }
+
   static BackgroundReport? fromMessage(Map<String, dynamic> message) {
     final metadata = message['display_metadata'];
     final fields = metadata is Map ? metadata : const {};
+    // Tier 13: malformed model_only fails closed (see
+    // isModelOnlyHidden). has_issues below untouched (pinned).
+    if (isModelOnlyHidden(message)) return null;
     final hidden = _reportBool(
       _reportPlan(
         () => rust_report.reportHiddenCode(

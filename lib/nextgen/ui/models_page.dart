@@ -11,10 +11,12 @@ import '../../core/screens/provider_oauth_screen.dart';
 import '../../core/services/connection_manager.dart';
 import '../../core/services/provider_oauth_flow_store.dart';
 import '../../core/services/ws_client.dart' show StreamEvent;
+import '../data/model_booster.dart';
 import '../data/model_catalog.dart';
 import '../data/model_settings_controller.dart';
 import '../nextgen_l10n.dart';
 import '../theme/nextgen_theme.dart';
+import 'model_booster_section.dart';
 import 'model_choice_sheet.dart';
 import 'model_sheet.dart' show ngEfforts;
 import 'nextgen_scope.dart';
@@ -135,6 +137,7 @@ class NgModelsPage extends StatefulWidget {
 
 class _NgModelsPageState extends State<NgModelsPage> {
   late NgModelSettingsController _c;
+  late NgModelBoosterController _booster;
 
   @override
   void initState() {
@@ -144,6 +147,21 @@ class _NgModelsPageState extends State<NgModelsPage> {
       events: widget.events,
       reconnected: widget.reconnected,
     )..load();
+    _booster = NgModelBoosterController(widget.client)..load();
+  }
+
+  /// A booster pause or resume rewrote the gateway's default model.
+  /// Divergence from Ares v5.5.2, declared: upstream also refreshes
+  /// `NgScope.freeModelsMonitor` here and after a saved commit; the
+  /// free_models seam is not adopted in this fork (58 lib files
+  /// still missing), so that refresh is omitted, not faked.
+  void _boosterChangedModel() {
+    _c.load();
+  }
+
+  void _reload() {
+    _c.load();
+    _booster.load();
   }
 
   @override
@@ -162,6 +180,8 @@ class _NgModelsPageState extends State<NgModelsPage> {
         events: widget.events,
         reconnected: widget.reconnected,
       )..load();
+      _booster.dispose();
+      _booster = NgModelBoosterController(widget.client)..load();
     } else if (!identical(oldWidget.events, widget.events) ||
         !identical(oldWidget.reconnected, widget.reconnected)) {
       // Same gateway, new hint streams: rebind only, no reload.
@@ -172,6 +192,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
   @override
   void dispose() {
     _c.dispose();
+    _booster.dispose();
     super.dispose();
   }
 
@@ -476,7 +497,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _c,
+    listenable: Listenable.merge([_c, _booster]),
     builder: (context, _) => NgPage(
       title: ngL.ng_models,
       actions: [
@@ -484,7 +505,7 @@ class _NgModelsPageState extends State<NgModelsPage> {
           key: const ValueKey('ng-models-refresh'),
           tooltip: ngL.refresh,
           icon: const Icon(Icons.refresh),
-          onPressed: _c.saving ? null : _c.load,
+          onPressed: _c.saving ? null : _reload,
         ),
       ],
       body: Column(
@@ -514,6 +535,11 @@ class _NgModelsPageState extends State<NgModelsPage> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
                   children: [
                     ..._defaultSection(context),
+                    ...ngModelBoosterSection(
+                      context,
+                      _booster,
+                      onModelChanged: _boosterChangedModel,
+                    ),
                     ..._fallbackSection(context),
                     ..._auxSection(context),
                     ..._providerSection(context),

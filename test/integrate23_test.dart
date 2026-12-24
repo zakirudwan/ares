@@ -503,8 +503,9 @@ void main() {
       final arb =
           jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
       final keys = arb.keys.where((k) => !k.startsWith('@')).toSet();
-      // Integrate26 adds the 2 chat-toolbar keys in every
-      // locale (upstream translations verbatim).
+      // 5156 keys: the integrate26 chat-toolbar mount (and
+      // its 2 keys) was deferred in the PR24 fix, so the
+      // count stays at the pre-toolbar baseline.
       expect(keys, hasLength(5156), reason: locale);
       expect(keys.containsAll(expectedKeys), isTrue, reason: locale);
     }
@@ -739,12 +740,12 @@ void main() {
     // already resolves it, sharedL10n / shared var elsewhere).
     const sites = <String, List<int>>{
       'lib/core/presentation/radio.dart': [0, 2],
-      'lib/core/preview/chat_preview.dart': [1, 1],
+      'lib/core/preview/chat_preview.dart': [0, 1],
       'lib/core/render/rich_transcript.dart': [0, 1],
       'lib/core/screens/assets_screen.dart': [1, 1],
       'lib/core/screens/bot_profile_forms.dart': [1, 2],
       'lib/core/screens/fleet_managed_ssh_screen.dart': [1, 1],
-      'lib/core/screens/fleet_ssh_screen.dart': [1, 1],
+      'lib/core/screens/fleet_ssh_screen.dart': [0, 1],
       'lib/core/screens/fleet_updates_screen.dart': [1, 0],
       'lib/core/screens/fleet_webapp_screen.dart': [1, 1],
       'lib/core/screens/gateway_queue_screen.dart': [1, 1],
@@ -796,7 +797,9 @@ void main() {
       labels += entry.value[0];
       live += entry.value[1];
     }
-    expect(labels, 45);
+    // Integrate27 B: chat_preview + fleet_ssh bars excluded
+    // as decorative twins, their loading labels removed.
+    expect(labels, 43);
     expect(live, 40);
   });
 
