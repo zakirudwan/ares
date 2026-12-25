@@ -935,6 +935,18 @@ class CapabilityAdmin {
     return value;
   }
 
+  /// REVISE (integrate30): duplicate identity declines the whole
+  /// response. Two rows claiming one name/id would make later
+  /// name/id-addressed actions ambiguous (identity confusion), so
+  /// the second occurrence fails closed instead of shadowing.
+  void _requireUniqueIdentity(Set<String> seen, String identity) {
+    if (!seen.add(identity)) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+  }
+
   /// Tier 14 grant tool identity: only a non-empty String is a
   /// tool name; malformed/empty declines instead of being
   /// stringified or silently dropped from the grant.
@@ -1438,6 +1450,7 @@ class CapabilityAdmin {
         CapabilityFailure.toolBackendStatusWasNotReturned,
       );
     }
+    final seenProviders = <String>{};
     final providers = <ToolProviderRecord>[
       for (final row
           in decoded['providers'] is List
@@ -1449,8 +1462,10 @@ class CapabilityAdmin {
               CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
             );
           }
+          final providerName = _identity(row, 'name');
+          _requireUniqueIdentity(seenProviders, providerName);
           return ToolProviderRecord(
-            name: _identity(row, 'name'),
+            name: providerName,
             status: '${row['status'] ?? ''}',
             active: _flag(row, 'is_active'),
             setupKey:
@@ -1508,6 +1523,7 @@ class CapabilityAdmin {
     final rows = decoded is Map && decoded['backends'] is List
         ? decoded['backends'] as List
         : const [];
+    final seenBackends = <String>{};
     return [
       for (final row in rows)
         () {
@@ -1516,8 +1532,10 @@ class CapabilityAdmin {
               CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
             );
           }
+          final backendName = _identity(row, 'name');
+          _requireUniqueIdentity(seenBackends, backendName);
           return TerminalBackendRecord(
-            name: _identity(row, 'name'),
+            name: backendName,
             label: '${row['label'] ?? row['name'] ?? ''}',
             status: '${row['status'] ?? ''}',
             active: _flag(row, 'active'),
@@ -1551,6 +1569,7 @@ class CapabilityAdmin {
         : rowsCode == 1
         ? decoded['connections'] as List
         : const [];
+    final seenConnections = <String>{};
     return [
       for (final row in rows)
         () {
@@ -1559,8 +1578,10 @@ class CapabilityAdmin {
               CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
             );
           }
+          final connectionId = _identityFallback(row, 'connection_id', 'id');
+          _requireUniqueIdentity(seenConnections, connectionId);
           return ConnectorAccount(
-            connectionId: _identityFallback(row, 'connection_id', 'id'),
+            connectionId: connectionId,
             connector: _identityFallback(row, 'connector', 'slug'),
             alias: _identityFallback(row, 'alias', 'name'),
           );
@@ -1660,6 +1681,8 @@ class CapabilityAdmin {
   Future<VaultInventory> vaultInventory() async {
     final items = await _call('vault.list', {});
     final sources = await _call('vault.sources', {});
+    final seenItems = <String>{};
+    final seenSources = <String>{};
     return VaultInventory(
       items: [
         for (final row
@@ -1670,7 +1693,9 @@ class CapabilityAdmin {
                 CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
               );
             }
-            return _vaultItem(row);
+            final item = _vaultItem(row);
+            _requireUniqueIdentity(seenItems, item.id);
+            return item;
           }(),
       ],
       sources: [
@@ -1684,8 +1709,10 @@ class CapabilityAdmin {
                 CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
               );
             }
+            final sourceName = _identity(row, 'name');
+            _requireUniqueIdentity(seenSources, sourceName);
             return VaultSource(
-              name: _identity(row, 'name'),
+              name: sourceName,
               label: '${row['display_name'] ?? row['name'] ?? ''}',
               enabled: _flag(row, 'enabled'),
               installed: _flag(row, 'installed'),
@@ -1922,12 +1949,25 @@ List<Map> _rows(Object? decoded, List<String> keys) {
   if (list == null) return const [];
   // F5 (integrate30): every sibling row must be a Map. A malformed sibling
   // fails closed instead of being silently dropped by whereType<Map>().
+  // REVISE: duplicate `name` identity also declines the whole response;
+  // skills/plugins/servers/toolsets are all addressed by name later, so
+  // a shadow row must not hide behind the first. A present non-String
+  // name is left for the caller's _identity check, which declines it.
   final rows = <Map>[];
+  final seenNames = <String>{};
   for (final row in list) {
     if (row is! Map) {
       throw const CapabilityException.reason(
         CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
       );
+    }
+    final name = row['name'];
+    if (name == null || name is String) {
+      if (!seenNames.add(name is String ? name : '')) {
+        throw const CapabilityException.reason(
+          CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+        );
+      }
     }
     rows.add(row);
   }

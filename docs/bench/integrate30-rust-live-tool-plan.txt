@@ -1,0 +1,6 @@
+bench cdi live-tool keep plan rounds=30 ABBA clone-outside-timing
+n=0 old_median_ns=30 old_p95_ns=40 new_median_ns=30 new_p95_ns=30 median_delta_pct=0.00 new_wins=9/30 checksum=0
+n=1 old_median_ns=50 old_p95_ns=70 new_median_ns=40 new_p95_ns=40 median_delta_pct=-20.00 new_wins=29/30 checksum=0
+n=256 old_median_ns=80 old_p95_ns=140 new_median_ns=70 new_p95_ns=110 median_delta_pct=-12.50 new_wins=22/30 checksum=32297
+n=1000 old_median_ns=110 old_p95_ns=180 new_median_ns=90 new_p95_ns=130 median_delta_pct=-18.18 new_wins=23/30 checksum=490600
+n=10000 old_median_ns=922 old_p95_ns=1192 new_median_ns=551 new_p95_ns=981 median_delta_pct=-40.24 new_wins=28/30 checksum=48995113

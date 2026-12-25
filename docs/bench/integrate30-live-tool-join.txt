@@ -1,0 +1,6 @@
+bench integrate30 live-tool join seed=20261225 rounds=30 ABBA
+n=0 old_median_us=0.0 old_p95_us=3 new_median_us=0.0 new_p95_us=4 median_delta_pct=0.00 new_wins=2/30 checksum=0
+n=1 old_median_us=0.0 old_p95_us=4 new_median_us=3.0 new_p95_us=7 median_delta_pct=0.00 new_wins=5/30 checksum=0
+n=256 old_median_us=508.0 old_p95_us=1966 new_median_us=122.0 new_p95_us=2003 median_delta_pct=-75.98 new_wins=24/30 checksum=4270
+n=1000 old_median_us=6209.5 old_p95_us=31304 new_median_us=135.0 new_p95_us=235 median_delta_pct=-97.83 new_wins=30/30 checksum=65072
+n=10000 old_median_us=972387.5 old_p95_us=1304650 new_median_us=1418.0 new_p95_us=2053 median_delta_pct=-99.85 new_wins=30/30 checksum=7080632

@@ -17,6 +17,7 @@ import 'package:hermes_android/core/services/chat_kanban_dock.dart';
 import 'package:hermes_android/core/services/connection_manager.dart';
 import 'package:hermes_android/core/services/delegated_task_history.dart';
 import 'package:hermes_android/core/services/gateway_turn_journal.dart';
+import 'package:hermes_android/core/services/model_admin.dart';
 import 'package:hermes_android/core/services/remote_workspace.dart';
 import 'package:hermes_android/core/utils/chat_display_items.dart';
 import 'package:hermes_android/nextgen/nextgen_preferences.dart';
@@ -458,6 +459,182 @@ void main() {
     });
   });
 
+  group('REVISE providerAccounts strict, no dropped siblings', () {
+    test('sibling 7, duplicate id, bad id, non-String name decline whole', () {
+      final valid = {'id': 'openai-codex', 'name': 'Codex'};
+      final cases = <String, Map<String, dynamic>>{
+        'sibling 7': {
+          'providers': [valid, 7],
+        },
+        'duplicate id': {
+          'providers': [
+            valid,
+            {'id': 'openai-codex', 'name': 'Codex again'},
+          ],
+        },
+        'invalid id': {
+          'providers': [
+            {'id': 'bad id!', 'name': 'Bad'},
+          ],
+        },
+        'non-String id': {
+          'providers': [
+            {'id': 7, 'name': 'Bad'},
+          ],
+        },
+        'non-String name': {
+          'providers': [
+            {'id': 'ok', 'name': 7},
+          ],
+        },
+        'non-List providers': {'providers': 'nope'},
+      };
+      for (final entry in cases.entries) {
+        expect(
+          () => providerAccounts(entry.value),
+          throwsA(
+            isA<ModelAdminException>().having(
+              (e) => e.reason,
+              'reason',
+              ModelAdminFailure.responseShape,
+            ),
+          ),
+          reason: entry.key,
+        );
+      }
+      final rows = providerAccounts({
+        'providers': [
+          valid,
+          {'id': 'anthropic', 'name': 'Claude'},
+        ],
+      });
+      expect(rows.map((r) => r.id), ['openai-codex', 'anthropic']);
+    });
+  });
+
+  group('REVISE capability duplicate identity declines whole', () {
+    CapabilityAdmin admin(String responseBody, {Map<String, dynamic>? rpcBody}) =>
+        CapabilityAdmin(
+          profile: 'work',
+          rest: (method, path, {query, body, timeout}) async =>
+              CapabilityResponse(200, responseBody),
+          rpc: (method, params) async => rpcBody ?? const {},
+        );
+
+    test('duplicate name/id on every row path declines', () async {
+      final cases = <(Future<Object?> Function(), String)>[
+        (
+          () => admin(
+            '{"skills":[{"name":"ok"},{"name":"ok"}]}',
+          ).skills(),
+          'skills duplicate name',
+        ),
+        (
+          () => admin(
+            '{}',
+            rpcBody: {
+              'plugins': [
+                {'name': 'ok', 'key': 'a'},
+                {'name': 'ok', 'key': 'b'},
+              ],
+            },
+          ).plugins(),
+          'plugins duplicate name',
+        ),
+        (
+          () => admin(
+            '{"servers":[{"name":"ok"},{"name":"ok"}]}',
+          ).mcpServers(),
+          'servers duplicate name',
+        ),
+        (
+          () => admin(
+            '{"toolsets":[{"name":"ok"},{"name":"ok"}]}',
+          ).toolsets(),
+          'toolsets duplicate name',
+        ),
+        (
+          () => admin(
+            '{"name":"web","providers":[{"name":"ok"},{"name":"ok"}]}',
+          ).toolsetSetup('web'),
+          'toolset providers duplicate name',
+        ),
+        (
+          () => admin(
+            '{"backends":[{"name":"ok"},{"name":"ok"}]}',
+          ).terminalBackends(),
+          'terminal backends duplicate name',
+        ),
+        (
+          () => admin(
+            '{}',
+            rpcBody: {
+              'accounts': [
+                {'connection_id': 'c1', 'connector': 'a', 'alias': 'x'},
+                {'connection_id': 'c1', 'connector': 'b', 'alias': 'y'},
+              ],
+            },
+          ).connectorAccounts(),
+          'connector duplicate connection_id',
+        ),
+        (
+          () => admin(
+            '{}',
+            rpcBody: {
+              'accounts': [
+                {'id': 'c1', 'connector': 'a', 'alias': 'x'},
+                {'connection_id': 'c1', 'connector': 'b', 'alias': 'y'},
+              ],
+            },
+          ).connectorAccounts(),
+          'connector duplicate id fallback vs connection_id',
+        ),
+        (
+          () => admin(
+            '{}',
+            rpcBody: {
+              'items': [
+                {'id': 'v1', 'kind': 'k', 'backend': 'local'},
+                {'id': 'v1', 'kind': 'k', 'backend': 'local'},
+              ],
+              'sources': [
+                {'name': 's1'},
+              ],
+            },
+          ).vaultInventory(),
+          'vault items duplicate id',
+        ),
+        (
+          () => admin(
+            '{}',
+            rpcBody: {
+              'items': [
+                {'id': 'v1', 'kind': 'k', 'backend': 'local'},
+              ],
+              'sources': [
+                {'name': 's1'},
+                {'name': 's1'},
+              ],
+            },
+          ).vaultInventory(),
+          'vault sources duplicate name',
+        ),
+      ];
+      for (final (run, reason) in cases) {
+        await expectLater(
+          run(),
+          throwsA(isA<CapabilityException>()),
+          reason: reason,
+        );
+      }
+      // Distinct identities still pass.
+      final skills = await admin(
+        '{"skills":[{"name":"a"},{"name":"b"}]}',
+      ).skills();
+      expect(skills.map((s) => s.name), ['a', 'b']);
+    });
+  });
+
   group('Tier16 strict call ids and malformed roles', () {
     test('changedFilesInLatestTurn skips empty/non-String ids', () {
       for (final id in <Object?>[null, '', 7]) {
@@ -646,10 +823,14 @@ void main() {
         src('tools/fake_gateway/requirements.txt'),
         contains('aiohttp==3.14.5'),
       );
-      expect(
-        src('server/ares-push-relay/install.sh'),
-        contains("'cryptography==44.0.0'"),
-      );
+      final relay = src('server/ares-push-relay/install.sh');
+      // Relay pins match the proven mobile-push pins; no downgrade floor.
+      expect(relay, contains("'pywebpush==2.5.0'"));
+      expect(relay, contains("'cryptography==51.0.0'"));
+      expect(relay, contains("'dnspython==2.9.2'"));
+      expect(relay, isNot(contains('cryptography==44')));
+      expect(relay, isNot(contains('pywebpush==2.0')));
+      expect(relay, isNot(contains('dnspython==2.6')));
     });
   });
 }
