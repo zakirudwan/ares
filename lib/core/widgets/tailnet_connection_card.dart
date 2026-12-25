@@ -5,6 +5,7 @@ import '../services/connection_manager.dart';
 import '../services/tailnet_native.dart';
 import '../services/tailnet_runtime.dart';
 import '../services/tailnet_settings.dart';
+import 'a11y_controls.dart';
 import '../../src/rust/api/tailnet_connection_card.dart' as rust_tcc;
 
 /// Rust decision code, or the identical Dart fallback (computed
@@ -521,12 +522,14 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(unsupported),
             ),
-          SwitchListTile(
-            key: const Key('connection_tailnet_toggle'),
-            contentPadding: EdgeInsets.zero,
-            value: enabled,
-            title: Text(l10n.tailnet_enable),
-            onChanged: toggle == 1 ? _setEnabled : null,
+          A11ySwitchTile(
+            child: SwitchListTile(
+              key: const Key('connection_tailnet_toggle'),
+              contentPadding: EdgeInsets.zero,
+              value: enabled,
+              title: Text(l10n.tailnet_enable),
+              onChanged: toggle == 1 ? _setEnabled : null,
+            ),
           ),
           TextField(
             key: const Key('tailnet_auth_key_field'),
@@ -561,15 +564,17 @@ class _TailnetConnectionCardState extends State<TailnetConnectionCard> {
             autocorrect: false,
             decoration: InputDecoration(labelText: l10n.tailnet_hostname),
           ),
-          SwitchListTile(
-            key: const Key('tailnet_ephemeral_toggle'),
-            contentPadding: EdgeInsets.zero,
-            value: _ephemeral,
-            title: Text(l10n.tailnet_ephemeral),
-            subtitle: Text(l10n.tailnet_ephemeral_hint),
-            onChanged: fields == 1
-                ? (value) => setState(() => _ephemeral = value)
-                : null,
+          A11ySwitchTile(
+            child: SwitchListTile(
+              key: const Key('tailnet_ephemeral_toggle'),
+              contentPadding: EdgeInsets.zero,
+              value: _ephemeral,
+              title: Text(l10n.tailnet_ephemeral),
+              subtitle: Text(l10n.tailnet_ephemeral_hint),
+              onChanged: fields == 1
+                  ? (value) => setState(() => _ephemeral = value)
+                  : null,
+            ),
           ),
           const SizedBox(height: 8),
           Text(

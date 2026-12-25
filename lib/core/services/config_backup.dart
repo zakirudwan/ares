@@ -27,6 +27,43 @@ class ConfigBackupException implements Exception {
   String toString() => message;
 }
 
+Never _backupDamaged() {
+  throw ConfigBackupException(
+    serviceStrings.rel_svc_backup_damaged_unreadable,
+  );
+}
+
+String _backupString(Object? value) {
+  if (value is String) return value;
+  _backupDamaged();
+}
+
+String? _backupOptString(Object? value) {
+  if (value == null || value is String) return value as String?;
+  _backupDamaged();
+}
+
+bool _backupOptBool(Object? value) {
+  if (value == null || value is bool) return (value as bool?) ?? false;
+  _backupDamaged();
+}
+
+int? _backupOptInt(Object? value) {
+  if (value == null || value is int) return value as int?;
+  _backupDamaged();
+}
+
+Map<String, dynamic> _backupMap(Object? value) {
+  if (value is Map) {
+    try {
+      return Map<String, dynamic>.from(value);
+    } catch (_) {
+      _backupDamaged();
+    }
+  }
+  _backupDamaged();
+}
+
 /// A client identity carried inside an encrypted configuration backup.
 ///
 /// The PEM contents live here (not in the connection metadata) so a backup can
@@ -55,11 +92,15 @@ class ClientCertificateBackup {
   };
 
   factory ClientCertificateBackup.fromJson(Map<String, dynamic> json) {
-    final password = json['private_key_password'] as String?;
+    // Tier 15 (integrate29): validate every field instead of raw casts.
+    final label = _backupString(json['label']);
+    final certificatePem = _backupString(json['certificate_pem']);
+    final privateKeyPem = _backupString(json['private_key_pem']);
+    final password = _backupOptString(json['private_key_password']);
     return ClientCertificateBackup(
-      label: json['label'] as String,
-      certificatePem: json['certificate_pem'] as String,
-      privateKeyPem: json['private_key_pem'] as String,
+      label: label,
+      certificatePem: certificatePem,
+      privateKeyPem: privateKeyPem,
       password: password,
     );
   }
@@ -124,45 +165,54 @@ class ConfigBackup {
     }
 
     try {
-      final rawConnections = json['connections'] as List<dynamic>;
-      final rawPreferences =
-          (json['preferences'] as Map<String, dynamic>?) ??
-          const <String, dynamic>{};
-      final rawCertificates =
-          (json['client_certificates'] as Map<String, dynamic>?) ??
-          const <String, dynamic>{};
-      final certificates = rawCertificates.map(
-        (id, value) => MapEntry(
-          id,
-          ClientCertificateBackup.fromJson(value as Map<String, dynamic>),
-        ),
-      );
-      final connections = rawConnections
-          .map((entry) => _connectionFromJson(entry as Map<String, dynamic>))
-          .toList();
-      // Explicitly reject an unreadable restoration instead of claiming a
-      // complete restore that silently dropped mTLS.
+      final rawConnectionsValue = json['connections'];
+      if (rawConnectionsValue is! List) _backupDamaged();
+      final rawConnections = rawConnectionsValue;
+      final rawPreferences = json['preferences'] == null
+          ? const <String, dynamic>{}
+          : _backupMap(json['preferences']);
+      final rawCertificates = json['client_certificates'] == null
+          ? const <String, dynamic>{}
+          : _backupMap(json['client_certificates']);
+      final certificates = <String, ClientCertificateBackup>{};
+      for (final entry in rawCertificates.entries) {
+        certificates[entry.key] = ClientCertificateBackup.fromJson(
+          _backupMap(entry.value),
+        );
+      }
+      final connectionMaps = <Map<String, dynamic>>[];
       for (final entry in rawConnections) {
-        final map = entry as Map<String, dynamic>;
-        if (map['requires_client_certificate'] == true &&
-            !certificates.containsKey(map['id'])) {
+        connectionMaps.add(_backupMap(entry));
+      }
+      final connections = connectionMaps.map(_connectionFromJson).toList();
+      // Explicitly reject an unreadable restoration instead of claiming a
+      // complete restore that silently dropped mTLS. The marker must be a
+      // real bool: any other value fails closed rather than bypassing mTLS.
+      for (final map in connectionMaps) {
+        if (!map.containsKey('requires_client_certificate')) continue;
+        final marker = map['requires_client_certificate'];
+        if (marker is! bool) _backupDamaged();
+        if (marker && !certificates.containsKey(map['id'])) {
           throw ConfigBackupException(
             serviceStrings.rel_svc_backup_missing_client_certificate,
           );
         }
       }
+      final rawCreatedAt = _backupOptString(json['created_at']);
+      final rawAppVersion = _backupOptString(json['app_version']);
+      final preferences = <String, Object>{};
+      for (final entry in rawPreferences.entries) {
+        preferences[entry.key] = _preferenceFromJson(_backupMap(entry.value));
+      }
 
       return ConfigBackup(
         createdAt:
-            DateTime.tryParse(json['created_at'] as String? ?? '')?.toUtc() ??
+            DateTime.tryParse(rawCreatedAt ?? '')?.toUtc() ??
             DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-        appVersion: (json['app_version'] as String?) ?? 'unknown',
+        appVersion: rawAppVersion ?? 'unknown',
         connections: connections,
         clientCertificates: certificates,
-        preferences: rawPreferences.map(
-          (key, value) =>
-              MapEntry(key, _preferenceFromJson(value as Map<String, dynamic>)),
-        ),
+        preferences: preferences,
       );
     } on ConfigBackupException {
       rethrow;
@@ -209,34 +259,57 @@ class ConfigBackup {
 
   static SavedConnection _connectionFromJson(Map<String, dynamic> map) {
     String? nonEmpty(Object? value) {
-      final text = (value as String?)?.trim();
+      final text = _backupOptString(value)?.trim();
       return (text == null || text.isEmpty) ? null : text;
     }
 
+    // Tier 15 (integrate29): validate every field instead of raw casts.
+    final id = _backupString(map['id']);
+    final label = _backupString(map['label']);
+    final host = _backupString(map['host']);
+    final port = _backupOptInt(map['port']) ?? 8642;
+    final apiKey = _backupOptString(map['api_key']) ?? '';
+    final useHttps = _backupOptBool(map['use_https']);
+    final dashboardProxied = _backupOptBool(map['dashboard_proxied']);
+    final dashboardPortOverride = _backupOptInt(map['dashboard_port']);
+    final singleLogin = _backupOptBool(map['single_login']);
+
+    final Map<String, String> customHeaders;
+    final rawHeaders = map['custom_headers'];
+    if (rawHeaders == null) {
+      customHeaders = const <String, String>{};
+    } else if (rawHeaders is Map) {
+      final normalized = <String, dynamic>{};
+      for (final entry in rawHeaders.entries) {
+        if (entry.key is! String || entry.value is! String) {
+          _backupDamaged();
+        }
+        normalized[entry.key as String] = entry.value;
+      }
+      customHeaders = normalizeRemoteHeaders(normalized);
+    } else {
+      _backupDamaged();
+    }
+
     return SavedConnection(
-      id: map['id'] as String,
-      label: map['label'] as String,
-      host: map['host'] as String,
-      port: (map['port'] as int?) ?? 8642,
-      apiKey: (map['api_key'] as String?) ?? '',
-      useHttps: (map['use_https'] as bool?) ?? false,
+      id: id,
+      label: label,
+      host: host,
+      port: port,
+      apiKey: apiKey,
+      useHttps: useHttps,
       gatewayPrefix: nonEmpty(map['gateway_prefix']),
       dashboardPrefix: nonEmpty(map['dashboard_prefix']),
-      dashboardProxied: (map['dashboard_proxied'] as bool?) ?? false,
+      dashboardProxied: dashboardProxied,
       desktopGatewayUrl: nonEmpty(map['desktop_gateway_url']),
-      dashboardPortOverride: map['dashboard_port'] as int?,
+      dashboardPortOverride: dashboardPortOverride,
       dashboardUsername: nonEmpty(map['dashboard_username']),
       dashboardPassword: nonEmpty(map['dashboard_password']),
       gatewayProfile: nonEmpty(map['gateway_profile']),
-      singleLogin: (map['single_login'] as bool?) ?? false,
+      singleLogin: singleLogin,
       signInMethod: nonEmpty(map['sign_in_method']),
       deploymentToken: nonEmpty(map['deployment_token']),
-      customHeaders: switch (map['custom_headers']) {
-        final Map<dynamic, dynamic> raw => normalizeRemoteHeaders(
-          Map<String, dynamic>.from(raw),
-        ),
-        _ => const <String, String>{},
-      },
+      customHeaders: customHeaders,
     );
   }
 
@@ -281,8 +354,8 @@ class ConfigBackup {
         if (value is String) return value;
         break;
       case 'string_list':
-        if (value is List) {
-          return value.map((item) => item as String).toList();
+        if (value is List && value.every((item) => item is String)) {
+          return value.cast<String>().toList();
         }
         break;
     }

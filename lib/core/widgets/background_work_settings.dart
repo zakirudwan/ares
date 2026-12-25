@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../src/rust/api/background_work_settings.dart' as rust_bws;
 import '../l10n/l10n.dart';
 import '../services/background_work_prefs.dart';
+import 'a11y_controls.dart';
 
 /// Rust decision code, or the identical Dart fallback when the native
 /// library is unavailable or Rust declines with a negative code.
@@ -140,12 +141,14 @@ class _BackgroundWorkSettingsState extends State<BackgroundWorkSettings> {
         children: [
           ValueListenableBuilder<bool>(
             valueListenable: backgroundWorkEnabled,
-            builder: (context, enabled, _) => SwitchListTile(
-              secondary: const Icon(Icons.sync_outlined),
-              title: Text(context.l10n.keep_chats_active_in_background),
-              subtitle: Text(context.l10n.background_work_description),
-              value: enabled,
-              onChanged: switchDisabled ? null : _setEnabled,
+            builder: (context, enabled, _) => A11ySwitchTile(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.sync_outlined),
+                title: Text(context.l10n.keep_chats_active_in_background),
+                subtitle: Text(context.l10n.background_work_description),
+                value: enabled,
+                onChanged: switchDisabled ? null : _setEnabled,
+              ),
             ),
           ),
           Padding(

@@ -45,8 +45,12 @@ class SessionSearchHit {
   /// must never crash the list on a sparse row.
   factory SessionSearchHit.fromJson(Map<String, dynamic> json) {
     final started = json['session_started'] ?? json['started_at'] ?? 0;
-    final snippetRaw = (json['snippet'] as String?) ?? '';
-    final roleRaw = (json['role'] as String?) ?? '';
+    // Tier 15 (integrate29): accept string fields only; never stringify a
+    // present non-string value into a snippet or role.
+    final rawSnippet = json['snippet'];
+    final rawRole = json['role'];
+    final snippetRaw = rawSnippet is String ? rawSnippet : '';
+    final roleRaw = rawRole is String ? rawRole : '';
     final wantSnippet = snippetRaw.trim();
     final wantRole = roleRaw.trim().isEmpty ? null : roleRaw.trim();
     final textPlan = _searchHitPlan(

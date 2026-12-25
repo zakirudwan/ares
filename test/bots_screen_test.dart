@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hermes_android/core/bots/room_medallion.dart';
 
 import 'support/bots_review_fixture.dart';
 import 'support/fake_rfb_screen.dart';
@@ -29,6 +30,21 @@ void main() {
       await botsShown(tester, find.text('Ops Room'));
       expect(find.text('Gateway rooms'), findsOneWidget);
       expect(find.textContaining('2 member'), findsOneWidget);
+      // Integrate29: the room list uses the adopted RoomMedallion with the
+      // room name as its accessibility label.
+      final medallion = find.byKey(
+        const Key('bots-rooms-medallion-room-ops'),
+      );
+      expect(medallion, findsOneWidget);
+      expect(
+        tester.widget<RoomMedallion>(medallion).semanticLabel,
+        'Ops Room',
+      );
+      final semantics = tester.ensureSemantics();
+      await tester.pump();
+      final node = tester.getSemantics(medallion);
+      expect(node.label, contains('Ops Room'));
+      semantics.dispose();
 
       // Switch to Routines.
       await tester.tap(find.text('Routines'));

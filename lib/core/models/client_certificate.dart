@@ -80,14 +80,25 @@ class ClientCertificateConfig {
     // A legacy build wrote `private_key_password` here. Accept it so the
     // migration in ConnectionManager can move it to the secure store; it is
     // never written back by toJson.
-    final password = json['private_key_password'] as String?;
+    final label = json['label'];
+    final certificatePemPath = json['certificate_pem_path'];
+    final privateKeyPemPath = json['private_key_pem_path'];
+    final password = json['private_key_password'];
+    // Tier 15 (integrate29): explicit typed parse error instead of raw
+    // TypeError for malformed metadata.
+    if (label is! String ||
+        certificatePemPath is! String ||
+        privateKeyPemPath is! String ||
+        (password != null && password is! String)) {
+      throw const FormatException('Invalid client certificate metadata');
+    }
     return ClientCertificateConfig(
-      label: json['label'] as String,
-      certificatePemPath: json['certificate_pem_path'] as String,
-      privateKeyPemPath: json['private_key_pem_path'] as String,
-      privateKeyPassword: password == null || password.isEmpty
-          ? null
-          : password,
+      label: label,
+      certificatePemPath: certificatePemPath,
+      privateKeyPemPath: privateKeyPemPath,
+      privateKeyPassword: password is String && password.isNotEmpty
+          ? password
+          : null,
     );
   }
 

@@ -646,38 +646,40 @@ class _HostOperationsScreenState extends State<HostOperationsScreen> {
                 1,
               ) ==
               1)
-            SwitchListTile(
-              key: const Key('host-curator-paused'),
-              title: Text(
-                _hosInt(
-                          () =>
-                              rust_hos.hosPausedCode(paused: _curator!.paused),
-                          1,
-                        ) ==
-                        1
-                    ? l.rel_ops_host_curator_paused
-                    : l.rel_ops_host_curator_running,
-              ),
-              subtitle: Text(
-                _hosInt(
-                          () => rust_hos.hosPresentCode(
-                            has: _curator!.lastRunAt != null,
-                          ),
-                          1,
-                        ) ==
-                        1
-                    ? _curator!.lastRunAt!
-                    : l.rel_ops_host_no_run,
-              ),
-              value:
+            A11ySwitchTile(
+              child: SwitchListTile(
+                key: const Key('host-curator-paused'),
+                title: Text(
                   _hosInt(
-                    () => rust_hos.hosPausedCode(paused: _curator!.paused),
+                            () =>
+                                rust_hos.hosPausedCode(paused: _curator!.paused),
+                            1,
+                          ) ==
+                          1
+                      ? l.rel_ops_host_curator_paused
+                      : l.rel_ops_host_curator_running,
+                ),
+                subtitle: Text(
+                  _hosInt(
+                            () => rust_hos.hosPresentCode(
+                              has: _curator!.lastRunAt != null,
+                            ),
+                            1,
+                          ) ==
+                          1
+                      ? _curator!.lastRunAt!
+                      : l.rel_ops_host_no_run,
+                ),
+                value:
+                    _hosInt(
+                      () => rust_hos.hosPausedCode(paused: _curator!.paused),
+                      1,
+                    ) ==
                     1,
-                  ) ==
-                  1,
-              onChanged: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
-                  ? null
-                  : _pauseCurator,
+                onChanged: _hosBool(() => rust_hos.hosBusyDisabled(busy: _busy))
+                    ? null
+                    : _pauseCurator,
+              ),
             ),
           OutlinedButton(
             style: _maintenanceButtonStyle,

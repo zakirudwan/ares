@@ -67,6 +67,10 @@ int? _gwSafeInt(Object? value) =>
     ? value.toInt()
     : null;
 
+/// Tier 15 (integrate29): a wire string is usable only when it is actually a
+/// String; anything else is absent and is never stringified.
+String? _gwString(Object? value) => value is String ? value : null;
+
 /// PortAudio input-device diagnostics reported by `wake.status`.
 @immutable
 class WakeServerInputDevice {
@@ -97,8 +101,8 @@ class WakeServerInputDevice {
     );
     return WakeServerInputDevice(
       selector: json['selector'],
-      name: json['name']?.toString(),
-      error: json['error']?.toString(),
+      name: _gwString(json['name']),
+      error: _gwString(json['error']),
       // Tier 10 (integrate24) F3: non-finite diagnostics are
       // absent, never a toInt() throw / infinite sample rate.
       maxInputChannels:
@@ -115,7 +119,7 @@ class WakeServerInputDevice {
               rate.abs() <= 9007199254740991
           ? rate.toDouble()
           : null,
-      hostApi: json['hostapi']?.toString(),
+      hostApi: _gwString(json['hostapi']),
     );
   }
 }
@@ -137,8 +141,8 @@ class WakeDetectedEvent {
     Map<String, dynamic> data, {
     String fallbackPhrase = 'hey hermes',
   }) {
-    final rawPhrase = data['phrase']?.toString().trim() ?? '';
-    final rawProfile = data['profile']?.toString().trim();
+    final rawPhrase = _gwString(data['phrase'])?.trim() ?? '';
+    final rawProfile = _gwString(data['profile'])?.trim();
     final plan = _cwPlan(
       () => rust_cw.gwDetectedPlan(
         phraseEmpty: rawPhrase.isEmpty,
@@ -562,12 +566,12 @@ String _noticeFromPayload(
   Map<String, dynamic> data, {
   String? fallbackOwnerSurface,
 }) {
-  final hint = data['hint']?.toString().trim() ?? '';
+  final hint = _gwString(data['hint'])?.trim() ?? '';
   if ((_cw(() => rust_cw.gwNoticeCode(hintNonempty: hint.isNotEmpty))) == 1) {
     return hint;
   }
-  final reason = data['reason']?.toString().trim();
-  final owner = data['owner_surface']?.toString() ?? fallbackOwnerSurface;
+  final reason = _gwString(data['reason'])?.trim();
+  final owner = _gwString(data['owner_surface']) ?? fallbackOwnerSurface;
   return formatWakeRefusalReason(reason, ownerSurface: owner);
 }
 
@@ -880,7 +884,7 @@ class _WakePcmFeeder {
         try {
           final result = await sendFeed(base64Encode(bytes), targetSampleRate);
           final accepted = result['fed'] != false;
-          _noteFeedResult(accepted, result['reason']?.toString());
+          _noteFeedResult(accepted, _gwString(result['reason']));
         } catch (_) {
           _noteFeedResult(false, null);
         }
@@ -1370,7 +1374,7 @@ class GatewayWakeWordController extends ChangeNotifier {
           listening: false,
           paused: false,
           pending: false,
-          reason: plan[1] == 1 ? null : result['reason']?.toString(),
+          reason: plan[1] == 1 ? null : _gwString(result['reason']),
           notice: plan[2] == 1
               ? ''
               : _noticeFromPayload(
@@ -1675,7 +1679,7 @@ class GatewayWakeWordController extends ChangeNotifier {
           allowPermissionPrompt: false,
         );
         if (ok) return;
-        final reason = started['reason']?.toString();
+        final reason = _gwString(started['reason']);
         if ((_cw(() => rust_cw.gwResumeReasonCode(reason: reason))) == 1) {
           return;
         }
@@ -1700,7 +1704,7 @@ class GatewayWakeWordController extends ChangeNotifier {
   void _applyStatusPayload(Map<String, dynamic> status) {
     final listening = status['listening'] == true;
     final silent = status['audio_silent'] == true;
-    final phrase = status['phrase']?.toString().trim() ?? '';
+    final phrase = _gwString(status['phrase'])?.trim() ?? '';
     final sampleRate = _gwSafeInt(status['sample_rate']) ?? 16000;
     final frameLength = _gwSafeInt(status['frame_length']) ?? 1280;
     final rawDevice = status['input_device'];
@@ -1709,7 +1713,11 @@ class GatewayWakeWordController extends ChangeNotifier {
         : rawDevice is Map
         ? WakeServerInputDevice.fromJson(Map<String, dynamic>.from(rawDevice))
         : null;
-    final hint = status['hint']?.toString().trim() ?? '';
+    final hint = _gwString(status['hint'])?.trim() ?? '';
+    final provider = _gwString(status['provider']);
+    final capture = _gwString(status['capture']);
+    final configuredSurface = _gwString(status['configured_surface']);
+    final ownerSurface = _gwString(status['owner_surface']);
     final plan = _cwPlan(
       () => rust_cw.gwStatusPlan(
         shouldPause: _shouldPause,
@@ -1717,19 +1725,16 @@ class GatewayWakeWordController extends ChangeNotifier {
         listening: listening,
         silent: silent,
         phraseEmpty: phrase.isEmpty,
-        providerNull: status['provider']?.toString() == null,
-        captureNull: status['capture']?.toString() == null,
-        surfaceNull: status['configured_surface']?.toString() == null,
+        providerNull: provider == null,
+        captureNull: capture == null,
+        surfaceNull: configuredSurface == null,
         sampleRate: sampleRate,
         frameLength: frameLength,
       ),
     );
     final notice = plan[7] == 1
         ? ''
-        : _noticeFromPayload(
-            status,
-            fallbackOwnerSurface: status['owner_surface']?.toString(),
-          );
+        : _noticeFromPayload(status, fallbackOwnerSurface: ownerSurface);
     _setState(
       _state.copyWith(
         available: status['available'] == true,
@@ -1738,14 +1743,12 @@ class GatewayWakeWordController extends ChangeNotifier {
         paused: plan[0] == 1,
         audioSilent: silent,
         phrase: plan[1] == 1 ? _state.phrase : phrase,
-        provider: plan[2] == 1
-            ? _state.provider
-            : status['provider']!.toString(),
-        capture: plan[3] == 1 ? _state.capture : status['capture']!.toString(),
+        provider: plan[2] == 1 ? _state.provider : provider!,
+        capture: plan[3] == 1 ? _state.capture : capture!,
         configuredSurface: plan[4] == 1
             ? _state.configuredSurface
-            : status['configured_surface']!.toString(),
-        ownerSurface: status['owner_surface']?.toString(),
+            : configuredSurface!,
+        ownerSurface: ownerSurface,
         ownedByCaller: status['owned_by_caller'] == true,
         localInputAvailable: status['local_input_available'] == true,
         sampleRate: plan[5],
@@ -1762,8 +1765,10 @@ class GatewayWakeWordController extends ChangeNotifier {
     required bool allowPermissionPrompt,
   }) async {
     final started = result['started'] == true;
-    final phrase = result['phrase']?.toString().trim() ?? '';
-    final capture = result['capture']?.toString() ?? _state.capture;
+    final phrase = _gwString(result['phrase'])?.trim() ?? '';
+    final capture = _gwString(result['capture']) ?? _state.capture;
+    final provider = _gwString(result['provider']);
+    final ownerSurface = _gwString(result['owner_surface']);
     final sampleRate = _gwSafeInt(result['sample_rate']) ?? _state.sampleRate;
     final frameLength =
         _gwSafeInt(result['frame_length']) ?? _state.frameLength;
@@ -1773,8 +1778,8 @@ class GatewayWakeWordController extends ChangeNotifier {
         () => rust_cw.gwStartedPlan(
           shouldPause: _shouldPause,
           phraseEmpty: phrase.isEmpty,
-          providerNull: result['provider']?.toString() == null,
-          ownerNull: result['owner_surface']?.toString() == null,
+          providerNull: provider == null,
+          ownerNull: ownerSurface == null,
           sampleRate: sampleRate,
           frameLength: frameLength,
         ),
@@ -1788,13 +1793,9 @@ class GatewayWakeWordController extends ChangeNotifier {
           pending: false,
           audioSilent: false,
           phrase: plan[2] == 1 ? _state.phrase : phrase,
-          provider: plan[3] == 1
-              ? _state.provider
-              : result['provider']!.toString(),
+          provider: plan[3] == 1 ? _state.provider : provider!,
           capture: capture,
-          ownerSurface: plan[4] == 1
-              ? 'gui'
-              : result['owner_surface']!.toString(),
+          ownerSurface: plan[4] == 1 ? 'gui' : ownerSurface!,
           ownedByCaller: true,
           sampleRate: plan[5],
           frameLength: plan[6],
@@ -1821,11 +1822,11 @@ class GatewayWakeWordController extends ChangeNotifier {
     }
 
     await _stopClientCapture();
-    final reason = result['reason']?.toString();
+    final reason = _gwString(result['reason']);
     final plan = _cwPlan(
       () => rust_cw.gwNotStartedPlan(
         reasonUnavailable: reason == 'unavailable',
-        ownerNull: result['owner_surface']?.toString() == null,
+        ownerNull: ownerSurface == null,
       ),
     );
     _setState(
@@ -1834,13 +1835,11 @@ class GatewayWakeWordController extends ChangeNotifier {
         listening: false,
         paused: false,
         pending: false,
-        ownerSurface: plan[1] == 1
-            ? _state.ownerSurface
-            : result['owner_surface']!.toString(),
+        ownerSurface: plan[1] == 1 ? _state.ownerSurface : ownerSurface!,
         ownedByCaller: false,
         capture: capture,
         reason: reason,
-        hint: result['hint']?.toString().trim() ?? '',
+        hint: _gwString(result['hint'])?.trim() ?? '',
         notice: _noticeFromPayload(
           result,
           fallbackOwnerSurface: _state.ownerSurface,

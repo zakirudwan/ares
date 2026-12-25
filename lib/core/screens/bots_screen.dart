@@ -20,6 +20,7 @@ import '../../nextgen/data/nextgen_gateway.dart';
 import '../../nextgen/ui/chat_view.dart';
 import '../../nextgen/ui/nextgen_scope.dart';
 import 'bot_profile_forms.dart';
+import '../bots/room_medallion.dart';
 import '../../src/rust/api/bots_screen.dart' as rust_bots;
 import '../widgets/a11y_controls.dart';
 
@@ -2315,9 +2316,17 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
           Card(
             margin: const EdgeInsets.only(bottom: 8),
             child: ListTile(
-              leading: Icon(
-                room.disbanded ? Icons.block : Icons.groups_outlined,
-              ),
+              leading: room.disbanded
+                  ? const Icon(Icons.block)
+                  : RoomMedallion(
+                      key: Key('bots-rooms-medallion-${room.roomId}'),
+                      members: room.members,
+                      roster: _roster,
+                      size: 40,
+                      semanticLabel: room.name.isNotEmpty
+                          ? room.name
+                          : room.roomId,
+                    ),
               title: Text(room.name),
               subtitle: Text(
                 [

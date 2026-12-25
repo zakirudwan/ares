@@ -1,5 +1,42 @@
 part of 'remote_workspace.dart';
 
+// Tier 15 (integrate29): typed profile-admin payload readers. A malformed
+// shape fails with WorkspaceFailure.invalid instead of a raw TypeError.
+String _profileString(Object? value) =>
+    value is String ? value : _fail(WorkspaceFailure.invalid);
+
+String? _profileOptString(Object? value) =>
+    value == null || value is String
+    ? value as String?
+    : _fail(WorkspaceFailure.invalid);
+
+bool _profileBool(Object? value) =>
+    value is bool ? value : _fail(WorkspaceFailure.invalid);
+
+bool? _profileOptBool(Object? value) =>
+    value == null || value is bool
+    ? value as bool?
+    : _fail(WorkspaceFailure.invalid);
+
+List _profileList(Object? value) =>
+    value is List ? value : _fail(WorkspaceFailure.invalid);
+
+Map _profileMap(Object? value) =>
+    value is Map ? value : _fail(WorkspaceFailure.invalid);
+
+ProfileField _profileField(Object? raw) {
+  final f = _profileMap(raw);
+  final isList = _profileOptBool(f['is_list']);
+  final isPassword = _profileOptBool(f['is_password']);
+  final readValue = isList == true && isPassword == false;
+  final value = readValue ? _profileOptString(f['value']) : null;
+  return (
+    key: _profileString(f['key']),
+    isSet: _profileBool(f['is_set']),
+    listValue: readValue ? value ?? '' : null,
+  );
+}
+
 bool isProfileId(String value) {
   final want =
       value != 'current' &&
@@ -48,18 +85,19 @@ class ProfileRoster {
     final result = await target.read(WorkspaceRead.profiles) as Map;
     final names = <String, String>{};
     final homes = <String, String>{};
-    for (final row in result['profiles'] as List) {
-      final name = row['name'] as String;
+    for (final rawRow in _profileList(result['profiles'])) {
+      final row = _profileMap(rawRow);
+      final name = _profileString(row['name']);
       if (!isProfileId(name) || names.containsKey(name)) {
         _fail(WorkspaceFailure.invalid);
       }
-      names[name] = row['display_name'] as String? ?? '';
+      names[name] = _profileOptString(row['display_name']) ?? '';
       final path = row['path'];
       if (path is String && _canonicalPath(path)) homes[name] = path;
     }
     return ProfileRoster._(
       target,
-      result['install_id'] as String?,
+      _profileOptString(result['install_id']),
       Map.unmodifiable(names),
       Map.unmodifiable(homes),
     );
@@ -130,19 +168,12 @@ typedef ProfileField = ({String key, bool isSet, String? listValue});
 
 class ProfileChannel {
   ProfileChannel._(Map row)
-    : id = row['id'] as String,
-      name = row['name'] as String,
-      enabled = row['enabled'] as bool,
-      state = row['state'] as String? ?? 'unknown',
+    : id = _profileString(row['id']),
+      name = _profileString(row['name']),
+      enabled = _profileBool(row['enabled']),
+      state = _profileOptString(row['state']) ?? 'unknown',
       fields = List.unmodifiable([
-        for (final f in row['env_vars'] as List)
-          (
-            key: f['key'] as String,
-            isSet: f['is_set'] as bool,
-            listValue: f['is_list'] == true && f['is_password'] == false
-                ? (f['value'] as String? ?? '')
-                : null,
-          ),
+        for (final f in _profileList(row['env_vars'])) _profileField(f),
       ]);
   final String id, name, state;
   final bool enabled;
@@ -223,7 +254,10 @@ class RemoteProfileAdmin {
 
   Future<ProfileSoul> soul() async {
     final r = await _request(ProfileDashboardOp.soul);
-    return (content: r['content'] as String, exists: r['exists'] as bool);
+    return (
+      content: _profileString(r['content']),
+      exists: _profileBool(r['exists']),
+    );
   }
 
   Future<void> saveSoul(ProfileSoul before, String value) async {
@@ -395,11 +429,13 @@ class RemoteProfileAdmin {
     return r['desktop'];
   }
 
-  Future<List<ProfileChannel>> channels() async => [
-    for (final row
-        in (await _request(ProfileDashboardOp.channels))['platforms'] as List)
-      ProfileChannel._(row as Map),
-  ];
+  Future<List<ProfileChannel>> channels() async {
+    final r = await _request(ProfileDashboardOp.channels);
+    return [
+      for (final row in _profileList(r['platforms']))
+        ProfileChannel._(_profileMap(row)),
+    ];
+  }
   Future<bool> updateChannel(
     ProfileChannel channel,
     bool enabled,
@@ -436,15 +472,20 @@ class RemoteProfileAdmin {
 
   Future<List<ProfilePair>> pairs() async {
     final r = await _request(ProfileDashboardOp.pairs);
+    ProfilePair row(Object? raw, bool pending) {
+      final map = _profileMap(raw);
+      return (
+        platform: _profileString(map['platform']),
+        user: _profileString(map['user_id']),
+        request: _profileOptString(map['request_id']),
+        pending: pending,
+      );
+    }
+
     return [
       for (final group in ['pending', 'approved'])
-        for (final row in r[group] as List)
-          (
-            platform: row['platform'] as String,
-            user: row['user_id'] as String,
-            request: row['request_id'] as String?,
-            pending: group == 'pending',
-          ),
+        for (final rawRow in _profileList(r[group]))
+          row(rawRow, group == 'pending'),
     ];
   }
 
@@ -476,16 +517,20 @@ class RemoteProfileAdmin {
 
   Future<({bool enabled, List<ProfileHook> entries})> hooks() async {
     final r = await _request(ProfileDashboardOp.hooks);
+    ProfileHook entry(Object? raw) {
+      final h = _profileMap(raw);
+      return (
+        name: _profileString(h['name']),
+        signature: _profileOptString(h['signature']) ?? 'unpinned',
+        url: _profileString(h['url']),
+        enabled: _profileBool(h['enabled']),
+      );
+    }
+
     return (
-      enabled: r['enabled'] as bool,
+      enabled: _profileBool(r['enabled']),
       entries: [
-        for (final h in r['subscriptions'] as List)
-          (
-            name: h['name'] as String,
-            signature: h['signature'] as String? ?? 'unpinned',
-            url: h['url'] as String,
-            enabled: h['enabled'] as bool,
-          ),
+        for (final h in _profileList(r['subscriptions'])) entry(h),
       ],
     );
   }
@@ -565,7 +610,7 @@ class RemoteProfileAdmin {
       ProfileDashboardOp.telegramStart,
       fields: {'bot_name': bot},
     );
-    final payload = r['qr_payload'] as String;
+    final payload = _profileString(r['qr_payload']);
     final uri = Uri.tryParse(payload);
     if (payload.length > 800 ||
         uri == null ||
@@ -577,12 +622,10 @@ class RemoteProfileAdmin {
         uri.hasPort) {
       _fail(WorkspaceFailure.invalid);
     }
-    return TelegramSetup._(
-      this,
-      r['pairing_id'] as String,
-      payload,
-      DateTime.parse(r['expires_at'] as String),
-    );
+    final pairingId = _profileString(r['pairing_id']);
+    final expires = DateTime.tryParse(_profileString(r['expires_at']));
+    if (expires == null) _fail(WorkspaceFailure.invalid);
+    return TelegramSetup._(this, pairingId, payload, expires);
   }
 
   Future<({bool ready, String user, String bot})> telegramStatus(
@@ -597,8 +640,8 @@ class RemoteProfileAdmin {
     }
     return (
       ready: r['status'] == 'ready',
-      user: r['owner_user_id'] as String? ?? '',
-      bot: r['bot_username'] as String? ?? '',
+      user: _profileOptString(r['owner_user_id']) ?? '',
+      bot: _profileOptString(r['bot_username']) ?? '',
     );
   }
 

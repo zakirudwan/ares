@@ -11,8 +11,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../src/rust/api/draft_pet.dart' as rust_dp;
 import '../l10n/l10n.dart';
-
 import '../theme/hermes_theme.dart';
+import '../widgets/a11y_controls.dart';
 
 final class _PetPlanError extends StateError {
   _PetPlanError(super.message);
@@ -839,13 +839,15 @@ class _PetdexSettingsState extends State<PetdexSettings> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          SwitchListTile.adaptive(
-            key: const ValueKey('presentation-pet-enabled'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.sharedL10n.appearance_pet_companion),
-            subtitle: Text(context.sharedL10n.appearance_pet_companion_hint),
-            value: c.enabled,
-            onChanged: _busy ? null : (v) => _run(() => c.setEnabled(v)),
+          A11ySwitchTile(
+            child: SwitchListTile.adaptive(
+              key: const ValueKey('presentation-pet-enabled'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.sharedL10n.appearance_pet_companion),
+              subtitle: Text(context.sharedL10n.appearance_pet_companion_hint),
+              value: c.enabled,
+              onChanged: _busy ? null : (v) => _run(() => c.setEnabled(v)),
+            ),
           ),
           Text(
             context.sharedL10n.appearance_adopt_a_companion,
@@ -864,11 +866,13 @@ class _PetdexSettingsState extends State<PetdexSettings> {
                   ),
             ],
           ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: Text(context.sharedL10n.appearance_roam_when_idle),
-            value: c.roaming,
-            onChanged: _busy ? null : (v) => _run(() => c.setRoaming(v)),
+          A11ySwitchTile(
+            child: SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(context.sharedL10n.appearance_roam_when_idle),
+              value: c.roaming,
+              onChanged: _busy ? null : (v) => _run(() => c.setRoaming(v)),
+            ),
           ),
           Text(
             context.sharedL10n.appearance_pet_size,

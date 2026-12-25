@@ -1040,15 +1040,17 @@ class _NotificationSettingsState extends State<_NotificationSettings>
             CompletionSoundSettings(prefs: prefs),
             for (final kind in HermesNotificationKind.values) ...[
               const Divider(height: 1),
-              SwitchListTile(
-                key: ValueKey('notifications-${kind.name}'),
-                title: Text(kindLabel(context.l10n, kind)),
-                subtitle: Text(_kindDescription(context, kind)),
-                value: prefs.enabled && prefs.kinds[kind] == true,
-                onChanged: prefs.enabled
-                    ? (on) =>
-                          unawaited(NotificationPrefsStore.setKind(kind, on))
-                    : null,
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  key: ValueKey('notifications-${kind.name}'),
+                  title: Text(kindLabel(context.l10n, kind)),
+                  subtitle: Text(_kindDescription(context, kind)),
+                  value: prefs.enabled && prefs.kinds[kind] == true,
+                  onChanged: prefs.enabled
+                      ? (on) =>
+                            unawaited(NotificationPrefsStore.setKind(kind, on))
+                      : null,
+                ),
               ),
             ],
             const Divider(height: 1),

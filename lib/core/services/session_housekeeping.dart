@@ -110,7 +110,9 @@ class BulkDeleteSessionsResult {
       skippedActive: List.unmodifiable([
         if (rawSkipped is List)
           for (final item in rawSkipped)
-            if (item != null && '$item'.isNotEmpty) '$item',
+            // Tier 15 (integrate29): keep only non-empty String entries;
+            // never stringify a non-string id.
+            if (item is String && item.isNotEmpty) item,
       ]),
     );
   }
@@ -196,12 +198,12 @@ class SessionImportResult {
       importedIds: List.unmodifiable([
         if (rawImportedIds is List)
           for (final id in rawImportedIds)
-            if (id != null && '$id'.isNotEmpty) '$id',
+            if (id is String && id.isNotEmpty) id,
       ]),
       skippedIds: List.unmodifiable([
         if (rawSkippedIds is List)
           for (final id in rawSkippedIds)
-            if (id != null && '$id'.isNotEmpty) '$id',
+            if (id is String && id.isNotEmpty) id,
       ]),
       revision: rev is num && rev.isFinite && rev.abs() <= 9007199254740991
           ? rev.toInt()
