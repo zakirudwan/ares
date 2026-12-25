@@ -422,13 +422,13 @@ class SavedConnection {
   factory SavedConnection.fromMap(Map<String, dynamic> map) {
     String? optString(String field, Object? v) {
       if (v == null || v is String) return v as String?;
-      throw ConnectionPlanError('invalid connection field: $field');
+      throw FormatException('invalid connection field: $field');
     }
 
     bool optBool(String field, Object? v, {bool fallback = false}) {
       if (v == null) return fallback;
       if (v is bool) return v;
-      throw ConnectionPlanError('invalid connection field: $field');
+      throw FormatException('invalid connection field: $field');
     }
 
     String? nonEmpty(Object? v) {
@@ -464,22 +464,22 @@ class SavedConnection {
     }
 
     // Tier 15 (integrate29): validate every field before constructing so a
-    // malformed saved connection raises a typed ConnectionPlanError instead
+    // malformed saved connection raises a typed FormatException instead
     // of a raw TypeError, and a malformed client certificate is never
     // silently dropped (which would disable mTLS).
     final rawId = map['id'];
     final rawLabel = map['label'];
     final rawHost = map['host'];
     if (rawId is! String || rawLabel is! String || rawHost is! String) {
-      throw ConnectionPlanError('invalid connection identity');
+      throw const FormatException('invalid connection identity');
     }
     final rawPort = map['port'];
     if (rawPort != null && rawPort is! int) {
-      throw ConnectionPlanError('invalid connection field: port');
+      throw const FormatException('invalid connection field: port');
     }
     final rawDashboardPort = map['dashboard_port'];
     if (rawDashboardPort != null && rawDashboardPort is! int) {
-      throw ConnectionPlanError('invalid connection field: dashboard_port');
+      throw const FormatException('invalid connection field: dashboard_port');
     }
     final rawApiKey = optString('api_key', map['api_key']);
     final rawGatewayPrefix = optString('gateway_prefix', map['gateway_prefix']);
@@ -492,16 +492,14 @@ class SavedConnection {
     ClientCertificateConfig? certificate;
     if (rawCertificate != null) {
       if (rawCertificate is! Map) {
-        throw ConnectionPlanError('invalid client certificate metadata');
+        throw const FormatException('invalid client certificate metadata');
       }
       try {
         certificate = ClientCertificateConfig.fromJson(
           Map<String, dynamic>.from(rawCertificate),
         );
-      } on ConnectionPlanError {
-        rethrow;
       } catch (_) {
-        throw ConnectionPlanError('invalid client certificate metadata');
+        throw const FormatException('invalid client certificate metadata');
       }
     }
 
@@ -516,10 +514,7 @@ class SavedConnection {
       useHttps: optBool('use_https', map['use_https']),
       gatewayPrefix: rawGatewayPrefix,
       dashboardPrefix: rawDashboardPrefix,
-      dashboardProxied: optBool(
-        'dashboard_proxied',
-        map['dashboard_proxied'],
-      ),
+      dashboardProxied: optBool('dashboard_proxied', map['dashboard_proxied']),
       desktopGatewayUrl: nonEmpty(map['desktop_gateway_url']),
       dashboardPortOverride: rawDashboardPort,
       dashboardUsername: nonEmpty(map['dashboard_username']),

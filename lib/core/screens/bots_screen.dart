@@ -2323,9 +2323,9 @@ class _BotsScreenState extends State<BotsScreen> with WidgetsBindingObserver {
                       members: room.members,
                       roster: _roster,
                       size: 40,
-                      semanticLabel: room.name.isNotEmpty
-                          ? room.name
-                          : room.roomId,
+                      // Title already announces the room name; avoid
+                      // TalkBack reading it twice from the medallion.
+                      semanticLabel: room.name.isEmpty ? room.roomId : null,
                     ),
               title: Text(room.name),
               subtitle: Text(

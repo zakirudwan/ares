@@ -342,7 +342,7 @@ class GatewayStatus {
         ? value
               .map((e) {
                 if (e is Map) {
-                  if (e.containsKey('name')) {
+                  if (e['name'] != null) {
                     final name = e['name'];
                     return name is String ? name : null;
                   }
