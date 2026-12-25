@@ -590,7 +590,9 @@ List<TaskToolCall> _calls(Object? raw) {
     for (final call in list.whereType<Map>())
       if (call['function'] is Map)
         TaskToolCall(
-          id: call['id'] is String ? call['id'] as String : null,
+          id: call['id'] is String && (call['id'] as String).isNotEmpty
+              ? call['id'] as String
+              : null,
           name: (call['function'] as Map)['name'] is String
               ? (call['function'] as Map)['name'] as String
               : 'tool',
@@ -705,14 +707,21 @@ List<TaskTranscriptRow> parseTaskTranscript(List<Map<String, dynamic>> rows) {
         reasoning: reasoning.map((entry) => entry.value).toList(),
         reasoningKeys: reasoning.map((entry) => entry.key).toList(),
         calls: _calls(row['tool_calls']),
-        toolId: row['tool_call_id'] is String
+        toolId: row['tool_call_id'] is String &&
+                (row['tool_call_id'] as String).isNotEmpty
             ? row['tool_call_id'] as String
             : null,
-        toolName:
-            names[row['tool_call_id']] ??
-            (row['name'] is String ? row['name'] as String : null) ??
-            (row['tool_name'] is String ? row['tool_name'] as String : null) ??
-            'tool',
+        toolName: row['tool_call_id'] is String &&
+                (row['tool_call_id'] as String).isNotEmpty
+            // Tier 16: a valid non-empty id joins its call name; a malformed
+            // or empty id never falls back to the row's name/tool_name.
+            ? (names[row['tool_call_id']] ??
+                  (row['name'] is String ? row['name'] as String : null) ??
+                  (row['tool_name'] is String
+                      ? row['tool_name'] as String
+                      : null) ??
+                  'tool')
+            : null,
       ),
     );
   }
@@ -734,22 +743,26 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
     if (BackgroundReport.isHiddenDisplayRow(row)) {
       if (calls is List) {
         for (final call in calls.whereType<Map>()) {
-          if (call['id'] is String) hiddenCallIds.add(call['id'] as String);
+          final id = call['id'];
+          if (id is String && id.isNotEmpty) hiddenCallIds.add(id);
         }
       }
-      if (row['tool_call_id'] is String) {
-        hiddenCallIds.add(row['tool_call_id'] as String);
+      final toolCallId = row['tool_call_id'];
+      if (toolCallId is String && toolCallId.isNotEmpty) {
+        hiddenCallIds.add(toolCallId);
       }
       continue;
     }
     if (calls is! List) continue;
     for (final call in calls.whereType<Map>()) {
       final function = call['function'];
+      final id = call['id'];
       if (function is Map &&
           function['name'] == 'delegate_task' &&
-          call['id'] is String) {
+          id is String &&
+          id.isNotEmpty) {
         final args = decodeTaskJson(function['arguments']);
-        delegates[call['id'] as String] = args is Map ? args : {};
+        delegates[id] = args is Map ? args : {};
       }
     }
   }
@@ -759,6 +772,7 @@ List<GatewaySubagentActivity> recoverDelegatedTasks(
     if (BackgroundReport.isHiddenDisplayRow(row)) continue;
     final callId = row['tool_call_id'];
     if (callId is! String ||
+        callId.isEmpty ||
         hiddenCallIds.contains(callId) ||
         (!delegates.containsKey(callId) &&
             row['name'] != 'delegate_task' &&

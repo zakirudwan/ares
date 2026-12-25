@@ -1443,8 +1443,13 @@ class CapabilityAdmin {
           in decoded['providers'] is List
               ? decoded['providers'] as List
               : const [])
-        if (row is Map)
-          ToolProviderRecord(
+        () {
+          if (row is! Map) {
+            throw const CapabilityException.reason(
+              CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+            );
+          }
+          return ToolProviderRecord(
             name: _identity(row, 'name'),
             status: '${row['status'] ?? ''}',
             active: _flag(row, 'is_active'),
@@ -1459,7 +1464,8 @@ class CapabilityAdmin {
                 )
                 ? row['post_setup'] as String
                 : null,
-          ),
+          );
+        }(),
     ];
     return ToolsetSetup(
       name: decoded['name'] == null ? toolset : _identity(decoded, 'name'),
@@ -1504,14 +1510,20 @@ class CapabilityAdmin {
         : const [];
     return [
       for (final row in rows)
-        if (row is Map)
-          TerminalBackendRecord(
+        () {
+          if (row is! Map) {
+            throw const CapabilityException.reason(
+              CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+            );
+          }
+          return TerminalBackendRecord(
             name: _identity(row, 'name'),
             label: '${row['label'] ?? row['name'] ?? ''}',
             status: '${row['status'] ?? ''}',
             active: _flag(row, 'active'),
             detail: '${row['detail'] ?? ''}',
-          ),
+          );
+        }(),
     ];
   }
 
@@ -1541,12 +1553,18 @@ class CapabilityAdmin {
         : const [];
     return [
       for (final row in rows)
-        if (row is Map)
-          ConnectorAccount(
+        () {
+          if (row is! Map) {
+            throw const CapabilityException.reason(
+              CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+            );
+          }
+          return ConnectorAccount(
             connectionId: _identityFallback(row, 'connection_id', 'id'),
             connector: _identityFallback(row, 'connector', 'slug'),
             alias: _identityFallback(row, 'alias', 'name'),
-          ),
+          );
+        }(),
     ];
   }
 
@@ -1646,22 +1664,35 @@ class CapabilityAdmin {
       items: [
         for (final row
             in items['items'] is List ? items['items'] as List : const [])
-          if (row is Map) _vaultItem(row),
+          () {
+            if (row is! Map) {
+              throw const CapabilityException.reason(
+                CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+              );
+            }
+            return _vaultItem(row);
+          }(),
       ],
       sources: [
         for (final row
             in sources['sources'] is List
                 ? sources['sources'] as List
                 : const [])
-          if (row is Map)
-            VaultSource(
+          () {
+            if (row is! Map) {
+              throw const CapabilityException.reason(
+                CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+              );
+            }
+            return VaultSource(
               name: _identity(row, 'name'),
               label: '${row['display_name'] ?? row['name'] ?? ''}',
               enabled: _flag(row, 'enabled'),
               installed: _flag(row, 'installed'),
               needsUnlock: _flag(row, 'needs_unlock'),
               unlocked: _flag(row, 'unlocked'),
-            ),
+            );
+          }(),
       ],
     );
   }
@@ -1876,12 +1907,29 @@ class CapabilityAdmin {
 }
 
 List<Map> _rows(Object? decoded, List<String> keys) {
-  if (decoded is List) return decoded.whereType<Map>().toList();
-  if (decoded is Map) {
+  List? list;
+  if (decoded is List) {
+    list = decoded;
+  } else if (decoded is Map) {
     for (final key in keys) {
       final value = decoded[key];
-      if (value is List) return value.whereType<Map>().toList();
+      if (value is List) {
+        list = value;
+        break;
+      }
     }
   }
-  return const [];
+  if (list == null) return const [];
+  // F5 (integrate30): every sibling row must be a Map. A malformed sibling
+  // fails closed instead of being silently dropped by whereType<Map>().
+  final rows = <Map>[];
+  for (final row in list) {
+    if (row is! Map) {
+      throw const CapabilityException.reason(
+        CapabilityFailure.theGatewayReturnedAResponseThatCouldNotBeRead,
+      );
+    }
+    rows.add(row);
+  }
+  return rows;
 }

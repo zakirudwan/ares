@@ -142,9 +142,11 @@ class RoomMedallion extends StatelessWidget {
   final double size;
   final String? semanticLabel;
 
-  BotRosterProfile? _findBot(String profile) {
+  /// Joins a room member to its roster bot by exact profile identity (the
+  /// roster profile id), never by display name.
+  BotRosterProfile? _findBot(String profileIdentity) {
     for (final bot in roster) {
-      if (bot.name == profile) return bot;
+      if (bot.name == profileIdentity) return bot;
     }
     return null;
   }

@@ -98,3 +98,11 @@ pub fn bench_cc_history_row_plan(roles: Vec<i64>, flags: Vec<i64>) -> Vec<i64> {
 pub fn bench_cc_history_row_hidden(a: bool, b: bool, c: bool) -> bool {
     api::chat_controller::cc_history_row_hidden(a, b, c)
 }
+
+/// Bench harness entries (example only, chat display live-tool keep plan).
+pub fn bench_cdi_live_tool_keep_plan(
+    identity_match: Vec<bool>,
+    tool_id_match: Vec<bool>,
+) -> Vec<bool> {
+    api::transcript::cdi_live_tool_keep_plan(identity_match, tool_id_match)
+}

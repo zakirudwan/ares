@@ -233,6 +233,28 @@ String? oauthAccountEmail(String providerId, Map<String, dynamic> poll) {
   return value;
 }
 
+/// Strict catalog parse (integrate30 F2): every row must be a Map and provider
+/// ids must be unique. A malformed or duplicate sibling declines the whole
+/// catalog instead of being silently skipped.
+List<OAuthProvider> parseOAuthCatalog(Object? rows) {
+  if (rows is! List) {
+    throw const FormatException('Invalid provider catalog');
+  }
+  final providers = <OAuthProvider>[];
+  final ids = <String>{};
+  for (final row in rows) {
+    if (row is! Map) {
+      throw const FormatException('Invalid provider catalog');
+    }
+    final provider = OAuthProvider.fromJson(Map<String, dynamic>.from(row));
+    if (!ids.add(provider.id)) {
+      throw const FormatException('Invalid provider catalog');
+    }
+    providers.add(provider);
+  }
+  return providers;
+}
+
 OAuthLoginStatus parseOAuthStatus(Map<String, dynamic> json, String sessionId) {
   if (json['session_id'] != sessionId) {
     throw const FormatException('OAuth session mismatch');

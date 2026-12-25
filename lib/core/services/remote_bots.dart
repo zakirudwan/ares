@@ -1245,9 +1245,24 @@ final class RoomMember {
         1) {
       _fail(WorkspaceFailure.invalid);
     }
-    final memberId = raw['member_id'] ?? profile;
+    // F3 (integrate30): member_id joins by exact non-empty String id. A
+    // present non-String or empty member_id fails closed; only an absent/null
+    // member_id uses the validated profile id (never a display name).
+    final rawMemberId = raw['member_id'];
+    if (rawMemberId != null &&
+        _rwPlan(
+              () => rust_kb.rb2RoutineProfileInvalid(
+                isString: rawMemberId is String,
+                nonempty: rawMemberId is String && rawMemberId.isNotEmpty,
+              ),
+              1,
+            ) ==
+            1) {
+      _fail(WorkspaceFailure.invalid);
+    }
+    final memberId = rawMemberId is String ? rawMemberId : profile as String;
     return RoomMember(
-      memberId: memberId is String && memberId.isNotEmpty ? memberId : profile,
+      memberId: memberId,
       profile: profile,
       handle: _rwStr(raw['handle']) ?? '',
       displayName: _rwStr(raw['display_name']) ?? '',
@@ -1373,15 +1388,21 @@ final class RoomSummary {
         1) {
       _fail(WorkspaceFailure.invalid);
     }
+    final rawMembers = raw['members'];
+    if (rawMembers != null && rawMembers is! List) {
+      _fail(WorkspaceFailure.invalid);
+    }
+    final members = <RoomMember>[];
+    for (final m in rawMembers is List ? rawMembers : const []) {
+      // F3: a malformed sibling member row fails closed instead of being
+      // silently dropped.
+      if (m is! Map) _fail(WorkspaceFailure.invalid);
+      members.add(RoomMember.fromJson(m));
+    }
     return RoomSummary(
       roomId: roomId,
       name: _rwStr(raw['name']) ?? roomId,
-      members: raw['members'] is List
-          ? [
-              for (final m in raw['members'] as List)
-                if (m is Map) RoomMember.fromJson(m),
-            ]
-          : const [],
+      members: members,
       authorityGatewayId: _rwStr(raw['authority_gateway_id']) ?? '',
       revision: _rwInt(raw['revision']) ?? 0,
       createdAt:
@@ -2416,7 +2437,13 @@ extension WorkspaceBots on WorkspaceTarget {
         1) {
       _fail(WorkspaceFailure.invalid);
     }
-    return List.unmodifiable(rooms.whereType<Map>().map(RoomSummary.fromJson));
+    // F3: a malformed sibling room row fails closed instead of being dropped.
+    final parsed = <RoomSummary>[];
+    for (final room in rooms) {
+      if (room is! Map) _fail(WorkspaceFailure.invalid);
+      parsed.add(RoomSummary.fromJson(room));
+    }
+    return List.unmodifiable(parsed);
   }
 
   Future<RoomReadResult> roomState(String roomId) async {

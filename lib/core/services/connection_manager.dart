@@ -503,6 +503,8 @@ class ConnectionManager {
 
   Future<SavedConnection?> readFleetConnection(String id) =>
       _withSavedListTransaction([], () async {
+        // Never join an empty id.
+        if (id.isEmpty) return null;
         final c = _connectionsFromMaps(
           _readConnectionMaps(),
         ).where((c) => c.id == id).singleOrNull;
@@ -634,6 +636,7 @@ class ConnectionManager {
   /// Exact persisted metadata shape for native admission. Re-serializing the
   /// model would add defaults absent in older saved lists. Never copy secrets.
   Map<String, dynamic>? mobilePushConsentMetadata(String id) {
+    if (id.isEmpty) return null;
     final rows = _readConnectionMaps().where((row) => row['id'] == id).toList();
     if ((_cm(() => rust_cm.cmPushMetadataCode(rowCount: rows.length))) != 1) {
       return null;
@@ -737,6 +740,16 @@ class ConnectionManager {
     List<SavedConnection> incoming, {
     required bool replaceExisting,
   }) {
+    // F1 (integrate30): duplicate or empty ids decline before any metadata or
+    // credential write. _saveAll repeats this check as the last write gate.
+    final seenIds = <String>{};
+    for (final connection in incoming) {
+      if (connection.id.isEmpty || !seenIds.add(connection.id)) {
+        throw const CredentialStorageException(
+          'Connection metadata could not be saved safely.',
+        );
+      }
+    }
     // A backup is not consent to start a socket on this device, and a remote
     // backup can never create, overwrite, or impersonate the native local-device
     // runtime identity.
@@ -1799,9 +1812,20 @@ class ConnectionManager {
   List<Map<String, dynamic>> _readConnectionMaps() {
     try {
       final jsonList = prefs.getStringList(_key) ?? const <String>[];
-      return jsonList
+      final rows = jsonList
           .map((json) => jsonDecode(json) as Map<String, dynamic>)
           .toList();
+      // F1 (integrate30): every stored row must carry a non-empty String id
+      // and ids must be unique. Any malformed or duplicate row fails closed
+      // with the storage error before any join or write.
+      final seen = <String>{};
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String || id.isEmpty || !seen.add(id)) {
+          throw const FormatException('invalid saved connection id');
+        }
+      }
+      return rows;
     } catch (_) {
       throw const CredentialStorageException(
         'Saved connection metadata could not be read safely.',
@@ -1811,6 +1835,13 @@ class ConnectionManager {
 
   List<SavedConnection> _connectionsFromMaps(List<Map<String, dynamic>> maps) {
     try {
+      final seen = <String>{};
+      for (final map in maps) {
+        final id = map['id'];
+        if (id is! String || id.isEmpty || !seen.add(id)) {
+          throw const FormatException('invalid saved connection id');
+        }
+      }
       return maps.map(SavedConnection.fromMap).toList();
     } on ConnectionPlanError {
       rethrow;
@@ -2152,6 +2183,15 @@ class ConnectionManager {
   }
 
   Future<void> _saveAll(List<SavedConnection> list) async {
+    // Duplicate ids decline before any metadata or credential write.
+    final seenIds = <String>{};
+    for (final connection in list) {
+      if (connection.id.isEmpty || !seenIds.add(connection.id)) {
+        throw const CredentialStorageException(
+          'Connection metadata could not be saved safely.',
+        );
+      }
+    }
     final previous = prefs.getStringList(_key);
     // Prevalidasi plan toMap sebelum write apa pun.
     final encoded = list

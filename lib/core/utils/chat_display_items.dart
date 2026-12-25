@@ -469,17 +469,20 @@ List<dynamic> buildChatDisplayItems({
       .where((r) => r.kind == ChatTimelineKind.tool)
       .map((r) => r.activity!)
       .toList();
+  // One O(n) pass over the live tools; membership checks below are O(1)
+  // instead of rescanning liveTools for every queued tool and every message.
+  final liveIdentities = {for (final live in liveTools) live.identity};
+  final liveToolIds = {
+    for (final live in liveTools)
+      if (live.toolId != null) live.toolId!,
+  };
   final liveKeep = _cdiKeepPlan(
     () => rust_transcript.cdiLiveToolKeepPlan(
       identityMatch: [
-        for (final a in toolQueue)
-          liveTools.any((live) => live.identity == a.identity),
+        for (final a in toolQueue) liveIdentities.contains(a.identity),
       ],
       toolIdMatch: [
-        for (final a in toolQueue)
-          liveTools.any(
-            (live) => live.toolId != null && live.toolId == a.toolId,
-          ),
+        for (final a in toolQueue) liveToolIds.contains(a.toolId),
       ],
     ),
     toolQueue.length,
@@ -543,7 +546,11 @@ List<dynamic> buildChatDisplayItems({
   }
 
   for (final msg in messages) {
-    final rawRole = (msg['role'] as String?) ?? 'assistant';
+    final rawRoleValue = msg['role'];
+    // Tier 16: a present non-String role fails closed instead of crashing the
+    // cast or defaulting a malformed row to an assistant bubble.
+    if (rawRoleValue != null && rawRoleValue is! String) continue;
+    final rawRole = (rawRoleValue as String?) ?? 'assistant';
     final role = rawRole == 'agent' ? 'assistant' : rawRole;
     if (_cdiPlan(
           () => rust_transcript.cdiReportRowGate(
@@ -600,7 +607,7 @@ List<dynamic> buildChatDisplayItems({
       final liveOwned =
           callId is String &&
           callId.isNotEmpty &&
-          (liveTools.any((tool) => tool.toolId == callId) ||
+          (liveToolIds.contains(callId) ||
               timeline?.excludesTool(
                     GatewayToolActivity(
                       toolId: callId,

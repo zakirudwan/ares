@@ -639,10 +639,7 @@ class GatewayTurnJournal {
         updatedAtEpochMs: 1,
       );
       final data = await _readData();
-      final found = data.bindings.cast<GatewayTurnJournalBinding?>().firstWhere(
-        (binding) => binding!.bindingIdentity == probe.bindingIdentity,
-        orElse: () => null,
-      );
+      final found = _bindingIndex(data)[probe.bindingIdentity];
       return _jrPlan(
                 () => rust_journal.jrLoadBinding(found: found != null),
                 () => found != null ? 1 : 0,
@@ -659,21 +656,66 @@ class GatewayTurnJournal {
   ) {
     return _serialized(() async {
       final data = await _readData();
+      final entries = _entryIndex(data);
       return List<GatewayTurnJournalEntry>.unmodifiable(
-        data.entries.where(
+        entries.values.where(
           (entry) => entry.bindingIdentity == binding.bindingIdentity,
         ),
       );
     });
   }
 
+  /// One O(n) pass over bindings; a duplicate identity declines instead of
+  /// silently joining the first match.
+  static Map<String, GatewayTurnJournalBinding> _bindingIndex(
+    _JournalData data,
+  ) {
+    final index = <String, GatewayTurnJournalBinding>{};
+    for (final binding in data.bindings) {
+      if (index.containsKey(binding.bindingIdentity)) {
+        throw const GatewayTurnJournalException();
+      }
+      index[binding.bindingIdentity] = binding;
+    }
+    return index;
+  }
+
+  static Map<String, GatewayTurnJournalEntry> _entryIndex(_JournalData data) {
+    final index = <String, GatewayTurnJournalEntry>{};
+    for (final entry in data.entries) {
+      if (index.containsKey(entry.entryIdentity)) {
+        throw const GatewayTurnJournalException();
+      }
+      index[entry.entryIdentity] = entry;
+    }
+    return index;
+  }
+
+  /// One O(n) pass mapping each row identity to its list position.
+  static Map<String, int> _positions<T>(
+    List<T> rows,
+    String Function(T row) identity,
+  ) {
+    final positions = <String, int>{};
+    for (var i = 0; i < rows.length; i++) {
+      final id = identity(rows[i]);
+      if (positions.containsKey(id)) {
+        throw const GatewayTurnJournalException();
+      }
+      positions[id] = i;
+    }
+    return positions;
+  }
+
   Future<void> upsertBinding(GatewayTurnJournalBinding binding) {
     return _serialized(() async {
       final data = await _readData();
-      final index = data.bindings.indexWhere(
-        (candidate) => candidate.bindingIdentity == binding.bindingIdentity,
-      );
-      final previous = index >= 0 ? data.bindings[index] : null;
+      final bindings = _bindingIndex(data);
+      final positions = _positions(data.bindings, (b) => b.bindingIdentity);
+      final previous = bindings[binding.bindingIdentity];
+      final index = previous == null
+          ? -1
+          : positions[binding.bindingIdentity]!;
       final upsertPlan = _jrPlan(
         () => rust_journal.jrUpsertBinding(
           hasIndex: index >= 0,
@@ -719,22 +761,18 @@ class GatewayTurnJournal {
   Future<void> upsert(GatewayTurnJournalEntry entry, {DateTime? now}) {
     return _serialized(() async {
       final data = await _readData();
-      final index = data.entries.indexWhere(
-        (candidate) => candidate.entryIdentity == entry.entryIdentity,
-      );
+      final bindings = _bindingIndex(data);
+      final entries = _entryIndex(data);
+      final entryPositions = _positions(data.entries, (e) => e.entryIdentity);
+      final hasBinding = bindings.containsKey(entry.bindingIdentity);
+      final hasIndex = entries.containsKey(entry.entryIdentity);
+      final index = hasIndex ? entryPositions[entry.entryIdentity]! : -1;
       final upsertPlan = _jrPlan(
         () => rust_journal.jrUpsertEntry(
-          hasBinding: data.bindings.any(
-            (binding) => binding.bindingIdentity == entry.bindingIdentity,
-          ),
-          hasIndex: index >= 0,
+          hasBinding: hasBinding,
+          hasIndex: hasIndex,
         ),
-        () =>
-            !data.bindings.any(
-              (binding) => binding.bindingIdentity == entry.bindingIdentity,
-            )
-            ? 0
-            : (index >= 0 ? 1 : 2),
+        () => !hasBinding ? 0 : (hasIndex ? 1 : 2),
         2,
       );
       if (upsertPlan == 0) throw const GatewayTurnJournalException();

@@ -1126,9 +1126,10 @@ class WiringTest(unittest.TestCase):
             "build-apk-rust.yml":
                 "26554404b98ff1778e96ec51a30563bd"
                 "835bc282b73e332dc76f898bd71e2772",
+            # Integrate30: pinned native server dependencies.
             "native-server.yml":
-                "3744d5df45b09fae03d7ef976900a9f8"
-                "2e97fd58490b6316b9cc376ad6a13330",
+                "8f55b81cff4f3c504032666cd473d30f"
+                "f45e9bd4ae42c599d000daa4266ec0e9",
             # Integrate19: top-level read-only, write at job level.
             # Integrate21: signing job isolation (build/sign/publish,
             # automotive split, linux needs sign skipped).

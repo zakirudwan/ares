@@ -253,10 +253,12 @@ pub fn cdi_live_tool_keep_plan(identity_match: Vec<bool>, tool_id_match: Vec<boo
     if identity_match.len() != tool_id_match.len() {
         return Vec::new();
     }
+    // Consume both inputs so the compiler keeps the tight zip/map/collect
+    // loop (measured faster than a manual with_capacity/push loop).
     identity_match
-        .iter()
-        .zip(tool_id_match.iter())
-        .map(|(a, b)| !(*a || *b))
+        .into_iter()
+        .zip(tool_id_match)
+        .map(|(a, b)| !(a || b))
         .collect()
 }
 

@@ -475,14 +475,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     if (_busy) _busyOwner = load;
     try {
       final data = await _client!.getProviderOAuthCatalog();
-      final rows = data['providers'];
-      if (rows is! List) throw const FormatException('Missing catalog');
-      final providers = rows
-          .map(
-            (row) =>
-                OAuthProvider.fromJson(Map<String, dynamic>.from(row as Map)),
-          )
-          .toList();
+      final providers = parseOAuthCatalog(data['providers']);
       if (!_current(generation) || load != _catalogLoad) return;
       setState(() {
         _providers = providers;
@@ -886,19 +879,20 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
     try {
       final catalog = await client!.getProviderOAuthCatalog();
       if (!_current(generation) || _provider?.id != providerId) return false;
-      final rows = catalog['providers'];
-      if (rows is! List) return false;
-      final saved = rows.whereType<Map>().any((row) {
-        final provider = OAuthProvider.fromJson(Map<String, dynamic>.from(row));
-        final idEqual = provider.id == providerId;
-        return _posBool(
-          () => rust_pos.posSavedLogin(
-            idEqual: idEqual,
-            statusKnown: provider.statusKnown,
-            loggedIn: provider.loggedIn,
-          ),
-        );
-      });
+      // Strict parse: a malformed or duplicate sibling row declines the whole
+      // catalog (caught below as "not saved"), never silently skipped.
+      final providers = parseOAuthCatalog(catalog['providers']);
+      final matches = providers
+          .where((provider) => provider.id == providerId)
+          .toList();
+      final saved = matches.length == 1 &&
+          _posBool(
+            () => rust_pos.posSavedLogin(
+              idEqual: true,
+              statusKnown: matches.single.statusKnown,
+              loggedIn: matches.single.loggedIn,
+            ),
+          );
       if (!_posBool(() => rust_pos.posHasKey(hasKey: saved))) {
         return false;
       }
@@ -944,14 +938,7 @@ class _ProviderOAuthScreenState extends State<ProviderOAuthScreen>
       // Generic inventory/analytics reads do not establish account identity.
       final catalog = await client.getProviderOAuthCatalog();
       if (!_current(generation)) return;
-      final rows = catalog['providers'];
-      if (rows is! List) throw const FormatException('Missing catalog');
-      final providers = rows
-          .map(
-            (row) =>
-                OAuthProvider.fromJson(Map<String, dynamic>.from(row as Map)),
-          )
-          .toList();
+      final providers = parseOAuthCatalog(catalog['providers']);
       final matches = providers.where((p) => p.id == providerId).toList();
       final statusKnown = matches.length == 1 && matches.single.statusKnown;
       final loggedIn = matches.length == 1 && matches.single.loggedIn;
