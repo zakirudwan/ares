@@ -150,7 +150,7 @@ void main() {
     // e.g. '{a} · {b}'), which are not untranslated prose.
     const fillerCeiling = {
       'ar': 21,
-      'de': 62,
+      'de': 34,
       'es': 60,
       'fr': 60,
       'ja': 54,

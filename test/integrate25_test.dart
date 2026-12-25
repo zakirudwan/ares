@@ -601,7 +601,7 @@ void main() {
     // untranslated debt may only shrink per locale.
     const ceilings = <String, int>{
       'ar': 22,
-      'de': 54,
+      'de': 32,
       'es': 53,
       'fr': 51,
       'ja': 47,
@@ -631,7 +631,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(584));
+    expect(total, lessThanOrEqualTo(562));
     // Every workflow uses: is SHA40-pinned, exact count.
     var uses = 0;
     final sha40 = RegExp(r'uses:\s*\S+@[0-9a-f]{40}\s');

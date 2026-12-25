@@ -1066,7 +1066,7 @@ void main() {
       ];
       const sameAsEn = {
         'ar': 71,
-        'de': 234,
+        'de': 189,
         'es': 173,
         'fr': 204,
         'ja': 129,
