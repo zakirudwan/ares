@@ -1,6 +1,6 @@
 // Integrate25: wiring AndroidAuto (hydration+mount gated
-// available, default ON) + ReadAloudSettingsCard one mount
-// Settings>Voice (consumers
+// available, default ON) + ReadAloudSettingsCard wiring (Settings>Voice
+// mount removed in integrate32; consumers
 // dormant, stored choice only), parse tier11 F1-F4, a11y 14
 // sites (loading 4, liveRegion 4, 48dp 6, no new ARB), survivor
 // lines[2..4] exact pin for all 38 hash-pinned dormant leaves,
@@ -34,7 +34,7 @@ class _Spoof {
 }
 
 void main() {
-  test('wiring: android auto gated, read aloud mounted, sidebar not', () async {
+  test('wiring: android auto gated, read aloud unmounted, sidebar not', () async {
     final settings = _src('lib/nextgen/ui/settings_page.dart');
     // Revise: SidebarShortcuts mount revoked -- its WIRING GATE
     // forbids wiring the setting row until every destination is
@@ -68,13 +68,13 @@ void main() {
     expect(_count(settings, "id: 'ng.notifications.androidAuto'"), 1);
     expect(_count(settings, 'AndroidAutoNotificationsSettingsCard('), 1);
     expect(settings, contains('if (AndroidAutoNotifications.available)'));
-    expect(_count(settings, "id: 'ng.voice.readAloud'"), 1);
-    expect(_count(settings, 'const ReadAloudSettingsCard()'), 1);
+    expect(_count(settings, "id: 'ng.voice.readAloud'"), 0);
+    expect(_count(settings, 'const ReadAloudSettingsCard()'), 0);
     // One mount each across lib (definition files excluded).
     for (final symbol in const {
       'NgSidebarShortcutsSetting(': 1,
       'AndroidAutoNotificationsSettingsCard(': 2,
-      'ReadAloudSettingsCard()': 1,
+      'ReadAloudSettingsCard()': 0,
     }.entries) {
       var mounts = 0;
       for (final e in Directory('lib').listSync(recursive: true)) {

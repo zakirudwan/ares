@@ -16,7 +16,6 @@ import '../../core/services/notification_prefs.dart';
 import '../../core/services/session_source_filter_preference.dart';
 import '../../core/widgets/completion_sound_settings.dart';
 import '../../core/services/android_auto_notifications.dart';
-import '../../core/widgets/read_aloud_settings_card.dart';
 import '../../core/utils/platform_capabilities.dart';
 import '../../core/services/turn_notification_service.dart';
 import '../../core/services/hermes_sign_in.dart';
@@ -564,15 +563,11 @@ class _NgSettingsPageState extends State<NgSettingsPage> {
                   preferences: scope.prefs,
                 ),
               ),
-            // Integrate25: read-aloud card, one mount in
-            // Settings > Voice. Its segment-caption consumer is
-            // still dormant; the switches only store the choice.
-            SettingsItem(
-              id: 'ng.voice.readAloud',
-              category: SettingsCategory.voice,
-              title: (l) => l.ng_voice_stream_segments_title,
-              builder: (_) => const ReadAloudSettingsCard(),
-            ),
+            // Integrate32: ReadAloudSettingsCard mount deferred
+            // until its read-aloud segments consumer is wired end
+            // to end; mounting switches that only store a choice
+            // would promise an effect that does not happen yet.
+            // Leaf stays dormant.
             if (_spCodeSet(
                       () => rust_sp.spItemMask(
                         parked: isParkedAutomotive,
