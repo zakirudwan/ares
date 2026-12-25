@@ -434,7 +434,7 @@ void main() {
     // ceilings, exact measured values; debt may only shrink.
     const ceilings = <String, int>{
       'ar': 49,
-      'de': 180,
+      'de': 157,
       'es': 120,
       'fr': 153,
       'ja': 82,
@@ -464,7 +464,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(1363));
+    expect(total, lessThanOrEqualTo(1340));
     // SDK-paired deps stay lock-pinned exact (version + sha).
     final lock = _src('pubspec.lock');
     expect(

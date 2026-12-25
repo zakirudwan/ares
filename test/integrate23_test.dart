@@ -848,7 +848,7 @@ void main() {
     // Short (<=20 chars) strings still identical to English across
     // the 14 non-en locales: untranslated debt may only shrink.
     // Ceiling measured at integrate23 after the leaf ARB batch.
-    const ceiling = 1363;
+    const ceiling = 1340;
     Map<String, dynamic> arb(String locale) =>
         jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
     final en = arb('en');

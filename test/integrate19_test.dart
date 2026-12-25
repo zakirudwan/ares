@@ -889,7 +889,7 @@ void main() {
       // ratchet only ever tightens; new filler fails here.
       const fillerCeiling = {
         'ar': 33,
-        'de': 74,
+        'de': 46,
         'es': 72,
         'fr': 72,
         'ja': 65,

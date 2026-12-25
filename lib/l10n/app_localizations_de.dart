@@ -3513,36 +3513,37 @@ class AppLocalizationsDe extends AppLocalizations {
       'Stille Statusmeldungen für noch offene, vom Nutzer gestartete Chats';
 
   @override
-  String get task_timeline => 'Task timeline';
+  String get task_timeline => 'Aufgaben-Zeitleiste';
 
   @override
-  String get task_refresh_history => 'Refresh task history';
+  String get task_refresh_history => 'Aufgabenverlauf aktualisieren';
 
   @override
-  String get task_live_preview => 'Live preview from parent events';
+  String get task_live_preview =>
+      'Live-Vorschau aus übergeordneten Ereignissen';
 
   @override
   String get task_preview_explanation =>
-      'Latest exposed preview only; not a recorded transcript row.';
+      'Nur die zuletzt bereitgestellte Vorschau; keine aufgezeichnete Transkriptzeile.';
 
   @override
-  String get task_preview => 'Preview';
+  String get task_preview => 'Vorschau';
 
   @override
-  String get task_recorded_history => 'Recorded task history';
+  String get task_recorded_history => 'Aufgezeichneter Aufgabenverlauf';
 
   @override
-  String get task_loading_history => 'Loading task history…';
+  String get task_loading_history => 'Aufgabenverlauf wird geladen…';
 
   @override
   String get task_empty_history =>
-      'No recorded messages yet. The task may not have flushed its history; this does not mean it produced no work.';
+      'Noch keine aufgezeichneten Nachrichten. Die Aufgabe hat ihren Verlauf möglicherweise noch nicht geschrieben; das bedeutet nicht, dass keine Arbeit geleistet wurde.';
 
   @override
-  String get task_load_older => 'Load older';
+  String get task_load_older => 'Ältere laden';
 
   @override
-  String get task_default_goal => 'Delegated task';
+  String get task_default_goal => 'Delegierte Aufgabe';
 
   @override
   String task_status(Object status) {
@@ -3551,139 +3552,140 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String task_identity(Object id) {
-    return 'Task: $id';
+    return 'Aufgabe: $id';
   }
 
   @override
   String task_stored_session(Object id) {
-    return 'Stored session: $id';
+    return 'Gespeicherte Sitzung: $id';
   }
 
   @override
   String task_delegation(Object id) {
-    return 'Delegation: $id';
+    return 'Delegierung: $id';
   }
 
   @override
   String get task_read_only_notice =>
-      'Read-only · recorded history may appear after the task flushes. Refresh to check again.';
+      'Nur Lesen · der aufgezeichnete Verlauf kann erscheinen, nachdem die Aufgabe ihren Stand geschrieben hat. Aktualisiere, um erneut zu prüfen.';
 
   @override
   String task_row_label(Object id, Object role) {
-    return '$role · row $id';
+    return '$role · Zeile $id';
   }
 
   @override
-  String get task_role_assistant => 'Assistant';
+  String get task_role_assistant => 'Assistent';
 
   @override
-  String get task_role_user => 'User';
+  String get task_role_user => 'Benutzer';
 
   @override
-  String get task_role_tool => 'Tool';
+  String get task_role_tool => 'Werkzeug';
 
   @override
   String task_tool_call(Object name) {
-    return 'Tool call · $name';
+    return 'Werkzeugaufruf · $name';
   }
 
   @override
   String task_tool_result(Object name) {
-    return 'Tool result · $name';
+    return 'Werkzeugergebnis · $name';
   }
 
   @override
   String task_call_details(Object arguments, Object id) {
-    return 'Call ID: $id\nArguments\n$arguments';
+    return 'Aufruf-ID: $id\nArgumente\n$arguments';
   }
 
   @override
   String task_result_details(Object id, Object result) {
-    return 'Call ID: $id\nResult\n$result';
+    return 'Aufruf-ID: $id\nErgebnis\n$result';
   }
 
   @override
-  String get task_not_supplied => 'Not supplied';
+  String get task_not_supplied => 'Nicht angegeben';
 
   @override
-  String get task_missing_arguments => 'Arguments not retained by the server.';
+  String get task_missing_arguments =>
+      'Argumente wurden vom Server nicht aufbewahrt.';
 
   @override
-  String get task_image_placeholder => '[image]';
+  String get task_image_placeholder => '[Bild]';
 
   @override
   String get task_invalid_reference =>
-      'Task transcript unavailable: invalid stored session reference.';
+      'Aufgabenprotokoll nicht verfügbar: ungültige gespeicherte Sitzungsreferenz.';
 
   @override
   String get task_auth_required =>
-      'Task transcript unavailable: configure Dashboard authentication for this gateway. The API-server key cannot read task reasoning.';
+      'Aufgabenprotokoll nicht verfügbar: Dashboard-Anmeldung für dieses Gateway konfigurieren. Der API-Server-Schlüssel kann den Gedankengang der Aufgabe nicht lesen.';
 
   @override
   String get task_auth_rejected =>
-      'Task transcript unavailable: Dashboard authentication was rejected. Check this gateway’s Dashboard settings.';
+      'Aufgabenprotokoll nicht verfügbar: Die Dashboard-Anmeldung wurde abgelehnt. Prüfe die Dashboard-Einstellungen dieses Gateways.';
 
   @override
   String get task_incompatible_history =>
-      'Task transcript unavailable: this Dashboard does not provide compatible bounded raw history for the selected profile.';
+      'Aufgabenprotokoll nicht verfügbar: Dieses Dashboard stellt für das ausgewählte Profil keinen kompatiblen begrenzten Rohverlauf bereit.';
 
   @override
   String get task_identity_unproven =>
-      'Task transcript unavailable: the Dashboard could not prove the exact stored session or its compression lineage. No transcript from another session is shown.';
+      'Aufgabenprotokoll nicht verfügbar: Das Dashboard konnte die genaue gespeicherte Sitzung oder ihre Komprimierungsabfolge nicht nachweisen. Es wird kein Protokoll einer anderen Sitzung angezeigt.';
 
   @override
   String get task_partial_compression =>
-      'Partial history: this task continued after compression, but this gateway has not exposed a verifiable newer reference. The final reply may be missing. Automatic refresh is paused; use Refresh to retry.';
+      'Unvollständiger Verlauf: Diese Aufgabe wurde nach einer Komprimierung fortgesetzt, aber dieses Gateway hat keine überprüfbare neuere Referenz bereitgestellt. Die endgültige Antwort könnte fehlen. Die automatische Aktualisierung ist pausiert; verwende „Aktualisieren“, um es erneut zu versuchen.';
 
   @override
   String get task_partial_ancestors =>
-      'Partial history: this gateway omits compression ancestors for this task. Earlier task segments may be missing. Known rows are retained; use Refresh to retry.';
+      'Unvollständiger Verlauf: Dieses Gateway lässt die Komprimierungsvorfahren dieser Aufgabe weg. Frühere Aufgabenabschnitte könnten fehlen. Bekannte Zeilen werden beibehalten; verwende „Aktualisieren“, um es erneut zu versuchen.';
 
   @override
   String get task_missing_reference =>
-      'Task transcript unavailable: this server did not retain its session reference.';
+      'Aufgabenprotokoll nicht verfügbar: Dieser Server hat die Sitzungsreferenz nicht aufbewahrt.';
 
   @override
   String get task_missing_row_identity =>
-      'Task transcript unavailable: this server did not supply durable message row identities.';
+      'Aufgabenprotokoll nicht verfügbar: Dieser Server hat keine dauerhaften Identitäten für Nachrichtenzeilen bereitgestellt.';
 
   @override
   String get task_history_not_ready =>
-      'Task history is not available yet (HTTP 404). The task may not have flushed, or this Dashboard may not support task history. Retry to check again.';
+      'Der Aufgabenverlauf ist noch nicht verfügbar (HTTP 404). Die Aufgabe hat möglicherweise noch nicht ihren Stand geschrieben, oder dieses Dashboard unterstützt keinen Aufgabenverlauf. Erneut versuchen, um es noch einmal zu prüfen.';
 
   @override
   String get task_refresh_failed =>
-      'Could not refresh task history. Check the connection and retry.';
+      'Der Aufgabenverlauf konnte nicht aktualisiert werden. Prüfe die Verbindung und versuche es erneut.';
 
   @override
-  String get task_status_interrupted => 'Interrupted';
+  String get task_status_interrupted => 'Unterbrochen';
 
   @override
-  String get task_status_cancelled => 'Cancelled';
+  String get task_status_cancelled => 'Abgebrochen';
 
   @override
-  String get task_status_requested => 'Requested';
+  String get task_status_requested => 'Angefordert';
 
   @override
-  String get task_status_thinking => 'Thinking';
+  String get task_status_thinking => 'Denkt nach';
 
   @override
-  String get task_status_tool => 'Using a tool';
+  String get task_status_tool => 'Werkzeug wird verwendet';
 
   @override
-  String get task_status_pending => 'Pending';
+  String get task_status_pending => 'Ausstehend';
 
   @override
-  String get task_status_dispatched => 'Dispatched';
+  String get task_status_dispatched => 'Versendet';
 
   @override
   String task_status_unknown(Object status) {
-    return 'Unknown status: $status';
+    return 'Unbekannter Status: $status';
   }
 
   @override
   String task_tasks_finished(Object count) {
-    return '$count delegated task(s) finished';
+    return '$count delegierte Aufgabe(n) abgeschlossen';
   }
 
   @override
