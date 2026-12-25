@@ -8,8 +8,19 @@ String? _rwStr(Object? v) => v is String ? v : null;
 /// Tier 9 (integrate23): also cap at the exact-integer range
 /// (2^53-1); an absurd revision/seq/cursor is no authority, so it
 /// degrades to the caller's default like a non-finite value.
-int? _rwInt(Object? v) =>
-    v is num && v.isFinite && v.abs() <= 9007199254740991 ? v.toInt() : null;
+/// Tier 17 (integrate31 F1): ids/cursors/counts are non-negative exact
+/// integers. Fractional or negative numbers decline (null) instead of
+/// truncating or travelling backwards. Integral JSON doubles (20.0) are
+/// accepted as their exact integer value (20), matching JSON's one number
+/// type while rejecting 20.5.
+int? _rwInt(Object? v) {
+  if (v is! num || !v.isFinite || v < 0 || v > 9007199254740991) {
+    return null;
+  }
+  if (v is int) return v;
+  if (v != v.truncateToDouble()) return null;
+  return v.toInt();
+}
 
 /// Tier 7 (integrate21): identity fields never stringify a map/list/
 /// bool into a fabricated id; a String id is capped at 1024 (overlong
@@ -398,6 +409,7 @@ class KanbanBoardSnapshot {
     final rawCols = raw['columns'];
     final byName = <String, List<KanbanTaskCard>>{};
     final wireNames = <String>[];
+    final seenNames = <String>{};
     if (rawCols is List) {
       for (final entry in rawCols) {
         final rowMask = _rwPlan(
@@ -418,6 +430,12 @@ class KanbanBoardSnapshot {
         );
         if (rowMask & 1 == 0) continue;
         final name = (entry as Map)['name'] as String;
+        // Integrate31 F3: a duplicate column name declines the whole
+        // snapshot instead of silently overwriting the first column's
+        // tasks. Other malformed siblings still drop per Tier 6.
+        if (!seenNames.add(name)) {
+          throw KbPlanError('kanban snapshot duplicate column: $name');
+        }
         wireNames.add(name);
         final rawTasks = entry['tasks'];
         final tasks = <KanbanTaskCard>[
@@ -1834,13 +1852,31 @@ extension WorkspaceKanban on WorkspaceTarget {
             if (frameGate != 2) {
               return;
             }
+            // Strict whole-frame gate (integrate31 F1): every sibling must
+            // be a Map, and any present id must be an exact non-negative
+            // integer no greater than the frame cursor. One malformed
+            // sibling declines the whole frame before onFrame, so the
+            // caller's cursor cannot advance and no partial batch is
+            // written. An absent id stays a valid id-less event.
+            final frameCursor = cursor!;
+            final events = <KanbanEventRecord>[];
+            final eventIds = <int>{};
+            for (final item in rawEvents as List) {
+              if (item is! Map) return;
+              if (item.containsKey('id')) {
+                final eventId = _rwInt(item['id']);
+                if (eventId == null ||
+                    eventId > frameCursor ||
+                    !eventIds.add(eventId)) {
+                  return;
+                }
+              }
+              events.add(KanbanEventRecord.fromJson(item));
+            }
             onFrame(
               KanbanEventsFrame(
-                events: List.unmodifiable([
-                  for (final item in rawEvents)
-                    if (item is Map) KanbanEventRecord.fromJson(item),
-                ]),
-                cursor: cursor!,
+                events: List.unmodifiable(events),
+                cursor: frameCursor,
               ),
             );
           } on KbPlanError {

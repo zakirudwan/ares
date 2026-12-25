@@ -128,18 +128,24 @@ class GatewayApprovalRequest {
     // (requestId null, canonical, no legacy substitution, ingress
     // does not crash; rest_run_approval contract).
     for (final field in const ['run_id', 'request_id', 'server_request_id']) {
-      if (data[field] != null && data[field] is! String) {
-        throw GatewayApprovalPlanError('approval identity not string: $field');
+      final value = data[field];
+      if (value != null && (value is! String || value.isEmpty)) {
+        throw GatewayApprovalPlanError(
+          'approval identity not non-empty string: $field',
+        );
       }
     }
     final runEvent = data['_run_event'];
     if (runEvent != null && runEvent is! Map) {
       throw GatewayApprovalPlanError('approval _run_event not a map');
     }
-    if (runEvent is Map &&
-        runEvent['run_id'] != null &&
-        runEvent['run_id'] is! String) {
-      throw GatewayApprovalPlanError('approval _run_event run_id not string');
+    if (runEvent is Map) {
+      final runId = runEvent['run_id'];
+      if (runId != null && (runId is! String || runId.isEmpty)) {
+        throw GatewayApprovalPlanError(
+          'approval _run_event run_id not non-empty string',
+        );
+      }
     }
     if (rawChoiceEntries is List) {
       const knownChoices = {'once', 'session', 'always', 'deny'};
@@ -251,15 +257,22 @@ class GatewayApprovalRequest {
       allowPermanent: allowPermanent,
       smartDenied: smartDenied,
       choices: List.unmodifiable(choices),
-      runId:
-          data['run_id']?.toString() ??
-          data['_run_event']?['run_id']?.toString(),
+      runId: data['run_id'] is String
+          ? data['run_id'] as String
+          : runEvent is Map && runEvent['run_id'] is String
+          ? runEvent['run_id'] as String
+          : null,
       // A present canonical identity must be a string. Do not crash ingress,
       // stringify malformed IDs, or substitute an unrelated legacy identity.
       requestId: data.containsKey('prompt_id')
-          ? (data['prompt_id'] is String ? data['prompt_id'] as String : null)
-          : data['request_id']?.toString() ??
-                data['server_request_id']?.toString(),
+          ? (data['prompt_id'] is String && (data['prompt_id'] as String).isNotEmpty
+                ? data['prompt_id'] as String
+                : null)
+          : data['request_id'] is String
+          ? data['request_id'] as String
+          : data['server_request_id'] is String
+          ? data['server_request_id'] as String
+          : null,
       executionGeneration: data['execution_generation'],
       canonicalControl:
           data.containsKey('prompt_id') ||

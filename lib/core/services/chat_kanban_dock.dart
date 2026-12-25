@@ -542,6 +542,12 @@ class ChatKanbanDockController extends ChangeNotifier {
   static const _stableStream = Duration(seconds: 30);
   static const _maxRedialShift = 5;
 
+  /// Largest forward jump a frame cursor may take from the acked cursor
+  /// (`seen`). A frame beyond this lag is malformed and declined whole: it
+  /// can neither become the pending cursor nor advance [_cursors]. A
+  /// snapshot's `latestEventId` is authoritative and is not bounded by this.
+  static const _maxFrameCursorLag = 10000;
+
   static const _maxEntries = 200;
   static const _maxCardReads = 8;
   static const _maxMisses = 3;
@@ -1439,6 +1445,15 @@ class ChatKanbanDockController extends ChangeNotifier {
   void _onFrame(Object epoch, String board, KanbanEventsFrame frame) {
     if (_disposed || !identical(epoch, _epoch)) return;
     final seen = _cursors[board] ?? 0;
+    // Integrate31 F2: bound a frame cursor's forward lag from seen. A frame
+    // beyond the bound is declined whole instead of poisoning the pending
+    // cursor (and therefore the next ack). Snapshot latestEventId in
+    // [_readBoard] remains authoritative and is not bounded here.
+    if (frame.cursor < 0 ||
+        (frame.cursor > seen &&
+            frame.cursor - seen > _maxFrameCursorLag)) {
+      return;
+    }
     var relevant = false;
     final ids = <String>{};
     final namedIds = <int>{};

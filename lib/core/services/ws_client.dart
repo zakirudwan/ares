@@ -1602,6 +1602,21 @@ class WsClient {
         : <String, dynamic>{};
     final sessionId =
         _envelopeId(params['session_id']) ?? _envelopeId(params['sid']);
+    if (rawType == 'session.updated') {
+      // The envelope session is authoritative, but a present payload
+      // session_id is never overwritten: it must be a non-empty String
+      // equal to the envelope, otherwise the whole event (revision, model
+      // confirmation token and rewind) is declined before dispatch.
+      if (sessionId == null || sessionId.isEmpty) return null;
+      if (data.containsKey('session_id')) {
+        final payloadSessionId = data['session_id'];
+        if (payloadSessionId is! String ||
+            payloadSessionId.isEmpty ||
+            payloadSessionId != sessionId) {
+          return null;
+        }
+      }
+    }
     if (sessionId != null && sessionId.isNotEmpty) {
       data['session_id'] = sessionId;
     }
