@@ -899,14 +899,12 @@ void main() {
           'lib/nextgen/ui/server_plugins_page.dart': {
             'gateway_runtime_check.dart',
           },
-          // integrate25 mount: read-aloud card in Settings >
-          // Voice; integrate26 mount: push previews in Settings
+          // integrate26 mount: push previews in Settings
           // > Notifications; integrate28 mount: session-source
           // filter in Settings > Chat. Only those leaves may be
           // imported from settings_page, every other leaf still
           // offends.
           'lib/nextgen/ui/settings_page.dart': {
-            'read_aloud_settings_card.dart',
             'push_previews_settings.dart',
             'session_source_filter_preference.dart',
           },

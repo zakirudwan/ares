@@ -443,6 +443,103 @@ void main() {
       ]);
       await leave(tester);
     });
+
+    testWidgets('a 404 snapshot reset keeps the captured ops-board cursor for '
+        'live refresh and redial', (tester) async {
+      final api = await openLive(tester, (socket, uri, index) async {});
+      try {
+        await kanbanShown(
+          tester,
+          find.byKey(const Key('kanban-card-t_ready_0')),
+        );
+        await kanbanLive(tester, const Duration(milliseconds: 300));
+
+        await tester.tap(find.byKey(const Key('kanban-board-switcher')));
+        await kanbanStep(tester);
+        await tester.tap(find.byKey(const Key('kanban-board-row-ops-board')));
+        await kanbanShown(tester, find.byKey(const Key('kanban-card-t_ops_0')));
+        await kanbanLive(tester, const Duration(milliseconds: 500));
+        expect(events.dials.last, {
+          'profile': 'work',
+          'board': 'ops-board',
+          'since': '12',
+        });
+
+        // The next ops-board snapshot 404s; the silent reload resets to the
+        // server's default board, so _effectiveSlug drifts from ops-board.
+        final boardGetsBeforeDispatch = api.calls
+            .where(
+              (c) =>
+                  c.method == 'GET' &&
+                  c.path.endsWith('/plugins/kanban/board'),
+            )
+            .length;
+        api.board404Once.add('ops-board');
+        await tester.tap(find.byKey(const Key('kanban-dispatch-button')));
+        await kanbanShown(
+          tester,
+          find.byKey(const Key('kanban-card-t_ready_0')),
+        );
+        await kanbanStep(tester);
+        expect(find.byKey(const Key('kanban-card-t_ops_0')), findsNothing);
+        final boardGetsAfterDispatch = api.calls
+            .where(
+              (c) =>
+                  c.method == 'GET' &&
+                  c.path.endsWith('/plugins/kanban/board'),
+            )
+            .skip(boardGetsBeforeDispatch)
+            .toList();
+        expect(boardGetsAfterDispatch.map((c) => c.query['board']), [
+          'ops-board',
+          null,
+        ]);
+
+        // A frame on the still-open ops-board socket refreshes the captured
+        // board, not the drifted default: GET board=ops-board, ops cards show.
+        api.latestEventId = 99;
+        final opsSocket = events.open.entries
+            .firstWhere(
+              (entry) => entry.value.queryParameters['board'] == 'ops-board',
+            )
+            .key;
+        opsSocket.add(
+          kanbanEventsFrame([
+            {'id': 13, 'task_id': 't_ops_0', 'kind': 'commented'},
+          ], 13),
+        );
+        await kanbanShown(tester, find.byKey(const Key('kanban-card-t_ops_0')));
+        await kanbanLive(tester, const Duration(milliseconds: 500));
+        expect(delivered, contains('ops-board:13:commented'));
+        expect(find.byKey(const Key('kanban-card-t_ops_0')), findsOneWidget);
+        expect(find.byKey(const Key('kanban-card-t_ready_0')), findsNothing);
+        expect(
+          api.calls
+              .where(
+                (c) =>
+                    c.method == 'GET' &&
+                    c.path.endsWith('/plugins/kanban/board') &&
+                    c.query['board'] == 'ops-board',
+              )
+              .length,
+          greaterThanOrEqualTo(3),
+        );
+
+        // Closing the stream redials the captured board from the refreshed
+        // cursor 99.
+        await tester.runAsync(
+          () => opsSocket.close(WebSocketStatus.goingAway),
+        );
+        await kanbanLive(tester, const Duration(seconds: 2));
+        expect(events.dials.last, {
+          'profile': 'work',
+          'board': 'ops-board',
+          'since': '99',
+        });
+      } finally {
+        await leave(tester);
+      }
+    });
   });
 
   testWidgets('a bulk action that finishes after a board switch leaves the '
