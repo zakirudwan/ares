@@ -73,7 +73,9 @@ List<String> mentionNamesFromRoster(Map<String, dynamic> roster) {
   final raw = roster['profiles'];
   // Fail closed on a hostile/broken roster instead of truncating:
   // truncation could hide an ambiguous duplicate in the tail.
-  if (raw is! List || raw.length > 1024) return const [];
+  if (raw is! List || raw.length > 1024 || raw.any((row) => row is! Map)) {
+    return const [];
+  }
   final rows = raw.whereType<Map>().where(_isLocalRow).toList();
   final hermesTaken = rows.any(
     (r) =>
@@ -139,7 +141,7 @@ List<Map<String, dynamic>> resolveAgentMentionProfiles(
   String? activeProfile,
 }) {
   final raw = roster['profiles'];
-  if (raw is! List || raw.length > 1024) {
+  if (raw is! List || raw.length > 1024 || raw.any((row) => row is! Map)) {
     throw const FormatException('Invalid agent roster');
   }
   final rows = raw.whereType<Map>().where(_isLocalRow).toList();
