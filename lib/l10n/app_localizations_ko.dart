@@ -5330,17 +5330,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_thinking_2 => '생각 중';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => '옆으로 스와이프 · 제공자 탭';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint => '옆으로 스와이프 · 모델을 탭하여 선택';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => '모델 선택 휠';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      '연결된 제공자와 모델을 돌려가며 살펴보세요. 끄면 클래식 목록이 표시됩니다.';
 
   @override
   String get ng_search_models => '모델 검색';

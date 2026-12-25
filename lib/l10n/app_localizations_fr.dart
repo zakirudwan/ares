@@ -5518,17 +5518,19 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ng_thinking_2 => 'Réflexion';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint =>
+      'Balayez latéralement · Touchez un fournisseur';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint =>
+      'Balayez latéralement · Touchez un modèle pour le sélectionner';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'Roue de modèles';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      'Tournez pour parcourir les fournisseurs connectés et leurs modèles. Désactivez-la pour retrouver la liste classique.';
 
   @override
   String get ng_search_models => 'Rechercher des modèles';

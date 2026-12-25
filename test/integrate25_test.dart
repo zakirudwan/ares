@@ -600,20 +600,20 @@ void main() {
     // Per-locale long-identical ceiling, exact measured values;
     // untranslated debt may only shrink per locale.
     const ceilings = <String, int>{
-      'ar': 25,
-      'de': 57,
-      'es': 56,
-      'fr': 54,
-      'ja': 50,
-      'ko': 51,
+      'ar': 22,
+      'de': 54,
+      'es': 53,
+      'fr': 51,
+      'ja': 47,
+      'ko': 48,
       'pl': 10,
-      'pt': 59,
-      'pt_BR': 58,
-      'ru': 53,
-      'uk': 31,
-      'zh': 49,
-      'zh_Hans': 49,
-      'zh_Hant': 21,
+      'pt': 56,
+      'pt_BR': 55,
+      'ru': 50,
+      'uk': 28,
+      'zh': 46,
+      'zh_Hans': 46,
+      'zh_Hant': 18,
     };
     Map<String, dynamic> arb(String locale) =>
         jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
@@ -631,7 +631,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(623));
+    expect(total, lessThanOrEqualTo(584));
     // Every workflow uses: is SHA40-pinned, exact count.
     var uses = 0;
     final sha40 = RegExp(r'uses:\s*\S+@[0-9a-f]{40}\s');

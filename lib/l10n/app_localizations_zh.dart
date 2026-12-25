@@ -5231,17 +5231,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ng_thinking_2 => '思考';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => '左右滑动 · 点按提供商';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint => '左右滑动 · 点按模型进行选择';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => '模型选择轮盘';
 
   @override
-  String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+  String get ng_wheel_model_picker_summary => '转动轮盘浏览已连接的提供商及其模型。关闭后将使用经典列表。';
 
   @override
   String get ng_search_models => '搜索模型';
@@ -23399,17 +23398,16 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get ng_thinking_2 => '思考';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => '左右滑动 · 点按提供商';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint => '左右滑动 · 点按模型进行选择';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => '模型选择轮盘';
 
   @override
-  String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+  String get ng_wheel_model_picker_summary => '转动轮盘浏览已连接的提供商及其模型。关闭后将使用经典列表。';
 
   @override
   String get ng_search_models => '搜索模型';
@@ -41567,17 +41565,16 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get ng_thinking_2 => '思考';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => '左右滑動 · 點按供應商';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint => '左右滑動 · 點按模型進行選擇';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => '模型選擇轉盤';
 
   @override
-  String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+  String get ng_wheel_model_picker_summary => '轉動轉盤瀏覽已連接的供應商及其模型。關閉後將使用經典清單。';
 
   @override
   String get ng_search_models => '搜尋模型';

@@ -5326,17 +5326,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ng_thinking_2 => '思考';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => '横にスワイプ · プロバイダーをタップ';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint => '横にスワイプ · モデルをタップして選択';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'モデル選択ホイール';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      '接続済みのプロバイダーとモデルを回して切り替えられます。オフにすると従来のリスト表示になります。';
 
   @override
   String get ng_search_models => 'モデルを検索';

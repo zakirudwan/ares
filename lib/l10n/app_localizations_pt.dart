@@ -5508,17 +5508,19 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ng_thinking_2 => 'A pensar';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint =>
+      'Deslize lateralmente · Toque num fornecedor';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint =>
+      'Deslize lateralmente · Toque num modelo para o selecionar';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'Roda de modelos';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      'Rode para percorrer os fornecedores ligados e os respetivos modelos. Desative-a para usar a lista clássica.';
 
   @override
   String get ng_search_models => 'Pesquisar modelos';
@@ -24886,17 +24888,19 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get ng_thinking_2 => 'Pensando';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint =>
+      'Deslize para o lado · Toque em um provedor';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint =>
+      'Deslize para o lado · Toque em um modelo para selecioná-lo';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'Roda de modelos';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      'Gire para percorrer os provedores conectados e seus modelos. Desative-a para usar a lista clássica.';
 
   @override
   String get ng_search_models => 'Buscar modelos';

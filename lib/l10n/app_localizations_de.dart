@@ -5510,17 +5510,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get ng_thinking_2 => 'Denken';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint => 'Seitlich wischen · Anbieter antippen';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint =>
+      'Seitlich wischen · Modell zum Auswählen antippen';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'Modellrad';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      'Durch die verbundenen Anbieter und ihre Modelle drehen. Für die klassische Liste deaktivieren.';
 
   @override
   String get ng_search_models => 'Modelle suchen';
