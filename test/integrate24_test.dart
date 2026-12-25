@@ -2,7 +2,7 @@
 // hydration, parse tier10 (F1 toString-spoof decline, F2
 // multi_select, F3 finite insight/audio/wake, F4 project), a11y
 // plain loading labels + 48dp maintenance, CI rust toolchain
-// 1.100.1 pins, l10n long-identical ratchet 623. Leaf: none
+// 1.100.1 pins, l10n long-identical ratchet 584. Leaf: none
 // added, 58 lib files still missing vs Ares v5.5.2 (honest).
 import 'dart:convert';
 import 'dart:io';
@@ -361,11 +361,11 @@ void main() {
     expect(total, 8);
   });
 
-  test('l10n long-identical ceiling ratchet 623, leaf none', () {
+  test('l10n long-identical ceiling ratchet 584, leaf none', () {
     // Long (>20 chars) strings still identical to English across
     // the 14 non-en locales: untranslated debt may only shrink.
     // Ceiling measured at integrate24 (no ARB change this round).
-    const ceiling = 623;
+    const ceiling = 584;
     Map<String, dynamic> arb(String locale) =>
         jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
     final en = arb('en');

@@ -888,20 +888,20 @@ void main() {
       // values identical to en with >= 3 words, per locale. The
       // ratchet only ever tightens; new filler fails here.
       const fillerCeiling = {
-        'ar': 37,
-        'de': 78,
-        'es': 76,
-        'fr': 76,
-        'ja': 69,
-        'ko': 70,
+        'ar': 33,
+        'de': 74,
+        'es': 72,
+        'fr': 72,
+        'ja': 65,
+        'ko': 66,
         'pl': 19,
-        'pt': 79,
-        'pt_BR': 79,
-        'ru': 73,
-        'uk': 44,
-        'zh': 68,
-        'zh_Hans': 68,
-        'zh_Hant': 33,
+        'pt': 75,
+        'pt_BR': 75,
+        'ru': 69,
+        'uk': 40,
+        'zh': 64,
+        'zh_Hans': 64,
+        'zh_Hant': 29,
       };
       // ICU-aware placeholder names: {name} or {name, plural|select|
       // number|date|time ...}; branch literal text like {Chats, 1 ..}

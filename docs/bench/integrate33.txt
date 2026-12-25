@@ -1,0 +1,23 @@
+integrate33 benchmark rerun (non-regression) on helper/hermes-integrate33-20261225
+Baseline: main b1714215a6f1861ed7e525c83fed55be1f304280 — rerun of existing benchmarks, NOT a new delta.
+Dart: dart run tool/bench_integrate30_live_tool_join.dart
+bench integrate30 live-tool join seed=20261225 rounds=30 ABBA
+n=0 old_median_us=0.0 old_p95_us=0 new_median_us=0.0 new_p95_us=3 median_delta_pct=0.00 new_wins=0/30 checksum=0
+n=1 old_median_us=0.0 old_p95_us=2 new_median_us=2.0 new_p95_us=5 median_delta_pct=0.00 new_wins=0/30 checksum=0
+n=256 old_median_us=587.0 old_p95_us=1274 new_median_us=119.0 new_p95_us=353 median_delta_pct=-79.73 new_wins=30/30 checksum=4270
+n=1000 old_median_us=4560.0 old_p95_us=8797 new_median_us=94.5 new_p95_us=259 median_delta_pct=-97.93 new_wins=30/30 checksum=65072
+n=10000 old_median_us=599687.5 old_p95_us=621610 new_median_us=1074.0 new_p95_us=1699 median_delta_pct=-99.82 new_wins=30/30 checksum=7080632
+
+Rust: cargo run --manifest-path rust/Cargo.toml --release --example bench_cdi_live_tool_plan
+bench cdi live-tool keep plan rounds=30 ABBA clone-outside-timing
+n=0 old_median_ns=30 old_p95_ns=30 new_median_ns=30 new_p95_ns=30 median_delta_pct=0.00 new_wins=1/30 checksum=0
+n=1 old_median_ns=40 old_p95_ns=50 new_median_ns=30 new_p95_ns=40 median_delta_pct=-25.00 new_wins=20/30 checksum=0
+n=256 old_median_ns=60 old_p95_ns=120 new_median_ns=60 new_p95_ns=90 median_delta_pct=0.00 new_wins=22/30 checksum=32297
+n=1000 old_median_ns=80 old_p95_ns=120 new_median_ns=70 new_p95_ns=90 median_delta_pct=-12.50 new_wins=20/30 checksum=490600
+n=10000 old_median_ns=460 old_p95_ns=840 new_median_ns=309 new_p95_ns=421 median_delta_pct=-32.83 new_wins=28/30 checksum=48995113
+
+Rerun baseline summary (not a new delta), requested median+p95:
+Dart 1000: old_median_us=4560.0 old_p95_us=8797 -> new_median_us=94.5 new_p95_us=259 (delta -97.93%, new_wins=30/30, checksum=65072)
+Dart 10000: old_median_us=599687.5 old_p95_us=621610 -> new_median_us=1074.0 new_p95_us=1699 (delta -99.82%, new_wins=30/30, checksum=7080632)
+Rust 1000: old_median_ns=80 old_p95_ns=120 -> new_median_ns=70 new_p95_ns=90 (delta -12.50%, new_wins=20/30, checksum=490600)
+Rust 10000: old_median_ns=460 old_p95_ns=840 -> new_median_ns=309 new_p95_ns=421 (delta -32.83%, new_wins=28/30, checksum=48995113)

@@ -1065,20 +1065,20 @@ void main() {
         'zh_Hant',
       ];
       const sameAsEn = {
-        'ar': 75,
-        'de': 238,
-        'es': 177,
-        'fr': 208,
-        'ja': 133,
-        'ko': 136,
+        'ar': 71,
+        'de': 234,
+        'es': 173,
+        'fr': 204,
+        'ja': 129,
+        'ko': 132,
         'pl': 100,
-        'pt': 183,
-        'pt_BR': 191,
-        'ru': 140,
-        'uk': 90,
-        'zh': 130,
-        'zh_Hans': 130,
-        'zh_Hant': 68,
+        'pt': 179,
+        'pt_BR': 187,
+        'ru': 136,
+        'uk': 86,
+        'zh': 126,
+        'zh_Hans': 126,
+        'zh_Hant': 64,
       };
       Map<String, Object?> arb(String locale) {
         final decoded =

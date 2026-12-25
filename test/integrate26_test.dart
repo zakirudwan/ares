@@ -433,20 +433,20 @@ void main() {
     // Per-locale short (<=20 chars) identical-to-English
     // ceilings, exact measured values; debt may only shrink.
     const ceilings = <String, int>{
-      'ar': 50,
-      'de': 181,
-      'es': 121,
-      'fr': 154,
-      'ja': 83,
-      'ko': 85,
+      'ar': 49,
+      'de': 180,
+      'es': 120,
+      'fr': 153,
+      'ja': 82,
+      'ko': 84,
       'pl': 90,
-      'pt': 124,
-      'pt_BR': 133,
-      'ru': 87,
-      'uk': 59,
-      'zh': 81,
-      'zh_Hans': 81,
-      'zh_Hant': 47,
+      'pt': 123,
+      'pt_BR': 132,
+      'ru': 86,
+      'uk': 58,
+      'zh': 80,
+      'zh_Hans': 80,
+      'zh_Hant': 46,
     };
     Map<String, dynamic> arb(String locale) =>
         jsonDecode(_src('lib/l10n/app_$locale.arb')) as Map<String, dynamic>;
@@ -464,7 +464,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(1376));
+    expect(total, lessThanOrEqualTo(1363));
     // SDK-paired deps stay lock-pinned exact (version + sha).
     final lock = _src('pubspec.lock');
     expect(

@@ -5495,17 +5495,19 @@ class AppLocalizationsRu extends AppLocalizations {
   String get ng_thinking_2 => 'Размышление';
 
   @override
-  String get ng_wheel_providers_hint => 'Swipe sideways · Tap a provider';
+  String get ng_wheel_providers_hint =>
+      'Проведите вбок · Нажмите на провайдера';
 
   @override
-  String get ng_wheel_models_hint => 'Swipe sideways · Tap a model to select';
+  String get ng_wheel_models_hint =>
+      'Проведите вбок · Нажмите на модель, чтобы выбрать её';
 
   @override
-  String get ng_wheel_model_picker => 'Wheel model picker';
+  String get ng_wheel_model_picker => 'Колесо выбора модели';
 
   @override
   String get ng_wheel_model_picker_summary =>
-      'Spin through connected providers and their models. Turn off for the classic list.';
+      'Прокручивайте подключённых провайдеров и их модели. Отключите, чтобы вернуться к классическому списку.';
 
   @override
   String get ng_search_models => 'Поиск моделей';
