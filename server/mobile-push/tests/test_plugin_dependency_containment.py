@@ -5,6 +5,7 @@ MOBILE_PUSH = Path(__file__).resolve().parents[1]
 PLUGIN_YAML = MOBILE_PUSH / "plugin.yaml"
 PYPROJECT = MOBILE_PUSH / "pyproject.toml"
 RELAY_INSTALL = MOBILE_PUSH.parent / "ares-push-relay" / "install.sh"
+WORKFLOW = MOBILE_PUSH.parent.parent / ".github" / "workflows" / "native-server.yml"
 
 
 def _version_tuple(version):
@@ -79,6 +80,25 @@ def _pyproject_pins():
     return pins
 
 
+def _pyproject_test_pins():
+    text = PYPROJECT.read_text(encoding="utf-8")
+    section = re.search(
+        r"(?ms)^\[project\.optional-dependencies\]\s*\n(.*?)(?=^\[|\Z)", text
+    )
+    assert section is not None, "optional dependencies missing from pyproject.toml"
+    match = re.search(r"(?ms)^test\s*=\s*\[(.*?)\]", section.group(1))
+    assert match is not None, "test extra missing from pyproject.toml"
+    entries = re.findall(r"[\"']([^\"']+)[\"']", match.group(1))
+    pins = {}
+    for entry in entries:
+        pin = re.fullmatch(r"([A-Za-z0-9_.-]+)==([^=]+)", entry.strip())
+        assert pin is not None, f"not an exact pin: {entry!r}"
+        name = pin.group(1)
+        assert name not in pins, f"duplicate pyproject pin {name}"
+        pins[name] = pin.group(2)
+    return pins
+
+
 def _relay_pins():
     lines = RELAY_INSTALL.read_text(encoding="utf-8").splitlines()
     start = next(
@@ -102,6 +122,23 @@ def _relay_pins():
         assert name not in pins, f"duplicate relay pin {name}"
         pins[name] = pin.group(2)
     return pins
+
+
+def _workflow_server_install_line():
+    lines = WORKFLOW.read_text(encoding="utf-8").splitlines()
+    start = next(
+        (index for index, line in enumerate(lines) if line.rstrip() == "  server:"),
+        None,
+    )
+    assert start is not None, "server job missing from native-server.yml"
+    server_lines = []
+    for line in lines[start + 1 :]:
+        if re.match(r"^  [A-Za-z0-9_.-]+:\s*$", line):
+            break
+        server_lines.append(line)
+    install_lines = [line for line in server_lines if "pip install" in line]
+    assert len(install_lines) == 1, "expected one pip install line in server job"
+    return install_lines[0]
 
 
 def test_all_four_pyproject_pins_are_contained_by_plugin_ranges():
@@ -132,3 +169,24 @@ def test_cryptography_range_boundaries_and_not_an_exact_pin():
     assert not _satisfies("43.0.0", spec)
     assert not _satisfies("43.9.9", spec)
     assert _satisfies("50.0.2", spec)
+
+
+def test_workflow_install_has_no_duplicate_pins():
+    install_line = _workflow_server_install_line()
+    assert "-e 'server/mobile-push[test]'" in install_line
+    pins = re.findall(r"[A-Za-z0-9_.-]+==[^\s'\"]+", install_line)
+    assert pins == [], f"duplicate pins in workflow install: {pins}"
+
+
+def test_all_relay_pins_match_pyproject():
+    project = {
+        **_pyproject_pins(),
+        **_pyproject_test_pins(),
+    }
+    relay = _relay_pins()
+    assert set(relay) == {"pywebpush", "cryptography", "dnspython", "requests"}
+    for name, version in relay.items():
+        assert name in project, f"{name} missing from pyproject.toml"
+        assert version == project[name], (
+            f"{name} relay pin {version} != pyproject {project[name]}"
+        )

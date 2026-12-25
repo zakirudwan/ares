@@ -1,0 +1,27 @@
+integrate36 benchmark rerun (non-regression) on helper/hermes-integrate36-20261226
+Baseline: main c9fb94ba092cb730f3c783a7bffedd04dcd00767 — rerun of existing benchmarks, NOT a new delta.
+Dart: dart run tool/bench_integrate30_live_tool_join.dart
+Running build hooks...Running build hooks...bench integrate30 live-tool join seed=20261225 rounds=30 ABBA
+n=0 old_median_us=0.0 old_p95_us=0 new_median_us=0.0 new_p95_us=3 median_delta_pct=0.00 new_wins=0/30 checksum=0
+n=1 old_median_us=0.0 old_p95_us=3 new_median_us=2.0 new_p95_us=6 median_delta_pct=0.00 new_wins=2/30 checksum=0
+n=256 old_median_us=420.0 old_p95_us=1816 new_median_us=312.5 new_p95_us=407 median_delta_pct=-25.60 new_wins=30/30 checksum=4270
+n=1000 old_median_us=4698.5 old_p95_us=6264 new_median_us=141.0 new_p95_us=190 median_delta_pct=-97.00 new_wins=30/30 checksum=65072
+n=10000 old_median_us=604254.0 old_p95_us=635399 new_median_us=1083.0 new_p95_us=14471 median_delta_pct=-99.82 new_wins=30/30 checksum=7080632
+
+Rust: cargo run --manifest-path rust/Cargo.toml --release --example bench_cdi_live_tool_plan
+    Finished `release` profile [optimized] target(s) in 0.05s
+     Running `rust/target/release/examples/bench_cdi_live_tool_plan`
+bench cdi live-tool keep plan rounds=30 ABBA clone-outside-timing
+n=0 old_median_ns=29 old_p95_ns=31 new_median_ns=30 new_p95_ns=31 median_delta_pct=3.45 new_wins=9/30 checksum=0
+n=1 old_median_ns=40 old_p95_ns=61 new_median_ns=30 new_p95_ns=31 median_delta_pct=-25.00 new_wins=30/30 checksum=0
+n=256 old_median_ns=61 old_p95_ns=120 new_median_ns=51 new_p95_ns=90 median_delta_pct=-16.39 new_wins=21/30 checksum=32297
+n=1000 old_median_ns=80 old_p95_ns=120 new_median_ns=71 new_p95_ns=80 median_delta_pct=-11.25 new_wins=22/30 checksum=490600
+n=10000 old_median_ns=450 old_p95_ns=820 new_median_ns=309 new_p95_ns=541 median_delta_pct=-31.33 new_wins=28/30 checksum=48995113
+
+Rerun baseline summary (not a new delta), requested median+p95:
+Dart 1000: old_median_us=4698.5 old_p95_us=6264 -> new_median_us=141.0 new_p95_us=190 (delta -97.00%, new_wins=30/30, checksum=65072)
+Dart 10000: old_median_us=604254.0 old_p95_us=635399 -> new_median_us=1083.0 new_p95_us=14471 (delta -99.82%, new_wins=30/30, checksum=7080632)
+Rust 1000: old_median_ns=80 old_p95_ns=120 -> new_median_ns=71 new_p95_ns=80 (delta -11.25%, new_wins=22/30, checksum=490600)
+Rust 10000: old_median_ns=450 old_p95_ns=820 -> new_median_ns=309 new_p95_ns=541 (delta -31.33%, new_wins=28/30, checksum=48995113)
+APK unmeasured: unsigned, no artifact.
+RSS unmeasured: no harness.
