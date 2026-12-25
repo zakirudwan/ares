@@ -1128,8 +1128,8 @@ class WiringTest(unittest.TestCase):
                 "835bc282b73e332dc76f898bd71e2772",
             # Integrate30: pinned native server dependencies.
             "native-server.yml":
-                "8f55b81cff4f3c504032666cd473d30f"
-                "f45e9bd4ae42c599d000daa4266ec0e9",
+                "ab3049e12f96f14cac6765b27b9bf9bf"
+                "78da83bc9abf529916e83e4604488bef",
             # Integrate19: top-level read-only, write at job level.
             # Integrate21: signing job isolation (build/sign/publish,
             # automotive split, linux needs sign skipped).
