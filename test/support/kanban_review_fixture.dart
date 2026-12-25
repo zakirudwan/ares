@@ -72,6 +72,9 @@ class KanbanReviewApi {
   /// to a completer the next such reply waits on.
   final holds = <String, Completer<void>>{};
 
+  /// Boards whose next `GET /board` snapshot answers 404 (archived/deleted).
+  final board404Once = <String>{};
+
   /// `latest_event_id` the board snapshot reports (cursor seed).
   int latestEventId = 12;
 
@@ -171,6 +174,12 @@ class KanbanReviewApi {
     if (path == '$root/board') {
       if (++_boardGets > 1 && boardHoldAfterFirst != null) {
         await boardHoldAfterFirst!.future;
+      }
+      if (request.method == 'GET' && board404Once.remove(board)) {
+        return http.Response(
+          jsonEncode({'detail': 'Board not found'}),
+          404,
+        );
       }
       final tasks = tasksOn(board);
       return _json({
