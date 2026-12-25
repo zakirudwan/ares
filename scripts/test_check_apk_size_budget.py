@@ -1126,10 +1126,10 @@ class WiringTest(unittest.TestCase):
             "build-apk-rust.yml":
                 "26554404b98ff1778e96ec51a30563bd"
                 "835bc282b73e332dc76f898bd71e2772",
-            # Integrate30: pinned native server dependencies.
+            # Integrate36: dedup python pins to pyproject.
             "native-server.yml":
-                "ab3049e12f96f14cac6765b27b9bf9bf"
-                "78da83bc9abf529916e83e4604488bef",
+                "3744d5df45b09fae03d7ef976900a9f82"
+                "e97fd58490b6316b9cc376ad6a13330",
             # Integrate19: top-level read-only, write at job level.
             # Integrate21: signing job isolation (build/sign/publish,
             # automotive split, linux needs sign skipped).

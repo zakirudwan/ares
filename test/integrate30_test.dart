@@ -809,8 +809,9 @@ void main() {
     test('dependency and CI pins stay exact', () {
       String src(String path) => File(path).readAsStringSync();
       final workflow = src('.github/workflows/native-server.yml');
-      expect(workflow, contains("'requests==2.33.0'"));
-      expect(workflow, contains("'cryptography==51.0.0'"));
+      expect(workflow, isNot(contains("'requests==2.33.0'")));
+      expect(workflow, isNot(contains("'cryptography==51.0.0'")));
+      expect(workflow, contains('server/mobile-push[test]'));
       expect(
         src('server/mobile-push/pyproject.toml'),
         contains('"requests==2.33.0"'),

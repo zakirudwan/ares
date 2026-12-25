@@ -81,10 +81,10 @@ class NativeCiConfigurationTest(unittest.TestCase):
 
     def test_ci_runs_push_relay_transport_regressions(self):
         workflow = (ROOT / ".github/workflows/native-server.yml").read_text()
-        self.assertIn("server/mobile-push[test]", workflow)
+        self.assertIn("-e 'server/mobile-push[test]'", workflow)
         pyproject = (ROOT / "server/mobile-push/pyproject.toml").read_text()
         self.assertIn('"requests==2.33.0"', pyproject)
-        self.assertIn("'requests==2.33.0'", workflow)
+        self.assertNotIn("'requests==2.33.0'", workflow)
         self.assertIn(
             "python -m unittest discover -s server/ares-push-relay/tests",
             workflow,
