@@ -419,13 +419,10 @@ class _ProviderBrowserOAuthScreenState extends State<ProviderBrowserOAuthScreen>
     try {
       final catalog = await _client.getProviderOAuthCatalog();
       if (!_current(generation)) return false;
-      final rows = catalog['providers'];
-      if (rows is! List) return false;
-      final matches = rows
-          .whereType<Map>()
-          .map((row) => OAuthProvider.fromJson(Map<String, dynamic>.from(row)))
-          .where((provider) => provider.id == widget.provider.id)
-          .toList();
+      // Strict parse: a malformed or duplicate sibling declines the catalog.
+      final matches = parseOAuthCatalog(
+        catalog['providers'],
+      ).where((provider) => provider.id == widget.provider.id).toList();
       final single = matches.length == 1;
       final statusKnown = single && matches.single.statusKnown;
       if (!_pobBool(

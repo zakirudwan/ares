@@ -132,7 +132,9 @@ List<TurnChangedFile> changedFilesInLatestTurn(
     final content = message.containsKey('display_content')
         ? message['display_content']
         : message['content'];
-    if (id is String && content is String) results[id] = content;
+    if (id is String && id.isNotEmpty && content is String) {
+      results[id] = content;
+    }
   }
   final parts =
       <
@@ -153,8 +155,13 @@ List<TurnChangedFile> changedFilesInLatestTurn(
       final rawName = function is Map ? function['name'] : call['name'];
       final name = rawName is String ? rawName : null;
       final args = function is Map ? function['arguments'] : call['arguments'];
-      final id = call['id'] is String ? call['id'] as String : null;
-      final output = id == null ? null : results[id];
+      final rawId = call['id'];
+      // Tier 16: only a non-empty String call id joins a result. Missing,
+      // empty or non-String ids are skipped (no stringify/name fallback), so
+      // a malformed id can never activate the changed-files card.
+      if (rawId is! String || rawId.isEmpty) continue;
+      final id = rawId;
+      final output = results[id];
       final parsed = output == null ? null : _decode(output);
       final failed =
           parsed is Map &&

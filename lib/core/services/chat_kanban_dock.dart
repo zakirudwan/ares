@@ -235,17 +235,15 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
         final list = row['tool_calls'];
         if (list is List) {
           for (final call in list) {
-            final id = call is Map && call['id'] is String
-                ? call['id'] as String
-                : null;
-            if (id != null) hiddenCalls.add(id);
+            final rawId = call is Map ? call['id'] : null;
+            if (rawId is String && rawId.isNotEmpty) hiddenCalls.add(rawId);
           }
         }
       }
-      final toolCallId = row['tool_call_id'] is String
-          ? row['tool_call_id'] as String
-          : null;
-      if (toolCallId != null) hiddenCalls.add(toolCallId);
+      final toolCallId = row['tool_call_id'];
+      if (toolCallId is String && toolCallId.isNotEmpty) {
+        hiddenCalls.add(toolCallId);
+      }
       continue;
     }
     if (roleCodeOf(row) != 1) continue;
@@ -256,7 +254,9 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
       final fn = call['function'];
       final rawName = fn is Map ? fn['name'] : call['name'];
       final name = rawName is String ? rawName : null;
-      final id = call['id'] is String ? call['id'] as String : null;
+      // Tier 16: only a non-empty String call id can join its result.
+      final rawId = call['id'];
+      final id = rawId is String && rawId.isNotEmpty ? rawId : null;
       final kindCode = name == null
           ? 0
           : chatKanbanToolKind(name) == 'create'
@@ -283,11 +283,13 @@ List<ChatKanbanSeed> chatKanbanSeedsFromHistoryRows(
   for (final row in materialized) {
     if (roleCodeOf(row) != 2) continue;
     if (BackgroundReport.isHiddenDisplayRow(row)) continue;
-    final resultId = row['tool_call_id'] is String
-        ? row['tool_call_id'] as String
-        : null;
+    // Tier 16: a non-String/empty/missing tool_call_id never joins and
+    // never falls back to the row name to activate a kanban card.
+    final rawResultId = row['tool_call_id'];
+    if (rawResultId is! String || rawResultId.isEmpty) continue;
+    final resultId = rawResultId;
     if (hiddenCalls.contains(resultId)) continue;
-    final call = resultId == null ? null : calls[resultId];
+    final call = calls[resultId];
     final rawRowName = row['name'] ?? row['tool_name'] ?? row['toolCallName'];
     final name = call?.name ?? (rawRowName is String ? rawRowName : null);
     if (name == null) continue;

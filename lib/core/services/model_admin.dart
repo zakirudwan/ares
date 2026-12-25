@@ -702,41 +702,56 @@ class ProviderAccountRow {
 
 List<ProviderAccountRow> providerAccounts(Map<String, dynamic> body) {
   final rows = body['providers'];
-  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List))) == 1) {
+  if ((_cm(() => rust_cm.modelResponseShapeCode(isList: rows is List))) == 1 ||
+      rows is! List) {
     throw const ModelAdminException(ModelAdminFailure.responseShape);
   }
-  return [
-    for (final row in rows as List)
-      if (row is Map &&
-          ((_cm(
-                () => rust_cm.modelAccountRowCode(
-                  isMap: true,
-                  idIsString: row['id'] is String,
-                  idValid:
-                      row['id'] is String &&
-                      RegExp(
-                        r'^[a-zA-Z0-9_-]{1,128}$',
-                      ).hasMatch(row['id'] as String),
-                  nameString: row['name'] is String,
-                ),
-              )) ==
-              1))
-        ProviderAccountRow(
-          id: row['id'] as String,
-          name: row['name'] as String,
-          loggedIn:
-              ((_cm(
-                () => rust_cm.modelLoggedInCode(
-                  statusIsMap: row['status'] is Map,
-                  loggedInTrue:
-                      row['status'] is Map &&
-                      row['status']['logged_in'] == true,
-                ),
-              )) ==
-              1),
-          disconnectable: row['disconnectable'] == true,
-        ),
-  ];
+  // REVISE (integrate30): strict whole-response decline. A malformed
+  // sibling (non-Map, invalid/non-String id, non-String name) or a
+  // duplicate id declines the entire catalog instead of being silently
+  // dropped, so a spoofed/shadow account row cannot hide among valid
+  // ones (secure-code-review YELLOW: identity confusion).
+  final seenIds = <String>{};
+  final accounts = <ProviderAccountRow>[];
+  for (final row in rows) {
+    if (row is! Map ||
+        ((_cm(
+              () => rust_cm.modelAccountRowCode(
+                isMap: true,
+                idIsString: row['id'] is String,
+                idValid:
+                    row['id'] is String &&
+                    RegExp(
+                      r'^[a-zA-Z0-9_-]{1,128}$',
+                    ).hasMatch(row['id'] as String),
+                nameString: row['name'] is String,
+              ),
+            )) !=
+            1)) {
+      throw const ModelAdminException(ModelAdminFailure.responseShape);
+    }
+    final id = row['id'] as String;
+    if (!seenIds.add(id)) {
+      throw const ModelAdminException(ModelAdminFailure.responseShape);
+    }
+    accounts.add(
+      ProviderAccountRow(
+        id: id,
+        name: row['name'] as String,
+        loggedIn:
+            ((_cm(
+              () => rust_cm.modelLoggedInCode(
+                statusIsMap: row['status'] is Map,
+                loggedInTrue:
+                    row['status'] is Map && row['status']['logged_in'] == true,
+              ),
+            )) ==
+            1),
+        disconnectable: row['disconnectable'] == true,
+      ),
+    );
+  }
+  return accounts;
 }
 
 class DelegationLimits {
