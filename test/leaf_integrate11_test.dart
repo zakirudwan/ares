@@ -80,6 +80,9 @@ void main() {
           'lib/core/services/desktop_local_runtime/desktop_local_runtime_platform.dart':
               {'hermes_install_paths.dart'},
           'lib/nextgen/ui/server_plugins_page.dart': {'server_plugins.dart'},
+          // Integrate29: RoomMedallion is wired into the bots rooms list
+          // (room name is passed as semanticLabel per the leaf gate).
+          'lib/core/screens/bots_screen.dart': {'room_medallion.dart'},
         },
       );
       expect(offenders, <String>[]);

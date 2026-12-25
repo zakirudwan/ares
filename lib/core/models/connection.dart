@@ -420,8 +420,19 @@ class SavedConnection {
   }
 
   factory SavedConnection.fromMap(Map<String, dynamic> map) {
+    String? optString(String field, Object? v) {
+      if (v == null || v is String) return v as String?;
+      throw FormatException('invalid connection field: $field');
+    }
+
+    bool optBool(String field, Object? v, {bool fallback = false}) {
+      if (v == null) return fallback;
+      if (v is bool) return v;
+      throw FormatException('invalid connection field: $field');
+    }
+
     String? nonEmpty(Object? v) {
-      final s = v as String?;
+      final s = optString('string', v);
       final trimmed = s?.trim();
       final twin = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
       if (s != null && _hasUnpairedSurrogate(s)) return twin;
@@ -448,38 +459,73 @@ class SavedConnection {
 
     // Secret values never enter Rust; keep the Dart original for these.
     String? nonEmptySecret(Object? v) {
-      final s = (v as String?)?.trim();
+      final s = optString('dashboard_password', v)?.trim();
       return (s == null || s.isEmpty) ? null : s;
     }
 
+    // Tier 15 (integrate29): validate every field before constructing so a
+    // malformed saved connection raises a typed FormatException instead
+    // of a raw TypeError, and a malformed client certificate is never
+    // silently dropped (which would disable mTLS).
+    final rawId = map['id'];
+    final rawLabel = map['label'];
+    final rawHost = map['host'];
+    if (rawId is! String || rawLabel is! String || rawHost is! String) {
+      throw const FormatException('invalid connection identity');
+    }
+    final rawPort = map['port'];
+    if (rawPort != null && rawPort is! int) {
+      throw const FormatException('invalid connection field: port');
+    }
+    final rawDashboardPort = map['dashboard_port'];
+    if (rawDashboardPort != null && rawDashboardPort is! int) {
+      throw const FormatException('invalid connection field: dashboard_port');
+    }
+    final rawApiKey = optString('api_key', map['api_key']);
+    final rawGatewayPrefix = optString('gateway_prefix', map['gateway_prefix']);
+    final rawDashboardPrefix = optString(
+      'dashboard_prefix',
+      map['dashboard_prefix'],
+    );
+
+    final rawCertificate = map['client_certificate'];
+    ClientCertificateConfig? certificate;
+    if (rawCertificate != null) {
+      if (rawCertificate is! Map) {
+        throw const FormatException('invalid client certificate metadata');
+      }
+      try {
+        certificate = ClientCertificateConfig.fromJson(
+          Map<String, dynamic>.from(rawCertificate),
+        );
+      } catch (_) {
+        throw const FormatException('invalid client certificate metadata');
+      }
+    }
+
     return SavedConnection(
-      id: map['id'] as String,
-      label: map['label'] as String,
-      host: map['host'] as String,
-      port: (map['port'] as int?) ?? 8642,
+      id: rawId,
+      label: rawLabel,
+      host: rawHost,
+      port: rawPort ?? 8642,
       // Legacy plaintext fields are accepted only so ConnectionManager can
       // migrate existing installs before rewriting sanitized metadata.
-      apiKey: (map['api_key'] as String?) ?? '',
-      useHttps: (map['use_https'] as bool?) ?? false,
-      gatewayPrefix: map['gateway_prefix'] as String?,
-      dashboardPrefix: map['dashboard_prefix'] as String?,
-      dashboardProxied: (map['dashboard_proxied'] as bool?) ?? false,
+      apiKey: rawApiKey ?? '',
+      useHttps: optBool('use_https', map['use_https']),
+      gatewayPrefix: rawGatewayPrefix,
+      dashboardPrefix: rawDashboardPrefix,
+      dashboardProxied: optBool('dashboard_proxied', map['dashboard_proxied']),
       desktopGatewayUrl: nonEmpty(map['desktop_gateway_url']),
-      dashboardPortOverride: map['dashboard_port'] as int?,
+      dashboardPortOverride: rawDashboardPort,
       dashboardUsername: nonEmpty(map['dashboard_username']),
       dashboardPassword: nonEmptySecret(map['dashboard_password']),
       gatewayProfile: nonEmpty(map['gateway_profile']),
-      clientCertificate: switch (map['client_certificate']) {
-        final Map<dynamic, dynamic> value => ClientCertificateConfig.fromJson(
-          Map<String, dynamic>.from(value),
-        ),
-        _ => null,
-      },
-      singleLogin: (map['single_login'] as bool?) ?? false,
+      clientCertificate: certificate,
+      singleLogin: optBool('single_login', map['single_login']),
       signInMethod: nonEmpty(map['sign_in_method']),
       fleetKind: nonEmpty(map['fleet_kind']),
-      fleetReconnect: map['fleet_reconnect'] == true,
-      tailnetEnabled: map['tailnet_enabled'] == true,
+      fleetReconnect: optBool('fleet_reconnect', map['fleet_reconnect']),
+      tailnetEnabled: optBool('tailnet_enabled', map['tailnet_enabled']),
     );
   }
 

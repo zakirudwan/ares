@@ -10,6 +10,7 @@ import '../services/connection_mutation_barrier.dart';
 import '../services/portable_profile_bundle.dart';
 import '../services/profile_file_save.dart';
 import '../services/remote_workspace.dart';
+import '../widgets/a11y_controls.dart';
 import 'profile_admin_panel.dart' show profileError;
 
 class ProfileBundleScreen extends StatefulWidget {
@@ -265,33 +266,38 @@ class _BundleState extends State<ProfileBundleScreen> {
                     padding: const EdgeInsets.all(8),
                     child: SelectableText(entry.value),
                   ),
-                  CheckboxListTile(
-                    title: Text(l.rel_admin_include_this_reviewed_file),
-                    value: checked.contains(entry.key),
-                    onChanged: busy
-                        ? null
-                        : (v) => setState(() {
-                            if (v == true) {
-                              checked.add(entry.key);
-                            } else {
-                              checked.remove(entry.key);
-                            }
-                          }),
+                  A11yCheckboxTile(
+                    semanticSubtitle: entry.key,
+                    child: CheckboxListTile(
+                      title: Text(l.rel_admin_include_this_reviewed_file),
+                      value: checked.contains(entry.key),
+                      onChanged: busy
+                          ? null
+                          : (v) => setState(() {
+                              if (v == true) {
+                                checked.add(entry.key);
+                              } else {
+                                checked.remove(entry.key);
+                              }
+                            }),
+                    ),
                   ),
                 ],
               ),
             if (importing) ...[
               if (checked.contains('desktop.json'))
-                CheckboxListTile(
-                  value: adopt,
-                  onChanged: busy
-                      ? null
-                      : (v) => setState(() => adopt = v == true),
-                  title: Text(
-                    l.rel_admin_apply_appearance_to_the_new_profile_on_this_device,
-                  ),
-                  subtitle: Text(
-                    l.rel_admin_imports_colours_and_pane_sizes_never_chats_tools_or_session_ids,
+                A11yCheckboxTile(
+                  child: CheckboxListTile(
+                    value: adopt,
+                    onChanged: busy
+                        ? null
+                        : (v) => setState(() => adopt = v == true),
+                    title: Text(
+                      l.rel_admin_apply_appearance_to_the_new_profile_on_this_device,
+                    ),
+                    subtitle: Text(
+                      l.rel_admin_imports_colours_and_pane_sizes_never_chats_tools_or_session_ids,
+                    ),
                   ),
                 ),
               Text(

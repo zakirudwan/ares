@@ -243,21 +243,23 @@ class DesktopIntegrationCard extends StatelessWidget {
                           onChanged: (value) => prefs.setTrayEnabled(value),
                         ),
                       ),
-                      SwitchListTile(
-                        key: const Key('desktop-close-to-tray-switch'),
-                        title: Text(l.desktop_close_to_tray_setting),
-                        value: prefs.closeToTray,
-                        onChanged:
-                            _dicCode(
-                                  () => rust_dic
-                                      .dicCloseToTrayEnabledCode(
-                                        trayEnabled: prefs.trayEnabled,
-                                      )
-                                      .toInt(),
-                                ) ==
-                                1
-                            ? (value) => prefs.setCloseToTray(value)
-                            : null,
+                      A11ySwitchTile(
+                        child: SwitchListTile(
+                          key: const Key('desktop-close-to-tray-switch'),
+                          title: Text(l.desktop_close_to_tray_setting),
+                          value: prefs.closeToTray,
+                          onChanged:
+                              _dicCode(
+                                    () => rust_dic
+                                        .dicCloseToTrayEnabledCode(
+                                          trayEnabled: prefs.trayEnabled,
+                                        )
+                                        .toInt(),
+                                  ) ==
+                                  1
+                              ? (value) => prefs.setCloseToTray(value)
+                              : null,
+                        ),
                       ),
                       if (running != null)
                         ValueListenableBuilder<TrayStatus>(

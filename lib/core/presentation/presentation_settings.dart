@@ -13,6 +13,7 @@ import '../l10n/l10n.dart';
 import 'presentation_scope.dart';
 import 'radio.dart';
 import 'reading_controls.dart';
+import '../widgets/a11y_controls.dart';
 import '../../src/rust/api/presentation_settings.dart' as rust_prs;
 
 final class _PrsPlanError extends StateError {
@@ -707,26 +708,30 @@ class _PresentationSettingsPanelState extends State<PresentationSettingsPanel> {
       builder: (context, _) => Column(
         children: [
           _inlineEmbeds(context, reading),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            key: const ValueKey('presentation-reactions'),
-            title: Text(context.sharedL10n.appearance_emoji_reactions),
-            value: reading.emojiReactions,
-            onChanged: !_enabled
-                ? null
-                : (value) => _run(() => reading.setEmojiReactions(value)),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            key: const ValueKey('presentation-hearts'),
-            title: Text(context.sharedL10n.appearance_celebration_hearts),
-            subtitle: Text(
-              context.sharedL10n.appearance_celebration_hearts_hint,
+          A11ySwitchTile(
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              key: const ValueKey('presentation-reactions'),
+              title: Text(context.sharedL10n.appearance_emoji_reactions),
+              value: reading.emojiReactions,
+              onChanged: !_enabled
+                  ? null
+                  : (value) => _run(() => reading.setEmojiReactions(value)),
             ),
-            value: reading.celebrationHearts,
-            onChanged: !_enabled
-                ? null
-                : (value) => _run(() => reading.setCelebrationHearts(value)),
+          ),
+          A11ySwitchTile(
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              key: const ValueKey('presentation-hearts'),
+              title: Text(context.sharedL10n.appearance_celebration_hearts),
+              subtitle: Text(
+                context.sharedL10n.appearance_celebration_hearts_hint,
+              ),
+              value: reading.celebrationHearts,
+              onChanged: !_enabled
+                  ? null
+                  : (value) => _run(() => reading.setCelebrationHearts(value)),
+            ),
           ),
         ],
       ),

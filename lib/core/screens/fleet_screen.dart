@@ -337,25 +337,27 @@ class _GatewayGroup extends StatelessWidget {
                   2,
                 ) ==
                 1)
-              CheckboxListTile(
-                title: Text(
-                  context
-                      .sharedL10n
-                      .release_core_fleet_screen_open_this_gateway_on_launch,
+              A11yCheckboxTile(
+                child: CheckboxListTile(
+                  title: Text(
+                    context
+                        .sharedL10n
+                        .release_core_fleet_screen_open_this_gateway_on_launch,
+                  ),
+                  subtitle: Text(
+                    context
+                        .sharedL10n
+                        .release_core_fleet_screen_primary_for_ares_does_not_change_the_last,
+                  ),
+                  value: GatewayFleet.primaryId(fleet.manager, [c]) == c.id,
+                  onChanged: (_) async {
+                    try {
+                      await fleet.togglePrimary(host);
+                    } catch (e) {
+                      if (context.mounted) _notice(context, e);
+                    }
+                  },
                 ),
-                subtitle: Text(
-                  context
-                      .sharedL10n
-                      .release_core_fleet_screen_primary_for_ares_does_not_change_the_last,
-                ),
-                value: GatewayFleet.primaryId(fleet.manager, [c]) == c.id,
-                onChanged: (_) async {
-                  try {
-                    await fleet.togglePrimary(host);
-                  } catch (e) {
-                    if (context.mounted) _notice(context, e);
-                  }
-                },
               ),
             if (_fltBool(
               () => rust_flt.fltReconnectVisible(childProfile: childProfile),

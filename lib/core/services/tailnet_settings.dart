@@ -41,11 +41,28 @@ final class TailnetConnectionSettings {
   };
 
   factory TailnetConnectionSettings.fromJson(Map<String, dynamic> json) {
+    // Tier 15 (integrate29): explicit typed checks instead of raw casts.
+    final rawEnabled = json['enabled'];
+    final rawControlUrl = json['control_url'];
+    final rawHostname = json['hostname'];
+    final rawEphemeral = json['ephemeral'];
+    if (rawEnabled != null && rawEnabled is! bool) {
+      throw const FormatException('Invalid embedded Tailscale settings');
+    }
+    if (rawEphemeral != null && rawEphemeral is! bool) {
+      throw const FormatException('Invalid embedded Tailscale settings');
+    }
+    if (rawControlUrl != null && rawControlUrl is! String) {
+      throw const FormatException('Invalid Tailscale control URL');
+    }
+    if (rawHostname != null && rawHostname is! String) {
+      throw const FormatException('Invalid embedded Tailscale hostname');
+    }
     final settings = TailnetConnectionSettings(
-      enabled: json['enabled'] == true,
-      controlUrl: (json['control_url'] as String?)?.trim() ?? '',
-      hostname: (json['hostname'] as String?)?.trim() ?? 'ares-android',
-      ephemeral: json['ephemeral'] != false,
+      enabled: rawEnabled is bool ? rawEnabled : false,
+      controlUrl: rawControlUrl is String ? rawControlUrl.trim() : '',
+      hostname: rawHostname is String ? rawHostname.trim() : 'ares-android',
+      ephemeral: rawEphemeral is bool ? rawEphemeral : true,
     );
     settings.validate();
     return settings;

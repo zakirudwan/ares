@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/services/connector_push.dart';
 import '../../core/services/mobile_push_service.dart';
 import '../../core/services/notification_prefs.dart';
+import '../../core/widgets/a11y_controls.dart';
 import '../../l10n/app_localizations.dart';
 import '../theme/nextgen_theme.dart';
 import 'widgets.dart';
@@ -68,41 +69,45 @@ class NgPushPreviewSettings extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SwitchListTile(
-                key: const ValueKey('ng-push-previews'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.ng_push_previews_title),
-                // The privacy wording follows what is shown: never claims
-                // "activity only" while text is included, or vice versa.
-                // Previews default on, so without server support the
-                // switch reads on while notifications stay activity-only.
-                subtitle: Text(
-                  previews && supported
-                      ? l.ng_push_previews_on_hint
-                      : l.ng_push_previews_off_hint,
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  key: const ValueKey('ng-push-previews'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.ng_push_previews_title),
+                  // The privacy wording follows what is shown: never claims
+                  // "activity only" while text is included, or vice versa.
+                  // Previews default on, so without server support the
+                  // switch reads on while notifications stay activity-only.
+                  subtitle: Text(
+                    previews && supported
+                        ? l.ng_push_previews_on_hint
+                        : l.ng_push_previews_off_hint,
+                  ),
+                  value: previews,
+                  // Turning off always works; turning on needs server support.
+                  onChanged: previews || supported
+                      ? (v) => _set(NotificationPrefsStore.setPushPreviews, v)
+                      : null,
                 ),
-                value: previews,
-                // Turning off always works; turning on needs server support.
-                onChanged: previews || supported
-                    ? (v) => _set(NotificationPrefsStore.setPushPreviews, v)
-                    : null,
               ),
-              SwitchListTile(
-                key: const ValueKey('ng-push-previews-lock'),
-                contentPadding: EdgeInsets.zero,
-                title: Text(l.ng_push_previews_lock_title),
-                subtitle: Text(
-                  lock
-                      ? l.ng_push_previews_lock_on_hint
-                      : l.ng_push_previews_lock_off_hint,
+              A11ySwitchTile(
+                child: SwitchListTile(
+                  key: const ValueKey('ng-push-previews-lock'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.ng_push_previews_lock_title),
+                  subtitle: Text(
+                    lock
+                        ? l.ng_push_previews_lock_on_hint
+                        : l.ng_push_previews_lock_off_hint,
+                  ),
+                  value: lock,
+                  onChanged: lock || (previews && supported)
+                      ? (v) => _set(
+                          NotificationPrefsStore.setPushPreviewsLockScreen,
+                          v,
+                        )
+                      : null,
                 ),
-                value: lock,
-                onChanged: lock || (previews && supported)
-                    ? (v) => _set(
-                        NotificationPrefsStore.setPushPreviewsLockScreen,
-                        v,
-                      )
-                    : null,
               ),
               if (!supported)
                 Padding(

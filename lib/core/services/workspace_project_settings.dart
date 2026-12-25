@@ -34,6 +34,13 @@ final class ProjectSettingsSnapshot {
     if (name is! String || name.isEmpty || folders is! List) {
       _fail(WorkspaceFailure.invalid);
     }
+    // Tier 15 (integrate29): validate optional fields instead of raw casts.
+    final icon = row['icon'];
+    final color = row['color'];
+    if ((icon != null && icon is! String) ||
+        (color != null && color is! String)) {
+      _fail(WorkspaceFailure.invalid);
+    }
     final paths = <String>{};
     final parsed = <ProjectSettingsFolder>[];
     for (final folder in folders) {
@@ -42,17 +49,23 @@ final class ProjectSettingsSnapshot {
       if (path is! String || !_canonicalPath(path) || !paths.add(path)) {
         _fail(WorkspaceFailure.invalid);
       }
+      final label = folder['label'];
+      final isPrimary = folder['is_primary'];
+      if ((label != null && label is! String) ||
+          (isPrimary != null && isPrimary is! bool)) {
+        _fail(WorkspaceFailure.invalid);
+      }
       parsed.add((
         path: path,
-        label: folder['label'] as String?,
-        isPrimary: (folder['is_primary'] as bool?) ?? false,
+        label: label is String ? label : null,
+        isPrimary: isPrimary is bool ? isPrimary : false,
       ));
     }
     return ProjectSettingsSnapshot._(
       id: id,
       name: name,
-      icon: row['icon'] as String?,
-      color: row['color'] as String?,
+      icon: icon is String ? icon : null,
+      color: color is String ? color : null,
       folders: List.unmodifiable(parsed),
       isActive: isActive,
     );

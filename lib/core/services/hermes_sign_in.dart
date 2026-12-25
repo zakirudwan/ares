@@ -335,13 +335,22 @@ class GatewayStatus {
   });
 
   factory GatewayStatus.fromJson(Map<String, dynamic> json) {
+    // Tier 15 (integrate29): accept String values only; non-string wire
+    // values are skipped/null rather than stringified.
+    String? str(Object? value) => value is String ? value : null;
     List<String> strings(Object? value) => value is List
         ? value
-              .map(
-                (e) => e is Map
-                    ? (e['name'] ?? e['id'])?.toString()
-                    : e?.toString(),
-              )
+              .map((e) {
+                if (e is Map) {
+                  if (e['name'] != null) {
+                    final name = e['name'];
+                    return name is String ? name : null;
+                  }
+                  final id = e['id'];
+                  return id is String ? id : null;
+                }
+                return e is String ? e : null;
+              })
               .whereType<String>()
               .where((e) => e.isNotEmpty)
               .toList()
@@ -362,17 +371,17 @@ class GatewayStatus {
       _hsCountRange(value).$2,
     );
     return GatewayStatus(
-      version: json['version']?.toString(),
-      releaseDate: json['release_date']?.toString(),
+      version: str(json['version']),
+      releaseDate: str(json['release_date']),
       gatewayRunning: json['gateway_running'] == true,
-      gatewayState: json['gateway_state']?.toString(),
+      gatewayState: str(json['gateway_state']),
       activeAgents: count(json['active_agents']),
       activeSessions: count(json['active_sessions']),
       authRequired: json['auth_required'] == true,
       authProviders: strings(json['auth_providers']),
       authFlows: strings(json['auth_flows']),
       profiles: strings(json['profiles']),
-      overall: json['overall']?.toString(),
+      overall: str(json['overall']),
     );
   }
 
@@ -1067,18 +1076,18 @@ class GatewayProbe {
       if (early == 2) return ProbeAccessBlocked(url, code, false);
       if (early == 3) return ProbeNotHermes(url, code);
       final decoded = jsonDecode(response.body);
+      final status = decoded is Map<String, dynamic>
+          ? GatewayStatus.fromJson(decoded)
+          : null;
       final late = _hsSigned(
         () => rust_hs.hsProbeLateCode(
           decodedIsMap: decoded is Map<String, dynamic>,
-          hasVersionGuarded:
-              decoded is Map<String, dynamic> &&
-              GatewayStatus.fromJson(decoded).version != null,
+          hasVersionGuarded: status?.version != null,
         ),
         3,
         4,
       );
-      if (late != 4) return ProbeNotHermes(url, code);
-      final status = GatewayStatus.fromJson(decoded as Map<String, dynamic>);
+      if (late != 4 || status == null) return ProbeNotHermes(url, code);
       return ProbeReachable(url, status);
     } on FormatException {
       return ProbeNotHermes(url, null);
@@ -1209,10 +1218,13 @@ class AuthUser {
 
   // Tier 12: a non-string user_id/provider declines to null
   // (label falls back) instead of toString-spoofing identity.
+  // Tier 15 (integrate29): email/display_name follow the same rule.
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
     userId: json['user_id'] is String ? json['user_id'] as String : null,
-    email: json['email']?.toString(),
-    displayName: json['display_name']?.toString(),
+    email: json['email'] is String ? json['email'] as String : null,
+    displayName: json['display_name'] is String
+        ? json['display_name'] as String
+        : null,
     provider: json['provider'] is String ? json['provider'] as String : null,
   );
 

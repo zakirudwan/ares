@@ -43,7 +43,8 @@ class SessionTimelineEntry {
     final rawTs = json['timestamp'];
     return SessionTimelineEntry(
       rowId: rowId,
-      preview: json['preview']?.toString() ?? '',
+      // Tier 15 (integrate29): accept String only; never stringify.
+      preview: json['preview'] is String ? json['preview'] as String : '',
       timestamp: rawTs is num && rawTs.isFinite ? rawTs.toDouble() : null,
     );
   }
@@ -87,8 +88,8 @@ class SessionTimelinePage {
     int asInt(Object? value, int fallback) => _stSafeInt(value) ?? fallback;
     final rawNext = pagination['next_cursor'];
     return SessionTimelinePage(
-      sessionId: json['session_id']?.toString() ?? '',
-      profile: json['profile']?.toString(),
+      sessionId: json['session_id'] is String ? json['session_id'] as String : '',
+      profile: json['profile'] is String ? json['profile'] as String : null,
       entries: entries,
       limit: asInt(pagination['limit'], ngTimelinePageLimit),
       afterRowId: asInt(pagination['after_row_id'], 0),
@@ -140,13 +141,15 @@ class SessionMessagesAroundPage {
         : const <String, dynamic>{};
     int asInt(Object? value, int fallback) => _stSafeInt(value) ?? fallback;
     return SessionMessagesAroundPage(
-      sessionId: json['session_id']?.toString() ?? '',
-      profile: json['profile']?.toString(),
+      sessionId: json['session_id'] is String ? json['session_id'] as String : '',
+      profile: json['profile'] is String ? json['profile'] as String : null,
       messages: messages,
       rowId: asInt(pagination['row_id'], 0),
       limit: asInt(pagination['limit'], ngMessagesAroundLimit),
       returned: asInt(pagination['returned'], messages.length),
-      order: pagination['order']?.toString() ?? 'oldest',
+      order: pagination['order'] is String
+          ? pagination['order'] as String
+          : 'oldest',
       offset: asInt(pagination['offset'], 0),
       total: asInt(pagination['total'], messages.length),
       hasOlder: pagination['has_older'] == true,
@@ -170,8 +173,8 @@ class SessionFullMessage {
   factory SessionFullMessage.fromJson(Map<String, dynamic> json) {
     final raw = json['message'];
     return SessionFullMessage(
-      sessionId: json['session_id']?.toString() ?? '',
-      profile: json['profile']?.toString(),
+      sessionId: json['session_id'] is String ? json['session_id'] as String : '',
+      profile: json['profile'] is String ? json['profile'] as String : null,
       message: raw is Map ? Map<String, dynamic>.from(raw) : const {},
     );
   }
