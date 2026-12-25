@@ -128,22 +128,20 @@ class GatewayApprovalRequest {
     // (requestId null, canonical, no legacy substitution, ingress
     // does not crash; rest_run_approval contract).
     for (final field in const ['run_id', 'request_id', 'server_request_id']) {
-      if (data.containsKey(field)) {
-        final value = data[field];
-        if (value is! String || value.isEmpty) {
-          throw GatewayApprovalPlanError(
-            'approval identity not non-empty string: $field',
-          );
-        }
+      final value = data[field];
+      if (value != null && (value is! String || value.isEmpty)) {
+        throw GatewayApprovalPlanError(
+          'approval identity not non-empty string: $field',
+        );
       }
     }
     final runEvent = data['_run_event'];
     if (runEvent != null && runEvent is! Map) {
       throw GatewayApprovalPlanError('approval _run_event not a map');
     }
-    if (runEvent is Map && runEvent.containsKey('run_id')) {
+    if (runEvent is Map) {
       final runId = runEvent['run_id'];
-      if (runId is! String || runId.isEmpty) {
+      if (runId != null && (runId is! String || runId.isEmpty)) {
         throw GatewayApprovalPlanError(
           'approval _run_event run_id not non-empty string',
         );

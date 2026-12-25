@@ -144,7 +144,7 @@ void main() {
   });
 
   test('G2: approval identities never stringify and must be non-empty '
-      'Strings when present', () {
+      'Strings when present and non-null', () {
     for (final field in const ['run_id', 'request_id', 'server_request_id']) {
       for (final bad in <Object?>[
         const _Spoof('x1'),
@@ -189,6 +189,58 @@ void main() {
     });
     expect(canonical.requestId, isNull);
     expect(canonical.canonicalControl, isTrue);
+  });
+
+  test('G2 B1: null run_id/request_id are absent legacy identities; '
+      'non-string/empty still decline', () {
+    final absent = GatewayApprovalRequest.fromEventData({
+      'command': 'ls',
+      'choices': ['once', 'deny'],
+      'run_id': null,
+      'request_id': null,
+      'server_request_id': null,
+      '_run_event': {'run_id': null},
+    });
+    expect(absent.runId, isNull);
+    expect(absent.requestId, isNull);
+    expect(absent.canonicalControl, isFalse);
+
+    final legacyFallback = GatewayApprovalRequest.fromEventData({
+      'command': 'ls',
+      'choices': ['once', 'deny'],
+      'run_id': null,
+      'request_id': null,
+      'server_request_id': 'srv1',
+      '_run_event': {'run_id': 'r1'},
+    });
+    expect(legacyFallback.runId, 'r1');
+    expect(legacyFallback.requestId, 'srv1');
+    expect(legacyFallback.canonicalControl, isFalse);
+
+    for (final field in const ['run_id', 'request_id', 'server_request_id']) {
+      for (final bad in <Object?>[7, true, '', const _Spoof('x1')]) {
+        expect(
+          () => GatewayApprovalRequest.fromEventData({
+            'command': 'ls',
+            'choices': ['once', 'deny'],
+            field: bad,
+          }),
+          throwsA(isA<GatewayApprovalPlanError>()),
+          reason: '$field $bad',
+        );
+      }
+    }
+    for (final bad in <Object?>[7, true, '']) {
+      expect(
+        () => GatewayApprovalRequest.fromEventData({
+          'command': 'ls',
+          'choices': ['once', 'deny'],
+          '_run_event': {'run_id': bad},
+        }),
+        throwsA(isA<GatewayApprovalPlanError>()),
+        reason: '_run_event.run_id $bad',
+      );
+    }
   });
 
   test('Kanban F1: strict non-negative integral frame ids decline the whole '
@@ -479,4 +531,23 @@ void main() {
       dock.dispose();
     },
   );
+
+  test('Kanban F4 pin: snapshot refresh writes the cursor to the captured '
+      'slug, never to a later _effectiveSlug', () {
+    final board = File(
+      'lib/core/screens/kanban_board_screen.dart',
+    ).readAsStringSync();
+    expect(
+      board,
+      contains(
+        'Future<void> _refreshSnapshot(String slug, String? queryBoard) async {',
+      ),
+    );
+    expect(board, contains('_refreshSnapshot(slug, queryBoard)'));
+    expect(
+      board,
+      contains('_cursorByBoard[slug] = snap.latestEventId;'),
+    );
+    expect(board, isNot(contains('_cursorByBoard[_effectiveSlug]')));
+  });
 }
