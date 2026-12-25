@@ -267,9 +267,17 @@ class CanonicalSessionRevisions {
     if (type == 'session.info') {
       _note(0, true, sessionId, revision);
     } else if (type == 'session.updated') {
+      // The envelope session is authoritative when payload.session_id is
+      // absent. A present value must be a non-empty String equal to the
+      // envelope session; malformed or mismatched values decline the event.
+      final payloadHasSessionId = payload.containsKey('session_id');
+      final payloadSessionId = payload['session_id'];
       _note(
         1,
-        (payload['session_id'] ?? sessionId) == sessionId,
+        !payloadHasSessionId ||
+            (payloadSessionId is String &&
+                payloadSessionId.isNotEmpty &&
+                payloadSessionId == sessionId),
         sessionId,
         revision,
       );

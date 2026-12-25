@@ -613,7 +613,8 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     _cancelRealtime();
     _redialAttempt = 0;
     _cursorByBoard.putIfAbsent(slug, () => initialCursor);
-    _dialEvents(target, slug, _realtimeGeneration, _queryBoard);
+    final queryBoard = _queryBoard;
+    _dialEvents(target, slug, _realtimeGeneration, queryBoard);
     final generation = _realtimeGeneration;
     _pollTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (generation != _realtimeGeneration) return;
@@ -663,7 +664,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
             sub?.cancel();
             rethrow;
           }
-          _onEventsFrame(target, slug, frame);
+          _onEventsFrame(target, slug, queryBoard, frame);
         },
         onClosed: () {
           closed = true;
@@ -763,6 +764,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
   void _onEventsFrame(
     WorkspaceTarget target,
     String slug,
+    String? queryBoard,
     KanbanEventsFrame frame,
   ) {
     final seen = _cursorByBoard[slug] ?? 0;
@@ -859,7 +861,7 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       _frameReload = Timer(_frameDebounce, () {
         _frameReload = null;
         if (_liveCurrent(target, generation)) {
-          unawaited(_refreshSnapshot());
+          unawaited(_refreshSnapshot(slug, queryBoard));
         }
       });
       return;
@@ -875,19 +877,23 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
     final generation = _realtimeGeneration;
     _frameReload = Timer(_frameDebounce, () {
       _frameReload = null;
-      if (_liveCurrent(target, generation)) unawaited(_refreshSnapshot());
+      if (_liveCurrent(target, generation)) {
+        unawaited(_refreshSnapshot(slug, queryBoard));
+      }
     });
   }
 
   /// One board read for the live stream, instead of the full five-request
   /// reload: the cards move, the board list and profiles stay as they are.
-  Future<void> _refreshSnapshot() async {
+  /// [slug] and [queryBoard] are the identity captured when this stream was
+  /// bound; the cursor is written to [slug], never to a later [_effectiveSlug].
+  Future<void> _refreshSnapshot(String slug, String? queryBoard) async {
     final token = _loadToken = Object();
     final epoch = _boardEpoch;
     try {
       final target = await _bound();
       final snap = await target.kanbanBoardSnapshot(
-        board: _queryBoard,
+        board: queryBoard,
         includeArchived: _includeArchived,
       );
       if (_kbBool(
@@ -901,9 +907,9 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
       )) {
         return;
       }
-      if (snap.latestEventId > (_cursorByBoard[_effectiveSlug] ?? 0)) {
-        _cursorByBoard[_effectiveSlug] = snap.latestEventId;
-        _pruneHeldDelivered(_effectiveSlug, snap.latestEventId);
+      if (snap.latestEventId > (_cursorByBoard[slug] ?? 0)) {
+        _cursorByBoard[slug] = snap.latestEventId;
+        _pruneHeldDelivered(slug, snap.latestEventId);
       }
       final liveIds = {for (final t in snap.allTasks) t.id};
       setState(() {

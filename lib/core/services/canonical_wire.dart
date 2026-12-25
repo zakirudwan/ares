@@ -551,10 +551,21 @@ class CanonicalWire {
         : type == 'session.updated'
         ? 2
         : 0;
+    // session.updated may omit payload.session_id (the envelope is
+    // authoritative), but a present value must be a non-empty String equal
+    // to the envelope session. A malformed or mismatched value declines the
+    // whole event, including its revision and model-confirmation token.
+    final payloadHasSessionId = payload.containsKey('session_id');
+    final payloadSessionId = payload['session_id'];
     final sameSession =
-        eventCode == 2 && (payload['session_id'] ?? sessionId) == sessionId;
+        eventCode == 2 &&
+        (!payloadHasSessionId ||
+            (payloadSessionId is String &&
+                payloadSessionId.isNotEmpty &&
+                payloadSessionId == sessionId));
     final current = eventCode == 2 && sameSession ? _revisions[owner] : null;
-    final confirmOpModel = eventCode == 2 && payload['operation'] == 'model';
+    final confirmOpModel =
+        eventCode == 2 && sameSession && payload['operation'] == 'model';
     final confirmStatus =
         confirmOpModel && payload['status'] == 'confirmation_required';
     final confirmIsString = confirmStatus && payload['confirm'] is String;

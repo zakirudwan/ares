@@ -338,23 +338,41 @@ void main() {
       await leave(tester);
     });
 
-    testWidgets('intra-frame duplicates apply once, first copy wins, '
-        'id-less events are kept', (tester) async {
+    testWidgets('intra-frame duplicate ids decline the whole frame and hold '
+        'the cursor; id-less events are kept', (tester) async {
       final api = await openLive(tester, (socket, uri, index) async {
-        socket.add(
-          kanbanEventsFrame([
-            {'id': 13, 'task_id': 't_run_1', 'kind': 'heartbeat'},
-            {'id': 13, 'task_id': 't_run_1', 'kind': 'completed'},
-            {'task_id': 't_run_1', 'kind': 'commented'},
-            {'id': 14, 'task_id': 't_run_1', 'kind': 'completed'},
-            {'id': 14, 'task_id': 't_run_1', 'kind': 'heartbeat'},
-          ], 14),
-        );
+        if (index == 0) {
+          socket.add(
+            kanbanEventsFrame([
+              {'id': 13, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+              {'id': 13, 'task_id': 't_run_1', 'kind': 'completed'},
+              {'task_id': 't_run_1', 'kind': 'commented'},
+              {'id': 14, 'task_id': 't_run_1', 'kind': 'completed'},
+              {'id': 14, 'task_id': 't_run_1', 'kind': 'heartbeat'},
+            ], 14),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          await socket.close(WebSocketStatus.goingAway);
+        } else if (index == 1) {
+          socket.add(
+            kanbanEventsFrame([
+              {'task_id': 't_run_1', 'kind': 'commented'},
+            ], 13),
+          );
+        }
       });
-      await kanbanLive(tester, const Duration(seconds: 2));
-      // First copy wins, pinned by kind: id 13 stays heartbeat (not the
-      // later completed copy) and id 14 stays completed (not heartbeat).
-      expect(delivered, ['default:13:heartbeat,null:commented,14:completed']);
+      await kanbanLive(tester, const Duration(seconds: 4));
+      // A duplicate id declines the whole frame (including its id-less
+      // sibling), so nothing from frame 14 is delivered and the redial
+      // resumes from the held cursor 12, never 14.
+      expect(delivered, ['default:null:commented']);
+      expect(events.dials.take(2), [
+        {'profile': 'work', 'since': '12'},
+        {'profile': 'work', 'since': '12'},
+      ]);
+      expect(events.dials.map((d) => d['since']), isNot(contains('14')));
+      // The declined frame did not cause a board read; the id-less frame's
+      // partial gap caused one re-read.
       expect(api.count('GET', '/plugins/kanban/board'), 1 + 1);
       await leave(tester);
     });
