@@ -1,0 +1,9 @@
+integrate43 filter_resume_indices in-place lowercase alloc 3/baris->0
+baseline main 1da1d094 trio hijau Native#682 APK#1196 PRQuality#682
+previous d3d68ea8 empat workflow hijau. Rust integrate41 acuan -8.70%.
+bench seed20261225 ABBA30 clone-outside-timing no-match checksum identik:
+n=0 180->125ns -30.56% wins29/30; n=1 805->624ns -22.48% wins30/30
+n=256 111166->69763ns -37.24% wins30/30
+n=1000 431518->263227ns -39.00% p95 463636->298190 wins30/30
+n=10000 2710917->2010691ns -25.83% p95 7601462->4537112 wins27/30 gate PASS
+APK artefak laporan 3311 byte, angka ukuran belum terbaca; RSS belum terukur.
