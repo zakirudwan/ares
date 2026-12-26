@@ -1,0 +1,12 @@
+
+alloc comparator canonical sort 2 Vec<u16>/comparison -> 0 alloc iterator cmp,
+urutan UTF-16 code-unit identik (pin U+10000 sebelum U+E000), FRB nol berubah,
+decline None angka tak aman tetap.
+baseline main f29022a Native#686 Apple#30 APK#1199 hijau, PRQuality#686 selesai 41m19s.
+previous 07c69072 empat hijau. Rust integrate44 acuan -90.29%.
+bench seed20261225 ABBA30 clone-outside-timing output identik penuh:
+n=0 140->150ns +7.14% wins8/30; n=1 551->571ns +3.63% wins10/30 (noise ns kecil)
+n=256 210335->125408ns -40.38% wins30/30
+n=1000 518899->330967ns -36.22% p95 1010978->546170 wins28/30
+n=10000 5522082->3708329ns -32.85% p95 10876122->10333177 wins28/30 gate PASS
+APK angka artefak belum terbaca; RSS belum terukur.
