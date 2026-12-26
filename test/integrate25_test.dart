@@ -602,7 +602,7 @@ void main() {
     const ceilings = <String, int>{
       'ar': 22,
       'de': 32,
-      'es': 53,
+      'es': 31,
       'fr': 51,
       'ja': 47,
       'ko': 48,
@@ -631,7 +631,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(562));
+    expect(total, lessThanOrEqualTo(540));
     // Every workflow uses: is SHA40-pinned, exact count.
     var uses = 0;
     final sha40 = RegExp(r'uses:\s*\S+@[0-9a-f]{40}\s');

@@ -890,7 +890,7 @@ void main() {
       const fillerCeiling = {
         'ar': 33,
         'de': 46,
-        'es': 72,
+        'es': 44,
         'fr': 72,
         'ja': 65,
         'ko': 66,
