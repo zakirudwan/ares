@@ -188,11 +188,21 @@ pub fn ai_choices_sort_plan(providers: Vec<String>, models: Vec<String>) -> Vec<
     {
         return vec![-1];
     }
+    // Precompute recommended once: allocating a lowercase copy inside the
+    // sort comparator cost 2 allocs per comparison. Models stay untouched
+    // because the model tie-break below is case-sensitive.
+    let recommended: Vec<bool> = models
+        .iter()
+        .map(|m| {
+            m.as_bytes()
+                .windows(11)
+                .any(|w| w.eq_ignore_ascii_case(b"gpt-oss-20b"))
+        })
+        .collect();
     let mut idx: Vec<usize> = (0..providers.len()).collect();
     idx.sort_by(|&a, &b| {
-        let rec = |i: usize| models[i].to_ascii_lowercase().contains("gpt-oss-20b");
-        rec(b)
-            .cmp(&rec(a))
+        recommended[b]
+            .cmp(&recommended[a])
             .then_with(|| providers[a].cmp(&providers[b]))
             .then_with(|| models[a].cmp(&models[b]))
     });
@@ -416,6 +426,43 @@ mod tests {
         );
         assert_eq!(plan, vec![0, 2, 1]);
         assert_eq!(ai_choices_sort_plan(vec!["a".into()], vec![]), vec![-1]);
+        // Mixed-case embedded needle beats alphabetically earlier provider.
+        assert_eq!(
+            ai_choices_sort_plan(
+                vec!["a".into(), "z".into()],
+                vec!["plain".into(), "xGPT-OSS-20By".into()],
+            ),
+            vec![1, 0]
+        );
+        // Partial needle is not recommended.
+        assert_eq!(
+            ai_choices_sort_plan(
+                vec!["b".into(), "a".into()],
+                vec!["gpt-oss-20".into(), "plain".into()],
+            ),
+            vec![1, 0]
+        );
+        // Full tie keeps input order (stable sort).
+        assert_eq!(
+            ai_choices_sort_plan(
+                vec!["a".into(), "a".into(), "a".into()],
+                vec!["m".into(), "m".into(), "m".into()],
+            ),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            ai_choices_sort_plan(vec!["a".into()], vec!["é".into()]),
+            vec![-1]
+        );
+        assert!(ai_choices_sort_plan(vec![], vec![]).is_empty());
+        // Model tie-break stays case-sensitive ('B' < 'a').
+        assert_eq!(
+            ai_choices_sort_plan(
+                vec!["a".into(), "a".into()],
+                vec!["a-model".into(), "B-model".into()],
+            ),
+            vec![1, 0]
+        );
         assert_eq!(
             ai_model_read_plan(Some(" p ".into()), Some(" m ".into())),
             vec!["p", "m"]
