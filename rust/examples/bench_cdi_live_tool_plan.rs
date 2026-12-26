@@ -13,10 +13,11 @@ fn old_live_tool_keep_plan(identity_match: Vec<bool>, tool_id_match: Vec<bool>) 
     if identity_match.len() != tool_id_match.len() {
         return Vec::new();
     }
+    // Previous shipped shape (pre-integrate41): collect into a fresh Vec.
     identity_match
-        .iter()
-        .zip(tool_id_match.iter())
-        .map(|(a, b)| !(*a || *b))
+        .into_iter()
+        .zip(tool_id_match)
+        .map(|(a, b)| !(a || b))
         .collect()
 }
 
