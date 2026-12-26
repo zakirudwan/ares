@@ -42,6 +42,17 @@ mod tests {
             Vec::<bool>::new()
         );
         assert_eq!(
+            cdi_live_tool_keep_plan(
+                vec![false, false, true, true],
+                vec![false, true, false, true]
+            ),
+            vec![true, false, false, false]
+        );
+        assert_eq!(
+            cdi_live_tool_keep_plan(vec![], vec![true]),
+            Vec::<bool>::new()
+        );
+        assert_eq!(
             cdi_attachment_keep_plan(
                 vec![false, true, true, true],
                 vec![false, false, false, true],
@@ -246,20 +257,24 @@ pub fn cdi_tool_match_plan(positional: bool, queue_count: i64, tool_id_equals: V
 
 /// Batch live-tool keep: drop queued rows matching a live identity or a
 /// non-null live tool id (equality computed in Dart). Length mismatch
-/// declines as [-1] encoded in the bool vec via Dart length validation:
-/// here a mismatched pair returns an empty vec, which Dart rejects.
+/// declines by returning an empty vec; callers MUST validate output
+/// length (Dart does) because empty is also valid for empty inputs.
 #[flutter_rust_bridge::frb(sync)]
-pub fn cdi_live_tool_keep_plan(identity_match: Vec<bool>, tool_id_match: Vec<bool>) -> Vec<bool> {
+pub fn cdi_live_tool_keep_plan(
+    mut identity_match: Vec<bool>,
+    tool_id_match: Vec<bool>,
+) -> Vec<bool> {
     if identity_match.len() != tool_id_match.len() {
         return Vec::new();
     }
-    // Consume both inputs so the compiler keeps the tight zip/map/collect
-    // loop (measured faster than a manual with_capacity/push loop).
+    // Reuse the identity buffer in place (integrate41): one fewer
+    // allocation than collect into a fresh Vec; decline above stays
+    // an empty vec, checked before any mutation.
     identity_match
-        .into_iter()
+        .iter_mut()
         .zip(tool_id_match)
-        .map(|(a, b)| !(a || b))
-        .collect()
+        .for_each(|(keep, tool)| *keep = !(*keep || tool));
+    identity_match
 }
 
 /// Batch attachment keep: non-attachments keep; attachments keep only
@@ -267,18 +282,20 @@ pub fn cdi_live_tool_keep_plan(identity_match: Vec<bool>, tool_id_match: Vec<boo
 /// Length mismatch returns empty, which Dart length validation rejects.
 #[flutter_rust_bridge::frb(sync)]
 pub fn cdi_attachment_keep_plan(
-    is_attachment: Vec<bool>,
+    mut is_attachment: Vec<bool>,
     echoed: Vec<bool>,
     seen_before: Vec<bool>,
 ) -> Vec<bool> {
     if is_attachment.len() != echoed.len() || is_attachment.len() != seen_before.len() {
         return Vec::new();
     }
+    // In-place reuse as above (integrate41); decline stays empty.
     is_attachment
-        .iter()
-        .zip(echoed.iter().zip(seen_before.iter()))
-        .map(|(att, (echo, seen))| !*att || (!*echo && !*seen))
-        .collect()
+        .iter_mut()
+        .zip(echoed)
+        .zip(seen_before)
+        .for_each(|((keep, echo), seen)| *keep = !*keep || (!echo && !seen));
+    is_attachment
 }
 
 #[cfg(test)]

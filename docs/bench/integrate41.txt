@@ -1,0 +1,22 @@
+integrate41 benchmark on helper/hermes-integrate41-20261226
+Baseline: main 76bf782f6ecee72715308beae46978593983d6ad
+Change: cdi_live_tool_keep_plan + cdi_attachment_keep_plan reuse input buffer in place (alloc 1->0), decline empty-vec checked before mutation, API unchanged.
+
+Rust: cargo run --manifest-path rust/Cargo.toml --release --example bench_cdi_live_tool_plan
+(old = previous shipped collect-into-fresh-Vec shape, new = in-place)
+bench cdi live-tool keep plan rounds=30 ABBA clone-outside-timing
+n=0 old_median_ns=31 old_p95_ns=50 new_median_ns=32 new_p95_ns=37 median_delta_pct=3.23 new_wins=10/30 checksum=0
+n=1 old_median_ns=53 old_p95_ns=135 new_median_ns=53 new_p95_ns=104 median_delta_pct=0.00 new_wins=4/30 checksum=0
+n=256 old_median_ns=113 old_p95_ns=186 new_median_ns=106 new_p95_ns=170 median_delta_pct=-6.19 new_wins=19/30 checksum=32297
+n=1000 old_median_ns=166 old_p95_ns=204 new_median_ns=179 new_p95_ns=206 median_delta_pct=7.83 new_wins=10/30 checksum=490600
+n=10000 old_median_ns=966 old_p95_ns=1295 new_median_ns=882 new_p95_ns=1090 median_delta_pct=-8.70 new_wins=24/30 checksum=48995113
+Gate n10000 median <=-5% + p95 not up + wins>=20/30: PASS (-8.70%, p95 1295->1090, 24/30). n1000 +7.83% ns-noise stated plainly.
+First manual for-loop variant failed gate (n10000 -0.89%, wins 15/30); for_each variant above is shipped.
+
+Dart rerun non-regression: dart run tool/bench_integrate30_live_tool_join.dart seed=20261225 ABBA30
+n=256 old_median_us=743.0 new_median_us=127.0 median_delta_pct=-82.91 checksum=4270
+n=1000 old_median_us=12659.0 new_median_us=236.0 median_delta_pct=-98.14 checksum=65072
+n=10000 old_median_us=1732736.5 new_median_us=2399.0 median_delta_pct=-99.86 checksum=7080632
+
+APK unmeasured: unsigned, no artifact.
+RSS unmeasured: no harness.
