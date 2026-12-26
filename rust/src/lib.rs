@@ -126,3 +126,8 @@ pub fn bench_ai_choices_sort_plan(providers: Vec<String>, models: Vec<String>) -
 pub fn bench_ws_canonical_json(value_json: String) -> Option<String> {
     api::ws::ws_canonical_json(value_json)
 }
+
+/// Bench harness entry (example only, slash matches indices).
+pub fn bench_slash_matches_indices(names: Vec<String>, query: String, limit: i32) -> Vec<i32> {
+    api::slash_voice::slash_matches_indices(names, query, limit)
+}

@@ -1,0 +1,16 @@
+integrate46 slash_matches_indices in-place make_ascii_lowercase query+names,
+alloc 1+2N -> 0, decline [-1] scan penuh pertama, early-exit limit,
+Vec with_capacity min(limit,n), FRB nol berubah.
+baseline main 1fdfd8a Native#688 success; PRQuality#688/APK#1201 in_progress,
+Apple#32 attempt1 failure belum terbaca sebab, rerun queued 04:46 WIB;
+badge main 4 passing 05:15 WIB (per-SHA API rate-limit, belum bukti penuh).
+previous f29022a empat hijau.
+bench seed20261225 ABBA30 clone-outside-timing limit8 output identik:
+sparse q=zzq gate: n=0 79->66ns -16.46% wins28/30; n=1 222->141ns -36.49% wins30/30
+n=256 30887->17222ns -44.24% wins28/30
+n=1000 155531->71880ns -53.78% p95 172041->85939 wins30/30
+n=10000 2054226->701206ns -65.87% p95 6657585->3144044 wins27/30 gate PASS
+prefix-heavy q=a report: n=10000 1569274->627331ns -60.02% wins27/30
+tes cargo slash_decisions_match_dart 1 passed; mutant hapus lower nama tepat-1
+merah, restore sha256 b3ea1e1d cocok, hijau lagi. Reviewer spec PASS.
+APK angka artefak belum terbaca; RSS belum terukur.
