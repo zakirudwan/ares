@@ -69,6 +69,15 @@ class ApkSizeReportTest(unittest.TestCase):
                                "--apk", str(bad), "--baseline", str(self.baseline),
                                "--out-json", out[0], "--out-md", out[1]]), 2)
 
+    def test_extra_abis_reported_not_rejected(self):
+        # CI regression: --target-platform android-arm64 still packages
+        # plugin jniLibs for other ABIs; measure-only must report them.
+        multi = self.root / "multi.apk"
+        make_apk(multi, extra=[("lib/armeabi-v7a/libx.so", b"x" * 100),
+                               ("lib/x86_64/libx.so", b"x" * 100)])
+        r = build_report("rust-arm64-release", "unsigned", multi, self.baseline)
+        self.assertEqual(r["abis"], ["arm64-v8a", "armeabi-v7a", "x86_64"])
+
     def test_duplicate_entries_flagged_and_deterministic(self):
         dup = self.root / "dup.apk"
         make_apk(dup, extra=[("assets/a.txt", b"again")])

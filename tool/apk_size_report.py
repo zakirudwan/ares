@@ -17,7 +17,41 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.check_apk_size_budget import BudgetError, validate_android_artifact  # noqa: E402
+from scripts.check_apk_size_budget import BudgetError  # noqa: E402
+
+
+def validate_report_artifact(variant: str, apk: Path) -> list:
+    """Measure-only validation: real APK/AAB shape, expected ABI present.
+
+    Unlike the budget gate's baseline-seeding validation, extra ABIs
+    are reported, not rejected: the unsigned Rust lane builds with
+    --target-platform android-arm64 but plugin AARs still package
+    armeabi-v7a/x86_64 jniLibs, so the artifact is not split-only.
+    """
+    try:
+        with zipfile.ZipFile(apk) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, OSError) as error:
+        raise BudgetError(
+            f"variant {variant}: artifact is not a ZIP/APK/AAB: {error}") from error
+    if "aab" in variant:
+        if "base/manifest/AndroidManifest.xml" not in names:
+            raise BudgetError(
+                f"variant {variant}: AAB must carry "
+                "base/manifest/AndroidManifest.xml")
+    elif "AndroidManifest.xml" not in names:
+        raise BudgetError(
+            f"variant {variant}: APK must carry root AndroidManifest.xml")
+    abis = sorted({name.split("/")[2 if name.startswith("base/") else 1]
+                   for name in names
+                   if (name.startswith("lib/") or name.startswith("base/lib/"))
+                   and name.endswith(".so") and name.count("/") >= 2})
+    if not abis:
+        raise BudgetError(f"variant {variant}: no lib/<abi>/*.so in artifact")
+    if "arm64" in variant and "arm64-v8a" not in abis:
+        raise BudgetError(
+            f"variant {variant}: expected lib/arm64-v8a/*.so, found {abis}")
+    return abis
 
 
 def category(name: str) -> str:
@@ -43,7 +77,7 @@ def build_report(variant, signing, apk: Path, baseline_path: Path,
         raise BudgetError(f"unknown variant: {variant}")
     if not apk.is_file():
         raise BudgetError(f"artifact missing: {apk}")
-    validate_android_artifact(variant, apk)
+    abis = validate_report_artifact(variant, apk)
     total = apk.stat().st_size
     cats = {}
     entries = []
@@ -73,6 +107,7 @@ def build_report(variant, signing, apk: Path, baseline_path: Path,
         "schema": 1,
         "variant": variant,
         "signing": signing,
+        "abis": abis,
         "comparable_to_baseline": signing == "signed",
         "sha256": hashlib.sha256(apk.read_bytes()).hexdigest(),
         "total_bytes": total,
