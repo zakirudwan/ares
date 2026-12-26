@@ -455,6 +455,14 @@ mod tests {
             vec![-1]
         );
         assert!(ai_choices_sort_plan(vec![], vec![]).is_empty());
+        // Model tie-break stays case-sensitive ('B' < 'a').
+        assert_eq!(
+            ai_choices_sort_plan(
+                vec!["a".into(), "a".into()],
+                vec!["a-model".into(), "B-model".into()],
+            ),
+            vec![1, 0]
+        );
         assert_eq!(
             ai_model_read_plan(Some(" p ".into()), Some(" m ".into())),
             vec!["p", "m"]
