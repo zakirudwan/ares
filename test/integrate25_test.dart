@@ -644,7 +644,8 @@ void main() {
         }
       }
     }
-    expect(uses, 85);
+    // Integrate42: +1 upload-artifact for the APK size report.
+    expect(uses, 86);
     // Dependabot excludes the cargokit build_tool on purpose:
     // its deps are pinned exact (bundle_tool_runner has no
     // pubspec.lock); integrate20 pin is authoritative.

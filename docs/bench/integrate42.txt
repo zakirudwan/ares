@@ -1,0 +1,6 @@
+integrate42 APK size report measure-only
+baseline main d3d68ea trio hijau, Apple #26 cancelled kapasitas belum retrigger
+Rust integrate41 rerun acuan: n10000 966->882ns -8.70% gate PASS, Dart -98.14%
+APK/RSS: belum terukur; batch ini menambah tool/apk_size_report.py +
+workflow upload laporan unsigned agar angka pertama tercatat tanpa signer.
+Baseline 6 varian tetap null, tidak diubah. RSS host-proxy berlabel, bukan HP.
