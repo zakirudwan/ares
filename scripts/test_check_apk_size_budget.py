@@ -840,7 +840,7 @@ class WiringTest(unittest.TestCase):
             hashlib.sha256(
                 (self.root / ".github/workflows/pr-quality.yml")
                 .read_bytes()).hexdigest(),
-            "18b2534be5c1dbbb4e13f3f7f4efec909cdd2523ee3d6895079cf07e12c3b03d")
+            "5db10ac3356a65cb572edc7ef2f548f766e5988e61d04da65b4d932ee5256132")
         # YAML double-quoted escapes respell any banned word past
         # every substring/regex pin above (contents: "wr\u0069te"
         # is a write grant no write regex sees). No legitimate
@@ -927,8 +927,7 @@ class WiringTest(unittest.TestCase):
             "GH_TOKEN exists ONLY\n"))
         self.assertEqual(
             hashlib.sha256(quality_slice.encode()).hexdigest(),
-            "a08d62f62ed4d0014011340a0c7aff7aef0eb71be003eecdd17ea0"
-            "22f1ce1844")
+            "284c9163e39b99eb01e973aa31d1f6b1e701fb4daca3a31fe1a9a8b8d591b4ca")
         # Exact-slice hashes: needle/count pins cannot enumerate
         # every indirect-assignment spelling, so the two steps
         # where FLAG lives are pinned byte-for-byte. Any edit to
@@ -939,7 +938,7 @@ class WiringTest(unittest.TestCase):
             "3268715ae98f7810398a50c4790db505e2931d916162762e308df7359e817fe8")
         self.assertEqual(
             hashlib.sha256(checker_step.encode()).hexdigest(),
-            "f4d442995135ce258b38f86aa5d6ca85235b5706ed0faae6f574d58f00cce4d5")
+            "ff30c7a45af100e8e545a80a396346faa0f2821eeb849deff6f11bfa4352ba39")
         # No GITHUB_ENV in the token step: writing the token there
         # would persist it into every later step (checker included)
         # despite the unset, which only clears this step's shell.
@@ -1123,9 +1122,9 @@ class WiringTest(unittest.TestCase):
             "apple-typecheck.yml":
                 "f48334fd6ecbd10a01e47c3152c9f8e80fd2499373bf73c24f809c9c5f71cf76",
             # Integrate21: signing job isolation (build/sign/publish).
+            # Integrate42: apk size report measure-only step.
             "build-apk-rust.yml":
-                "26554404b98ff1778e96ec51a30563bd"
-                "835bc282b73e332dc76f898bd71e2772",
+                "926e1720946141c64d3c14715336af6b396124089e06f76a42a4e87cdf3a7fee",
             # Integrate36: dedup python pins to pyproject.
             "native-server.yml":
                 "3744d5df45b09fae03d7ef976900a9f82"
@@ -1146,7 +1145,7 @@ class WiringTest(unittest.TestCase):
             # pr-quality too, in this same table (also pinned in
             # the Gate B test): one table names every workflow.
             "pr-quality.yml":
-                "18b2534be5c1dbbb4e13f3f7f4efec909cdd2523ee3d6895079cf07e12c3b03d",
+                "5db10ac3356a65cb572edc7ef2f548f766e5988e61d04da65b4d932ee5256132",
         }.items():
             self.assertEqual(
                 hashlib.sha256(
