@@ -91,6 +91,9 @@ class MemoryFact {
     if (cards is! List || nodes is! List) {
       throw const FormatException('Expected a saved-memory learning graph');
     }
+    if (nodes.any((node) => node is! Map)) {
+      throw const FormatException('Invalid saved-memory learning graph node');
+    }
     final memoryNodes = nodes
         .whereType<Map>()
         .where((node) => node['kind'] == 'memory')

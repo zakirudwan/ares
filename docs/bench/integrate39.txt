@@ -1,0 +1,20 @@
+integrate39 benchmark rerun (non-regression) on helper/hermes-integrate39-20261226
+Baseline: main 9d04445bccd88623b56561f8dc2024ccea07fa76 — rerun non-regression, NOT a new delta.
+Dart: dart run tool/bench_integrate30_live_tool_join.dart
+bench integrate30 live-tool join seed=20261225 rounds=30 ABBA
+n=0 old_median_us=0.0 old_p95_us=3 new_median_us=0.0 new_p95_us=4 median_delta_pct=0.00 new_wins=1/30 checksum=0
+n=1 old_median_us=0.0 old_p95_us=4 new_median_us=3.0 new_p95_us=7 median_delta_pct=0.00 new_wins=3/30 checksum=0
+n=256 old_median_us=485.5 old_p95_us=1734 new_median_us=112.0 new_p95_us=3107 median_delta_pct=-76.93 new_wins=22/30 checksum=4270
+n=1000 old_median_us=6031.5 old_p95_us=26307 new_median_us=143.0 new_p95_us=305 median_delta_pct=-97.63 new_wins=30/30 checksum=65072
+n=10000 old_median_us=957989.5 old_p95_us=1332084 new_median_us=1446.0 new_p95_us=2958 median_delta_pct=-99.85 new_wins=30/30 checksum=7080632
+
+Rust: cargo run --manifest-path rust/Cargo.toml --release --example bench_cdi_live_tool_plan
+bench cdi live-tool keep plan rounds=30 ABBA clone-outside-timing
+n=0 old_median_ns=30 old_p95_ns=40 new_median_ns=30 new_p95_ns=40 median_delta_pct=0.00 new_wins=3/30 checksum=0
+n=1 old_median_ns=50 old_p95_ns=80 new_median_ns=40 new_median_ns=60 median_delta_pct=-20.00 new_wins=27/30 checksum=0
+n=256 old_median_ns=90 old_p95_ns=150 new_median_ns=80 new_p95_ns=110 median_delta_pct=-11.11 new_wins=21/30 checksum=32297
+n=1000 old_median_ns=110 old_p95_ns=160 new_median_ns=100 new_p95_ns=130 median_delta_pct=-9.09 new_wins=22/30 checksum=490600
+n=10000 old_median_ns=1322 old_p95_ns=1643 new_median_ns=811 new_p95_ns=1072 median_delta_pct=-38.65 new_wins=27/30 checksum=48995113
+
+APK unmeasured: unsigned, no artifact.
+RSS unmeasured: no harness.
