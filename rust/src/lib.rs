@@ -116,3 +116,8 @@ pub fn bench_filter_resume_indices(
 ) -> Vec<i32> {
     api::composer_commands::filter_resume_indices(ids, titles, previews, query)
 }
+
+/// Bench harness entry (example only, ai choices sort plan).
+pub fn bench_ai_choices_sort_plan(providers: Vec<String>, models: Vec<String>) -> Vec<i32> {
+    api::model_search::ai_choices_sort_plan(providers, models)
+}
