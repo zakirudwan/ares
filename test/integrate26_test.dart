@@ -435,7 +435,7 @@ void main() {
     const ceilings = <String, int>{
       'ar': 49,
       'de': 157,
-      'es': 120,
+      'es': 96,
       'fr': 153,
       'ja': 82,
       'ko': 84,
@@ -464,7 +464,7 @@ void main() {
       expect(count, lessThanOrEqualTo(entry.value), reason: entry.key);
       total += count;
     }
-    expect(total, lessThanOrEqualTo(1340));
+    expect(total, lessThanOrEqualTo(1316));
     // SDK-paired deps stay lock-pinned exact (version + sha).
     final lock = _src('pubspec.lock');
     expect(

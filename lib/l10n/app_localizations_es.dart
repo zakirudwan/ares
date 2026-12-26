@@ -3506,177 +3506,179 @@ class AppLocalizationsEs extends AppLocalizations {
       'Actualizaciones silenciosas de chats iniciados por el usuario aún sin resolver';
 
   @override
-  String get task_timeline => 'Task timeline';
+  String get task_timeline => 'Cronología de la tarea';
 
   @override
-  String get task_refresh_history => 'Refresh task history';
+  String get task_refresh_history => 'Actualizar historial de la tarea';
 
   @override
-  String get task_live_preview => 'Live preview from parent events';
+  String get task_live_preview =>
+      'Vista previa en vivo de eventos de la tarea principal';
 
   @override
   String get task_preview_explanation =>
-      'Latest exposed preview only; not a recorded transcript row.';
+      'Solo la vista previa expuesta más reciente; no es una fila de transcripción registrada.';
 
   @override
-  String get task_preview => 'Preview';
+  String get task_preview => 'Vista previa';
 
   @override
-  String get task_recorded_history => 'Recorded task history';
+  String get task_recorded_history => 'Historial registrado de la tarea';
 
   @override
-  String get task_loading_history => 'Loading task history…';
+  String get task_loading_history => 'Cargando historial de la tarea…';
 
   @override
   String get task_empty_history =>
-      'No recorded messages yet. The task may not have flushed its history; this does not mean it produced no work.';
+      'Aún no hay mensajes registrados. Es posible que la tarea no haya volcado su historial; esto no significa que no haya producido trabajo.';
 
   @override
-  String get task_load_older => 'Load older';
+  String get task_load_older => 'Cargar anteriores';
 
   @override
-  String get task_default_goal => 'Delegated task';
+  String get task_default_goal => 'Tarea delegada';
 
   @override
   String task_status(Object status) {
-    return 'Status: $status';
+    return 'Estado: $status';
   }
 
   @override
   String task_identity(Object id) {
-    return 'Task: $id';
+    return 'Tarea: $id';
   }
 
   @override
   String task_stored_session(Object id) {
-    return 'Stored session: $id';
+    return 'Sesión almacenada: $id';
   }
 
   @override
   String task_delegation(Object id) {
-    return 'Delegation: $id';
+    return 'Delegación: $id';
   }
 
   @override
   String get task_read_only_notice =>
-      'Read-only · recorded history may appear after the task flushes. Refresh to check again.';
+      'Solo lectura · el historial registrado puede aparecer después de que la tarea lo vuelque. Actualiza para comprobarlo de nuevo.';
 
   @override
   String task_row_label(Object id, Object role) {
-    return '$role · row $id';
+    return '$role · fila $id';
   }
 
   @override
-  String get task_role_assistant => 'Assistant';
+  String get task_role_assistant => 'Asistente';
 
   @override
-  String get task_role_user => 'User';
+  String get task_role_user => 'Usuario';
 
   @override
-  String get task_role_tool => 'Tool';
+  String get task_role_tool => 'Herramienta';
 
   @override
   String task_tool_call(Object name) {
-    return 'Tool call · $name';
+    return 'Llamada a herramienta · $name';
   }
 
   @override
   String task_tool_result(Object name) {
-    return 'Tool result · $name';
+    return 'Resultado de herramienta · $name';
   }
 
   @override
   String task_call_details(Object arguments, Object id) {
-    return 'Call ID: $id\nArguments\n$arguments';
+    return 'ID de llamada: $id\nArgumentos\n$arguments';
   }
 
   @override
   String task_result_details(Object id, Object result) {
-    return 'Call ID: $id\nResult\n$result';
+    return 'ID de llamada: $id\nResultado\n$result';
   }
 
   @override
-  String get task_not_supplied => 'Not supplied';
+  String get task_not_supplied => 'No proporcionado';
 
   @override
-  String get task_missing_arguments => 'Arguments not retained by the server.';
+  String get task_missing_arguments =>
+      'El servidor no conservó los argumentos.';
 
   @override
-  String get task_image_placeholder => '[image]';
+  String get task_image_placeholder => '[imagen]';
 
   @override
   String get task_invalid_reference =>
-      'Task transcript unavailable: invalid stored session reference.';
+      'Transcripción de la tarea no disponible: referencia de sesión almacenada no válida.';
 
   @override
   String get task_auth_required =>
-      'Task transcript unavailable: configure Dashboard authentication for this gateway. The API-server key cannot read task reasoning.';
+      'Transcripción de la tarea no disponible: configura la autenticación del Dashboard para esta gateway. La clave del servidor API no puede leer el razonamiento de la tarea.';
 
   @override
   String get task_auth_rejected =>
-      'Task transcript unavailable: Dashboard authentication was rejected. Check this gateway’s Dashboard settings.';
+      'Transcripción de la tarea no disponible: la autenticación del Dashboard fue rechazada. Comprueba los ajustes del Dashboard de esta gateway.';
 
   @override
   String get task_incompatible_history =>
-      'Task transcript unavailable: this Dashboard does not provide compatible bounded raw history for the selected profile.';
+      'Transcripción de la tarea no disponible: este Dashboard no proporciona un historial sin procesar acotado compatible para el perfil seleccionado.';
 
   @override
   String get task_identity_unproven =>
-      'Task transcript unavailable: the Dashboard could not prove the exact stored session or its compression lineage. No transcript from another session is shown.';
+      'Transcripción de la tarea no disponible: el Dashboard no pudo probar la sesión almacenada exacta ni su linaje de compresión. No se muestra ninguna transcripción de otra sesión.';
 
   @override
   String get task_partial_compression =>
-      'Partial history: this task continued after compression, but this gateway has not exposed a verifiable newer reference. The final reply may be missing. Automatic refresh is paused; use Refresh to retry.';
+      'Historial parcial: esta tarea continuó tras la compresión, pero esta gateway no ha expuesto una referencia más reciente verificable. Puede faltar la respuesta final. La actualización automática está pausada; usa Actualizar para reintentar.';
 
   @override
   String get task_partial_ancestors =>
-      'Partial history: this gateway omits compression ancestors for this task. Earlier task segments may be missing. Known rows are retained; use Refresh to retry.';
+      'Historial parcial: esta gateway omite los ancestros de compresión de esta tarea. Pueden faltar segmentos anteriores de la tarea. Las filas conocidas se conservan; usa Actualizar para reintentar.';
 
   @override
   String get task_missing_reference =>
-      'Task transcript unavailable: this server did not retain its session reference.';
+      'Transcripción de la tarea no disponible: este servidor no conservó su referencia de sesión.';
 
   @override
   String get task_missing_row_identity =>
-      'Task transcript unavailable: this server did not supply durable message row identities.';
+      'Transcripción de la tarea no disponible: este servidor no proporcionó identidades duraderas de filas de mensajes.';
 
   @override
   String get task_history_not_ready =>
-      'Task history is not available yet (HTTP 404). The task may not have flushed, or this Dashboard may not support task history. Retry to check again.';
+      'El historial de la tarea aún no está disponible (HTTP 404). Es posible que la tarea no lo haya volcado, o que este Dashboard no admita el historial de tareas. Vuelve a intentarlo para comprobarlo.';
 
   @override
   String get task_refresh_failed =>
-      'Could not refresh task history. Check the connection and retry.';
+      'No se pudo actualizar el historial de la tarea. Comprueba la conexión y vuelve a intentarlo.';
 
   @override
-  String get task_status_interrupted => 'Interrupted';
+  String get task_status_interrupted => 'Interrumpida';
 
   @override
-  String get task_status_cancelled => 'Cancelled';
+  String get task_status_cancelled => 'Cancelada';
 
   @override
-  String get task_status_requested => 'Requested';
+  String get task_status_requested => 'Solicitada';
 
   @override
-  String get task_status_thinking => 'Thinking';
+  String get task_status_thinking => 'Pensando';
 
   @override
-  String get task_status_tool => 'Using a tool';
+  String get task_status_tool => 'Usando una herramienta';
 
   @override
-  String get task_status_pending => 'Pending';
+  String get task_status_pending => 'Pendiente';
 
   @override
-  String get task_status_dispatched => 'Dispatched';
+  String get task_status_dispatched => 'Enviada';
 
   @override
   String task_status_unknown(Object status) {
-    return 'Unknown status: $status';
+    return 'Estado desconocido: $status';
   }
 
   @override
   String task_tasks_finished(Object count) {
-    return '$count delegated task(s) finished';
+    return '$count tarea(s) delegada(s) finalizada(s)';
   }
 
   @override
@@ -12328,7 +12330,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get release_core_file_save_hidden =>
-      'La puerta de enlace no puede guardar archivos ocultos.';
+      'La gateway no puede guardar archivos ocultos.';
 
   @override
   String get rel_admin_choose_provider => 'Elige un proveedor y un modelo.';
@@ -12361,7 +12363,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_response_shape =>
-      'La respuesta de la puerta de enlace no tenía la estructura esperada.';
+      'La respuesta de la gateway no tenía la estructura esperada.';
 
   @override
   String get rel_admin_limits_required =>
@@ -12385,7 +12387,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_mixture_missing =>
-      'La puerta de enlace no devolvió una mezcla activa.';
+      'La gateway no devolvió una mezcla activa.';
 
   @override
   String get rel_admin_mixture_slots_required =>
@@ -12397,48 +12399,46 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_admin_http_error(String status) {
-    return 'La puerta de enlace devolvió HTTP $status.';
+    return 'La gateway devolvió HTTP $status.';
   }
 
   @override
   String get rel_admin_response_unreadable =>
-      'No se pudo leer la respuesta de la puerta de enlace.';
+      'No se pudo leer la respuesta de la gateway.';
 
   @override
   String get rel_admin_connect_before_change =>
-      'Conecta la sesión en vivo de la puerta de enlace antes de cambiar la facturación o un chat.';
+      'Conecta la sesión en vivo de la gateway antes de cambiar la facturación o un chat.';
 
   @override
   String get rel_admin_operation_unavailable =>
-      'Esta puerta de enlace no ofrece esa operación.';
+      'Esta gateway no ofrece esa operación.';
 
   @override
   String get rel_admin_key_required =>
       'Introduce la clave que quieres guardar.';
 
   @override
-  String get rel_admin_key_save_failed =>
-      'La puerta de enlace no guardó esa clave.';
+  String get rel_admin_key_save_failed => 'La gateway no guardó esa clave.';
 
   @override
   String get rel_admin_key_clear_required =>
       'Elige una clave de proveedor para borrarla.';
 
   @override
-  String get rel_admin_key_clear_failed =>
-      'La puerta de enlace no borró esa clave.';
+  String get rel_admin_key_clear_failed => 'La gateway no borró esa clave.';
 
   @override
   String get rel_admin_endpoint_save_failed =>
-      'La puerta de enlace no guardó ese punto de conexión.';
+      'La gateway no guardó ese punto de conexión.';
 
   @override
   String get rel_admin_endpoint_activate_failed =>
-      'La puerta de enlace no activó ese punto de conexión.';
+      'La gateway no activó ese punto de conexión.';
 
   @override
   String get rel_admin_accounts_secure_required =>
-      'Las cuentas de proveedores necesitan una puerta de enlace HTTPS autenticada o localhost.';
+      'Las cuentas de proveedores necesitan una gateway HTTPS autenticada o localhost.';
 
   @override
   String get rel_admin_accounts_read_failed =>
@@ -12446,7 +12446,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_account_disconnect_failed =>
-      'La puerta de enlace no desconectó esa cuenta.';
+      'La gateway no desconectó esa cuenta.';
 
   @override
   String get rel_admin_account_not_disconnectable =>
@@ -12458,11 +12458,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_backend_save_failed =>
-      'La puerta de enlace no seleccionó ese motor.';
+      'La gateway no seleccionó ese motor.';
 
   @override
-  String get rel_admin_routes_save_failed =>
-      'La puerta de enlace no guardó esas rutas.';
+  String get rel_admin_routes_save_failed => 'La gateway no guardó esas rutas.';
 
   @override
   String get rel_admin_profile_route_required =>
@@ -12478,15 +12477,15 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_profile_routes_save_failed =>
-      'La puerta de enlace no guardó esas rutas de perfil.';
+      'La gateway no guardó esas rutas de perfil.';
 
   @override
   String get rel_admin_limits_save_failed =>
-      'La puerta de enlace no guardó esos límites.';
+      'La gateway no guardó esos límites.';
 
   @override
   String get rel_admin_mixture_save_failed =>
-      'La puerta de enlace no guardó esa mezcla.';
+      'La gateway no guardó esa mezcla.';
 
   @override
   String get rel_admin_credit_amount_required =>
@@ -12508,11 +12507,10 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_billing_refused =>
-      'La puerta de enlace rechazó esta solicitud de facturación.';
+      'La gateway rechazó esta solicitud de facturación.';
 
   @override
-  String get rel_admin_request_refused =>
-      'La puerta de enlace rechazó esta solicitud.';
+  String get rel_admin_request_refused => 'La gateway rechazó esta solicitud.';
 
   @override
   String get rel_admin_endpoint_answered => 'El punto de conexión respondió.';
@@ -12527,7 +12525,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_connect_before_billing =>
-      'Conecta la sesión en vivo de la puerta de enlace antes de consultar la facturación. No se cobra nada desde esta página.';
+      'Conecta la sesión en vivo de la gateway antes de consultar la facturación. No se cobra nada desde esta página.';
 
   @override
   String get rel_admin_preset_required =>
@@ -12684,11 +12682,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_signing_in_stays_on_the_provider_sign_in_screen =>
-      'El inicio de sesión se realiza en la pantalla del proveedor. La desconexión solo se ejecuta cuando esta puerta de enlace indica que la cuenta se puede eliminar.';
+      'El inicio de sesión se realiza en la pantalla del proveedor. La desconexión solo se ejecuta cuando esta gateway indica que la cuenta se puede eliminar.';
 
   @override
   String get rel_admin_disconnect_this_provider_account_on_the_gateway =>
-      '¿Desconectar esta cuenta de proveedor en la puerta de enlace?';
+      '¿Desconectar esta cuenta de proveedor en la gateway?';
 
   @override
   String get rel_admin_provider_account_disconnected =>
@@ -13043,11 +13041,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_this_operation_is_unavailable_on_this_gateway =>
-      'Esta operación no está disponible en esta puerta de enlace.';
+      'Esta operación no está disponible en esta gateway.';
 
   @override
   String get rel_admin_access_denied_by_the_gateway =>
-      'Acceso denegado por la puerta de enlace.';
+      'Acceso denegado por la gateway.';
 
   @override
   String get rel_admin_connection_changed_reopen_profiles =>
@@ -13056,7 +13054,7 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String
   get rel_admin_invalid_input_or_gateway_response_check_the_target_before =>
-      'Entrada o respuesta de la puerta de enlace no válida. Comprueba el destino antes de reintentar.';
+      'Entrada o respuesta de la gateway no válida. Comprueba el destino antes de reintentar.';
 
   @override
   String get rel_admin_could_not_verify_the_result_refresh_the_target_before =>
@@ -13083,11 +13081,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_saved_and_applied_by_the_gateway =>
-      'Guardado y aplicado por la puerta de enlace.';
+      'Guardado y aplicado por la gateway.';
 
   @override
   String get rel_admin_saved_a_gateway_restart_may_be_required =>
-      'Guardado. Puede ser necesario reiniciar la puerta de enlace.';
+      'Guardado. Puede ser necesario reiniciar la gateway.';
 
   @override
   String get rel_admin_create_signed_route => 'Crear ruta firmada';
@@ -13169,7 +13167,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_absolute_archive_path_on_gateway =>
-      'Ruta absoluta del archivo en la puerta de enlace';
+      'Ruta absoluta del archivo en la gateway';
 
   @override
   String get rel_admin_messaging_channels => 'Canales de mensajería';
@@ -13224,7 +13222,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_saved_gateway_restart_requested =>
-      'Guardado; se solicitó reiniciar la puerta de enlace.';
+      'Guardado; se solicitó reiniciar la gateway.';
 
   @override
   String get rel_admin_cancel_telegram_setup =>
@@ -13287,7 +13285,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_up_to_32_mib_larger_archives_remain_on_the_gateway =>
-      'Hasta 32 MiB. Los archivos mayores permanecen en la puerta de enlace.';
+      'Hasta 32 MiB. Los archivos mayores permanecen en la gateway.';
 
   @override
   String rel_admin_persona_scope(String scope) {
@@ -13306,7 +13304,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_admin_hook_warning(String scope) {
-    return 'Se aplica a $scope. Usa un nombre único. La puerta de enlace crea un secreto de firma. Si otro operador crea el nombre simultáneamente, el host puede sustituir esa ruta.';
+    return 'Se aplica a $scope. Usa un nombre único. La gateway crea un secreto de firma. Si otro operador crea el nombre simultáneamente, el host puede sustituir esa ruta.';
   }
 
   @override
@@ -13336,7 +13334,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_admin_rename_warning(String scope) {
-    return 'Renombra $scope en el servidor. Una puerta de enlace en ejecución puede detenerse.';
+    return 'Renombra $scope en el servidor. Una gateway en ejecución puede detenerse.';
   }
 
   @override
@@ -13396,7 +13394,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_admin_telegram_start(String scope) {
-    return 'Inicia una vinculación de Telegram en $scope con el servicio de configuración de la puerta de enlace.';
+    return 'Inicia una vinculación de Telegram en $scope con el servicio de configuración de la gateway.';
   }
 
   @override
@@ -13406,12 +13404,12 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_admin_telegram_apply(String bot, String scope) {
-    return 'Activa @$bot en $scope e intenta reiniciar la puerta de enlace. Solo los usuarios indicados pueden enviarle mensajes.';
+    return 'Activa @$bot en $scope e intenta reiniciar la gateway. Solo los usuarios indicados pueden enviarle mensajes.';
   }
 
   @override
   String rel_admin_hooks_enable(String scope) {
-    return 'Activa los webhooks entrantes en $scope e intenta reiniciar la puerta de enlace.';
+    return 'Activa los webhooks entrantes en $scope e intenta reiniciar la gateway.';
   }
 
   @override
@@ -13510,7 +13508,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get rel_admin_state_startup_failed => 'inicio fallido';
 
   @override
-  String get rel_admin_state_gateway_stopped => 'puerta de enlace detenida';
+  String get rel_admin_state_gateway_stopped => 'gateway detenida';
 
   @override
   String get rel_admin_state_connecting => 'conectando';
@@ -13555,7 +13553,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_export_prepares_a_tar_gz_on_the_gateway_review =>
-      'La exportación prepara un .tar.gz en la puerta de enlace. Revisa sus archivos portátiles antes de guardar una copia aquí. La importación abre un archivo local para revisarlo; abrirlo no sube nada.';
+      'La exportación prepara un .tar.gz en la gateway. Revisa sus archivos portátiles antes de guardar una copia aquí. La importación abre un archivo local para revisarlo; abrirlo no sube nada.';
 
   @override
   String get rel_admin_prepare_profile_export =>
@@ -13585,11 +13583,11 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String
   get rel_admin_the_gateway_retains_a_private_staged_copy_import_creates =>
-      'La puerta de enlace conserva una copia privada preparada. La importación crea un perfil nuevo; no sustituye uno existente.';
+      'La gateway conserva una copia privada preparada. La importación crea un perfil nuevo; no sustituye uno existente.';
 
   @override
   String get rel_admin_appearance_not_applied_the_gateway_did_not_confirm_the =>
-      ' Apariencia no aplicada: la puerta de enlace no confirmó la capa revisada.';
+      ' Apariencia no aplicada: la gateway no confirmó la capa revisada.';
 
   @override
   String get rel_admin_appearance_applied_on_this_device =>
@@ -13734,7 +13732,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_admin_files_restored_destination_gateway_needs_attention =>
-      'Archivos restaurados; la puerta de enlace de destino requiere atención.';
+      'Archivos restaurados; la gateway de destino requiere atención.';
 
   @override
   String rel_admin_transfer_sign_in(String origin) {
@@ -13812,7 +13810,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String rel_ops_cap_install_unconfirmed(String requested) {
-    return 'La puerta de enlace no ha confirmado que $requested esté instalado.';
+    return 'La gateway no ha confirmado que $requested esté instalado.';
   }
 
   @override
@@ -14105,7 +14103,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_ops_cap_this_gateway_has_no_shared_metrics_consent_method =>
-      'Esta puerta de enlace no dispone de un método de consentimiento para compartir métricas.';
+      'Esta gateway no dispone de un método de consentimiento para compartir métricas.';
 
   @override
   String get rel_ops_cap_agent_policy => 'Política del agente';
@@ -14169,13 +14167,13 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String
   get rel_ops_cap_error_the_gateway_returned_a_response_that_could_not_be_read =>
-      'La puerta de enlace devolvió una respuesta que no se pudo leer.';
+      'La gateway devolvió una respuesta que no se pudo leer.';
 
   @override
   String rel_ops_cap_error_the_gateway_refused_the_request_status(
     int statusCode,
   ) {
-    return 'La puerta de enlace rechazó la solicitud ($statusCode).';
+    return 'La gateway rechazó la solicitud ($statusCode).';
   }
 
   @override
@@ -14183,7 +14181,7 @@ class AppLocalizationsEs extends AppLocalizations {
   rel_ops_cap_error_this_connection_has_no_gateway_socket_so_method_is_unavailable(
     String method,
   ) {
-    return 'Esta conexión no tiene un socket de puerta de enlace, por lo que $method no está disponible.';
+    return 'Esta conexión no tiene un socket de gateway, por lo que $method no está disponible.';
   }
 
   @override
@@ -14231,7 +14229,7 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String
   get rel_ops_cap_error_this_gateway_did_not_give_the_plugin_a_stable_key =>
-      'Esta puerta de enlace no asignó una clave estable al plugin.';
+      'Esta gateway no asignó una clave estable al plugin.';
 
   @override
   String get rel_ops_cap_error_the_plugin_was_not_changed =>
@@ -14295,7 +14293,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_ops_cap_error_gateway_config_was_not_returned =>
-      'No se recibió la configuración de la puerta de enlace.';
+      'No se recibió la configuración de la gateway.';
 
   @override
   String get rel_ops_cap_error_choose_a_known_approval_mode =>
@@ -15586,11 +15584,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_svc_backup_sign_in_renewal_failed =>
-      'La puerta de enlace no pudo renovar el inicio de sesión ahora mismo.';
+      'La gateway no pudo renovar el inicio de sesión ahora mismo.';
 
   @override
   String get rel_svc_backup_sign_in_provider_unreachable =>
-      'La puerta de enlace no pudo renovar el inicio de sesión: no se puede acceder al proveedor de inicio de sesión.';
+      'La gateway no pudo renovar el inicio de sesión: no se puede acceder al proveedor de inicio de sesión.';
 
   @override
   String get rel_svc_backup_sign_in_renewal_timed_out =>
@@ -15598,7 +15596,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_svc_backup_sign_in_no_tokens =>
-      'La puerta de enlace no devolvió tokens de inicio de sesión.';
+      'La gateway no devolvió tokens de inicio de sesión.';
 
   @override
   String get ng_rel_svc_backup_probe_timed_out =>
@@ -15611,12 +15609,12 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String ng_rel_svc_backup_gateway_answered_http(int statusCode) {
-    return 'La puerta de enlace respondió con HTTP $statusCode.';
+    return 'La gateway respondió con HTTP $statusCode.';
   }
 
   @override
   String get ng_rel_svc_backup_gateway_answer_timed_out =>
-      'La puerta de enlace tardó demasiado en responder.';
+      'La gateway tardó demasiado en responder.';
 
   @override
   String ng_rel_svc_backup_browser_callback_not_ready(String error) {
@@ -15645,7 +15643,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String ng_rel_svc_backup_gateway_refused_sign_in(int statusCode) {
-    return 'La puerta de enlace rechazó el inicio de sesión (HTTP $statusCode).';
+    return 'La gateway rechazó el inicio de sesión (HTTP $statusCode).';
   }
 
   @override
@@ -15751,24 +15749,23 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get rel_svc_misc_gateway_folder_unnamed =>
-      'La puerta de enlace no indicó una carpeta.';
+      'La gateway no indicó una carpeta.';
 
   @override
   String get rel_svc_misc_gateway_idle_unconfirmed =>
-      'La puerta de enlace está inactiva. No se pudo confirmar el resultado del turno anterior.';
+      'La gateway está inactiva. No se pudo confirmar el resultado del turno anterior.';
 
   @override
-  String get rel_svc_misc_gateway_turn_failed =>
-      'Falló el turno de la puerta de enlace';
+  String get rel_svc_misc_gateway_turn_failed => 'Falló el turno de la gateway';
 
   @override
   String rel_svc_misc_gateway_turn_status(String status) {
-    return 'Turno de la puerta de enlace: $status';
+    return 'Turno de la gateway: $status';
   }
 
   @override
   String get rel_svc_misc_gateway_website_unnamed =>
-      'La puerta de enlace no indicó un sitio web.';
+      'La gateway no indicó un sitio web.';
 
   @override
   String get rel_svc_misc_hermes_review => 'Revisión de Hermes';
@@ -15974,7 +15971,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get settings_reopen_chat =>
-      'Restaurar el último chat al volver a una puerta de enlace';
+      'Restaurar el último chat al volver a una gateway';
 
   @override
   String get settings_reopen_chat_hint =>
@@ -17332,8 +17329,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get ng_discover_truncated => 'Mostrando parte del catálogo.';
 
   @override
-  String get attachment_not_found =>
-      'Archivo no encontrado en la puerta de enlace.';
+  String get attachment_not_found => 'Archivo no encontrado en la gateway.';
 
   @override
   String get attachment_unauthorized =>
@@ -17409,7 +17405,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_room_send_account_denied =>
-      'La puerta de enlace rechazó este mensaje de sala. Revisa los permisos de conexión y la cuenta seleccionada y vuelve a comprobarlo.';
+      'La gateway rechazó este mensaje de sala. Revisa los permisos de conexión y la cuenta seleccionada y vuelve a comprobarlo.';
 
   @override
   String get ng_room_send_approval_pending =>
@@ -17417,7 +17413,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_room_send_denied =>
-      'La puerta de enlace rechazó este mensaje de sala. Revisa los permisos de conexión y vuelve a comprobarlo.';
+      'La gateway rechazó este mensaje de sala. Revisa los permisos de conexión y vuelve a comprobarlo.';
 
   @override
   String get ng_room_send_not_admitted =>
@@ -17425,7 +17421,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_room_send_owner_unreachable =>
-      'La puerta de enlace responsable de esta sala no respondió. Comprueba su disponibilidad y vuelve a comprobarlo.';
+      'La gateway responsable de esta sala no respondió. Comprueba su disponibilidad y vuelve a comprobarlo.';
 
   @override
   String get ng_room_send_room_missing =>
@@ -17438,11 +17434,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_room_send_runtime_required =>
-      'El proceso de ejecución de la sala no está disponible. Pide al administrador de la puerta de enlace que lo revise y vuelve a comprobarlo.';
+      'El proceso de ejecución de la sala no está disponible. Pide al administrador de la gateway que lo revise y vuelve a comprobarlo.';
 
   @override
   String get ng_room_send_unconfirmed =>
-      'La puerta de enlace no pudo confirmar este mensaje de sala. Vuelve a comprobar la sala antes de reintentarlo.';
+      'La gateway no pudo confirmar este mensaje de sala. Vuelve a comprobar la sala antes de reintentarlo.';
 
   @override
   String get ng_room_send_unknown_kept =>
@@ -17450,11 +17446,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ng_room_send_unsupported =>
-      'Esta puerta de enlace no admite mensajes de sala. Actualízala y vuelve a comprobarlo.';
+      'Esta gateway no admite mensajes de sala. Actualízala y vuelve a comprobarlo.';
 
   @override
   String get ng_room_send_worker_unavailable =>
-      'El proceso de ejecución de la sala no está disponible. Pide al administrador de la puerta de enlace que lo revise y vuelve a comprobarlo. El estado de control de la sala no indica que el proceso esté listo.';
+      'El proceso de ejecución de la sala no está disponible. Pide al administrador de la gateway que lo revise y vuelve a comprobarlo. El estado de control de la sala no indica que el proceso esté listo.';
 
   @override
   String get ng_shell_gateway_label => 'Nombre';
@@ -18659,7 +18655,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get maintenance_ux_reason_other_gateway =>
-      'Hay otro proceso de puerta de enlace ejecutándose en este servidor.';
+      'Hay otro proceso de gateway ejecutándose en este servidor.';
 
   @override
   String get maintenance_ux_reason_restarting =>

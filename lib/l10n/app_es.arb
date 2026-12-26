@@ -964,52 +964,52 @@
   "background_work_save_failed": "No se pudo guardar el ajuste de trabajo en segundo plano.",
   "ongoing_chat_channel_name": "Chats activos",
   "ongoing_chat_channel_description": "Actualizaciones silenciosas de chats iniciados por el usuario aún sin resolver",
-  "task_timeline": "Task timeline",
-  "task_refresh_history": "Refresh task history",
-  "task_live_preview": "Live preview from parent events",
-  "task_preview_explanation": "Latest exposed preview only; not a recorded transcript row.",
-  "task_preview": "Preview",
-  "task_recorded_history": "Recorded task history",
-  "task_loading_history": "Loading task history…",
-  "task_empty_history": "No recorded messages yet. The task may not have flushed its history; this does not mean it produced no work.",
-  "task_load_older": "Load older",
-  "task_default_goal": "Delegated task",
-  "task_status": "Status: {status}",
-  "task_identity": "Task: {id}",
-  "task_stored_session": "Stored session: {id}",
-  "task_delegation": "Delegation: {id}",
-  "task_read_only_notice": "Read-only · recorded history may appear after the task flushes. Refresh to check again.",
-  "task_row_label": "{role} · row {id}",
-  "task_role_assistant": "Assistant",
-  "task_role_user": "User",
-  "task_role_tool": "Tool",
-  "task_tool_call": "Tool call · {name}",
-  "task_tool_result": "Tool result · {name}",
-  "task_call_details": "Call ID: {id}\nArguments\n{arguments}",
-  "task_result_details": "Call ID: {id}\nResult\n{result}",
-  "task_not_supplied": "Not supplied",
-  "task_missing_arguments": "Arguments not retained by the server.",
-  "task_image_placeholder": "[image]",
-  "task_invalid_reference": "Task transcript unavailable: invalid stored session reference.",
-  "task_auth_required": "Task transcript unavailable: configure Dashboard authentication for this gateway. The API-server key cannot read task reasoning.",
-  "task_auth_rejected": "Task transcript unavailable: Dashboard authentication was rejected. Check this gateway’s Dashboard settings.",
-  "task_incompatible_history": "Task transcript unavailable: this Dashboard does not provide compatible bounded raw history for the selected profile.",
-  "task_identity_unproven": "Task transcript unavailable: the Dashboard could not prove the exact stored session or its compression lineage. No transcript from another session is shown.",
-  "task_partial_compression": "Partial history: this task continued after compression, but this gateway has not exposed a verifiable newer reference. The final reply may be missing. Automatic refresh is paused; use Refresh to retry.",
-  "task_partial_ancestors": "Partial history: this gateway omits compression ancestors for this task. Earlier task segments may be missing. Known rows are retained; use Refresh to retry.",
-  "task_missing_reference": "Task transcript unavailable: this server did not retain its session reference.",
-  "task_missing_row_identity": "Task transcript unavailable: this server did not supply durable message row identities.",
-  "task_history_not_ready": "Task history is not available yet (HTTP 404). The task may not have flushed, or this Dashboard may not support task history. Retry to check again.",
-  "task_refresh_failed": "Could not refresh task history. Check the connection and retry.",
-  "task_status_interrupted": "Interrupted",
-  "task_status_cancelled": "Cancelled",
-  "task_status_requested": "Requested",
-  "task_status_thinking": "Thinking",
-  "task_status_tool": "Using a tool",
-  "task_status_pending": "Pending",
-  "task_status_dispatched": "Dispatched",
-  "task_status_unknown": "Unknown status: {status}",
-  "task_tasks_finished": "{count} delegated task(s) finished",
+  "task_timeline": "Cronología de la tarea",
+  "task_refresh_history": "Actualizar historial de la tarea",
+  "task_live_preview": "Vista previa en vivo de eventos de la tarea principal",
+  "task_preview_explanation": "Solo la vista previa expuesta más reciente; no es una fila de transcripción registrada.",
+  "task_preview": "Vista previa",
+  "task_recorded_history": "Historial registrado de la tarea",
+  "task_loading_history": "Cargando historial de la tarea…",
+  "task_empty_history": "Aún no hay mensajes registrados. Es posible que la tarea no haya volcado su historial; esto no significa que no haya producido trabajo.",
+  "task_load_older": "Cargar anteriores",
+  "task_default_goal": "Tarea delegada",
+  "task_status": "Estado: {status}",
+  "task_identity": "Tarea: {id}",
+  "task_stored_session": "Sesión almacenada: {id}",
+  "task_delegation": "Delegación: {id}",
+  "task_read_only_notice": "Solo lectura · el historial registrado puede aparecer después de que la tarea lo vuelque. Actualiza para comprobarlo de nuevo.",
+  "task_row_label": "{role} · fila {id}",
+  "task_role_assistant": "Asistente",
+  "task_role_user": "Usuario",
+  "task_role_tool": "Herramienta",
+  "task_tool_call": "Llamada a herramienta · {name}",
+  "task_tool_result": "Resultado de herramienta · {name}",
+  "task_call_details": "ID de llamada: {id}\nArgumentos\n{arguments}",
+  "task_result_details": "ID de llamada: {id}\nResultado\n{result}",
+  "task_not_supplied": "No proporcionado",
+  "task_missing_arguments": "El servidor no conservó los argumentos.",
+  "task_image_placeholder": "[imagen]",
+  "task_invalid_reference": "Transcripción de la tarea no disponible: referencia de sesión almacenada no válida.",
+  "task_auth_required": "Transcripción de la tarea no disponible: configura la autenticación del Dashboard para esta gateway. La clave del servidor API no puede leer el razonamiento de la tarea.",
+  "task_auth_rejected": "Transcripción de la tarea no disponible: la autenticación del Dashboard fue rechazada. Comprueba los ajustes del Dashboard de esta gateway.",
+  "task_incompatible_history": "Transcripción de la tarea no disponible: este Dashboard no proporciona un historial sin procesar acotado compatible para el perfil seleccionado.",
+  "task_identity_unproven": "Transcripción de la tarea no disponible: el Dashboard no pudo probar la sesión almacenada exacta ni su linaje de compresión. No se muestra ninguna transcripción de otra sesión.",
+  "task_partial_compression": "Historial parcial: esta tarea continuó tras la compresión, pero esta gateway no ha expuesto una referencia más reciente verificable. Puede faltar la respuesta final. La actualización automática está pausada; usa Actualizar para reintentar.",
+  "task_partial_ancestors": "Historial parcial: esta gateway omite los ancestros de compresión de esta tarea. Pueden faltar segmentos anteriores de la tarea. Las filas conocidas se conservan; usa Actualizar para reintentar.",
+  "task_missing_reference": "Transcripción de la tarea no disponible: este servidor no conservó su referencia de sesión.",
+  "task_missing_row_identity": "Transcripción de la tarea no disponible: este servidor no proporcionó identidades duraderas de filas de mensajes.",
+  "task_history_not_ready": "El historial de la tarea aún no está disponible (HTTP 404). Es posible que la tarea no lo haya volcado, o que este Dashboard no admita el historial de tareas. Vuelve a intentarlo para comprobarlo.",
+  "task_refresh_failed": "No se pudo actualizar el historial de la tarea. Comprueba la conexión y vuelve a intentarlo.",
+  "task_status_interrupted": "Interrumpida",
+  "task_status_cancelled": "Cancelada",
+  "task_status_requested": "Solicitada",
+  "task_status_thinking": "Pensando",
+  "task_status_tool": "Usando una herramienta",
+  "task_status_pending": "Pendiente",
+  "task_status_dispatched": "Enviada",
+  "task_status_unknown": "Estado desconocido: {status}",
+  "task_tasks_finished": "{count} tarea(s) delegada(s) finalizada(s)",
   "activity_status_unconfirmed": "Estado sin confirmar",
   "activity_recently_updated": "Actualizado recientemente",
   "activity_reconnecting": "Reconectando — comprobando el estado del turno",
@@ -3374,7 +3374,7 @@
   "release_misc_gateway_unreachable": "No se puede acceder al endpoint {endpoint} de la pasarela.",
   "release_core_schedule_invalid_delivery_target": "Destino de entrega no válido",
   "release_core_file_save_direct_only": "Solo se puede guardar un archivo situado directamente en el directorio de trabajo.",
-  "release_core_file_save_hidden": "La puerta de enlace no puede guardar archivos ocultos.",
+  "release_core_file_save_hidden": "La gateway no puede guardar archivos ocultos.",
   "rel_admin_choose_provider": "Elige un proveedor y un modelo.",
   "@rel_admin_choose_provider": {
     "description": "Release administration: Choose a provider and a model."
@@ -3407,7 +3407,7 @@
   "@rel_admin_key_invalid": {
     "description": "Release administration: That API key cannot be saved."
   },
-  "rel_admin_response_shape": "La respuesta de la puerta de enlace no tenía la estructura esperada.",
+  "rel_admin_response_shape": "La respuesta de la gateway no tenía la estructura esperada.",
   "@rel_admin_response_shape": {
     "description": "Release administration: The gateway response did not match the expected shape."
   },
@@ -3431,7 +3431,7 @@
   "@rel_admin_policy_required": {
     "description": "Release administration: Choose a loud or silent degraded-reference policy."
   },
-  "rel_admin_mixture_missing": "La puerta de enlace no devolvió una mezcla activa.",
+  "rel_admin_mixture_missing": "La gateway no devolvió una mezcla activa.",
   "@rel_admin_mixture_missing": {
     "description": "Release administration: The gateway did not return an active mixture."
   },
@@ -3443,7 +3443,7 @@
   "@rel_admin_chat_id_required": {
     "description": "Release administration: Enter the chat id this change applies to."
   },
-  "rel_admin_http_error": "La puerta de enlace devolvió HTTP {status}.",
+  "rel_admin_http_error": "La gateway devolvió HTTP {status}.",
   "@rel_admin_http_error": {
     "description": "Release administration: The gateway returned HTTP {status}.",
     "placeholders": {
@@ -3452,15 +3452,15 @@
       }
     }
   },
-  "rel_admin_response_unreadable": "No se pudo leer la respuesta de la puerta de enlace.",
+  "rel_admin_response_unreadable": "No se pudo leer la respuesta de la gateway.",
   "@rel_admin_response_unreadable": {
     "description": "Release administration: The gateway response could not be read."
   },
-  "rel_admin_connect_before_change": "Conecta la sesión en vivo de la puerta de enlace antes de cambiar la facturación o un chat.",
+  "rel_admin_connect_before_change": "Conecta la sesión en vivo de la gateway antes de cambiar la facturación o un chat.",
   "@rel_admin_connect_before_change": {
     "description": "Release administration: Connect the live gateway session before changing billing or a chat."
   },
-  "rel_admin_operation_unavailable": "Esta puerta de enlace no ofrece esa operación.",
+  "rel_admin_operation_unavailable": "Esta gateway no ofrece esa operación.",
   "@rel_admin_operation_unavailable": {
     "description": "Release administration: This gateway does not provide that operation."
   },
@@ -3468,7 +3468,7 @@
   "@rel_admin_key_required": {
     "description": "Release administration: Enter the key to save."
   },
-  "rel_admin_key_save_failed": "La puerta de enlace no guardó esa clave.",
+  "rel_admin_key_save_failed": "La gateway no guardó esa clave.",
   "@rel_admin_key_save_failed": {
     "description": "Release administration: The gateway did not save that key."
   },
@@ -3476,19 +3476,19 @@
   "@rel_admin_key_clear_required": {
     "description": "Release administration: Choose a provider key to clear."
   },
-  "rel_admin_key_clear_failed": "La puerta de enlace no borró esa clave.",
+  "rel_admin_key_clear_failed": "La gateway no borró esa clave.",
   "@rel_admin_key_clear_failed": {
     "description": "Release administration: The gateway did not clear that key."
   },
-  "rel_admin_endpoint_save_failed": "La puerta de enlace no guardó ese punto de conexión.",
+  "rel_admin_endpoint_save_failed": "La gateway no guardó ese punto de conexión.",
   "@rel_admin_endpoint_save_failed": {
     "description": "Release administration: The gateway did not save that endpoint."
   },
-  "rel_admin_endpoint_activate_failed": "La puerta de enlace no activó ese punto de conexión.",
+  "rel_admin_endpoint_activate_failed": "La gateway no activó ese punto de conexión.",
   "@rel_admin_endpoint_activate_failed": {
     "description": "Release administration: The gateway did not activate that endpoint."
   },
-  "rel_admin_accounts_secure_required": "Las cuentas de proveedores necesitan una puerta de enlace HTTPS autenticada o localhost.",
+  "rel_admin_accounts_secure_required": "Las cuentas de proveedores necesitan una gateway HTTPS autenticada o localhost.",
   "@rel_admin_accounts_secure_required": {
     "description": "Release administration: Provider accounts need an authenticated HTTPS gateway, or localhost."
   },
@@ -3496,7 +3496,7 @@
   "@rel_admin_accounts_read_failed": {
     "description": "Release administration: Provider accounts could not be read."
   },
-  "rel_admin_account_disconnect_failed": "La puerta de enlace no desconectó esa cuenta.",
+  "rel_admin_account_disconnect_failed": "La gateway no desconectó esa cuenta.",
   "@rel_admin_account_disconnect_failed": {
     "description": "Release administration: The gateway did not disconnect that account."
   },
@@ -3508,11 +3508,11 @@
   "@rel_admin_backend_required": {
     "description": "Release administration: Choose one of the available delegation backends."
   },
-  "rel_admin_backend_save_failed": "La puerta de enlace no seleccionó ese motor.",
+  "rel_admin_backend_save_failed": "La gateway no seleccionó ese motor.",
   "@rel_admin_backend_save_failed": {
     "description": "Release administration: The gateway did not select that backend."
   },
-  "rel_admin_routes_save_failed": "La puerta de enlace no guardó esas rutas.",
+  "rel_admin_routes_save_failed": "La gateway no guardó esas rutas.",
   "@rel_admin_routes_save_failed": {
     "description": "Release administration: The gateway did not save those routes."
   },
@@ -3528,15 +3528,15 @@
   "@rel_admin_profile_route_default_invalid": {
     "description": "Release administration: The default profile route has to be one of the allowed profiles."
   },
-  "rel_admin_profile_routes_save_failed": "La puerta de enlace no guardó esas rutas de perfil.",
+  "rel_admin_profile_routes_save_failed": "La gateway no guardó esas rutas de perfil.",
   "@rel_admin_profile_routes_save_failed": {
     "description": "Release administration: The gateway did not save those profile routes."
   },
-  "rel_admin_limits_save_failed": "La puerta de enlace no guardó esos límites.",
+  "rel_admin_limits_save_failed": "La gateway no guardó esos límites.",
   "@rel_admin_limits_save_failed": {
     "description": "Release administration: The gateway did not save those limits."
   },
-  "rel_admin_mixture_save_failed": "La puerta de enlace no guardó esa mezcla.",
+  "rel_admin_mixture_save_failed": "La gateway no guardó esa mezcla.",
   "@rel_admin_mixture_save_failed": {
     "description": "Release administration: The gateway did not save that mixture."
   },
@@ -3560,11 +3560,11 @@
   "@rel_admin_plan_scheduled_only": {
     "description": "Release administration: Only a scheduled plan change can be confirmed from here."
   },
-  "rel_admin_billing_refused": "La puerta de enlace rechazó esta solicitud de facturación.",
+  "rel_admin_billing_refused": "La gateway rechazó esta solicitud de facturación.",
   "@rel_admin_billing_refused": {
     "description": "Release administration: The gateway refused this billing request."
   },
-  "rel_admin_request_refused": "La puerta de enlace rechazó esta solicitud.",
+  "rel_admin_request_refused": "La gateway rechazó esta solicitud.",
   "@rel_admin_request_refused": {
     "description": "Release administration: The gateway refused this request."
   },
@@ -3580,7 +3580,7 @@
   "@rel_admin_charge_unknown": {
     "description": "Release administration: Charge outcome unknown. It may still settle. Check the portal before retrying."
   },
-  "rel_admin_connect_before_billing": "Conecta la sesión en vivo de la puerta de enlace antes de consultar la facturación. No se cobra nada desde esta página.",
+  "rel_admin_connect_before_billing": "Conecta la sesión en vivo de la gateway antes de consultar la facturación. No se cobra nada desde esta página.",
   "@rel_admin_connect_before_billing": {
     "description": "Release administration: Connect the live gateway session before reading billing. Nothing is charged from this page."
   },
@@ -3776,11 +3776,11 @@
   "@rel_admin_endpoint_deleted": {
     "description": "Release administration: Endpoint deleted."
   },
-  "rel_admin_signing_in_stays_on_the_provider_sign_in_screen": "El inicio de sesión se realiza en la pantalla del proveedor. La desconexión solo se ejecuta cuando esta puerta de enlace indica que la cuenta se puede eliminar.",
+  "rel_admin_signing_in_stays_on_the_provider_sign_in_screen": "El inicio de sesión se realiza en la pantalla del proveedor. La desconexión solo se ejecuta cuando esta gateway indica que la cuenta se puede eliminar.",
   "@rel_admin_signing_in_stays_on_the_provider_sign_in_screen": {
     "description": "Release administration: Signing in stays on the provider sign-in screen. Disconnect only runs when this gateway says the account can be removed."
   },
-  "rel_admin_disconnect_this_provider_account_on_the_gateway": "¿Desconectar esta cuenta de proveedor en la puerta de enlace?",
+  "rel_admin_disconnect_this_provider_account_on_the_gateway": "¿Desconectar esta cuenta de proveedor en la gateway?",
   "@rel_admin_disconnect_this_provider_account_on_the_gateway": {
     "description": "Release administration: Disconnect this provider account on the gateway?"
   },
@@ -4272,11 +4272,11 @@
   "@rel_admin_new_profile_id": {
     "description": "Release administration: New profile ID"
   },
-  "rel_admin_this_operation_is_unavailable_on_this_gateway": "Esta operación no está disponible en esta puerta de enlace.",
+  "rel_admin_this_operation_is_unavailable_on_this_gateway": "Esta operación no está disponible en esta gateway.",
   "@rel_admin_this_operation_is_unavailable_on_this_gateway": {
     "description": "Release administration: This operation is unavailable on this gateway."
   },
-  "rel_admin_access_denied_by_the_gateway": "Acceso denegado por la puerta de enlace.",
+  "rel_admin_access_denied_by_the_gateway": "Acceso denegado por la gateway.",
   "@rel_admin_access_denied_by_the_gateway": {
     "description": "Release administration: Access denied by the gateway."
   },
@@ -4284,7 +4284,7 @@
   "@rel_admin_connection_changed_reopen_profiles": {
     "description": "Release administration: Connection changed. Reopen Profiles."
   },
-  "rel_admin_invalid_input_or_gateway_response_check_the_target_before": "Entrada o respuesta de la puerta de enlace no válida. Comprueba el destino antes de reintentar.",
+  "rel_admin_invalid_input_or_gateway_response_check_the_target_before": "Entrada o respuesta de la gateway no válida. Comprueba el destino antes de reintentar.",
   "@rel_admin_invalid_input_or_gateway_response_check_the_target_before": {
     "description": "Release administration: Invalid input or gateway response. Check the target before retrying."
   },
@@ -4316,11 +4316,11 @@
   "@rel_admin_keys_to_remove_comma_separated": {
     "description": "Release administration: Keys to remove (comma-separated)"
   },
-  "rel_admin_saved_and_applied_by_the_gateway": "Guardado y aplicado por la puerta de enlace.",
+  "rel_admin_saved_and_applied_by_the_gateway": "Guardado y aplicado por la gateway.",
   "@rel_admin_saved_and_applied_by_the_gateway": {
     "description": "Release administration: Saved and applied by the gateway."
   },
-  "rel_admin_saved_a_gateway_restart_may_be_required": "Guardado. Puede ser necesario reiniciar la puerta de enlace.",
+  "rel_admin_saved_a_gateway_restart_may_be_required": "Guardado. Puede ser necesario reiniciar la gateway.",
   "@rel_admin_saved_a_gateway_restart_may_be_required": {
     "description": "Release administration: Saved. A gateway restart may be required."
   },
@@ -4420,7 +4420,7 @@
   "@rel_admin_import_a_trusted_profile": {
     "description": "Release administration: Import a trusted profile"
   },
-  "rel_admin_absolute_archive_path_on_gateway": "Ruta absoluta del archivo en la puerta de enlace",
+  "rel_admin_absolute_archive_path_on_gateway": "Ruta absoluta del archivo en la gateway",
   "@rel_admin_absolute_archive_path_on_gateway": {
     "description": "Release administration: Absolute archive path on gateway"
   },
@@ -4480,7 +4480,7 @@
   "@rel_admin_saved_restart_still_required": {
     "description": "Release administration: Saved. Restart still required."
   },
-  "rel_admin_saved_gateway_restart_requested": "Guardado; se solicitó reiniciar la puerta de enlace.",
+  "rel_admin_saved_gateway_restart_requested": "Guardado; se solicitó reiniciar la gateway.",
   "@rel_admin_saved_gateway_restart_requested": {
     "description": "Release administration: Saved; gateway restart requested."
   },
@@ -4552,7 +4552,7 @@
   "@rel_admin_backup_saved": {
     "description": "Release administration: Backup saved."
   },
-  "rel_admin_up_to_32_mib_larger_archives_remain_on_the_gateway": "Hasta 32 MiB. Los archivos mayores permanecen en la puerta de enlace.",
+  "rel_admin_up_to_32_mib_larger_archives_remain_on_the_gateway": "Hasta 32 MiB. Los archivos mayores permanecen en la gateway.",
   "@rel_admin_up_to_32_mib_larger_archives_remain_on_the_gateway": {
     "description": "Release administration: Up to 32 MiB. Larger archives remain on the gateway."
   },
@@ -4583,7 +4583,7 @@
       }
     }
   },
-  "rel_admin_hook_warning": "Se aplica a {scope}. Usa un nombre único. La puerta de enlace crea un secreto de firma. Si otro operador crea el nombre simultáneamente, el host puede sustituir esa ruta.",
+  "rel_admin_hook_warning": "Se aplica a {scope}. Usa un nombre único. La gateway crea un secreto de firma. Si otro operador crea el nombre simultáneamente, el host puede sustituir esa ruta.",
   "@rel_admin_hook_warning": {
     "description": "Release administration: Applies to {scope}. Use a unique name. The gateway creates a signing secret. If another operator creates the name simultaneously the host may replace that route.",
     "placeholders": {
@@ -4640,7 +4640,7 @@
       }
     }
   },
-  "rel_admin_rename_warning": "Renombra {scope} en el servidor. Una puerta de enlace en ejecución puede detenerse.",
+  "rel_admin_rename_warning": "Renombra {scope} en el servidor. Una gateway en ejecución puede detenerse.",
   "@rel_admin_rename_warning": {
     "description": "Release administration: Rename {scope} on the server. A running gateway may stop.",
     "placeholders": {
@@ -4757,7 +4757,7 @@
       }
     }
   },
-  "rel_admin_telegram_start": "Inicia una vinculación de Telegram en {scope} con el servicio de configuración de la puerta de enlace.",
+  "rel_admin_telegram_start": "Inicia una vinculación de Telegram en {scope} con el servicio de configuración de la gateway.",
   "@rel_admin_telegram_start": {
     "description": "Release administration: Start a Telegram pairing on {scope} using the gateway’s setup service.",
     "placeholders": {
@@ -4775,7 +4775,7 @@
       }
     }
   },
-  "rel_admin_telegram_apply": "Activa @{bot} en {scope} e intenta reiniciar la puerta de enlace. Solo los usuarios indicados pueden enviarle mensajes.",
+  "rel_admin_telegram_apply": "Activa @{bot} en {scope} e intenta reiniciar la gateway. Solo los usuarios indicados pueden enviarle mensajes.",
   "@rel_admin_telegram_apply": {
     "description": "Release administration: Enable @{bot} on {scope} and attempt a gateway restart. Only the listed users may message it.",
     "placeholders": {
@@ -4787,7 +4787,7 @@
       }
     }
   },
-  "rel_admin_hooks_enable": "Activa los webhooks entrantes en {scope} e intenta reiniciar la puerta de enlace.",
+  "rel_admin_hooks_enable": "Activa los webhooks entrantes en {scope} e intenta reiniciar la gateway.",
   "@rel_admin_hooks_enable": {
     "description": "Release administration: Enable inbound webhooks on {scope} and attempt a gateway restart.",
     "placeholders": {
@@ -4945,7 +4945,7 @@
   "@rel_admin_state_startup_failed": {
     "description": "Release administration: startup_failed"
   },
-  "rel_admin_state_gateway_stopped": "puerta de enlace detenida",
+  "rel_admin_state_gateway_stopped": "gateway detenida",
   "@rel_admin_state_gateway_stopped": {
     "description": "Release administration: gateway_stopped"
   },
@@ -4997,7 +4997,7 @@
   "@rel_admin_apply_to_this_profile_on_this_device": {
     "description": "Release administration: Apply to this profile on this device"
   },
-  "rel_admin_export_prepares_a_tar_gz_on_the_gateway_review": "La exportación prepara un .tar.gz en la puerta de enlace. Revisa sus archivos portátiles antes de guardar una copia aquí. La importación abre un archivo local para revisarlo; abrirlo no sube nada.",
+  "rel_admin_export_prepares_a_tar_gz_on_the_gateway_review": "La exportación prepara un .tar.gz en la gateway. Revisa sus archivos portátiles antes de guardar una copia aquí. La importación abre un archivo local para revisarlo; abrirlo no sube nada.",
   "@rel_admin_export_prepares_a_tar_gz_on_the_gateway_review": {
     "description": "Release administration: Export prepares a .tar.gz on the gateway. Review its portable files before saving a copy here. Import opens a local archive for review; opening alone uploads nothing."
   },
@@ -5025,11 +5025,11 @@
   "@rel_admin_imports_colours_and_pane_sizes_never_chats_tools_or_session_ids": {
     "description": "Release administration: Imports colours and pane sizes, never chats, tools or session IDs."
   },
-  "rel_admin_the_gateway_retains_a_private_staged_copy_import_creates": "La puerta de enlace conserva una copia privada preparada. La importación crea un perfil nuevo; no sustituye uno existente.",
+  "rel_admin_the_gateway_retains_a_private_staged_copy_import_creates": "La gateway conserva una copia privada preparada. La importación crea un perfil nuevo; no sustituye uno existente.",
   "@rel_admin_the_gateway_retains_a_private_staged_copy_import_creates": {
     "description": "Release administration: The gateway retains a private staged copy. Import creates a new profile; it will not replace an existing one."
   },
-  "rel_admin_appearance_not_applied_the_gateway_did_not_confirm_the": " Apariencia no aplicada: la puerta de enlace no confirmó la capa revisada.",
+  "rel_admin_appearance_not_applied_the_gateway_did_not_confirm_the": " Apariencia no aplicada: la gateway no confirmó la capa revisada.",
   "@rel_admin_appearance_not_applied_the_gateway_did_not_confirm_the": {
     "description": "Release administration:  Appearance not applied: the gateway did not confirm the reviewed overlay."
   },
@@ -5223,7 +5223,7 @@
   "@rel_admin_do_not_close_this_page_restore_runs_on_the": {
     "description": "Release administration: Do not close this page. Restore runs on the destination and cannot be cancelled."
   },
-  "rel_admin_files_restored_destination_gateway_needs_attention": "Archivos restaurados; la puerta de enlace de destino requiere atención.",
+  "rel_admin_files_restored_destination_gateway_needs_attention": "Archivos restaurados; la gateway de destino requiere atención.",
   "@rel_admin_files_restored_destination_gateway_needs_attention": {
     "description": "Release administration: Files restored; destination gateway needs attention."
   },
@@ -5361,7 +5361,7 @@
       }
     }
   },
-  "rel_ops_cap_install_unconfirmed": "La puerta de enlace no ha confirmado que {requested} esté instalado.",
+  "rel_ops_cap_install_unconfirmed": "La gateway no ha confirmado que {requested} esté instalado.",
   "@rel_ops_cap_install_unconfirmed": {
     "description": "Capability administration: The gateway has not confirmed that {requested} is installed.",
     "placeholders": {
@@ -5781,7 +5781,7 @@
   "@rel_ops_cap_security_code": {
     "description": "Capability administration: Security code"
   },
-  "rel_ops_cap_this_gateway_has_no_shared_metrics_consent_method": "Esta puerta de enlace no dispone de un método de consentimiento para compartir métricas.",
+  "rel_ops_cap_this_gateway_has_no_shared_metrics_consent_method": "Esta gateway no dispone de un método de consentimiento para compartir métricas.",
   "@rel_ops_cap_this_gateway_has_no_shared_metrics_consent_method": {
     "description": "Capability administration: This gateway has no shared-metrics consent method."
   },
@@ -5853,11 +5853,11 @@
   "@rel_ops_cap_error_enter_the_street_city_postal_code_and_country": {
     "description": "Capability administration: Enter the street, city, postal code and country."
   },
-  "rel_ops_cap_error_the_gateway_returned_a_response_that_could_not_be_read": "La puerta de enlace devolvió una respuesta que no se pudo leer.",
+  "rel_ops_cap_error_the_gateway_returned_a_response_that_could_not_be_read": "La gateway devolvió una respuesta que no se pudo leer.",
   "@rel_ops_cap_error_the_gateway_returned_a_response_that_could_not_be_read": {
     "description": "Capability administration: The gateway returned a response that could not be read."
   },
-  "rel_ops_cap_error_the_gateway_refused_the_request_status": "La puerta de enlace rechazó la solicitud ({statusCode}).",
+  "rel_ops_cap_error_the_gateway_refused_the_request_status": "La gateway rechazó la solicitud ({statusCode}).",
   "@rel_ops_cap_error_the_gateway_refused_the_request_status": {
     "description": "Capability administration: The gateway refused the request ({statusCode}).",
     "placeholders": {
@@ -5866,7 +5866,7 @@
       }
     }
   },
-  "rel_ops_cap_error_this_connection_has_no_gateway_socket_so_method_is_unavailable": "Esta conexión no tiene un socket de puerta de enlace, por lo que {method} no está disponible.",
+  "rel_ops_cap_error_this_connection_has_no_gateway_socket_so_method_is_unavailable": "Esta conexión no tiene un socket de gateway, por lo que {method} no está disponible.",
   "@rel_ops_cap_error_this_connection_has_no_gateway_socket_so_method_is_unavailable": {
     "description": "Missing gateway socket error. The method placeholder is a JSON-RPC wire method; do not translate it.",
     "placeholders": {
@@ -5919,7 +5919,7 @@
   "@rel_ops_cap_error_the_desktop_half_was_not_removed": {
     "description": "Capability administration: The desktop half was not removed."
   },
-  "rel_ops_cap_error_this_gateway_did_not_give_the_plugin_a_stable_key": "Esta puerta de enlace no asignó una clave estable al plugin.",
+  "rel_ops_cap_error_this_gateway_did_not_give_the_plugin_a_stable_key": "Esta gateway no asignó una clave estable al plugin.",
   "@rel_ops_cap_error_this_gateway_did_not_give_the_plugin_a_stable_key": {
     "description": "Capability administration: This gateway did not give the plugin a stable key."
   },
@@ -5987,7 +5987,7 @@
   "@rel_ops_cap_error_enter_the_master_password": {
     "description": "Capability administration: Enter the master password."
   },
-  "rel_ops_cap_error_gateway_config_was_not_returned": "No se recibió la configuración de la puerta de enlace.",
+  "rel_ops_cap_error_gateway_config_was_not_returned": "No se recibió la configuración de la gateway.",
   "@rel_ops_cap_error_gateway_config_was_not_returned": {
     "description": "Capability administration: Gateway config was not returned."
   },
@@ -7170,21 +7170,21 @@
   "ng_rel_svc_backup_gateway_address_invalid": "Esa dirección no es válida.",
   "ng_rel_svc_backup_gateway_address_no_host": "La dirección no tiene nombre de host.",
   "ng_rel_svc_backup_sign_in_main_window": "Inicia sesión en la ventana principal.",
-  "rel_svc_backup_sign_in_renewal_failed": "La puerta de enlace no pudo renovar el inicio de sesión ahora mismo.",
-  "rel_svc_backup_sign_in_provider_unreachable": "La puerta de enlace no pudo renovar el inicio de sesión: no se puede acceder al proveedor de inicio de sesión.",
+  "rel_svc_backup_sign_in_renewal_failed": "La gateway no pudo renovar el inicio de sesión ahora mismo.",
+  "rel_svc_backup_sign_in_provider_unreachable": "La gateway no pudo renovar el inicio de sesión: no se puede acceder al proveedor de inicio de sesión.",
   "rel_svc_backup_sign_in_renewal_timed_out": "Se agotó el tiempo para renovar el inicio de sesión.",
-  "rel_svc_backup_sign_in_no_tokens": "La puerta de enlace no devolvió tokens de inicio de sesión.",
+  "rel_svc_backup_sign_in_no_tokens": "La gateway no devolvió tokens de inicio de sesión.",
   "ng_rel_svc_backup_probe_timed_out": "Se agotó el tiempo. Comprueba la dirección y la conexión VPN o Tailscale.",
   "ng_rel_svc_backup_probe_tls_failed": "Falló el protocolo de enlace TLS: {error}",
-  "ng_rel_svc_backup_gateway_answered_http": "La puerta de enlace respondió con HTTP {statusCode}.",
-  "ng_rel_svc_backup_gateway_answer_timed_out": "La puerta de enlace tardó demasiado en responder.",
+  "ng_rel_svc_backup_gateway_answered_http": "La gateway respondió con HTTP {statusCode}.",
+  "ng_rel_svc_backup_gateway_answer_timed_out": "La gateway tardó demasiado en responder.",
   "ng_rel_svc_backup_browser_callback_not_ready": "No se pudo preparar el regreso del navegador: {error}",
   "ng_rel_svc_backup_browser_signed_in_body": "Ya puedes volver a Hermes.",
   "ng_rel_svc_backup_browser_waiting_title": "Esperando el inicio de sesión",
   "ng_rel_svc_backup_browser_not_current": "Esta página no forma parte del inicio de sesión actual.",
   "ng_rel_svc_backup_browser_open_failed": "No se pudo abrir el navegador para iniciar sesión.",
   "ng_rel_svc_backup_browser_sign_in_timed_out": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
-  "ng_rel_svc_backup_gateway_refused_sign_in": "La puerta de enlace rechazó el inicio de sesión (HTTP {statusCode}).",
+  "ng_rel_svc_backup_gateway_refused_sign_in": "La gateway rechazó el inicio de sesión (HTTP {statusCode}).",
   "rel_svc_misc_alert_caution": "Precaución",
   "rel_svc_misc_alert_important": "Importante",
   "rel_svc_misc_alert_tip": "Consejo",
@@ -7211,11 +7211,11 @@
   "rel_svc_misc_deny_folder_grant": "No conceder acceso a esta carpeta.",
   "rel_svc_misc_deny_website_grant": "No conceder acceso a este sitio web.",
   "rel_svc_misc_failed_after": "Falló después de {duration}",
-  "rel_svc_misc_gateway_folder_unnamed": "La puerta de enlace no indicó una carpeta.",
-  "rel_svc_misc_gateway_idle_unconfirmed": "La puerta de enlace está inactiva. No se pudo confirmar el resultado del turno anterior.",
-  "rel_svc_misc_gateway_turn_failed": "Falló el turno de la puerta de enlace",
-  "rel_svc_misc_gateway_turn_status": "Turno de la puerta de enlace: {status}",
-  "rel_svc_misc_gateway_website_unnamed": "La puerta de enlace no indicó un sitio web.",
+  "rel_svc_misc_gateway_folder_unnamed": "La gateway no indicó una carpeta.",
+  "rel_svc_misc_gateway_idle_unconfirmed": "La gateway está inactiva. No se pudo confirmar el resultado del turno anterior.",
+  "rel_svc_misc_gateway_turn_failed": "Falló el turno de la gateway",
+  "rel_svc_misc_gateway_turn_status": "Turno de la gateway: {status}",
+  "rel_svc_misc_gateway_website_unnamed": "La gateway no indicó un sitio web.",
   "rel_svc_misc_hermes_review": "Revisión de Hermes",
   "rel_svc_misc_hermes_turn_failed": "Falló el turno de Hermes",
   "rel_svc_misc_image_recovery_companion_gap": "La recuperación de imágenes y texto no está disponible en la recuperación complementaria. Un envío de imagen sin confirmar no se puede restaurar en esta conexión y nada se vuelve a enviar automáticamente.",
@@ -7360,7 +7360,7 @@
   "settings_category_connections": "Conexiones y modelos",
   "settings_category_security": "Privacidad y copias de seguridad",
   "settings_category_about": "Acerca de y ayuda",
-  "settings_reopen_chat": "Restaurar el último chat al volver a una puerta de enlace",
+  "settings_reopen_chat": "Restaurar el último chat al volver a una gateway",
   "settings_reopen_chat_hint": "Al iniciar desde cero se abre la bienvenida. Los enlaces y las notificaciones abren el chat solicitado.",
   "settings_danger": "Zona de peligro",
   "browser_vault_lock_source": "¿Bloquear {name}?",
@@ -7882,7 +7882,7 @@
   "ng_discover_kind_connector": "Conector",
   "ng_discover_source_label": "Fuente: {source}",
   "ng_discover_truncated": "Mostrando parte del catálogo.",
-  "attachment_not_found": "Archivo no encontrado en la puerta de enlace.",
+  "attachment_not_found": "Archivo no encontrado en la gateway.",
   "attachment_unauthorized": "Sin autorización para descargar este archivo.",
   "ng_agent_status_error": "El último turno falló",
   "ng_agent_status_waiting": "Esperándote",
@@ -7907,18 +7907,18 @@
   "@ng_message_asks_you": {"description": "Label on a message that asks the reader a question."},
   "ng_render_session_not_available": "Esta sesión aún no está disponible. Si sigue en curso, vuelve a intentarlo cuando termine.",
   "ng_render_session_other_profile": "Esta sesión está en el perfil {profile}. Cambia a ese perfil para abrirla.",
-  "ng_room_send_account_denied": "La puerta de enlace rechazó este mensaje de sala. Revisa los permisos de conexión y la cuenta seleccionada y vuelve a comprobarlo.",
+  "ng_room_send_account_denied": "La gateway rechazó este mensaje de sala. Revisa los permisos de conexión y la cuenta seleccionada y vuelve a comprobarlo.",
   "ng_room_send_approval_pending": "La sala espera una aprobación. Revisa sus acciones pendientes y vuelve a comprobarlo.",
-  "ng_room_send_denied": "La puerta de enlace rechazó este mensaje de sala. Revisa los permisos de conexión y vuelve a comprobarlo.",
+  "ng_room_send_denied": "La gateway rechazó este mensaje de sala. Revisa los permisos de conexión y vuelve a comprobarlo.",
   "ng_room_send_not_admitted": "Este intento no fue admitido para su procesamiento. Se conservan tu borrador y tus archivos.",
-  "ng_room_send_owner_unreachable": "La puerta de enlace responsable de esta sala no respondió. Comprueba su disponibilidad y vuelve a comprobarlo.",
+  "ng_room_send_owner_unreachable": "La gateway responsable de esta sala no respondió. Comprueba su disponibilidad y vuelve a comprobarlo.",
   "ng_room_send_room_missing": "Esta sala ya no está disponible. Vuelve a comprobar la sala antes de enviar.",
   "ng_room_send_rpc_code": "{explanation} (RPC {code})",
-  "ng_room_send_runtime_required": "El proceso de ejecución de la sala no está disponible. Pide al administrador de la puerta de enlace que lo revise y vuelve a comprobarlo.",
-  "ng_room_send_unconfirmed": "La puerta de enlace no pudo confirmar este mensaje de sala. Vuelve a comprobar la sala antes de reintentarlo.",
+  "ng_room_send_runtime_required": "El proceso de ejecución de la sala no está disponible. Pide al administrador de la gateway que lo revise y vuelve a comprobarlo.",
+  "ng_room_send_unconfirmed": "La gateway no pudo confirmar este mensaje de sala. Vuelve a comprobar la sala antes de reintentarlo.",
   "ng_room_send_unknown_kept": "La entrega no está confirmada. Se conservan tu borrador y tus archivos. El reintento usa el mismo identificador de mensaje, no un mensaje nuevo.",
-  "ng_room_send_unsupported": "Esta puerta de enlace no admite mensajes de sala. Actualízala y vuelve a comprobarlo.",
-  "ng_room_send_worker_unavailable": "El proceso de ejecución de la sala no está disponible. Pide al administrador de la puerta de enlace que lo revise y vuelve a comprobarlo. El estado de control de la sala no indica que el proceso esté listo.",
+  "ng_room_send_unsupported": "Esta gateway no admite mensajes de sala. Actualízala y vuelve a comprobarlo.",
+  "ng_room_send_worker_unavailable": "El proceso de ejecución de la sala no está disponible. Pide al administrador de la gateway que lo revise y vuelve a comprobarlo. El estado de control de la sala no indica que el proceso esté listo.",
   "ng_shell_gateway_label": "Nombre",
   "ng_shell_gateway_label_duplicate": "Otro gateway ya tiene este nombre. Puedes mantenerlo, pero se verán iguales.",
   "ng_shell_gateway_label_required": "Introduce un nombre",
@@ -8245,7 +8245,7 @@
   "maintenance_ux_reason_busy": "Todavía hay chats o tareas en curso en tu servidor o en el servicio Voice.",
   "maintenance_ux_reason_generic": "El servidor rechazó este paso para proteger tu instalación.",
   "maintenance_ux_reason_lifecycle": "El servidor no confirmó haberse detenido o iniciado correctamente.",
-  "maintenance_ux_reason_other_gateway": "Hay otro proceso de puerta de enlace ejecutándose en este servidor.",
+  "maintenance_ux_reason_other_gateway": "Hay otro proceso de gateway ejecutándose en este servidor.",
   "maintenance_ux_reason_restarting": "Hermes se está reiniciando en tu servidor. La actualización espera a que vuelva y no haya nada en curso.",
   "maintenance_ux_reason_unsupported_env": "Esta instalación o gestor de servicios no admite actualizaciones automáticas.",
   "maintenance_ux_reason_voice_unavail": "No se pudo controlar automáticamente el servicio de Voz.",
