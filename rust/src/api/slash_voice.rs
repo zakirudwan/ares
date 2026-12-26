@@ -82,32 +82,37 @@ pub fn slash_loaded_code(has_catalog: bool, has_error: bool, local_empty: bool) 
 /// Match indices: prefix matches first, then contains, capped at limit.
 /// [-1] declines non-ASCII names/query or a negative limit.
 #[flutter_rust_bridge::frb(sync)]
-pub fn slash_matches_indices(names: Vec<String>, query: String, limit: i32) -> Vec<i32> {
+pub fn slash_matches_indices(mut names: Vec<String>, mut query: String, limit: i32) -> Vec<i32> {
     if limit < 0 || !query.is_ascii() || names.iter().any(|n| !n.is_ascii()) {
         return vec![-1];
     }
-    let q = query.to_ascii_lowercase();
-    let mut out: Vec<i32> = Vec::new();
-    if q.is_empty() {
-        for i in 0..names.len().min(limit as usize) {
+    let limit = limit as usize;
+    let mut out: Vec<i32> = Vec::with_capacity(limit.min(names.len()));
+    if query.is_empty() {
+        for i in 0..names.len().min(limit) {
             out.push(i as i32);
         }
         return out;
     }
+    query.make_ascii_lowercase();
+    for name in &mut names {
+        name.make_ascii_lowercase();
+    }
     for pass in 0..2 {
-        for (i, n) in names.iter().enumerate() {
-            let lower = n.to_ascii_lowercase();
+        for (i, lower) in names.iter().enumerate() {
+            if out.len() == limit {
+                return out;
+            }
             let hit = if pass == 0 {
-                lower.starts_with(&q)
+                lower.starts_with(&query)
             } else {
-                !lower.starts_with(&q) && lower.contains(&q)
+                !lower.starts_with(&query) && lower.contains(&query)
             };
             if hit {
                 out.push(i as i32);
             }
         }
     }
-    out.truncate(limit as usize);
     out
 }
 
@@ -286,6 +291,41 @@ mod tests {
             slash_matches_indices(vec!["a".into()], "é".into(), 8),
             vec![-1]
         );
+        // integrate46 pins: decline scan penuh sebelum early-exit apa pun.
+        let f = |names: Vec<&str>, q: &str, limit: i32| {
+            slash_matches_indices(
+                names.into_iter().map(String::from).collect(),
+                q.into(),
+                limit,
+            )
+        };
+        assert_eq!(f(vec!["model", "éclair"], "mo", 1), vec![-1]);
+        assert_eq!(f(vec!["é"], "", 0), vec![-1]);
+        assert_eq!(f(vec!["a"], "é", 0), vec![-1]);
+        assert_eq!(f(vec!["a"], "a", -1), vec![-1]);
+        assert_eq!(f(vec!["abc", "é"], "z", 8), vec![-1]);
+        assert_eq!(f(vec!["model"], "mo", 0), Vec::<i32>::new());
+        assert_eq!(f(vec!["model"], "", 0), Vec::<i32>::new());
+        assert_eq!(f(vec!["b", "a", "c"], "", 2), vec![0, 1]);
+        assert_eq!(f(vec!["b", "a", "c"], "", 8), vec![0, 1, 2]);
+        assert_eq!(f(vec![], "", 8), Vec::<i32>::new());
+        assert_eq!(
+            f(vec!["Model", "MORE", "remote", "xmo", "MO"], "Mo", 8),
+            vec![0, 1, 4, 2, 3]
+        );
+        assert_eq!(
+            f(vec!["xmo", "model", "more", "remote", "mo"], "MO", 3),
+            vec![1, 2, 4]
+        );
+        assert_eq!(
+            f(vec!["xmo", "model", "more", "remote", "mo"], "MO", 4),
+            vec![1, 2, 4, 0]
+        );
+        assert_eq!(f(vec!["moa", "mob", "xmo"], "mo", 2), vec![0, 1]);
+        assert_eq!(f(vec!["MO", "mo", "xmo"], "mo", 8), vec![0, 1, 2]);
+        assert_eq!(f(vec!["MO", "mo", "xmo"], "mo", 2), vec![0, 1]);
+        assert_eq!(f(vec!["mo"], "mo", i32::MAX), vec![0]);
+        assert_eq!(f(vec!["", "m", "mo"], "mo", 8), vec![2]);
         assert_eq!(slash_ensure_code(false, false, false, true), 2);
         assert_eq!(slash_load_code(false, true, false, true), 3);
         assert_eq!(slash_update_code(true, true, true, true), 1);
@@ -303,10 +343,7 @@ mod tests {
             voice_resume_code(false, false, false, false, true, 600_000.0),
             1
         );
-        assert_eq!(
-            voice_resume_code(false, false, false, false, true, 1.0),
-            2
-        );
+        assert_eq!(voice_resume_code(false, false, false, false, true, 1.0), 2);
         assert_eq!(voice_tick_code(599_999.0), 0);
         assert_eq!(voice_play_code(true, false, false, true), 1);
         assert_eq!(voice_play_code(true, false, false, false), 2);
