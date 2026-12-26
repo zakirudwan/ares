@@ -5,11 +5,9 @@ fn canonical(value: &Value) -> Option<Value> {
     match value {
         Value::Object(map) => {
             let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort_by(|a, b| {
-                a.encode_utf16()
-                    .collect::<Vec<u16>>()
-                    .cmp(&b.encode_utf16().collect::<Vec<u16>>())
-            });
+            // Iterator cmp: same UTF-16 code-unit order, zero allocs
+            // (was 2 Vec<u16> collects per comparison).
+            keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
             let mut out = Map::new();
             for key in keys {
                 out.insert(key.clone(), canonical(&map[key])?);
@@ -590,6 +588,13 @@ mod tests {
             Some(r#"{"a":[3],"b":{"c":2,"d":1}}"#)
         );
         assert_eq!(ws_canonical_json(r#"{"x":0.1}"#.into()), None);
+        // UTF-16 order: U+10000 (surrogate D800) sorts before U+E000,
+        // opposite of scalar/UTF-8 order.
+        assert_eq!(
+            ws_canonical_json(format!("{{\"{}\":1,\"{}\":2}}", '\u{e000}', '\u{10000}'))
+                .as_deref(),
+            Some(format!("{{\"{}\":2,\"{}\":1}}", '\u{10000}', '\u{e000}').as_str())
+        );
         assert!(ws_rejected_submission_id(Some(4094), "x".into()));
         assert!(ws_rejected_submission_id(
             Some(4000),

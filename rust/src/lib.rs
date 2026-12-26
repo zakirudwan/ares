@@ -121,3 +121,8 @@ pub fn bench_filter_resume_indices(
 pub fn bench_ai_choices_sort_plan(providers: Vec<String>, models: Vec<String>) -> Vec<i32> {
     api::model_search::ai_choices_sort_plan(providers, models)
 }
+
+/// Bench harness entry (example only, ws canonical json).
+pub fn bench_ws_canonical_json(value_json: String) -> Option<String> {
+    api::ws::ws_canonical_json(value_json)
+}
