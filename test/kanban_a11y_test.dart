@@ -6,7 +6,7 @@
 // (4.1.2), status messages (4.1.3). Board behaviour itself is
 // covered by kanban_board_test; this file only proves how it is
 // read and operated with assistive tech.
-import 'dart:ui' show SemanticsAction, Tristate;
+import 'dart:ui' show CheckedState, SemanticsAction, Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
@@ -131,11 +131,85 @@ void main() {
     expect(selectedCard.flagsCollection.isSelected, Tristate.isTrue);
     final otherCard = _nodeWithLabel(tester, 'Ready card 1');
     expect(otherCard.flagsCollection.isSelected, Tristate.isFalse);
-    final checkRect = tester
-        .getSemantics(find.byKey(const Key('kanban-select-t_ready_0')))
-        .rect;
-    expect(checkRect.width, greaterThanOrEqualTo(48));
-    expect(checkRect.height, greaterThanOrEqualTo(48));
+    // The visual checkbox must not add its own unnamed checked
+    // node: the card button already announces label, selected
+    // state and the select hint (WCAG 4.1.2 name/role/value).
+    final root = tester
+        .binding
+        .renderViews
+        .single
+        .owner!
+        .semanticsOwner!
+        .rootSemanticsNode!;
+    final unnamedChecked = <SemanticsNode>[];
+    void walkChecked(SemanticsNode node) {
+      if (node.flagsCollection.isChecked != CheckedState.none &&
+          node.label.isEmpty) {
+        unnamedChecked.add(node);
+      }
+      node.visitChildren((child) {
+        walkChecked(child);
+        return true;
+      });
+    }
+
+    walkChecked(root);
+    expect(
+      unnamedChecked,
+      isEmpty,
+      reason: 'unnamed checked semantics node(s) beside card button',
+    );
+    expect(selectedCard.hint, contains('Select card'));
+    final checkSize = tester.getSize(
+      find.byKey(const Key('kanban-select-t_ready_0')),
+    );
+    expect(checkSize.width, greaterThanOrEqualTo(48));
+    expect(checkSize.height, greaterThanOrEqualTo(48));
+
+    // Toggling through the card semantics tap deselects and
+    // reselects without the checkbox node.
+    tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+      selectedCard.id,
+      SemanticsAction.tap,
+    );
+    await kanbanStep(tester, 3);
+    expect(
+      _nodeWithLabel(tester, 'Ready card 0').flagsCollection.isSelected,
+      Tristate.isFalse,
+    );
+    tester.binding.renderViews.single.owner!.semanticsOwner!.performAction(
+      _nodeWithLabel(tester, 'Ready card 0').id,
+      SemanticsAction.tap,
+    );
+    await kanbanStep(tester, 3);
+    expect(
+      _nodeWithLabel(tester, 'Ready card 0').flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
+
+    // The visual checkbox is out of focus traversal too: no
+    // silent keyboard stop beside the card button.
+    expect(
+      find.ancestor(
+        of: find.byKey(const Key('kanban-select-t_ready_0')),
+        matching: find.byType(ExcludeFocus),
+      ),
+      findsOneWidget,
+    );
+
+    // Direct visual tap on the checkbox still toggles.
+    await tester.tap(find.byKey(const Key('kanban-select-t_ready_0')));
+    await kanbanStep(tester, 3);
+    expect(
+      _nodeWithLabel(tester, 'Ready card 0').flagsCollection.isSelected,
+      Tristate.isFalse,
+    );
+    await tester.tap(find.byKey(const Key('kanban-select-t_ready_0')));
+    await kanbanStep(tester, 3);
+    expect(
+      _nodeWithLabel(tester, 'Ready card 0').flagsCollection.isSelected,
+      Tristate.isTrue,
+    );
 
     // Clear selection again through the bar's own control.
     await tester.tap(find.text('Clear'));
