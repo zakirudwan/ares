@@ -132,10 +132,10 @@ pub fn handoff_phase_code(state: String, now_ms: f64, deadline_ms: f64) -> i32 {
 /// filterResume indices; [-1] decline (ragged or non-ASCII).
 #[flutter_rust_bridge::frb(sync)]
 pub fn filter_resume_indices(
-    ids: Vec<String>,
-    titles: Vec<String>,
-    previews: Vec<String>,
-    query: String,
+    mut ids: Vec<String>,
+    mut titles: Vec<String>,
+    mut previews: Vec<String>,
+    mut query: String,
 ) -> Vec<i32> {
     if ids.len() != titles.len() || ids.len() != previews.len() {
         return vec![-1];
@@ -145,18 +145,31 @@ pub fn filter_resume_indices(
     {
         return vec![-1];
     }
-    let needle = trim_ascii(&query).to_ascii_lowercase();
+    // Inputs are owned and consumed, so lowercase in place: zero
+    // temporary allocations per row (was up to 3 to_ascii_lowercase).
+    query.make_ascii_lowercase();
+    let needle = trim_ascii(&query);
     if needle.is_empty() {
         return (0..ids.len() as i32).collect();
     }
-    (0..ids.len())
-        .filter(|&i| {
-            ids[i].to_ascii_lowercase().contains(&needle)
-                || titles[i].to_ascii_lowercase().contains(&needle)
-                || previews[i].to_ascii_lowercase().contains(&needle)
-        })
-        .map(|i| i as i32)
-        .collect()
+    let mut out = Vec::new();
+    for i in 0..ids.len() {
+        ids[i].make_ascii_lowercase();
+        if ids[i].contains(needle) {
+            out.push(i as i32);
+            continue;
+        }
+        titles[i].make_ascii_lowercase();
+        if titles[i].contains(needle) {
+            out.push(i as i32);
+            continue;
+        }
+        previews[i].make_ascii_lowercase();
+        if previews[i].contains(needle) {
+            out.push(i as i32);
+        }
+    }
+    out
 }
 
 /// ArgumentCompletion.apply offset. Lengths/indices are Dart UTF-16 units.
@@ -249,6 +262,55 @@ mod tests {
                 " HELLO ".into()
             ),
             vec![0, 1]
+        );
+        // integrate43 edge cases: decline wins, empty, per-field match.
+        assert_eq!(
+            filter_resume_indices(vec![], vec![], vec![], "x".into()),
+            Vec::<i32>::new()
+        );
+        assert_eq!(
+            filter_resume_indices(vec![], vec![], vec![], "é".into()),
+            vec![-1]
+        );
+        assert_eq!(
+            filter_resume_indices(vec!["a".into()], vec![], vec!["".into()], "a".into()),
+            vec![-1]
+        );
+        assert_eq!(
+            filter_resume_indices(
+                vec!["hit".into(), "b".into()],
+                vec!["".into(), "".into()],
+                vec!["".into(), "é".into()],
+                "hit".into()
+            ),
+            vec![-1]
+        );
+        assert_eq!(
+            filter_resume_indices(
+                vec!["A1".into(), "b2".into(), "c3".into()],
+                vec!["".into(), "Title".into(), "".into()],
+                vec!["".into(), "".into(), "Prev".into()],
+                " \t".into()
+            ),
+            vec![0, 1, 2]
+        );
+        assert_eq!(
+            filter_resume_indices(
+                vec!["A1".into(), "b2".into(), "c3".into()],
+                vec!["".into(), "Title".into(), "".into()],
+                vec!["".into(), "".into(), "Prev".into()],
+                "prev".into()
+            ),
+            vec![2]
+        );
+        assert_eq!(
+            filter_resume_indices(
+                vec!["short".into()],
+                vec!["".into()],
+                vec!["".into()],
+                "muchlongerneedle".into()
+            ),
+            Vec::<i32>::new()
         );
         assert_eq!(argument_apply_from(false, 0, 10, 4), 5);
         assert_eq!(argument_apply_from(true, 99, 10, -1), 10);

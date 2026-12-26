@@ -106,3 +106,13 @@ pub fn bench_cdi_live_tool_keep_plan(
 ) -> Vec<bool> {
     api::transcript::cdi_live_tool_keep_plan(identity_match, tool_id_match)
 }
+
+/// Bench harness entry (example only, filter resume indices).
+pub fn bench_filter_resume_indices(
+    ids: Vec<String>,
+    titles: Vec<String>,
+    previews: Vec<String>,
+    query: String,
+) -> Vec<i32> {
+    api::composer_commands::filter_resume_indices(ids, titles, previews, query)
+}
