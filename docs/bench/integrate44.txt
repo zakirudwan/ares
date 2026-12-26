@@ -1,0 +1,11 @@
+integrate44 ai_choices_sort_plan precompute recommended Vec<bool>
+alloc comparator sort 2/comparison -> 1 alloc total, models tak dimutasi
+(tie-break model case-sensitive), FRB signature nol berubah, decline [-1] tetap
+baseline main 07c69072 Native#684 Apple#28 APK#1197 hijau, PRQuality#684 jalan saat bench
+previous 1da1d094 trio hijau. Rust integrate43 acuan -25.83%.
+bench seed20261225 ABBA30 clone-outside-timing plan identik penuh:
+n=0 50->50ns 0.00% wins12/30; n=1 141->180ns +27.66% wins0/30 (noise ns kecil)
+n=256 264327->49825ns -81.15% wins30/30
+n=1000 1283776->225037ns -82.47% p95 1413751->256165 wins30/30
+n=10000 36694681->3561242ns -90.29% p95 80765697->12973050 wins30/30 gate PASS
+APK angka artefak belum terbaca; RSS belum terukur.
