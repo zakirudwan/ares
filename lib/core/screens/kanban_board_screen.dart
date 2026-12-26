@@ -2538,18 +2538,28 @@ class _KanbanBoardScreenState extends State<KanbanBoardScreen> {
               Row(
                 children: [
                   if (selectionActive)
-                    Checkbox(
-                      key: includeKeys ? Key('kanban-select-${task.id}') : null,
-                      value: selected,
-                      onChanged: (v) {
-                        setState(() {
-                          if (v == true) {
-                            _selectedIds.add(task.id);
-                          } else {
-                            _selectedIds.remove(task.id);
-                          }
-                        });
-                      },
+                    // Visual only: the card button node already
+                    // announces label + selected + select hint.
+                    // An unnamed checked node beside it would
+                    // fail WCAG 4.1.2 name/role/value.
+                    ExcludeFocus(
+                      child: ExcludeSemantics(
+                        child: Checkbox(
+                          key: includeKeys
+                              ? Key('kanban-select-${task.id}')
+                              : null,
+                          value: selected,
+                          onChanged: (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedIds.add(task.id);
+                              } else {
+                                _selectedIds.remove(task.id);
+                              }
+                            });
+                          },
+                        ),
+                      ),
                     ),
                   Expanded(
                     child: ExcludeSemantics(
