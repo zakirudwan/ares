@@ -134,21 +134,26 @@ class KanbanBoardMeta {
 
   factory KanbanBoardMeta.fromJson(Map raw) {
     final rawCounts = raw['counts'];
-    final counts = <String, int>{
-      if (rawCounts is Map)
-        for (final entry in rawCounts.entries)
-          if (_rwPlan(
-                () => rust_kb.rk2CountsEntry(
-                  countsIsMap: true,
-                  keyIsString: entry.key is String,
-                  valueIsNum:
-                      entry.value is num && (entry.value as num).isFinite,
-                ),
-                1,
-              ) ==
-              1)
-            entry.key as String: (entry.value as num).toInt(),
-    };
+    // Integrate40: counts are cardinalities; fractional/negative/absurd
+    // entries drop per-entry via _rwInt instead of truncating.
+    final counts = <String, int>{};
+    if (rawCounts is Map) {
+      for (final entry in rawCounts.entries) {
+        final n = _rwInt(entry.value);
+        if (_rwPlan(
+                  () => rust_kb.rk2CountsEntry(
+                    countsIsMap: true,
+                    keyIsString: entry.key is String,
+                    valueIsNum: n != null,
+                  ),
+                  1,
+                ) ==
+                1 &&
+            n != null) {
+          counts[entry.key as String] = n;
+        }
+      }
+    }
     final rawSlug = _rwStr(raw['slug']);
     final rawName = _rwStr(raw['name']);
     final slugTrimmed = (rawSlug ?? 'default').trim();
