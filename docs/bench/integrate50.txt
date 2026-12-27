@@ -1,0 +1,7 @@
+integrate50 session_sort_plan sort+windows tie-scan bench, seed 20261225 ABBA30 clone-outside-timing
+fixture distinct values/last_active ~15% missing shuffled no full ties, output old=new identical, guardrail full-tie decline identical
+n=10000 old_median=55028379ns new_median=1389377ns delta=-97.48% wins=30/30 gate<=-30% wins>=24 PASS
+n=1000 old_median=582042ns new_median=32798ns delta=-94.37% wins=30/30 gate<=-10% PASS
+n=256 old_median=38537ns new_median=7501ns delta=-80.54% wins=30/30 gate<=+5% PASS
+O(n^2) full-tie pair scan -> sort lalu windows(2), decline ragged/non-finite/full-tie [-1] tetap, sort_code 0 identity tetap
+APK/RSS belum dibaca/diukur
