@@ -109,9 +109,10 @@ List<ForkMark> collapseCompressionLineages(List<ForkMark> sessions) {
 List<ForkEntry> flattenForks(List<ForkMark> input) {
   final want = _flattenForksDart(input);
   // Declines: non-ASCII fields (Dart Unicode trim), non-finite recency,
-  // duplicate ids after collapse, and any exact recency tie among
+  // duplicate ids after collapse, any exact recency tie among
   // collapsed rows (Dart List.sort is not stable; superset of the
-  // sibling/root ties Rust declines).
+  // sibling/root ties Rust declines), and ":" in id/root/profile
+  // (Rust tuple key vs Dart "profile::root" string-key collisions).
   final collapsed = collapseCompressionLineages(input);
   final seenIds = <String>{};
   final seenRecency = <double>{};
@@ -126,6 +127,11 @@ List<ForkEntry> flattenForks(List<ForkMark> input) {
       s.profile ?? '',
     ]) {
       if (field.codeUnits.any((c) => c > 0x7f)) declines = true;
+    }
+    if (s.id.contains(':') ||
+        (s.lineageRootId ?? '').contains(':') ||
+        (s.profile ?? '').contains(':')) {
+      declines = true;
     }
     if (!_recency(s).isFinite) declines = true;
   }
