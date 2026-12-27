@@ -239,3 +239,18 @@ pub fn bench_tool_activity_update_index(
         update_tool_id, update_name, update_is_running, event_type,
     )
 }
+
+/// Bench harness entry (example only, wake connection index).
+#[allow(clippy::too_many_arguments)]
+pub fn bench_wake_connection_index_plan(
+    rows: Vec<String>, from_id: String, from_host: String, from_port: i32,
+    from_https: bool, from_dashboard_port: String,
+    from_dashboard_prefix: String, from_desktop_gateway_url: String,
+    profile: String,
+) -> i32 {
+    api::wake_voice::wake_connection_index_plan(
+        rows, from_id, from_host, from_port, from_https,
+        from_dashboard_port, from_dashboard_prefix,
+        from_desktop_gateway_url, profile,
+    )
+}

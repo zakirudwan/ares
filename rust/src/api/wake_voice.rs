@@ -64,19 +64,23 @@ pub fn wake_connection_index_plan(
     {
         return -2;
     }
-    let wanted = profile_key(&profile);
-    let from_host = from_host.trim().to_ascii_lowercase();
+    let wanted_trimmed = profile.trim();
+    let wanted = if wanted_trimmed.is_empty() { "default" } else { wanted_trimmed };
+    let from_host = from_host.trim();
+    let from_port = from_port.to_string();
     for (index, row) in rows.chunks_exact(9).enumerate() {
         if row[0] == from_id {
             continue;
         }
-        if profile_key(&row[1]) != wanted {
+        let row_profile = row[1].trim();
+        let row_profile = if row_profile.is_empty() { "default" } else { row_profile };
+        if row_profile != wanted {
             continue;
         }
-        if row[2].trim().to_ascii_lowercase() != from_host {
+        if !row[2].trim().eq_ignore_ascii_case(from_host) {
             continue;
         }
-        if row[3] != from_port.to_string()
+        if row[3] != from_port
             || row[4] != if from_https { "1" } else { "0" }
             || row[5] != from_dashboard_port
             || row[6] != from_dashboard_prefix
@@ -187,5 +191,57 @@ mod tests {
             wake_pending_code(false, "".into(), "".into(), false, "a".into(), "".into()),
             0
         );
+    }
+    fn call(rows: Vec<String>, profile: &str) -> i32 {
+        wake_connection_index_plan(rows, "self".into(), "Host".into(), 443, true,
+            "".into(), "".into(), "".into(), profile.into())
+    }
+
+    #[test]
+    fn golden_wake_connection_casing() {
+        // Host case-insensitive both ways, trimmed (incl VT).
+        assert_eq!(call(row("a", "work", "HOST"), "work"), 0);
+        assert_eq!(call(row("a", "work", "\u{b}host\u{b}"), "work"), 0);
+        assert_eq!(call(row("a", "work", "A["), "work"), -1);
+        let mut r = row("a", "work", "a{");
+        assert_eq!(wake_connection_index_plan(r.clone(), "self".into(), "A[".into(), 443, true,
+            "".into(), "".into(), "".into(), "work".into()), -1);
+        r[2] = "a[".into();
+        assert_eq!(wake_connection_index_plan(r.clone(), "self".into(), "A[".into(), 443, true,
+            "".into(), "".into(), "".into(), "work".into()), 0);
+        // Profile case-sensitive, default only from empty.
+        assert_eq!(call(row("a", "Work", "host"), "work"), -1);
+        assert_eq!(call(row("a", " work ", "host"), "work"), 0);
+        assert_eq!(call(row("a", "", "host"), ""), 0);
+        assert_eq!(call(row("a", "Default", "host"), ""), -1);
+        assert_eq!(call(row("a", "default", "host"), "  "), 0);
+        // Port exact text, no integer parse.
+        r = row("a", "work", "host"); r[3] = "0443".into();
+        assert_eq!(call(r.clone(), "work"), -1);
+        r[3] = "+443".into(); assert_eq!(call(r.clone(), "work"), -1);
+        r[3] = " 443".into(); assert_eq!(call(r, "work"), -1);
+    }
+
+    #[test]
+    fn golden_wake_connection_precedence() {
+        // Decline -2: non-ASCII anywhere incl reserved slot, skip row, after match.
+        let mut r = row("a", "work", "Host"); r[8] = "caf\u{e9}".into();
+        assert_eq!(call(r, "work"), -2);
+        let mut rows = row("self", "caf\u{e9}", "Host"); rows.extend(row("a", "work", "Host"));
+        assert_eq!(call(rows, "work"), -2);
+        let mut rows = row("a", "work", "Host"); rows.extend(row("b", "work", "caf\u{e9}"));
+        assert_eq!(call(rows, "work"), -2);
+        // Ragged rows decline.
+        assert_eq!(call(vec!["a".into()], "work"), -2);
+        // Self skip, first match wins.
+        let mut rows = row("self", "work", "Host"); rows.extend(row("a", "work", "Host"));
+        rows.extend(row("b", "work", "Host"));
+        assert_eq!(call(rows, "work"), 1);
+        // Each exact field wrong -> -1, then good row matches.
+        for slot in [3usize, 4, 5, 6, 7] {
+            let mut bad = row("a", "work", "Host"); bad[slot] = "x".into();
+            let mut rows = bad; rows.extend(row("b", "work", "Host"));
+            assert_eq!(call(rows, "work"), 1, "slot {slot}");
+        }
     }
 }

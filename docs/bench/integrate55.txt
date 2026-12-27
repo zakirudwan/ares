@@ -1,0 +1,9 @@
+integrate55 wake_connection_index_plan bench
+Gate audit ketat dikunci sebelum coding: primer match-last
+n10000<=-40% n1000<=-35% n256<=-25% guardrail<=+5%.
+Seed 20261225 ABBA30 drop-excluded borrowed replicas
+differential-verified vs shipped, fuzz 200k identical.
+primer n=10000 old=429582ns new=210465ns delta=-51.01% wins=29/30 PASS
+primer n=1000 old=45676ns new=21454ns delta=-53.03% wins=29/30 PASS
+primer n=256 old=12450ns new=6958ns delta=-44.11% wins=30/30 PASS
+early n=1000 -8.29% decline n=1000 -3.75% PASS
