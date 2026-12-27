@@ -116,14 +116,27 @@ pub fn history_merge_plan(
         let key = id as i64;
         #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
         let idx = i as i32;
-        if let Some(slot) = by_id.iter_mut().find(|(k, _)| *k == key) {
-            slot.1 = idx;
+        // Adaptive dedup: linear find while few unique ids (dense
+        // path unchanged); past 64 unique, push only and let the
+        // sort below resolve later-wins, avoiding O(n*u) finds.
+        if by_id.len() <= 64 {
+            if let Some(slot) = by_id.iter_mut().find(|(k, _)| *k == key) {
+                slot.1 = idx;
+            } else {
+                by_id.push((key, idx));
+            }
         } else {
             by_id.push((key, idx));
         }
     }
-    by_id.sort_by_key(|(k, _)| *k);
-    let mut out: Vec<i32> = by_id.into_iter().map(|(_, i)| i).collect();
+    by_id.sort_unstable_by_key(|&(k, i)| (k, i));
+    let mut out: Vec<i32> = Vec::with_capacity(by_id.len());
+    for (j, &(k, i)) in by_id.iter().enumerate() {
+        // Keep the last entry of each key run (largest idx).
+        if by_id.get(j + 1).is_none_or(|&(next_k, _)| next_k != k) {
+            out.push(i);
+        }
+    }
     out.push(-1);
     let start = usize::try_from(newer_start).unwrap_or(0);
     for (i, &present) in has.iter().enumerate().skip(start) {
@@ -321,6 +334,33 @@ mod tests {
             history_merge_plan(vec![2.0, 1.0, 2.0, 0.0], vec![true, true, true, false], 2, false, 0.0, 0.0),
             vec![1, 2, -1, 3]
         );
+        // Fractional ids truncate to the same key, later wins.
+        assert_eq!(
+            history_merge_plan(vec![1.5, 1.9, -1.5, -1.9, -0.0, 0.0], vec![true; 6], 6, false, 0.0, 0.0),
+            vec![3, 5, 1, -1]
+        );
+        // Inexact present inside the cut still declines; has=false ignored.
+        assert_eq!(
+            history_merge_plan(vec![f64::INFINITY], vec![true], 1, true, 0.0, 10.0),
+            vec![-2]
+        );
+        assert_eq!(
+            history_merge_plan(vec![f64::INFINITY, 1.0], vec![false, true], 2, false, 0.0, 0.0),
+            vec![1, -1]
+        );
+        // Ragged / newer_start past the end decline.
+        assert_eq!(history_merge_plan(vec![1.0], vec![true, true], 1, false, 0.0, 0.0), vec![-2]);
+        assert_eq!(history_merge_plan(vec![1.0], vec![true], 2, false, 0.0, 0.0), vec![-2]);
+        // Later-wins across the 64-unique adaptive threshold: 70 unique
+        // ids, then duplicates of the first and a mid id win by index.
+        let mut ids: Vec<f64> = (0..70).map(|i| i as f64).collect();
+        ids.push(0.0);
+        ids.push(65.0);
+        let plan = history_merge_plan(ids, vec![true; 72], 72, false, 0.0, 0.0);
+        assert_eq!(plan.len(), 71);
+        assert_eq!(plan[0], 70);
+        assert_eq!(plan[65], 71);
+        assert_eq!(plan[70], -1);
         assert_eq!(
             history_accept_plan(false, 0.0, 50.0, true, false, vec![], vec![1.0]),
             vec![50.0, 1.0, 1.0]
