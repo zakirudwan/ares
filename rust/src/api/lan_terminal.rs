@@ -123,6 +123,55 @@ pub fn lan_candidate_hosts(max_hosts: i32, rows: Vec<String>) -> Vec<String> {
     hosts
 }
 
+// Borrowed case-insensitive dedup key: hash lowercase bytes, compare
+// with eq_ignore_ascii_case. Zero allocation per candidate (the old
+// Vec<String> linear scan allocated a lowercase key per candidate).
+#[derive(Clone, Copy)]
+struct CiKey<'a>(&'a str, i32);
+
+impl std::hash::Hash for CiKey<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.1.hash(state);
+        for b in self.0.bytes() {
+            state.write_u8(b.to_ascii_lowercase());
+        }
+        state.write_u8(0xff);
+    }
+}
+
+impl PartialEq for CiKey<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.1 == other.1 && self.0.eq_ignore_ascii_case(other.0)
+    }
+}
+
+impl Eq for CiKey<'_> {}
+
+// Small candidate sets scan borrowed keys linearly (HashSet setup and
+// SipHash cost more than the scan there); large sets hash.
+enum Seen<'a> {
+    Small(Vec<CiKey<'a>>),
+    Large(std::collections::HashSet<CiKey<'a>>),
+}
+
+fn add_target<'a>(seen: &mut Seen<'a>, out: &mut Vec<String>, host: &'a str, p: i32) {
+    let key = CiKey(host, p);
+    let fresh = match seen {
+        Seen::Small(keys) => {
+            if keys.contains(&key) {
+                false
+            } else {
+                keys.push(key);
+                true
+            }
+        }
+        Seen::Large(keys) => keys.insert(key),
+    };
+    if fresh {
+        out.push(format!("{host}|{p}"));
+    }
+}
+
 /// Candidate targets as `host|port`: extra targets first, then the sweep
 /// on each distinct port in order, deduplicated by lowercase host and
 /// port. ["-1"] declines a non-ASCII host so Dart lowercase stays exact.
@@ -139,27 +188,25 @@ pub fn lan_candidate_targets(
     {
         return vec!["-1".to_string()];
     }
-    let mut seen: Vec<String> = Vec::new();
-    let mut out: Vec<String> = Vec::new();
-    let add = |host: &str, p: i32, seen: &mut Vec<String>, out: &mut Vec<String>| {
-        let key = format!("{}|{}", host.to_ascii_lowercase(), p);
-        if !seen.contains(&key) {
-            seen.push(key);
-            out.push(format!("{host}|{p}"));
-        }
-    };
-    for (host, p) in extra_hosts.iter().zip(extra_target_ports.iter()) {
-        add(host, *p, &mut seen, &mut out);
-    }
     let mut ports: Vec<i32> = Vec::new();
     for p in std::iter::once(port).chain(extra_ports) {
         if !ports.contains(&p) {
             ports.push(p);
         }
     }
+    let candidates = extra_hosts.len().saturating_add(ports.len().saturating_mul(hosts.len()));
+    let mut seen = if candidates <= 128 {
+        Seen::Small(Vec::new())
+    } else {
+        Seen::Large(std::collections::HashSet::new())
+    };
+    let mut out: Vec<String> = Vec::new();
+    for (host, p) in extra_hosts.iter().zip(extra_target_ports.iter()) {
+        add_target(&mut seen, &mut out, host, *p);
+    }
     for p in ports {
         for host in &hosts {
-            add(host, p, &mut seen, &mut out);
+            add_target(&mut seen, &mut out, host, p);
         }
     }
     out
@@ -423,6 +470,56 @@ mod tests {
             ),
             vec!["Host|9119", "host|8642"]
         );
+        // integrate53 pins: decline precedence, casing, port-major order.
+        let t = |e: Vec<&str>, ep: Vec<i32>, p: i32, xp: Vec<i32>, h: Vec<&str>| {
+            lan_candidate_targets(
+                e.into_iter().map(str::to_string).collect(),
+                ep,
+                p,
+                xp,
+                h.into_iter().map(str::to_string).collect(),
+            )
+        };
+        assert_eq!(t(vec!["a"], vec![], 1, vec![], vec![]), vec!["-1"]); // mismatch
+        assert_eq!(t(vec![], vec![], 1, vec![], vec!["a", "Ä"]), vec!["-1"]); // non-ASCII last
+        assert_eq!(t(vec!["Ä", "Ä"], vec![1, 1], 1, vec![], vec![]), vec!["-1"]); // decline beats dedup
+        assert_eq!(t(vec![], vec![], 1, vec![], vec![]), Vec::<String>::new()); // empty sweep
+        assert_eq!(
+            t(vec!["HOST"], vec![9], 9, vec![], vec!["host"]),
+            vec!["HOST|9"]
+        ); // first-wins casing extra
+        assert_eq!(
+            t(vec![], vec![], 9, vec![], vec!["host", "HOST"]),
+            vec!["host|9"]
+        ); // first-wins casing sweep
+        assert_eq!(
+            t(vec![], vec![], 1, vec![2], vec!["a", "b"]),
+            vec!["a|1", "b|1", "a|2", "b|2"]
+        ); // port-major
+        assert_eq!(
+            t(vec!["a1", "a"], vec![23, 123], 1, vec![], vec![]),
+            vec!["a1|23", "a|123"]
+        ); // key boundary
+        assert_eq!(
+            t(vec!["a|b", "", "::1"], vec![1, 1, 1], 2, vec![], vec![]),
+            vec!["a|b|1", "|1", "::1|1"]
+        ); // pipe/empty/ipv6 hosts
+        assert_eq!(
+            t(vec!["a", "a", "a"], vec![0, -1, i32::MAX], 0, vec![], vec![]),
+            vec!["a|0", "a|-1", "a|2147483647"]
+        ); // port extremes, sweep dup dropped
+        assert_eq!(
+            t(vec!["[", "{"], vec![1, 1], 1, vec![], vec![]),
+            vec!["[|1", "{|1"]
+        ); // '[' vs '{' not case pair
+        // Large path (>128 candidates, HashSet): casing dedup + hash.
+        let mut big: Vec<String> = (0..41).map(|i| format!("h{i}")).collect();
+        big.push("HOST".into());
+        big.push("host".into());
+        let out = lan_candidate_targets(vec![], vec![], 1, vec![2, 3], big);
+        assert_eq!(out.len(), 42 * 3);
+        assert!(out.contains(&"HOST|1".to_string()));
+        assert!(!out.contains(&"host|1".to_string()));
         assert_eq!(
             lan_sort_indices(vec!["b".into(), "a".into()], vec![1, 2]),
             vec![1, 0]
