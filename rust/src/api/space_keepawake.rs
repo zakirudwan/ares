@@ -116,13 +116,24 @@ pub fn space_duplicate_code(
     if ids.len() != names.len() {
         return -1;
     }
-    if !normalized.is_ascii() || names.iter().any(|n| !n.is_ascii()) {
+    if !normalized.is_ascii() {
         return -1;
     }
-    let target = normalized.to_ascii_lowercase();
-    i32::from(ids.iter().zip(&names).any(|(id, name)| {
-        (!has_exclude || *id != exclude_id) && name.to_ascii_lowercase() == target
-    }))
+    // One pass, decline precedence kept: a non-ASCII name anywhere
+    // returns -1 even after a duplicate was already seen.
+    let mut duplicate = false;
+    for (id, name) in ids.iter().zip(&names) {
+        if !name.is_ascii() {
+            return -1;
+        }
+        if !duplicate
+            && (!has_exclude || *id != exclude_id)
+            && name.eq_ignore_ascii_case(&normalized)
+        {
+            duplicate = true;
+        }
+    }
+    i32::from(duplicate)
 }
 
 /// Index of space id, -1 none.
@@ -305,6 +316,25 @@ mod tests {
             ),
             0
         );
+        // integrate51 pins: eq_ignore_ascii_case, decline scan first.
+        let dup = |ids: Vec<&str>, names: Vec<&str>, n: &str, ex: bool, xid: &str| {
+            space_duplicate_code(
+                ids.into_iter().map(Into::into).collect(),
+                names.into_iter().map(Into::into).collect(),
+                n.into(),
+                ex,
+                xid.into(),
+            )
+        };
+        assert_eq!(dup(vec!["a"], vec!["Work"], "WORK", false, ""), 1);
+        assert_eq!(dup(vec!["a"], vec!["Work"], "Play", false, ""), 0);
+        assert_eq!(dup(vec!["a"], vec!["Work"], "work", true, "b"), 1);
+        assert_eq!(dup(vec![], vec![], "x", false, ""), 0);
+        assert_eq!(dup(vec!["a"], vec![""], "", false, ""), 1);
+        assert_eq!(dup(vec!["a"], vec!["Work"], "Workx", false, ""), 0);
+        assert_eq!(dup(vec!["a"], vec!["W0rk!"], "w0RK!", false, ""), 1);
+        // Exclude id match stays case-sensitive.
+        assert_eq!(dup(vec!["A"], vec!["Work"], "work", true, "a"), 1);
         assert_eq!(space_index(vec!["a".into()], "a".into()), 0);
         assert_eq!(space_normalize_plan(" Hi ".into()), ["1", "Hi"]);
         assert_eq!(space_normalize_plan("a\nb".into()), ["0"]);
@@ -338,6 +368,44 @@ mod tests {
         );
         assert_eq!(
             space_duplicate_code(vec![], vec![], "é".into(), false, "".into()),
+            -1
+        );
+        // Ragged lengths decline.
+        assert_eq!(
+            space_duplicate_code(vec!["a".into()], vec![], "x".into(), false, "".into()),
+            -1
+        );
+        // Kelvin sign U+212A is non-ASCII: decline, never ASCII-folded.
+        assert_eq!(
+            space_duplicate_code(
+                vec!["a".into()],
+                vec!["kelvin".into()],
+                "\u{212A}elvin".into(),
+                false,
+                "".into()
+            ),
+            -1
+        );
+        // Decline scan runs before matching: duplicate first, still -1.
+        assert_eq!(
+            space_duplicate_code(
+                vec!["a".into(), "b".into()],
+                vec!["Work".into(), "\u{212A}".into()],
+                "work".into(),
+                false,
+                "".into()
+            ),
+            -1
+        );
+        // Non-ASCII in the excluded row still declines.
+        assert_eq!(
+            space_duplicate_code(
+                vec!["a".into()],
+                vec!["é".into()],
+                "x".into(),
+                true,
+                "a".into()
+            ),
             -1
         );
         assert_eq!(space_normalize_plan("é".into()), ["-1"]);

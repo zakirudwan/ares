@@ -172,6 +172,17 @@ pub fn bench_discovery_sort_plan(names: Vec<String>) -> Vec<i32> {
     api::discovery_search::discovery_sort_plan(names)
 }
 
+/// Bench harness entry (example only, space duplicate).
+pub fn bench_space_duplicate_code(
+    ids: Vec<String>,
+    names: Vec<String>,
+    normalized: String,
+    has_exclude: bool,
+    exclude_id: String,
+) -> i32 {
+    api::space_keepawake::space_duplicate_code(ids, names, normalized, has_exclude, exclude_id)
+}
+
 /// Bench harness entry (example only, session sort).
 pub fn bench_session_sort_plan(
     sort_code: i32,

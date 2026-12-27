@@ -1,0 +1,8 @@
+integrate51 space_duplicate_code eq_ignore_ascii_case bench, seed 20261225 ABBA30 clone-outside-timing
+fixture sparse duplicate at end, 16-char names, output old=new identical, guardrail Kelvin decline + exclude case-sensitive identical
+n=10000 old_median=816981ns new_median=486890ns delta=-40.40% wins=28/30 gate<=-30% wins>=24 PASS
+n=1000 old_median=44076ns new_median=23682ns delta=-46.27% wins=25/30 gate<=-10% PASS
+n=256 old_median=19148ns new_median=13540ns delta=-29.29% wins=25/30 gate<=+5% PASS
+to_ascii_lowercase alloc per name + target -> eq_ignore_ascii_case zero-alloc one pass, decline non-ASCII/Kelvin [-1] precedence tetap, exclude case-sensitive tetap
+catatan: VM shared load tinggi, run lain n10000 -20.29% s/d -40.98%; angka di atas run terakhir
+APK/RSS belum dibaca/diukur
