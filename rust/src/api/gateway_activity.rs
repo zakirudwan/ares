@@ -31,15 +31,17 @@ pub fn tool_activity_update_index(
     if !update_name.is_ascii() || names.iter().any(|n| !n.is_ascii()) {
         return -2;
     }
-    let update_lower = update_name.to_ascii_lowercase();
     let mut candidate: i32 = -1;
     let mut count = 0;
     for (i, name) in names.iter().enumerate() {
         if !is_terminal.get(i).copied().unwrap_or(false)
-            && name.to_ascii_lowercase() == update_lower
+            && name.eq_ignore_ascii_case(&update_name)
         {
             candidate = i as i32;
             count += 1;
+            if count >= 2 {
+                break;
+            }
         }
     }
     if count == 1
@@ -139,6 +141,42 @@ mod tests {
             update(vec![""], vec![false], vec!["réad"], vec![false], "late", "réad", false, "tool.progress"),
             -2
         );
+        // Pin A: casing both ways, two candidates diff casing, terminal+active.
+        assert_eq!(update(vec![""], vec![false], vec!["read"], vec![false], "late", "READ", false, "tool.progress"), 0);
+        assert_eq!(update(vec!["", ""], vec![false, false], vec!["Read", "READ"], vec![false, false], "late", "read", false, "tool.progress"), -1);
+        assert_eq!(update(vec!["", ""], vec![false, false], vec!["READ", "Read"], vec![true, false], "late", "read", false, "tool.progress"), 1);
+        // ASCII neighbours are not case pairs.
+        assert_eq!(update(vec![""], vec![false], vec!["["], vec![false], "late", "{", false, "tool.progress"), -1);
+        assert_eq!(update(vec![""], vec![false], vec!["@"], vec![false], "late", "`", false, "tool.progress"), -1);
+        assert_eq!(update(vec![""], vec![false], vec!["A["], vec![false], "late", "a{", false, "tool.progress"), -1);
+        assert_eq!(update(vec![""], vec![false], vec!["a1"], vec![false], "late", "A1", false, "tool.progress"), 0);
+    }
+
+    #[test]
+    fn pin_precedence_and_boundaries() {
+        // Pin B exact-case: empty id beats known-id.
+        assert_eq!(update(vec![""], vec![true], vec!["read"], vec![false], "", "read", false, "tool.progress"), -1);
+        // Known-id beats start/running/non-ASCII.
+        assert_eq!(update(vec!["b", ""], vec![true, false], vec!["réad", "read"], vec![false, false], "b", "réad", true, "tool.start"), 0);
+        // Unknown + start/running + non-ASCII is -1, not -2.
+        assert_eq!(update(vec![""], vec![false], vec!["réad"], vec![false], "late", "réad", false, "tool.start"), -1);
+        assert_eq!(update(vec![""], vec![false], vec!["réad"], vec![false], "late", "réad", true, "tool.progress"), -1);
+        // Non-ASCII scan is full: two early matches + non-ASCII last -> -2.
+        assert_eq!(update(vec!["", "", ""], vec![false, false, false], vec!["read", "read", "réad"], vec![false, false, false], "late", "read", false, "tool.progress"), -2);
+        // Sole match + non-ASCII terminal at end -> -2.
+        assert_eq!(update(vec!["", ""], vec![false, false], vec!["read", "réad"], vec![false, true], "late", "read", false, "tool.progress"), -2);
+        // Event type exact.
+        assert_eq!(update(vec![""], vec![false], vec!["read"], vec![false], "late", "read", false, "Tool.Start"), 0);
+        assert_eq!(update(vec![""], vec![false], vec!["read"], vec![false], "late", "read", false, "tool.start "), 0);
+        // Known-id case-sensitive, duplicate known first wins.
+        assert_eq!(update(vec!["B"], vec![true], vec!["x"], vec![false], "b", "read", false, "tool.progress"), -1);
+        assert_eq!(update(vec!["b", "b"], vec![true, true], vec!["x", "y"], vec![false, false], "b", "y", false, "tool.progress"), 0);
+        // Ragged vecs, empty name, sole match last.
+        assert_eq!(update(vec![], vec![], vec!["x", "read"], vec![false], "late", "read", false, "tool.progress"), 1);
+        assert_eq!(update(vec![""], vec![false], vec![""], vec![false], "late", "", false, "tool.progress"), 0);
+        assert_eq!(update(vec!["", "", ""], vec![false, false, false], vec!["x", "y", "read"], vec![false, false, false], "late", "read", false, "tool.progress"), 2);
+        // Known-id beyond names length (ragged) still wins.
+        assert_eq!(update(vec!["x", "b"], vec![true, true], vec!["read"], vec![false], "b", "read", false, "tool.progress"), 1);
     }
 
     #[test]

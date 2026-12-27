@@ -221,3 +221,21 @@ pub fn bench_session_sort_plan(
 ) -> Vec<i32> {
     api::session_sort::session_sort_plan(sort_code, has_value, values, last_active)
 }
+
+/// Bench harness entry (example only, tool activity update index).
+#[allow(clippy::too_many_arguments)]
+pub fn bench_tool_activity_update_index(
+    tool_ids: Vec<String>,
+    has_tool_id: Vec<bool>,
+    names: Vec<String>,
+    is_terminal: Vec<bool>,
+    update_tool_id: String,
+    update_name: String,
+    update_is_running: bool,
+    event_type: String,
+) -> i32 {
+    api::gateway_activity::tool_activity_update_index(
+        tool_ids, has_tool_id, names, is_terminal,
+        update_tool_id, update_name, update_is_running, event_type,
+    )
+}

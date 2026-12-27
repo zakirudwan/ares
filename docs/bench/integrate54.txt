@@ -1,0 +1,13 @@
+integrate54 tool_activity_update_index bench
+Harness re-declared before rebench: drop-excluded (clone+drop
+input-owned outside timing, borrowed replicas differential-verified
+vs shipped), gate unchanged n10000<=-50% wins>=24 n1000<=-40%
+wins>=22 n256<=-30% wins>=20 guardrail<=+5% n16<=+10%.
+Seed 20261225 ABBA30 output identical fuzz 200k.
+primer n=10000 old=291909ns new=58115ns delta=-80.09% wins=28/30 PASS
+primer n=1000 old=30965ns new=4655ns delta=-84.97% wins=29/30 PASS
+primer n=256 old=6112ns new=1555ns delta=-74.56% wins=30/30 PASS
+primer n=16 old=305ns new=60ns delta=-80.33% wins=30/30 PASS
+known n=1000 -7.69% start -24.19% nonascii -4.33% terminal95 -25.19% PASS
+Prior drop-included harness FAIL n10000 -30.78%/-32.36% recorded in
+graphify; gate not loosened.
