@@ -195,6 +195,23 @@ pub fn bench_history_merge_plan(
     api::history_quick::history_merge_plan(ids, has, newer_start, has_cut, cut_from, cut_through)
 }
 
+/// Bench harness entry (example only, LAN candidate targets).
+pub fn bench_lan_candidate_targets(
+    extra_hosts: Vec<String>,
+    extra_target_ports: Vec<i32>,
+    port: i32,
+    extra_ports: Vec<i32>,
+    hosts: Vec<String>,
+) -> Vec<String> {
+    api::lan_terminal::lan_candidate_targets(
+        extra_hosts,
+        extra_target_ports,
+        port,
+        extra_ports,
+        hosts,
+    )
+}
+
 /// Bench harness entry (example only, session sort).
 pub fn bench_session_sort_plan(
     sort_code: i32,

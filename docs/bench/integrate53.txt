@@ -1,0 +1,9 @@
+integrate53 lan_candidate_targets adaptive dedup bench, seed 20261225 ABBA30 clone-outside-timing
+fixture sweep unique shuffled hosts x4 ports port-major, dup 64 unique hosts repeated x4 ports, extra-only 32 targets, output old=new identical, guardrail decline + casing first-wins + key boundary identical; N = total candidates (n=254 sweep is 63 hosts x4 = 252 candidates)
+sweep n=4096 old_median=9870899ns new_median=1062157ns delta=-89.24% wins=30/30 gate<=-50% wins>=24 PASS
+sweep n=1016 old_median=615061ns new_median=233593ns delta=-62.02% wins=30/30 gate<=-30% wins>=20 PASS
+sweep n=254 old_median=73451ns new_median=55856ns delta=-23.95% wins=26/30 guardrail<=+5% PASS
+dup n=4096 old_median=893760ns new_median=320226ns delta=-64.17% wins=27/30 gate<=-50% PASS
+extra n=32 old_median=5332ns new_median=2763ns delta=-48.18% wins=29/30 gate<=+10% PASS
+Vec<String> linear lowercase-key alloc/candidate -> borrowed CiKey eq_ignore_ascii_case zero-alloc, <=128 candidates linear Vec<CiKey>, above HashSet<CiKey> (HashSet-only first cut failed extra n=32 +40.38%, adaptive fixed it), decline [-1] precedence tetap, urutan extra->sweep port-major first-wins casing persis, FRB nol berubah
+APK/RSS belum dibaca/diukur
