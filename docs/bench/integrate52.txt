@@ -1,0 +1,10 @@
+integrate52 history_merge_plan adaptive dedup bench, seed 20261225 ABBA30 clone-outside-timing
+fixture sparse 95% unique shuffled + 5% tail duplicates, dense 8 keys guardrail, output old=new identical, guardrail fractional-key later-wins + decline identical
+sparse n=10000 old_median=20545496ns new_median=195489ns delta=-99.05% wins=30/30 gate<=-30% wins>=24 PASS
+sparse n=1000 old_median=231513ns new_median=16318ns delta=-92.95% wins=30/30 gate<=-10% wins>=20 PASS
+sparse n=256 old_median=17982ns new_median=4545ns delta=-74.72% wins=30/30 gate<=+5% PASS
+dense n=10000 old_median=35648ns new_median=36000ns delta=+0.99% wins=12/30 guardrail<=+5% PASS
+dense n=1000 old_median=3986ns new_median=4067ns delta=+2.03% wins=12/30 guardrail<=+5% PASS
+dense n=256 old_median=1052ns new_median=1048ns delta=-0.38% wins=14/30 guardrail<=+5% PASS
+linear-find dedup O(n*u) -> adaptive find <=64 unique then push + sort_unstable (key,idx) later-wins, decline [-2] precedence tetap, FRB nol berubah
+APK/RSS belum dibaca/diukur

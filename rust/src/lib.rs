@@ -183,6 +183,18 @@ pub fn bench_space_duplicate_code(
     api::space_keepawake::space_duplicate_code(ids, names, normalized, has_exclude, exclude_id)
 }
 
+/// Bench harness entry (example only, history merge).
+pub fn bench_history_merge_plan(
+    ids: Vec<f64>,
+    has: Vec<bool>,
+    newer_start: i32,
+    has_cut: bool,
+    cut_from: f64,
+    cut_through: f64,
+) -> Vec<i32> {
+    api::history_quick::history_merge_plan(ids, has, newer_start, has_cut, cut_from, cut_through)
+}
+
 /// Bench harness entry (example only, session sort).
 pub fn bench_session_sort_plan(
     sort_code: i32,
