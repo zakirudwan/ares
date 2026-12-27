@@ -1,0 +1,19 @@
+integrate56 session_search_plan borrowed position key bench
+Gate dikunci sebelum coding: dense n10000<=-10% wins>=24
+n1000<=-12% wins>=22 n256<=-8% wins>=20 n64<=-10% wins>=18
+n16<=+10%; overwrite n10000<=-10% wins>=22; unknown
+n10000<=-5% wins>=20; short-id-10 n10000<=-6% wins>=20;
+guardrail sparse/no-match/decline/preview-512 <=+3%.
+Seed 20261225 ABBA30 drop-excluded borrowed replicas
+differential-verified vs shipped, fuzz 200k identical.
+Replica old 1 alloc/miss vs shipped old 2 alloc/miss
+matched/resolved: delta is a lower bound.
+dense n=10000 old=9421893ns new=7949337ns delta=-15.63% wins=24/30 PASS
+dense n=1000 old=623887ns new=518868ns delta=-16.83% wins=23/30 PASS
+dense n=256 old=144861ns new=121708ns delta=-15.98% wins=25/30 PASS
+dense n=64 -17.55% wins=24/30 PASS; dense n=16 -20.77% wins=25/30 PASS
+overwrite n=10000 -20.84% wins=27/30 PASS
+unknown n=10000 -25.38% wins=29/30 PASS
+short n=10000 -21.71% wins=27/30 PASS
+sparse n=10000 +0.47% nomatch -4.42% decline -0.33%
+preview512 n=1000 -26.44% guardrail PASS

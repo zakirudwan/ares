@@ -68,16 +68,24 @@ pub fn session_search_plan(
     // later rows overwrite earlier ones, root after id per row.
     let mut by_id: HashMap<&str, usize> = HashMap::new();
     let mut order: Vec<(i32, i32)> = Vec::new();
-    let mut position: HashMap<String, usize> = HashMap::new();
-    let mut upsert = |order: &mut Vec<(i32, i32)>, key: &str, pair: (i32, i32)| {
+    let mut position: HashMap<&str, usize> = HashMap::new();
+    // Borrowed position keys: inner fn (not closure) so the key
+    // lifetime ties to local_ids/hit_ids; closure param lifetime
+    // cannot escape into the invariant HashMap<&str, _>.
+    fn upsert<'a>(
+        position: &mut HashMap<&'a str, usize>,
+        order: &mut Vec<(i32, i32)>,
+        key: &'a str,
+        pair: (i32, i32),
+    ) {
         match position.get(key) {
             Some(&pos) => order[pos] = pair,
             None => {
-                position.insert(key.to_string(), order.len());
+                position.insert(key, order.len());
                 order.push(pair);
             }
         }
-    };
+    }
     for i in 0..n {
         by_id.insert(local_ids[i].as_str(), i);
         if !local_lineage_roots[i].is_empty() {
@@ -87,8 +95,7 @@ pub fn session_search_plan(
             .iter()
             .any(|s| contains_ascii_ci(s, term));
         if matched {
-            let key = local_ids[i].clone();
-            upsert(&mut order, &key, (0, i as i32));
+            upsert(&mut position, &mut order, local_ids[i].as_str(), (0, i as i32));
         }
     }
     for (h, hit_id) in hit_ids.iter().enumerate() {
@@ -97,10 +104,9 @@ pub fn session_search_plan(
             .or_else(|| by_id.get(hit_lineage_roots[h].as_str()));
         match resolved {
             Some(&i) => {
-                let key = local_ids[i].clone();
-                upsert(&mut order, &key, (1, h as i32));
+                upsert(&mut position, &mut order, local_ids[i].as_str(), (1, h as i32));
             }
-            None => upsert(&mut order, hit_id, (1, h as i32)),
+            None => upsert(&mut position, &mut order, hit_id, (1, h as i32)),
         }
     }
     order.iter().flat_map(|(kind, index)| [*kind, *index]).collect()
@@ -232,4 +238,54 @@ mod tests {
             vec![0, 1]
         );
     }
+    #[test]
+    fn session_search_borrowed_position_overwrite() {
+        // Pin A: resolved hit overwrites matched local in place;
+        // two unknown hits (empty roots) append separately keyed
+        // by hit_id, never collapsed by root.
+        let plan = session_search_plan(
+            "foo".into(),
+            vec!["a".into(), "b".into()],
+            vec!["".into(), "".into()],
+            vec![
+                "foo".into(), "a".into(), "p".into(), "m".into(),
+                "foo".into(), "b".into(), "p".into(), "m".into(),
+            ],
+            vec!["a".into(), "x".into(), "y".into()],
+            vec!["".into(), "".into(), "".into()],
+        );
+        assert_eq!(plan, vec![1, 0, 0, 1, 1, 1, 1, 2]);
+    }
+
+    #[test]
+    fn session_search_precedence_pins() {
+        // Pin B: decline ragged/empty/non-ASCII in each list.
+        let base = |q: &str| session_search_plan(q.into(), vec!["a".into()],
+            vec!["".into()], vec!["x".into(),"a".into(),"p".into(),"m".into()],
+            vec![], vec![]);
+        assert_eq!(base("x"), vec![0, 0]);
+        assert_eq!(session_search_plan("x".into(), vec!["a".into()], vec![],
+            vec!["x".into(),"a".into(),"p".into(),"m".into()], vec![], vec![]), vec![-1]);
+        assert_eq!(session_search_plan("x".into(), vec!["".into()], vec!["".into()],
+            vec!["x".into(),"a".into(),"p".into(),"m".into()], vec![], vec![]), vec![-1]);
+        assert_eq!(session_search_plan("x".into(), vec!["a".into()], vec!["".into()],
+            vec!["á".into(),"a".into(),"p".into(),"m".into()], vec![], vec![]), vec![-1]);
+        assert_eq!(session_search_plan("x".into(), vec!["a".into()], vec!["".into()],
+            vec!["x".into(),"a".into(),"p".into(),"m".into()],
+            vec!["".into()], vec!["".into()]), vec![-1]);
+        // by_id last row wins; resolve id before root; VT trim.
+        assert_eq!(session_search_plan(" \u{b}foo\u{b} ".into(),
+            vec!["a".into(), "b".into()], vec!["r".into(), "r".into()],
+            vec!["foo".into(),"a".into(),"p".into(),"m".into(),
+                 "foo".into(),"b".into(),"p".into(),"m".into()],
+            vec!["r".into()], vec!["a".into()]), vec![0, 0, 1, 0]);
+        // ASCII neighbours [a must not match {A; long field >256.
+        assert_eq!(session_search_plan("[a".into(), vec!["a".into()], vec!["".into()],
+            vec!["{A".into(),"a".into(),"p".into(),"m".into()], vec![], vec![]),
+            Vec::<i32>::new());
+        let long = format!("{}FOO", "x".repeat(300));
+        assert_eq!(session_search_plan("foo".into(), vec!["a".into()], vec!["".into()],
+            vec![long,"a".into(),"p".into(),"m".into()], vec![], vec![]), vec![0, 0]);
+    }
+
 }
