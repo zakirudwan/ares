@@ -1,0 +1,7 @@
+integrate49 discovery_sort_plan in-place lowercase bench, seed 20261225 ABBA30 clone-outside-timing
+fixture mixed-case unique names shuffled, output old=new identical
+n=10000 old_median=2814404ns new_median=2505292ns delta=-10.98% wins=27/30 gate<=-10% wins>=20 PASS
+n=1000 old_median=124419ns new_median=87333ns delta=-29.81% wins=26/30 gate<=-10% PASS
+n=256 old_median=35238ns new_median=19083ns delta=-45.85% wins=29/30 gate<=+5% PASS
+keys Vec<String> to_ascii_lowercase alloc N -> make_ascii_lowercase in-place, decline non-ASCII/tie [-1] tetap pertama
+APK/RSS belum dibaca/diukur

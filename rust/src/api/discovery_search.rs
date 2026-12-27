@@ -68,16 +68,18 @@ pub fn discovery_normalize_plan(path: String) -> Vec<String> {
 /// Sort indices by lowercased name; [-1] decline non-ASCII (Unicode
 /// lowercase) or a tie (Dart sort is unstable).
 #[flutter_rust_bridge::frb(sync)]
-pub fn discovery_sort_plan(names: Vec<String>) -> Vec<i32> {
+pub fn discovery_sort_plan(mut names: Vec<String>) -> Vec<i32> {
     if names.iter().any(|n| !n.is_ascii()) {
         return vec![-1];
     }
-    let keys: Vec<String> = names.iter().map(|n| n.to_ascii_lowercase()).collect();
+    for name in &mut names {
+        name.make_ascii_lowercase();
+    }
     let mut idx: Vec<i32> = (0..names.len() as i32).collect();
-    idx.sort_by(|&a, &b| keys[a as usize].cmp(&keys[b as usize]));
+    idx.sort_by(|&a, &b| names[a as usize].cmp(&names[b as usize]));
     if idx
         .windows(2)
-        .any(|w| keys[w[0] as usize] == keys[w[1] as usize])
+        .any(|w| names[w[0] as usize] == names[w[1] as usize])
     {
         return vec![-1];
     }
@@ -199,6 +201,18 @@ mod tests {
             discovery_sort_plan(vec!["a".into(), "A".into()]),
             [-1]
         );
+        // Pin in-place lowercase: ASCII order alone would keep B first.
+        assert_eq!(discovery_sort_plan(vec!["B".into(), "a".into()]), [1, 0]);
+        assert_eq!(
+            discovery_sort_plan(vec!["Zebra".into(), "apple".into(), "Mango".into()]),
+            [1, 2, 0]
+        );
+        assert_eq!(
+            discovery_sort_plan(vec!["\u{c4}pfel".into(), "apple".into()]),
+            [-1]
+        );
+        assert_eq!(discovery_sort_plan(vec![]), Vec::<i32>::new());
+        assert_eq!(discovery_sort_plan(vec!["Only".into()]), [0]);
     }
 
     #[test]
