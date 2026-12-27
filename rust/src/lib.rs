@@ -171,3 +171,13 @@ pub fn bench_fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i3
 pub fn bench_discovery_sort_plan(names: Vec<String>) -> Vec<i32> {
     api::discovery_search::discovery_sort_plan(names)
 }
+
+/// Bench harness entry (example only, session sort).
+pub fn bench_session_sort_plan(
+    sort_code: i32,
+    has_value: Vec<bool>,
+    values: Vec<f64>,
+    last_active: Vec<f64>,
+) -> Vec<i32> {
+    api::session_sort::session_sort_plan(sort_code, has_value, values, last_active)
+}

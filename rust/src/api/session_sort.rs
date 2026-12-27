@@ -31,16 +31,6 @@ pub fn session_sort_plan(
     if sort_code == 0 {
         return (0..n as i32).collect();
     }
-    // Fully tied rows have no defined Dart order.
-    for i in 0..n {
-        for j in (i + 1)..n {
-            let same_value = has_value[i] == has_value[j]
-                && (!has_value[i] || values[i] == values[j]);
-            if same_value && last_active[i] == last_active[j] {
-                return vec![-1];
-            }
-        }
-    }
     let mut idx: Vec<usize> = (0..n).collect();
     idx.sort_by(|&a, &b| {
         let ord = match (has_value[a], has_value[b]) {
@@ -57,6 +47,19 @@ pub fn session_sort_plan(
                 .unwrap_or(std::cmp::Ordering::Equal)
         })
     });
+    // Fully tied rows have no defined Dart order. The comparator
+    // above is a total preorder whose Equal classes are exactly the
+    // full ties (NaN/inf already declined), so they are contiguous
+    // after sorting and a windows scan finds the same ties the old
+    // O(n^2) pair scan did.
+    if idx.windows(2).any(|w| {
+        let (a, b) = (w[0], w[1]);
+        has_value[a] == has_value[b]
+            && (!has_value[a] || values[a] == values[b])
+            && last_active[a] == last_active[b]
+    }) {
+        return vec![-1];
+    }
     idx.into_iter().map(|i| i as i32).collect()
 }
 
@@ -145,6 +148,56 @@ mod tests {
         assert_eq!(
             session_sort_plan(3, vec![true], vec![f64::NAN], vec![1.0]),
             vec![-1]
+        );
+        // Full tie, both missing.
+        assert_eq!(
+            session_sort_plan(
+                3,
+                vec![false, false],
+                vec![0.0, 9.0],
+                vec![2.0, 2.0]
+            ),
+            vec![-1]
+        );
+        // Same value, different last-active: no decline.
+        assert_eq!(
+            session_sort_plan(
+                3,
+                vec![true, true],
+                vec![1.0, 1.0],
+                vec![1.0, 2.0]
+            ),
+            vec![1, 0]
+        );
+        // -0.0 == +0.0 full tie declines.
+        assert_eq!(
+            session_sort_plan(
+                3,
+                vec![true, true],
+                vec![-0.0, 0.0],
+                vec![2.0, 2.0]
+            ),
+            vec![-1]
+        );
+        // sort_code 0 identity even with a full tie.
+        assert_eq!(
+            session_sort_plan(
+                0,
+                vec![true, true],
+                vec![1.0, 1.0],
+                vec![2.0, 2.0]
+            ),
+            vec![0, 1]
+        );
+        // Missing NaN value is ignored; missing sorts last.
+        assert_eq!(
+            session_sort_plan(
+                3,
+                vec![false, true],
+                vec![f64::NAN, 1.0],
+                vec![9.0, 1.0]
+            ),
+            vec![1, 0]
         );
         assert_eq!(session_sort_enabled_code(3, false, false), 0);
         assert_eq!(session_sort_enabled_code(3, true, false), 1);
