@@ -131,3 +131,33 @@ pub fn bench_ws_canonical_json(value_json: String) -> Option<String> {
 pub fn bench_slash_matches_indices(names: Vec<String>, query: String, limit: i32) -> Vec<i32> {
     api::slash_voice::slash_matches_indices(names, query, limit)
 }
+
+/// Bench harness entries (example only, contains ascii ci).
+pub fn bench_session_search_plan(
+    query: String,
+    local_ids: Vec<String>,
+    local_lineage_roots: Vec<String>,
+    local_fields: Vec<String>,
+    hit_ids: Vec<String>,
+    hit_lineage_roots: Vec<String>,
+) -> Vec<i32> {
+    api::companion_search::session_search_plan(
+        query,
+        local_ids,
+        local_lineage_roots,
+        local_fields,
+        hit_ids,
+        hit_lineage_roots,
+    )
+}
+
+pub fn bench_project_session_filter_plan(
+    query: String,
+    titles: Vec<String>,
+    previews: Vec<String>,
+    ids: Vec<String>,
+    models: Vec<String>,
+    shells: Vec<bool>,
+) -> Vec<i32> {
+    api::session_sources::project_session_filter_plan(query, titles, previews, ids, models, shells)
+}

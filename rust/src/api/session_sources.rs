@@ -84,9 +84,7 @@ pub fn project_session_filter_plan(
     {
         return vec![-1];
     }
-    let needle = query
-        .trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}')
-        .to_ascii_lowercase();
+    let needle = query.trim_matches(|c: char| c.is_ascii_whitespace() || c == '\u{b}');
     let mut kept = Vec::new();
     for index in 0..titles.len() {
         if shells.get(index).copied().unwrap_or(false) {
@@ -95,13 +93,33 @@ pub fn project_session_filter_plan(
         let matches = needle.is_empty()
             || fields.iter().any(|list| {
                 list.get(index)
-                    .is_some_and(|value| value.to_ascii_lowercase().contains(&needle))
+                    .is_some_and(|value| contains_ascii_ci(value, needle))
             });
         if matches {
             kept.push(index as i32);
         }
     }
     kept
+}
+
+/// ASCII case-insensitive substring, zero alloc up to 256 bytes. Empty needle
+/// matches (Dart contains('')); windows(0) would panic. Private
+/// duplicate of the companion_search copy; keep in sync.
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.len() > 256 {
+        // Windows scan loses to memmem on long fields (bench
+        // guardrail); alloc only on this path.
+        return haystack
+            .to_ascii_lowercase()
+            .contains(&needle.to_ascii_lowercase());
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 #[cfg(test)]
@@ -155,5 +173,68 @@ mod tests {
             vec![false],
         );
         assert_eq!(decline, vec![-1]);
+    }
+
+    #[test]
+    fn filter_plan_ci_pins() {
+        let run = |q: &str, titles: Vec<&str>| {
+            let n = titles.len();
+            project_session_filter_plan(
+                q.into(),
+                titles.iter().map(|s| s.to_string()).collect(),
+                vec![String::new(); n],
+                (0..n).map(|i| format!("id{i}")).collect(),
+                vec!["m".into(); n],
+                vec![false; n],
+            )
+        };
+        assert_eq!(run("HELLO", vec!["say hello"]), vec![0]);
+        assert_eq!(run("hello", vec!["say HELLO"]), vec![0]);
+        assert_eq!(run("aa", vec!["aaa"]), vec![0]);
+        assert_eq!(run("[a", vec!["{A"]), Vec::<i32>::new());
+        assert_eq!(run("foobar", vec!["foo"]), Vec::<i32>::new());
+        // VT trim both sides.
+        assert_eq!(run("\u{b}hello\u{b}", vec!["hello"]), vec![0]);
+        // Ragged: extra preview entry beyond titles still declines
+        // when non-ASCII (scan first), short lists use .get().
+        assert_eq!(
+            project_session_filter_plan(
+                "x".into(),
+                vec!["x".into()],
+                vec!["".into(), "á".into()],
+                vec!["a".into()],
+                vec!["m".into()],
+                vec![false],
+            ),
+            vec![-1]
+        );
+        assert_eq!(
+            project_session_filter_plan(
+                "x".into(),
+                vec!["y".into(), "x".into()],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ),
+            vec![1]
+        );
+        // Long field >256 hybrid path: mixed-case match at end.
+        assert_eq!(
+            run("HELLO", vec![&format!("{}hello", "x".repeat(300))]),
+            vec![0]
+        );
+        // Non-ASCII in shell row still declines whole plan.
+        assert_eq!(
+            project_session_filter_plan(
+                "x".into(),
+                vec!["á".into()],
+                vec!["".into()],
+                vec!["a".into()],
+                vec!["m".into()],
+                vec![true],
+            ),
+            vec![-1]
+        );
     }
 }

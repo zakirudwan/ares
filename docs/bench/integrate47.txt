@@ -1,0 +1,9 @@
+integrate47 contains_ascii_ci bench, seed 20261225 ABBA30 clone-outside-timing
+sparse q=zzq field_len=16 output old=new identical
+companion n=10000 old_median=3762552ns new_median=2874128ns delta=-23.61% wins=29/30 gate<=-20% PASS
+session n=10000 old_median=2058241ns new_median=1319462ns delta=-35.89% wins=29/30 gate<=-35% PASS
+companion n=1000 -29.73% n=256 -32.87%; session n=1000 -46.32% n=256 -49.44%
+guardrail preview len1024 -8.24%, len4096 +0.43% (limit +15%), adversarial a*1024 needle aaaaaaaaab -12.63% (limit +25%)
+windows murni gagal guardrail (+888%/+1231%/+6492%), hybrid haystack>256 jalur lama alloc+contains
+zero-alloc hanya field <=256 byte; needle trim borrow tanpa lowercase alloc
+APK/RSS belum dibaca/diukur

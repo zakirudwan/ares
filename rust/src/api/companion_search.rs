@@ -63,7 +63,7 @@ pub fn session_search_plan(
     if !ascii {
         return vec![-1];
     }
-    let term = query.trim().to_ascii_lowercase();
+    let term = query.trim();
     // byId: id and lineage root both resolve to a local row;
     // later rows overwrite earlier ones, root after id per row.
     let mut by_id: HashMap<&str, usize> = HashMap::new();
@@ -85,7 +85,7 @@ pub fn session_search_plan(
         }
         let matched = local_fields[i * 4..i * 4 + 4]
             .iter()
-            .any(|s| s.to_ascii_lowercase().contains(&term));
+            .any(|s| contains_ascii_ci(s, term));
         if matched {
             let key = local_ids[i].clone();
             upsert(&mut order, &key, (0, i as i32));
@@ -104,6 +104,26 @@ pub fn session_search_plan(
         }
     }
     order.iter().flat_map(|(kind, index)| [*kind, *index]).collect()
+}
+
+/// ASCII case-insensitive substring, zero alloc up to 256 bytes. Empty needle
+/// matches (Dart contains('')); windows(0) would panic. Private
+/// duplicate of the session_sources copy; keep in sync.
+fn contains_ascii_ci(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.len() > 256 {
+        // Windows scan loses to memmem on long fields (bench
+        // guardrail); alloc only on this path.
+        return haystack
+            .to_ascii_lowercase()
+            .contains(&needle.to_ascii_lowercase());
+    }
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|w| w.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 #[cfg(test)]
@@ -156,6 +176,60 @@ mod tests {
                 vec![]
             ),
             vec![-1]
+        );
+    }
+
+    #[test]
+    fn session_search_ci_pins() {
+        let rows = |q: &str, fields: Vec<&str>| {
+            let n = fields.len() / 4;
+            session_search_plan(
+                q.into(),
+                (0..n).map(|i| format!("id{i}")).collect(),
+                vec![String::new(); n],
+                fields.iter().map(|s| s.to_string()).collect(),
+                vec![],
+                vec![],
+            )
+        };
+        // Mixed-case query and suffix, needle == haystack, overlap.
+        assert_eq!(rows("FOO", vec!["xxFoO", "a", "p", "m"]), vec![0, 0]);
+        assert_eq!(rows("foo", vec!["Foo", "a", "p", "m"]), vec![0, 0]);
+        assert_eq!(rows("aa", vec!["aaa", "a", "p", "m"]), vec![0, 0]);
+        // [a must not match {A (no |0x20 bit trick).
+        assert_eq!(rows("[a", vec!["{A", "a", "p", "m"]), Vec::<i32>::new());
+        // Needle longer than haystack; blank query matches all.
+        assert_eq!(rows("foobar", vec!["foo", "a", "p", "m"]), Vec::<i32>::new());
+        assert_eq!(
+            rows(" \u{b} ", vec!["x", "a", "p", "m", "y", "b", "q", "m"]),
+            vec![0, 0, 0, 1]
+        );
+        // Decline scan first: non-ASCII hit lineage declines whole.
+        assert_eq!(
+            session_search_plan(
+                "x".into(),
+                vec!["a".into()],
+                vec!["".into()],
+                vec!["x".into(), "a".into(), "p".into(), "m".into()],
+                vec!["h".into()],
+                vec!["á".into()],
+            ),
+            vec![-1]
+        );
+        // Duplicate local id: one entry, last index wins.
+        assert_eq!(
+            session_search_plan(
+                "x".into(),
+                vec!["a".into(), "a".into()],
+                vec!["".into(), "".into()],
+                vec![
+                    "x".into(), "a".into(), "p".into(), "m".into(),
+                    "x".into(), "a".into(), "p".into(), "m".into(),
+                ],
+                vec![],
+                vec![],
+            ),
+            vec![0, 1]
         );
     }
 }
