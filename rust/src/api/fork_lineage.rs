@@ -32,11 +32,10 @@ impl Row<'_> {
         }
         self.branched.or(self.parent)
     }
-    fn key(&self) -> String {
-        format!(
-            "{}::{}",
+    fn key(&self) -> (&str, &str) {
+        (
             self.profile.unwrap_or("default"),
-            self.root.unwrap_or(self.id)
+            self.root.unwrap_or(self.id),
         )
     }
 }
@@ -57,6 +56,15 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
     if fields.iter().any(|f| !f.is_ascii()) || recency.iter().any(|r| !r.is_finite()) {
         return decline;
     }
+    // Dart key is the string "profile::root"; a ":" inside a
+    // profile/root/id could collide across different tuples, so
+    // decline those rows to the Dart original unchanged.
+    if fields
+        .chunks(6)
+        .any(|f| f[0].contains(':') || f[4].contains(':') || f[5].contains(':'))
+    {
+        return decline;
+    }
     let rows: Vec<Row> = fields
         .chunks(6)
         .zip(recency.iter())
@@ -73,14 +81,14 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
 
     // Collapse compression lineages: group by key in insertion
     // order, winner is the best score (continued rows sink).
-    let mut group_keys: Vec<String> = Vec::new();
+    let keys: Vec<(&str, &str)> = rows.iter().map(|row| row.key()).collect();
+    let mut group_index: HashMap<(&str, &str), usize> = HashMap::new();
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let key = row.key();
-        match group_keys.iter().position(|k| *k == key) {
-            Some(g) => groups[g].push(i),
+    for (i, key) in keys.iter().enumerate() {
+        match group_index.get(key) {
+            Some(&g) => groups[g].push(i),
             None => {
-                group_keys.push(key);
+                group_index.insert(*key, groups.len());
                 groups.push(vec![i]);
             }
         }
@@ -125,12 +133,12 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
             by_visible.insert(root, i);
         }
     }
-    let mut survivor: HashMap<String, usize> = HashMap::new();
+    let mut survivor: HashMap<(&str, &str), usize> = HashMap::new();
     for &i in &sessions {
-        survivor.insert(rows[i].key(), i);
+        survivor.insert(keys[i], i);
     }
-    for row in &rows {
-        if let Some(&s) = survivor.get(&row.key()) {
+    for (row, key) in rows.iter().zip(keys.iter()) {
+        if let Some(&s) = survivor.get(key) {
             by_visible.entry(row.id).or_insert(s);
         }
     }
@@ -144,19 +152,18 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
         let Some(&parent) = by_visible.get(parent_id) else {
             continue;
         };
-        if rows[parent].key() == rows[i].key() {
+        if keys[parent] == keys[i] {
             continue;
         }
         parent_of.insert(rows[i].id, rows[parent].id);
         children.entry(rows[parent].id).or_default().push(i);
     }
     for siblings in children.values_mut() {
-        let mut seen: Vec<u64> = Vec::new();
+        let mut seen: HashSet<u64> = HashSet::new();
         for &i in siblings.iter() {
-            if seen.contains(&rows[i].recency.to_bits()) {
+            if !seen.insert(rows[i].recency.to_bits()) {
                 return decline;
             }
-            seen.push(rows[i].recency.to_bits());
         }
         siblings.sort_by(|&a, &b| rows[b].recency.total_cmp(&rows[a].recency));
     }
@@ -166,38 +173,36 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
         .copied()
         .filter(|&i| !parent_of.contains_key(rows[i].id))
         .collect();
-    let group_score = |i: usize| {
-        let mut max = rows[i].recency;
+    let mut group_scores: Vec<f64> = rows.iter().map(|row| row.recency).collect();
+    for &i in &sessions {
         if let Some(kids) = children.get(rows[i].id) {
             for &kid in kids {
-                if rows[kid].recency > max {
-                    max = rows[kid].recency;
+                if rows[kid].recency > group_scores[i] {
+                    group_scores[i] = rows[kid].recency;
                 }
             }
         }
-        max
-    };
-    let mut seen: Vec<u64> = Vec::new();
+    }
+    let mut seen: HashSet<u64> = HashSet::new();
     for &i in &roots {
-        if seen.contains(&group_score(i).to_bits()) {
+        if !seen.insert(group_scores[i].to_bits()) {
             return decline;
         }
-        seen.push(group_score(i).to_bits());
     }
-    roots.sort_by(|&a, &b| group_score(b).total_cmp(&group_score(a)));
+    roots.sort_by(|&a, &b| group_scores[b].total_cmp(&group_scores[a]));
 
     #[allow(clippy::too_many_arguments)]
-    fn emit(
+    fn emit<'a>(
         i: usize,
         depth: i32,
-        rows: &[Row],
+        rows: &[Row<'a>],
         children: &HashMap<&str, Vec<usize>>,
         parent_of: &HashMap<&str, &str>,
         by_id: &HashMap<&str, usize>,
-        seen: &mut HashSet<String>,
+        seen: &mut HashSet<&'a str>,
         out: &mut Vec<i32>,
     ) {
-        if !seen.insert(rows[i].id.to_string()) {
+        if !seen.insert(rows[i].id) {
             return;
         }
         let parent_index = parent_of
@@ -214,7 +219,7 @@ pub fn fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
     }
     let by_id: HashMap<&str, usize> = sessions.iter().map(|&i| (rows[i].id, i)).collect();
     let mut out: Vec<i32> = Vec::new();
-    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut seen_ids: HashSet<&str> = HashSet::new();
     for &root in &roots {
         emit(
             root,
@@ -305,5 +310,26 @@ mod tests {
             ),
             vec![-1]
         );
+        // ":" in profile/root declines to the Dart string key.
+        assert_eq!(
+            fork_flatten_plan(
+                fields(&[
+                    ("a", "", "", "", "b", "x:"),
+                    ("b", "", "", "", "b", "x"),
+                ]),
+                vec![1.0, 2.0]
+            ),
+            vec![-1]
+        );
+        // Same root, different profiles: no collapse across profiles.
+        let plan = fork_flatten_plan(
+            fields(&[
+                ("a", "", "", "", "root", "p1"),
+                ("b", "a", "", "", "root", "p2"),
+                ("x", "", "", "", "", ""),
+            ]),
+            vec![1.0, 2.0, 0.5],
+        );
+        assert_eq!(plan, vec![0, 0, -1, 1, 1, 0, 2, 0, -1]);
     }
 }

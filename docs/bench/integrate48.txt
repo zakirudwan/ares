@@ -1,0 +1,8 @@
+integrate48 fork_lineage precompute bench, seed 20261225 ABBA30 clone-outside-timing
+fixture 55% roots 25% forks 20% compression groups, recency unique permuted, output old=new identical
+n=10000 old_median=175311073ns new_median=18853842ns delta=-89.25% wins=30/30 gate<=-30% PASS
+n=1000 old_median=3249336ns new_median=1454256ns delta=-55.24% wins=30/30 gate<=-20% PASS
+n=256 old_median=611324ns new_median=376749ns delta=-38.37% wins=30/30 gate<=+5% PASS
+key format! alloc -> tuple borrow, grouping linear O(n*g) -> HashMap, group_score precompute, emit seen &str
+":" in id/root/profile declines to Dart string-key original (collision semantics preserved)
+APK/RSS belum dibaca/diukur
