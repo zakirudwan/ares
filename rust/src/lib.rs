@@ -166,3 +166,8 @@ pub fn bench_project_session_filter_plan(
 pub fn bench_fork_flatten_plan(fields: Vec<String>, recency: Vec<f64>) -> Vec<i32> {
     api::fork_lineage::fork_flatten_plan(fields, recency)
 }
+
+/// Bench harness entry (example only, discovery sort).
+pub fn bench_discovery_sort_plan(names: Vec<String>) -> Vec<i32> {
+    api::discovery_search::discovery_sort_plan(names)
+}
