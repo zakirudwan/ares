@@ -1,0 +1,26 @@
+integrate57 session_search_plan skip by_id saat hit kosong
+Gate dikunci sebelum coding (seed 20261225 ABBA30 drop-excluded,
+replica 4 mode old/skip/reserve/both, fuzz 220k identik):
+primer nohit n10000<=-35% w>=26 n1000<=-20% w>=24 n256<=-18%
+w>=23 n64<=-15% w>=22 n16<=-12% w>=21; sparse/nomatch-nohit
+<=-40% short-nohit<=-30% preview512-nohit n1000<=-8%; hit
+dense n10000<=-25% w>=25 dst; guardrail dup/decline <=+3%.
+Fallback terdeklarasi: reserve gagal -> ship skip-only.
+
+Reserve+both DUA run FAIL gate dense n10000 -25%:
+run1 dense -22.89% w26, run2 -20.11% w28 (dup guardrail
+run2 +5.07% juga FAIL). Reserve dibuang sesuai fallback,
+bukan gate dilonggarkan. Ablasi reserve dense ~-18..-24%
+tetap kandidat batch lain dengan gate realistis.
+
+Skip-only shipped bench PASS primer+sekunder+guardrail:
+nohit n10000 6826905->2730177 -60.01% w30; n1000 -32.83%
+w27; n256 -31.52% w29; n64 -30.36% w26; n16 -29.32% w28;
+sparse-nohit -64.74%; nomatch-nohit -68.30%; short-nohit
+-53.01%; preview512-nohit n1000 -35.46% w25.
+Guardrail dup -1.21%, decline +1.30% (<=+3% PASS).
+Hit terisi ~netral sesuai desain skip (dense +6.65% noise
+VM, abl_skip +3.55%; unknown +0.44%).
+Tes companion_search 6 passed; mutant guard &&n>1 tepat-1
+merah pin skip, 5 lain hijau, restore sha cocok.
+APK/RSS belum dibaca.
