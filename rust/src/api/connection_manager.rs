@@ -1,9 +1,11 @@
 //! Connection manager decisions. Dart keeps secure storage, sockets, HTTP,
-//! maps, objects and originals as fallback. Secrets (api key, token,
+//! maps and objects and executes every side effect; the Dart originals are
+//! not a fallback for a declined plan. Secrets (api key, token,
 //! password, cookie, ticket, header values, message content), ids, route,
 //! method, role and error-code text never cross: only presence, type and
 //! equality flags, status codes, counts and lengths do. Impossible flag
-//! combinations decline with -1 so the Dart original decides.
+//! combinations return -1, which Dart treats as a fail-loud plan error
+//! (throws), never a Dart-original decision.
 
 fn b(v: bool) -> i32 {
     i32::from(v)

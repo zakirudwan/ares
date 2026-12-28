@@ -236,8 +236,11 @@ int _iemPlan(Object Function() call, int max) {
 ///
 /// Classification runs in the Rust port (`rust/src/api/embeds.rs`, same
 /// provider rules); an empty reply means the URL shape is not claimed
-/// identical to Dart's [Uri] parsing, and any native-library failure
-/// falls back to the Dart original below.
+/// identical to Dart's [Uri] parsing, and a native classification failure
+/// falls back to the Dart original below. The private plan error
+/// deliberately propagates instead: a plan decline or native plan failure
+/// is a fail-loud canary, and the Dart original is itself plan-gated, not
+/// a plan-free fallback.
 EmbedDescriptor? detectEmbed(String? raw) {
   if (raw == null) return null;
   try {

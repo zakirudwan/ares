@@ -2,7 +2,8 @@
 //! Flag/code/count only: URLs, hosts, ids, titles and bodies never cross;
 //! Dart computes equality/regex/contains flags with guarded short-circuit
 //! and executes every side effect. A plan of -1 (impossible flag
-//! combination) declines to the Dart original.
+//! combination) is a fail-loud plan error in Dart (throws); it does not
+//! decline to the Dart original, which is itself plan-gated.
 
 macro_rules! plan {
     ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),*) $body:block) => {
