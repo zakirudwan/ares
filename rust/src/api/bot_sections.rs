@@ -1,8 +1,12 @@
 //! Bot roster section plans from `lib/core/services/bot_sections.dart`.
 //!
-//! Section records, storage and roster UI stay Dart; Dart keeps the
-//! original expressions as fallback when the native library is
-//! unavailable or a plan declines (a lone `-1` / `None`).
+//! Section records, storage and roster UI stay Dart. A lone `-1`
+//! decline from the normalize/sort plans keeps the plain Dart
+//! expression; anything else malformed — including a `None` adopt
+//! plan — or a native failure is a fail-loud plan error
+//! (`BotSectionsPlanError` throws in Dart) — it does not fall back
+//! to the Dart original at that layer, though a caller catching
+//! generically may still fall back.
 
 use std::collections::{HashMap, HashSet};
 
