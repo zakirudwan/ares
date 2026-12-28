@@ -94,4 +94,45 @@ void main() {
     );
     expect(source, contains('deliberately propagates'));
   });
+
+  test('connection_manager plan error propagates, documented', () {
+    final source = File(
+      'lib/core/services/connection_manager.dart',
+    ).readAsStringSync();
+    expect(
+      'on _CmPlanError {\n      rethrow;'.allMatches(source).length +
+          'on _CmPlanError {\n          rethrow;'.allMatches(source).length,
+      3,
+    );
+    expect(source, contains('deliberately propagates'));
+    expect(source, contains('private plan error'));
+    expect(
+      source,
+      contains('cannot\n  /// be caught by name outside this library'),
+    );
+    expect(source, contains('catching generically\n  /// may still fall back'));
+    expect(source, isNot(contains('must stay loud')));
+    expect(source, isNot(contains('Any failure means')));
+    final rust = File('rust/src/api/connection_manager.rs').readAsStringSync();
+    expect(rust, isNot(contains('originals as fallback')));
+    expect(rust, isNot(contains('Dart original decides')));
+    expect(rust, contains('fail-loud plan error'));
+  });
+
+  test('inline_embeds plan error propagates, documented', () {
+    final source = File(
+      'lib/core/presentation/inline_embeds.dart',
+    ).readAsStringSync();
+    expect('on _IemPlanError {\n    rethrow;'.allMatches(source).length, 3);
+    expect(source, contains('deliberately propagates'));
+    expect(source, contains('private plan error'));
+    expect(
+      source,
+      contains('itself plan-gated, not\n/// a plan-free fallback'),
+    );
+    expect(source, isNot(contains('any native-library failure')));
+    final rust = File('rust/src/api/inline_embeds.rs').readAsStringSync();
+    expect(rust, isNot(contains('declines to the Dart original')));
+    expect(rust, contains('fail-loud plan error'));
+  });
 }

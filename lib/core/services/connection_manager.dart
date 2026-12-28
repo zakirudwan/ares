@@ -6162,8 +6162,12 @@ class DashboardClient {
   /// the answer has no field saying the filter ran. Only the producer's
   /// declared contract proves it: the `GET /api/model/options` operation in
   /// the root `/openapi.json` must declare a boolean `explicit_only` query.
-  /// Any failure means "not confirmed", so a picker falls back to its safe
-  /// default rather than trusting ambient credentials. A definite answer is
+  /// A network, auth, or schema failure means "not confirmed", so a picker
+  /// falls back to its safe default rather than trusting ambient
+  /// credentials. The private plan error deliberately propagates (it cannot
+  /// be caught by name outside this library): a Rust/Dart plan mismatch
+  /// does not degrade at this layer, though a caller catching generically
+  /// may still fall back. A definite answer is
   /// kept for a few minutes per client so each picker open does not refetch
   /// the schema; failures are not kept.
   Future<bool> confirmsExplicitModelOptions() {
