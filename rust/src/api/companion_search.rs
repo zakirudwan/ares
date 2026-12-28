@@ -66,6 +66,11 @@ pub fn session_search_plan(
     let term = query.trim();
     // byId: id and lineage root both resolve to a local row;
     // later rows overwrite earlier ones, root after id per row.
+    // by_id is only read by the hit loop: skip building it
+    // entirely when there are no hits. (Exact reserve was
+    // benched and dropped: dense gate -25% not met, see
+    // docs/bench/integrate57.txt fallback.)
+    let build_by_id = !hit_ids.is_empty();
     let mut by_id: HashMap<&str, usize> = HashMap::new();
     let mut order: Vec<(i32, i32)> = Vec::new();
     let mut position: HashMap<&str, usize> = HashMap::new();
@@ -87,9 +92,11 @@ pub fn session_search_plan(
         }
     }
     for i in 0..n {
-        by_id.insert(local_ids[i].as_str(), i);
-        if !local_lineage_roots[i].is_empty() {
-            by_id.insert(local_lineage_roots[i].as_str(), i);
+        if build_by_id {
+            by_id.insert(local_ids[i].as_str(), i);
+            if !local_lineage_roots[i].is_empty() {
+                by_id.insert(local_lineage_roots[i].as_str(), i);
+            }
         }
         let matched = local_fields[i * 4..i * 4 + 4]
             .iter()
@@ -288,4 +295,34 @@ mod tests {
             vec![long,"a".into(),"p".into(),"m".into()], vec![], vec![]), vec![0, 0]);
     }
 
+    #[test]
+    fn session_search_by_id_skip_pins() {
+        // Hit kosong: dup-id tetap satu entry, index terakhir.
+        assert_eq!(session_search_plan("foo".into(),
+            vec!["a".into(),"a".into()], vec!["".into(),"".into()],
+            vec!["foo".into(),"a".into(),"p".into(),"m".into(),
+                 "foo".into(),"a".into(),"p".into(),"m".into()],
+            vec![], vec![]), vec![0, 1]);
+        // 1 local + 1 hit via root: hit overwrite di tempat.
+        assert_eq!(session_search_plan("foo".into(),
+            vec!["a".into()], vec!["r".into()],
+            vec!["foo".into(),"a".into(),"p".into(),"m".into()],
+            vec!["r".into()], vec!["".into()]), vec![1, 0]);
+        // Root row1 menimpa id row0 (root sesudah id per row,
+        // row terakhir menang): hit "a" resolve ke row1.
+        assert_eq!(session_search_plan("foo".into(),
+            vec!["a".into(),"b".into()], vec!["".into(),"a".into()],
+            vec!["foo".into(),"a".into(),"p".into(),"m".into(),
+                 "foo".into(),"b".into(),"p".into(),"m".into()],
+            vec!["a".into()], vec!["".into()]), vec![0, 0, 1, 0]);
+        // n=0 + hit unknown append.
+        assert_eq!(session_search_plan("foo".into(),
+            vec![], vec![], vec![],
+            vec!["x".into()], vec!["".into()]), vec![1, 0]);
+        // Decline tetap didahulukan walau hit kosong.
+        assert_eq!(session_search_plan("á".into(),
+            vec!["a".into()], vec!["".into()],
+            vec!["foo".into(),"a".into(),"p".into(),"m".into()],
+            vec![], vec![]), vec![-1]);
+    }
 }
