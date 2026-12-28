@@ -1,9 +1,13 @@
 //! Model picker visibility decisions from
 //! `lib/core/services/model_picker_visibility.dart`.
 //!
-//! Preferences storage and picker UI stay Dart; Dart keeps the
-//! original expressions as fallback when the native library is
-//! unavailable.
+//! Preferences storage and picker UI stay Dart. These decisions are
+//! Rust-only exact-oracle checks: a native failure, a decline or
+//! out-of-range code, or a malformed result is a fail-loud plan error
+//! (`_MpvPlanError` throws in Dart) — it does not fall back to
+//! a Dart original at that layer, though a caller catching
+//! generically may still fall back. The `-1` visibility code is a
+//! legitimate "none" value, not a decline.
 
 /// Dart `ProviderVisibility.fromStorage`: 1 show, 2 hide, -1 none.
 #[flutter_rust_bridge::frb(sync)]

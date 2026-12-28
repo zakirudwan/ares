@@ -156,4 +156,29 @@ void main() {
     expect(rust, contains('it\n//! does not fall back to the Dart original'));
     expect(rust, contains('caller catching generically may still fall back'));
   });
+
+  test('model_picker plan error throws, header documented', () {
+    final dart = File(
+      'lib/core/services/model_picker_visibility.dart',
+    ).readAsStringSync();
+    expect('throw _MpvPlanError'.allMatches(dart).length, 8);
+    final rust = File('rust/src/api/model_picker.rs').readAsStringSync();
+    expect(rust, isNot(contains('original expressions as fallback')));
+    expect(rust, contains('fail-loud plan error'));
+    expect(rust, contains('it does not fall back to\n//! a Dart original'));
+    expect(rust, contains('catching\n//! generically may still fall back'));
+    expect(rust, contains('legitimate "none" value, not a decline'));
+  });
+
+  test('bot_sections plan error throws, header documented', () {
+    final dart = File('lib/core/services/bot_sections.dart').readAsStringSync();
+    expect('throw BotSectionsPlanError'.allMatches(dart).length, 8);
+    final rust = File('rust/src/api/bot_sections.rs').readAsStringSync();
+    expect(rust, isNot(contains('original expressions as fallback')));
+    expect(rust, isNot(contains('a lone `-1` / `None`')));
+    expect(rust, contains('fail-loud plan error'));
+    expect(rust, contains('it does not fall back\n//! to the Dart original'));
+    expect(rust, contains('catching\n//! generically may still fall back'));
+    expect(rust, contains('A lone `-1`\n//! decline'));
+  });
 }
