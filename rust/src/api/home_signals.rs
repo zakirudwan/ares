@@ -2,9 +2,14 @@
 //!
 //! Journal snapshot objects and localized reason strings stay Dart;
 //! Rust decides scope filtering, attention freshness, running
-//! staleness, and attention-over-running. Dart keeps the original
-//! derivation as fallback when the native library is unavailable or
-//! a plan declines (empty vec).
+//! staleness, and attention-over-running. Dart computes the original
+//! derivation and shadow-verifies this plan against it; the Dart
+//! result is not a fallback. A native failure, or an empty or
+//! mismatched plan, throws HomeTurnSignalsPlanError in Dart. Inputs
+//! Dart cannot encode exactly (colliding reason strings, timestamps
+//! beyond exact f64, unpaired-surrogate ids) decline before the call
+//! and return the Dart result. An empty vec from here means malformed
+//! parallel inputs and is treated as a mismatch, never a fallback.
 
 use std::collections::HashMap;
 

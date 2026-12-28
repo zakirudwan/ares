@@ -234,9 +234,16 @@ String? endpointDigestForConnection(SavedConnection connection) =>
 
 /// Reads [journal] and derives Home's signals for one connection scope.
 ///
-/// A journal that cannot be read degrades to [HomeTurnSignals.empty] instead
-/// of throwing: on a device where secure storage is unavailable, losing the
+/// A journal that cannot be read degrades to [HomeTurnSignals.empty]:
+/// on a device where secure storage is unavailable, losing the
 /// attention badge is acceptable, losing the Home screen is not.
+///
+/// That degradation covers journal/storage failures only.
+/// [HomeTurnSignalsPlanError] from [buildHomeTurnSignals] (native plan
+/// failure, or a Dart/Rust plan mismatch) deliberately propagates: it is
+/// the shadow-verify canary for derivation drift, and swallowing it
+/// would silently hide blocked or running work, or mask an enum/scope
+/// regression. Callers wiring this into Home must handle it explicitly.
 Future<HomeTurnSignals> readHomeTurnSignals({
   required GatewayTurnJournal journal,
   required String? connectionId,
