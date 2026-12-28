@@ -59,6 +59,10 @@ class ProviderOAuthFlowStore {
         '${Uri.encodeComponent(profile)}';
   }
 
+  /// Reads the pending flow, or `null` for corrupt/stale metadata (which is
+  /// dropped). [OAuthFlowPlanError] and [OAuthUrlPlanError] deliberately
+  /// propagate: a plan failure must not delete the pending flow as if it
+  /// were corrupt, and a plan mismatch must stay loud.
   PendingProviderOAuthFlow? read(SavedConnection connection, {DateTime? now}) {
     final key = keyFor(connection);
     final raw = preferences.getString(key);

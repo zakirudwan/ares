@@ -79,6 +79,8 @@ class ProjectsRootPreference {
 
   /// The configured root for [connectionIdentity], or `null` when the user has
   /// not set one (or the stored value no longer validates).
+  /// [ProjectsRootPlanError] deliberately propagates: only a preferences
+  /// backend failure degrades to `null`, a plan mismatch stays loud.
   String? read({required String connectionIdentity}) {
     final String? stored;
     try {

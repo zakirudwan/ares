@@ -257,7 +257,9 @@ List<BotSection> adoptBotSections(
 }
 
 /// This device's section list for one connection and gateway profile. Only
-/// ids and names are stored.
+/// ids and names are stored. [BotSectionStore.load] degrades storage/parse
+/// failures to an empty list, but [BotSectionsPlanError] deliberately
+/// propagates: a Rust/Dart plan mismatch must stay loud.
 class BotSectionStore {
   const BotSectionStore._();
 
