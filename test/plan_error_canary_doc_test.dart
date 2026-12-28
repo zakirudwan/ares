@@ -135,4 +135,25 @@ void main() {
     expect(rust, isNot(contains('declines to the Dart original')));
     expect(rust, contains('fail-loud plan error'));
   });
+
+  test('speech plan error throws, header documented', () {
+    final dart = File('lib/core/utils/speech_text.dart').readAsStringSync();
+    expect('throw SpeechTextPlanError('.allMatches(dart).length, 2);
+    final rust = File('rust/src/api/speech.rs').readAsStringSync();
+    expect(rust, isNot(contains('Any failure falls back')));
+    expect(rust, contains('fail-loud plan error'));
+    expect(rust, contains('it does not fall back to\n//! the Dart original'));
+    expect(rust, contains('catching\n//! generically may still fall back'));
+  });
+
+  test('media plan error throws, header documented', () {
+    final dart = File('lib/core/utils/media_tags.dart').readAsStringSync();
+    expect('throw MediaTagsPlanError('.allMatches(dart).length, 4);
+    final rust = File('rust/src/api/media.rs').readAsStringSync();
+    expect(rust, isNot(contains('Any failure')));
+    expect(rust, isNot(contains('falls back to the Dart original')));
+    expect(rust, contains('fail-loud plan error'));
+    expect(rust, contains('it\n//! does not fall back to the Dart original'));
+    expect(rust, contains('caller catching generically may still fall back'));
+  });
 }

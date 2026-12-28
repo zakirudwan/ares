@@ -4,8 +4,13 @@
 //! Rust finds and parses every candidate (spans in UTF-16 code units, the
 //! offsets Dart strings use); Dart still runs the Markdown grammar over a
 //! tagged copy to decide which candidates sit outside code/quotes, so
-//! eligibility semantics stay with the renderer's own parser. Any failure
-//! falls back to the Dart original.
+//! eligibility semantics stay with the renderer's own parser. Dart
+//! computes the candidates first and returns them for short or
+//! pre-declined shapes; for longer text this port is an exact-oracle
+//! check, and a native failure, malformed plan, or mismatch is a
+//! fail-loud plan error (`MediaTagsPlanError` throws in Dart) — it
+//! does not fall back to the Dart original at that layer, though a
+//! caller catching generically may still fall back.
 
 use fancy_regex::Regex;
 use std::collections::HashMap;
