@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_android/core/models/connection.dart';
 import 'package:hermes_android/core/models/gateway_turn_contract.dart';
@@ -419,7 +421,7 @@ void main() {
       expect(signals.running, {'session-a'});
     });
 
-    test('an unreadable journal degrades to no signals, never an error', () {
+    test('an unreadable journal degrades to no signals', () {
       // Home must keep working on a device where secure storage is broken:
       // losing the badge is acceptable, losing the screen is not.
       final store = MemoryTurnJournalStore()..unavailable = true;
@@ -435,6 +437,24 @@ void main() {
           isA<HomeTurnSignals>().having((s) => s.isEmpty, 'isEmpty', isTrue),
         ),
       );
+    });
+
+    // Source-contract pin: with a correct Rust plan the canary error
+    // cannot be triggered through the public API, so the rethrow and
+    // its documentation are pinned against the source instead.
+    test('plan errors propagate, documented as canary not fallback', () {
+      final dart = File(
+        'lib/core/utils/home_turn_signals.dart',
+      ).readAsStringSync();
+      final rust = File('rust/src/api/home_signals.rs').readAsStringSync();
+
+      expect(
+        dart,
+        contains('on HomeTurnSignalsPlanError {\n    rethrow;\n  }'),
+      );
+      expect(dart, contains('deliberately propagates'));
+      expect(rust, contains('not a fallback'));
+      expect(rust, isNot(contains('fallback when the native')));
     });
   });
 }
