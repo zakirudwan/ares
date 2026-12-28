@@ -426,9 +426,11 @@ _Classification _classify(
 
 /// Reads [journal] and builds the feed for one connection scope.
 ///
-/// A journal that cannot be read degrades to an empty feed instead of
-/// throwing: on a device where secure storage is unavailable, losing the
-/// timeline is acceptable, crashing the screen is not.
+/// A journal/storage failure degrades to an empty feed: on a device where
+/// secure storage is unavailable, losing the timeline is acceptable,
+/// crashing the screen is not. [ActivityFeedPlanError] deliberately
+/// propagates instead: it is the shadow-verify canary for a Rust/Dart plan
+/// mismatch, and swallowing it would hide that divergence.
 Future<ActivityFeed> readActivityFeed({
   required GatewayTurnJournal journal,
   required String? connectionId,

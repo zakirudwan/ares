@@ -293,6 +293,9 @@ class ShortcutRegistry {
 
 /// Device-local shortcut store. The read is non-destructive: an unknown or
 /// unparseable persisted value falls back to the default for that action.
+/// The private plan error deliberately propagates (it cannot be caught by
+/// name outside this library): a Rust/Dart plan mismatch must stay loud,
+/// not silently reset bindings.
 class ShortcutsStore {
   ShortcutsStore(this._prefs);
 

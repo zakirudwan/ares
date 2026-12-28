@@ -351,7 +351,9 @@ abstract final class ModelPickerVisibilityStore {
   }
 
   /// Reads the overrides for [connection], or none when preferences cannot be
-  /// opened. A picker must still open without them.
+  /// opened. A picker must still open without them. The private plan error
+  /// deliberately propagates (it cannot be caught by name outside this
+  /// library): a Rust/Dart plan mismatch must stay loud, not degrade.
   static Future<ModelPickerVisibility> load(SavedConnection connection) async {
     try {
       final preferences = await SharedPreferences.getInstance();
