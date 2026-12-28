@@ -7,7 +7,12 @@
 //! flattening are stripped or rewritten so a reply reads as clean prose.
 //! The Dart original runs a dozen regex passes per completed sentence on
 //! the UI isolate; this port runs the same passes, in the same order,
-//! in Rust. Any failure falls back to the Dart original.
+//! in Rust. Dart computes the original first and returns it for short
+//! or pre-declined shapes; for longer text this port is an exact-oracle
+//! check, and a native failure or mismatch is a fail-loud plan error
+//! (`SpeechTextPlanError` throws in Dart) — it does not fall back to
+//! the Dart original at that layer, though a caller catching
+//! generically may still fall back.
 
 use fancy_regex::Regex;
 use std::sync::OnceLock;
